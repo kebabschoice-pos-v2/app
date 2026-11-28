@@ -339,8 +339,10 @@ public class PaymentNotificationListener extends NotificationListenerService {
         if (rawNum == null || rawNum.isEmpty()) {
             return -1L;
         }
-        // Hapus akhiran sen 2 digit (mis. ",00" atau ".00"), tetapi jaga ribuan 3 digit (".000" / ",000")
-        String withoutCents = rawNum.trim().replaceFirst("[.,]\\d{2}$", "");
+        // Hapus akhiran desimal sen 2 digit HANYA jika valid ",00" atau ".00"
+        // Jangan memotong angka ribuan/pecahan lain seperti ".50" atau angka terpotong
+        String trimmed = rawNum.trim();
+        String withoutCents = trimmed.replaceFirst("[.,]00$", "");
         String digitsOnly = withoutCents.replaceAll("[^0-9]", "");
         if (digitsOnly.isEmpty()) {
             return -1L;

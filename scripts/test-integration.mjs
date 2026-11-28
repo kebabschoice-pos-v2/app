@@ -5596,6 +5596,34 @@ await (async () => {
     assert.strictEqual(totalTax, 15000, "Total tax PB1 must be 15.000");
     assert.strictEqual(netRevenue, 150000, "Net revenue must be 150.000");
 
+    // 8. Android Native Java Plugins Crash Hardening Checks
+    const btPrinterJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+    const appUpdateJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/AppUpdatePlugin.java");
+    const paymentListenerJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/PaymentNotificationListener.java");
+
+    assert.ok(
+      btPrinterJavaCode.includes("catch (SecurityException e)"),
+      "BluetoothPrinterPlugin safeDeviceName must catch SecurityException for Android 12+ permission revokation",
+    );
+    assert.ok(
+      btPrinterJavaCode.includes("Printer tidak merespons, pastikan printer menyala"),
+      "BluetoothPrinterPlugin must handle socket connect timeout with friendly error message",
+    );
+    assert.ok(
+      btPrinterJavaCode.includes("BT-Socket-Watchdog"),
+      "BluetoothPrinterPlugin must implement socket connect watchdog timer",
+    );
+
+    assert.ok(
+      appUpdateJavaCode.includes("catch (ActivityNotFoundException actErr)"),
+      "AppUpdatePlugin launchPackageInstaller must catch ActivityNotFoundException for custom POS ROMs",
+    );
+
+    assert.ok(
+      paymentListenerJavaCode.includes('replaceFirst("[.,]00$", "")'),
+      "PaymentNotificationListener must strictly cut cents ONLY when followed by valid 00 decimals",
+    );
+
     console.log(`  ✅ [PASS] ${name}`);
     passedTests++;
   } catch (err) {

@@ -1,6 +1,7 @@
 package com.kebabschoice.pos;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -9,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.core.content.FileProvider;
 
@@ -234,15 +236,21 @@ public class AppUpdatePlugin extends Plugin {
 
         try {
             launchContext.startActivity(installIntent);
+        } catch (ActivityNotFoundException actErr) {
+            Log.e("AppUpdatePlugin", "Package installer activity tidak ditemukan pada ROM ini", actErr);
         } catch (SecurityException secErr) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent settingsIntent = new Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + appContext.getPackageName())
-                );
-                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                launchContext.startActivity(settingsIntent);
-                return;
+                try {
+                    Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + appContext.getPackageName())
+                    );
+                    settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    launchContext.startActivity(settingsIntent);
+                    return;
+                } catch (ActivityNotFoundException actErr2) {
+                    Log.e("AppUpdatePlugin", "Unknown sources settings activity tidak ditemukan pada ROM ini", actErr2);
+                }
             }
             throw secErr;
         }

@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * BluetoothPrinter — Plugin Native Bluetooth Classic (SPP / RFCOMM) untuk cetak struk ESC/POS
@@ -240,13 +241,19 @@ public class BluetoothPrinterPlugin extends Plugin {
 
     @SuppressLint("MissingPermission")
     private static String safeDeviceName(BluetoothDevice device) {
-        if (device == null) return "Bluetooth Printer";
-        String rawName = device.getName();
-        if (rawName != null && !rawName.trim().isEmpty()) {
-            return rawName.trim();
+        if (device == null) return "Perangkat Bluetooth";
+        try {
+            String rawName = device.getName();
+            if (rawName != null && !rawName.trim().isEmpty()) {
+                return rawName.trim();
+            }
+            String addr = device.getAddress();
+            return addr != null ? "Bluetooth " + addr : "Perangkat Bluetooth";
+        } catch (SecurityException e) {
+            return "Perangkat Bluetooth";
+        } catch (Exception e) {
+            return "Perangkat Bluetooth";
         }
-        String addr = device.getAddress();
-        return addr != null ? "Bluetooth " + addr : "Bluetooth Printer";
     }
 
     @SuppressLint("MissingPermission")
@@ -365,10 +372,14 @@ public class BluetoothPrinterPlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Koneksi ke printer terputus";
-                call.reject(
-                    "Gagal mencetak ke printer Bluetooth (" + address + "): " + msg,
-                    e
-                );
+                if (msg.contains("Printer tidak merespons")) {
+                    call.reject("Printer tidak merespons, pastikan printer menyala", e);
+                } else {
+                    call.reject(
+                        "Gagal mencetak ke printer Bluetooth (" + address + "): " + msg,
+                        e
+                    );
+                }
             } finally {
                 if (outputStream != null) {
                     try {
@@ -386,11 +397,44 @@ public class BluetoothPrinterPlugin extends Plugin {
         });
     }
 
+    private static final long SOCKET_CONNECT_TIMEOUT_MS = 8500L;
+
+    @SuppressLint("MissingPermission")
+    private static void connectWithTimeout(BluetoothSocket socket, long timeoutMs) throws IOException {
+        final AtomicBoolean connected = new AtomicBoolean(false);
+        final Thread watchdog = new Thread(() -> {
+            try {
+                Thread.sleep(timeoutMs);
+                if (!connected.get()) {
+                    try {
+                        socket.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            }
+        }, "BT-Socket-Watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+
+        try {
+            socket.connect();
+            connected.set(true);
+        } catch (IOException e) {
+            if (!connected.get()) {
+                throw new IOException("Printer tidak merespons, pastikan printer menyala", e);
+            }
+            throw e;
+        } finally {
+            watchdog.interrupt();
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private BluetoothSocket openSppSocket(BluetoothDevice device) throws IOException {
         BluetoothSocket socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
         try {
-            socket.connect();
+            connectWithTimeout(socket, SOCKET_CONNECT_TIMEOUT_MS);
             return socket;
         } catch (IOException primaryErr) {
             try {
@@ -400,12 +444,18 @@ public class BluetoothPrinterPlugin extends Plugin {
             // Fallback insecure RFCOMM SPP untuk printer thermal generasi lama (cth. beberapa RPP02N/MTP-II)
             BluetoothSocket fallbackSocket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
             try {
-                fallbackSocket.connect();
+                connectWithTimeout(fallbackSocket, SOCKET_CONNECT_TIMEOUT_MS);
                 return fallbackSocket;
             } catch (IOException fallbackErr) {
                 try {
                     fallbackSocket.close();
                 } catch (IOException ignored) {
+                }
+                if (primaryErr.getMessage() != null && primaryErr.getMessage().contains("Printer tidak merespons")) {
+                    throw primaryErr;
+                }
+                if (fallbackErr.getMessage() != null && fallbackErr.getMessage().contains("Printer tidak merespons")) {
+                    throw fallbackErr;
                 }
                 throw primaryErr;
             }

@@ -78,6 +78,18 @@ function getShiftStorageKey(outletId?: string | null) {
     : STORAGE_ACTIVE_SHIFT;
 }
 
+function getMovementsStorageKey(outletId?: string | null) {
+  return outletId && outletId !== "all" && outletId !== "default"
+    ? `kebabschoicepos_cash_movements_${outletId}`
+    : STORAGE_MOVEMENTS;
+}
+
+function getHistoryStorageKey(outletId?: string | null) {
+  return outletId && outletId !== "all" && outletId !== "default"
+    ? `kebabschoicepos_shift_history_${outletId}`
+    : STORAGE_HISTORY;
+}
+
 function formatRupiah(amount: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -237,23 +249,36 @@ export function PosShiftCashPage() {
       if (savedActive) {
         const parsedShift = JSON.parse(savedActive);
         if (
-          !currentStoredOid ||
-          currentStoredOid === "all" ||
-          !parsedShift.outletId ||
-          parsedShift.outletId === currentStoredOid
+          parsedShift.status === "open" &&
+          (!currentStoredOid ||
+            currentStoredOid === "all" ||
+            !parsedShift.outletId ||
+            parsedShift.outletId === currentStoredOid)
         ) {
           setActiveShift(parsedShift);
         } else {
           setActiveShift(null);
         }
       }
-      const savedMovements = localStorage.getItem(STORAGE_MOVEMENTS);
+      const movKey = getMovementsStorageKey(currentStoredOid);
+      const savedMovements = (currentStoredOid ? localStorage.getItem(movKey) : null) || localStorage.getItem(STORAGE_MOVEMENTS);
       if (savedMovements) {
-        setMovements(JSON.parse(savedMovements));
+        const parsedMovs = JSON.parse(savedMovements);
+        setMovements(
+          Array.isArray(parsedMovs)
+            ? parsedMovs.filter((m: any) => !currentStoredOid || currentStoredOid === "all" || !m.outlet_id || m.outlet_id === currentStoredOid)
+            : []
+        );
       }
-      const savedHistory = localStorage.getItem(STORAGE_HISTORY);
+      const histKey = getHistoryStorageKey(currentStoredOid);
+      const savedHistory = (currentStoredOid ? localStorage.getItem(histKey) : null) || localStorage.getItem(STORAGE_HISTORY);
       if (savedHistory) {
-        setShiftHistory(JSON.parse(savedHistory));
+        const parsedHist = JSON.parse(savedHistory);
+        setShiftHistory(
+          Array.isArray(parsedHist)
+            ? parsedHist.filter((h: any) => !currentStoredOid || currentStoredOid === "all" || !h.outletId || h.outletId === currentStoredOid)
+            : []
+        );
       }
     } catch (e) {
       console.error("Failed to parse shift storage:", e);
@@ -533,6 +558,7 @@ export function PosShiftCashPage() {
                   timestamp: m.created_at,
                 }));
                 setMovements(mappedMovs);
+                localStorage.setItem(getMovementsStorageKey(resolvedOid), JSON.stringify(mappedMovs));
                 localStorage.setItem(STORAGE_MOVEMENTS, JSON.stringify(mappedMovs));
               }
             }
@@ -660,6 +686,7 @@ export function PosShiftCashPage() {
                 };
               });
               setShiftHistory(mappedHistory);
+              localStorage.setItem(getHistoryStorageKey(resolvedOid), JSON.stringify(mappedHistory));
               localStorage.setItem(STORAGE_HISTORY, JSON.stringify(mappedHistory));
             } else {
               setShiftHistory([]);
@@ -1018,8 +1045,10 @@ export function PosShiftCashPage() {
       timestamp: new Date().toISOString(),
     };
 
+    const currentOid = activeShift.outletId || outletId;
     const updated = [newMovement, ...movements];
     setMovements(updated);
+    localStorage.setItem(getMovementsStorageKey(currentOid), JSON.stringify(updated));
     localStorage.setItem(STORAGE_MOVEMENTS, JSON.stringify(updated));
 
     setMovementAmount("");
@@ -1130,8 +1159,10 @@ export function PosShiftCashPage() {
       notes: closingNotes,
     };
 
+    const currentOid = activeShift.outletId || outletId;
     const updatedHistory = [closedShift, ...shiftHistory];
     setShiftHistory(updatedHistory);
+    localStorage.setItem(getHistoryStorageKey(currentOid), JSON.stringify(updatedHistory));
     localStorage.setItem(STORAGE_HISTORY, JSON.stringify(updatedHistory));
 
     // Clear active shift from both global and outlet-specific storage keys

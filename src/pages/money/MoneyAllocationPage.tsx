@@ -1724,12 +1724,38 @@ export function MoneyAllocationPage({
     }, 0);
   }, [normalizedSalesOrders, selectedOutletId]);
 
+  const totalPb1Tax = useMemo(() => {
+    return normalizedSalesOrders.reduce((sum, ord) => {
+      if (selectedOutletId !== "all" && ord.outlet_id !== selectedOutletId) {
+        return sum;
+      }
+      const taxAmt = Number(
+        ord.tax_amount ??
+        ord.order_meta?.tax_amount ??
+        orderMetaMap[ord.id]?.tax_amount ??
+        ord.tax ??
+        0
+      );
+      return sum + taxAmt;
+    }, 0);
+  }, [normalizedSalesOrders, selectedOutletId, orderMetaMap]);
+
   const totalOmzet =
     analytics?.filterApplied?.dateRange === dateRange &&
     (analytics?.filterApplied?.outletId || "all") === selectedOutletId &&
     typeof analytics?.totalRevenue === "number"
       ? Math.max(salesOrdersSum, analytics.totalRevenue)
       : salesOrdersSum;
+
+  const totalNetOmzet = useMemo(() => {
+    const taxDeduction =
+      analytics?.filterApplied?.dateRange === dateRange &&
+      (analytics?.filterApplied?.outletId || "all") === selectedOutletId &&
+      typeof analytics?.totalTax === "number"
+        ? Math.max(totalPb1Tax, analytics.totalTax)
+        : totalPb1Tax;
+    return Math.max(0, totalOmzet - taxDeduction);
+  }, [totalOmzet, analytics, dateRange, selectedOutletId, totalPb1Tax]);
   const totalBomSavings = computedBomPockets.reduce((sum, b) => sum + b.accumulated_balance, 0);
 
   // Pure BOM savings generated strictly from sales without manual injections
@@ -1917,7 +1943,7 @@ export function MoneyAllocationPage({
   const totalOpSavings = Math.max(0, rawTotalOpSavings - emergencyFundTransferDeduction);
 
   const baseProfit = Math.round(
-    totalOmzet - totalBomFromSales - rawTotalOpSavings - currentSalaryPaid - totalCashOut,
+    totalNetOmzet - totalBomFromSales - rawTotalOpSavings - currentSalaryPaid - totalCashOut,
   );
   const labaBersihMurni = Math.round(baseProfit - ownerProfitTransferDeduction);
 

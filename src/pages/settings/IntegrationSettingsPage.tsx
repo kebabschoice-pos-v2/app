@@ -14,20 +14,9 @@ function maskApiSecretKey(rawKey: string): string {
 }
 
 export function IntegrationSettingsPage() {
-  const [gofoodActive, setGofoodActive] = useState(false);
-  const [grabfoodActive, setGrabfoodActive] = useState(false);
-  const [shopeefoodActive, setShopeefoodActive] = useState(false);
-  const [apiKey, setApiKey] = useState("kc_live_948f938201fa84c98e21");
+  const [apiKey] = useState("kc_live_948f938201fa84c98e21");
   const [showApiKey, setShowApiKey] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState("");
-
-  const generateNewKey = () => {
-    const randomHex = Array.from({ length: 24 }, () =>
-      Math.floor(Math.random() * 16).toString(16),
-    ).join("");
-    setApiKey(`kc_live_${randomHex}`);
-    toast.success("API Secret Key baru berhasil di-generate");
-  };
 
   const handleSave = () => {
     toast.success("Pengaturan Integrasi berhasil disimpan");
@@ -56,119 +45,89 @@ export function IntegrationSettingsPage() {
 
           <div className="grid sm:grid-cols-3 gap-4 pt-2">
             {/* GoFood */}
-            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background">
+            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background opacity-85">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm">GoFood / GoBiz</span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      gofoodActive
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {gofoodActive ? "Terhubung" : "Nonaktif"}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                    Segera Hadir
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Sinkronisasi menu dan order via GoBiz API.
+                  Sinkronisasi menu dan order langsung via GoBiz API (Dalam Pengembangan).
                 </p>
               </div>
               <Button
                 type="button"
-                variant={gofoodActive ? "outline" : "default"}
+                variant="outline"
                 size="sm"
-                className="w-full rounded-xl text-xs font-bold"
-                onClick={() => {
-                  setGofoodActive(!gofoodActive);
-                  toast.success(
-                    gofoodActive ? "GoFood dinonaktifkan" : "GoFood berhasil dihubungkan!",
-                  );
-                }}
+                disabled
+                className="w-full rounded-xl text-xs font-bold opacity-60 cursor-not-allowed text-muted-foreground"
               >
-                {gofoodActive ? "Putuskan" : "Hubungkan"}
+                Segera Hadir
               </Button>
             </div>
 
             {/* GrabFood */}
-            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background">
+            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background opacity-85">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm">GrabFood Merchant</span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      grabfoodActive
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {grabfoodActive ? "Terhubung" : "Nonaktif"}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                    Segera Hadir
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Sinkronisasi pesanan dari GrabFood Partner.
+                  Sinkronisasi pesanan dari GrabFood Partner API (Dalam Pengembangan).
                 </p>
               </div>
               <Button
                 type="button"
-                variant={grabfoodActive ? "outline" : "default"}
+                variant="outline"
                 size="sm"
-                className="w-full rounded-xl text-xs font-bold"
-                onClick={() => {
-                  setGrabfoodActive(!grabfoodActive);
-                  toast.success(
-                    grabfoodActive ? "GrabFood dinonaktifkan" : "GrabFood berhasil dihubungkan!",
-                  );
-                }}
+                disabled
+                className="w-full rounded-xl text-xs font-bold opacity-60 cursor-not-allowed text-muted-foreground"
               >
-                {grabfoodActive ? "Putuskan" : "Hubungkan"}
+                Segera Hadir
               </Button>
             </div>
 
             {/* ShopeeFood */}
-            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background">
+            <div className="rounded-2xl border p-4 flex flex-col justify-between space-y-4 bg-background opacity-85">
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-sm">ShopeeFood Partner</span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      shopeefoodActive
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {shopeefoodActive ? "Terhubung" : "Nonaktif"}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                    Segera Hadir
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Integrasi order langsung Shopee Partner.
+                  Integrasi order langsung Shopee Partner API (Dalam Pengembangan).
                 </p>
               </div>
               <Button
                 type="button"
-                variant={shopeefoodActive ? "outline" : "default"}
+                variant="outline"
                 size="sm"
-                className="w-full rounded-xl text-xs font-bold"
-                onClick={() => {
-                  setShopeefoodActive(!shopeefoodActive);
-                  toast.success(
-                    shopeefoodActive
-                      ? "ShopeeFood dinonaktifkan"
-                      : "ShopeeFood berhasil dihubungkan!",
-                  );
-                }}
+                disabled
+                className="w-full rounded-xl text-xs font-bold opacity-60 cursor-not-allowed text-muted-foreground"
               >
-                {shopeefoodActive ? "Putuskan" : "Hubungkan"}
+                Segera Hadir
               </Button>
             </div>
           </div>
         </div>
 
         {/* Akuntansi & Webhook API */}
-        <div className="rounded-2xl border bg-card p-6 shadow-soft space-y-4">
-          <div className="flex items-center gap-2">
-            <Key className="size-5 text-primary" />
-            <h2 className="text-lg font-bold">API & Webhook Developer</h2>
+        <div className="rounded-2xl border bg-card p-6 shadow-soft space-y-4 opacity-85">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Key className="size-5 text-primary" />
+              <h2 className="text-lg font-bold">API & Webhook Developer</h2>
+            </div>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+              Segera Hadir
+            </span>
           </div>
 
           <div className="space-y-4 pt-2">
@@ -176,9 +135,10 @@ export function IntegrationSettingsPage() {
               <label className="text-xs font-bold text-foreground/80">API Secret Key</label>
               <div className="flex flex-wrap sm:flex-nowrap gap-2 mt-1.5">
                 <Input
-                  className="rounded-xl font-mono text-xs"
+                  className="rounded-xl font-mono text-xs opacity-60 cursor-not-allowed"
                   value={showApiKey ? apiKey : maskApiSecretKey(apiKey)}
                   readOnly
+                  disabled
                   aria-label="API Secret Key"
                 />
                 <Button
@@ -202,11 +162,11 @@ export function IntegrationSettingsPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={generateNewKey}
-                  className="rounded-xl text-xs font-bold shrink-0"
+                  disabled
+                  className="rounded-xl text-xs font-bold shrink-0 opacity-60 cursor-not-allowed"
                 >
                   <RefreshCw className="size-3.5 mr-1" />
-                  Regenerate
+                  Segera Hadir
                 </Button>
               </div>
             </div>
@@ -216,10 +176,10 @@ export function IntegrationSettingsPage() {
                 Webhook URL Transaksi Masuk
               </label>
               <Input
-                className="mt-1.5 rounded-xl font-mono text-xs"
+                className="mt-1.5 rounded-xl font-mono text-xs opacity-60 cursor-not-allowed"
                 value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://api.yourdomain.com/pos/webhook"
+                disabled
+                placeholder="https://api.yourdomain.com/pos/webhook (Segera Hadir)"
               />
             </div>
           </div>

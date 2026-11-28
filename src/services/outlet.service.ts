@@ -683,6 +683,7 @@ export async function updateOutlet(id: string, payload: Partial<OutletInput>): P
 export async function assignOutletManager(
   outletId: string,
   managerUserId: string | null,
+  businessId?: string,
 ): Promise<boolean> {
   if (!outletId) throw new Error("Outlet ID wajib disertakan");
 
@@ -690,12 +691,30 @@ export async function assignOutletManager(
     return true;
   }
 
+  let activeBusinessId = businessId;
+  if (!activeBusinessId && typeof window !== "undefined") {
+    activeBusinessId = localStorage.getItem("kebabschoicepos_active_business_id") || undefined;
+  }
+  if (!activeBusinessId) {
+    try {
+      const { data: outRow } = await supabase.from("outlets").select("business_id").eq("id", outletId).maybeSingle();
+      if (outRow?.business_id) activeBusinessId = outRow.business_id;
+    } catch {}
+  }
+  if (!activeBusinessId) {
+    const resolved = await resolveCurrentBusinessIds();
+    activeBusinessId = resolved.primaryId;
+  }
+
   // 1. Try updating staff_profiles if table exists (silently catch PGRST205 / 404)
   try {
-    const { error } = await supabase
-      .from("staff_profiles" as any)
+    let spQuery = (supabase.from("staff_profiles" as any) as any)
       .update({ outlet_id: outletId, role: "manager" })
       .eq("user_id", managerUserId);
+    if (activeBusinessId) {
+      spQuery = spQuery.eq("business_id", activeBusinessId);
+    }
+    const { error } = await spQuery;
 
     if (error) {
       console.warn("[assignOutletManager] staff_profiles warning:", error);
@@ -704,20 +723,30 @@ export async function assignOutletManager(
     console.warn("[assignOutletManager] staff_profiles catch warning:", err);
   }
 
-  // 2. Try updating business_members role
+  // 2. Try updating business_members role scoped strictly by business_id
   try {
-    await supabase.from("business_members").update({ role: "manager" }).eq("user_id", managerUserId);
+    let bmQuery = supabase
+      .from("business_members")
+      .update({ role: "manager" })
+      .eq("user_id", managerUserId);
+    if (activeBusinessId) {
+      bmQuery = bmQuery.eq("business_id", activeBusinessId);
+    }
+    await bmQuery;
   } catch (err) {
     console.warn("[assignOutletManager] business_members catch warning:", err);
   }
 
   // 3. Persist manager in outlets.settings.manager_user_id and assigned_staff_ids
   try {
-    const { data: outletRow } = await supabase
+    let outQuery = supabase
       .from("outlets")
       .select("settings")
-      .eq("id", outletId)
-      .single();
+      .eq("id", outletId);
+    if (activeBusinessId) {
+      outQuery = outQuery.eq("business_id", activeBusinessId);
+    }
+    const { data: outletRow } = await outQuery.single();
 
     const currSettings: Record<string, any> = (outletRow?.settings && typeof outletRow.settings === "object" && !Array.isArray(outletRow.settings)) ? (outletRow.settings as Record<string, any>) : {};
     const existingStaff: string[] = Array.isArray(currSettings.assigned_staff_ids) ? currSettings.assigned_staff_ids : [];
@@ -727,10 +756,14 @@ export async function assignOutletManager(
       assigned_staff_ids: Array.from(new Set([...existingStaff, managerUserId])),
     };
 
-    await supabase
+    let outUpdateQuery = supabase
       .from("outlets")
       .update({ settings: updatedSettings })
       .eq("id", outletId);
+    if (activeBusinessId) {
+      outUpdateQuery = outUpdateQuery.eq("business_id", activeBusinessId);
+    }
+    await outUpdateQuery;
   } catch (err) {
     console.warn("[assignOutletManager] outlets.settings update warning:", err);
   }
@@ -881,16 +914,35 @@ export async function assignOutletEmployees(
 export async function transferStaffToOutlet(
   userId: string,
   targetOutletId: string | null,
+  businessId?: string,
 ): Promise<boolean> {
   if (!userId) throw new Error("User ID wajib disertakan");
 
-  // 1. Try updating staff_profiles
+  let activeBusinessId = businessId;
+  if (!activeBusinessId && typeof window !== "undefined") {
+    activeBusinessId = localStorage.getItem("kebabschoicepos_active_business_id") || undefined;
+  }
+  if (!activeBusinessId && targetOutletId) {
+    try {
+      const { data: outRow } = await supabase.from("outlets").select("business_id").eq("id", targetOutletId).maybeSingle();
+      if (outRow?.business_id) activeBusinessId = outRow.business_id;
+    } catch {}
+  }
+  if (!activeBusinessId) {
+    const resolved = await resolveCurrentBusinessIds();
+    activeBusinessId = resolved.primaryId;
+  }
+
+  // 1. Try updating staff_profiles scoped by business_id
   try {
-    const { error: spErr } = await supabase
-      .from("staff_profiles" as any)
+    let spQuery = (supabase.from("staff_profiles" as any) as any)
       .update({ outlet_id: targetOutletId })
       .eq("user_id", userId)
       .neq("role", "owner");
+    if (activeBusinessId) {
+      spQuery = spQuery.eq("business_id", activeBusinessId);
+    }
+    const { error: spErr } = await spQuery;
 
     if (spErr) {
       console.warn("[transferStaffToOutlet] staff_profiles warning:", spErr);
@@ -899,21 +951,28 @@ export async function transferStaffToOutlet(
     console.warn("[transferStaffToOutlet] staff_profiles catch warning:", err);
   }
 
-  // 2. Try updating business_members
+  // 2. Try updating business_members strictly scoped by business_id
   try {
-    await (supabase
-      .from("business_members" as any) as any)
+    let bmQuery = (supabase.from("business_members" as any) as any)
       .update({ outlet_id: targetOutletId })
       .eq("user_id", userId);
+    if (activeBusinessId) {
+      bmQuery = bmQuery.eq("business_id", activeBusinessId);
+    }
+    await bmQuery;
   } catch (err) {
     console.warn("[transferStaffToOutlet] business_members catch warning:", err);
   }
 
-  // 3. Update all outlets settings.assigned_staff_ids and outlet_staff_roster
+  // 3. Update all outlets settings.assigned_staff_ids and outlet_staff_roster scoped by business_id
   try {
-    const { data: allOutlets } = await supabase
+    let outletsQuery = supabase
       .from("outlets")
       .select("id, name, code, settings");
+    if (activeBusinessId) {
+      outletsQuery = outletsQuery.eq("business_id", activeBusinessId);
+    }
+    const { data: allOutlets } = await outletsQuery;
 
     if (allOutlets && allOutlets.length > 0) {
       let targetOutletObj = allOutlets.find((o) => o.id === targetOutletId);
@@ -1066,36 +1125,63 @@ export async function toggleOutletStatus(
 /**
  * Delete an outlet safely
  */
-export async function deleteOutlet(id: string): Promise<boolean> {
+export async function deleteOutlet(id: string, businessId?: string): Promise<boolean> {
   if (!id) throw new Error("Outlet ID wajib disertakan");
 
-  // 1. Check if members are assigned to this outlet in staff_profiles
+  let activeBusinessId = businessId;
+  if (!activeBusinessId && typeof window !== "undefined") {
+    activeBusinessId = localStorage.getItem("kebabschoicepos_active_business_id") || undefined;
+  }
+  if (!activeBusinessId) {
+    try {
+      const { data: currentOut } = await supabase.from("outlets").select("business_id").eq("id", id).maybeSingle();
+      if (currentOut?.business_id) activeBusinessId = currentOut.business_id;
+    } catch {}
+  }
+  if (!activeBusinessId) {
+    const resolved = await resolveCurrentBusinessIds();
+    activeBusinessId = resolved.primaryId;
+  }
+
+  // 1. Check if members are assigned to this outlet in staff_profiles strictly scoped by business_id
   try {
-    const { data: members } = await supabase
-      .from("staff_profiles" as any)
+    let spQuery = (supabase.from("staff_profiles" as any) as any)
       .select("id")
       .eq("outlet_id", id);
+    if (activeBusinessId) {
+      spQuery = spQuery.eq("business_id", activeBusinessId);
+    }
+    const { data: members } = await spQuery;
 
     if (members && members.length > 0) {
-      // Reassign members to another branch if available
-      const { data: otherOutlets } = await supabase
+      // Reassign members to another branch of the SAME business if available
+      let otherOutletsQuery = supabase
         .from("outlets")
         .select("id")
-        .neq("id", id)
-        .limit(1);
+        .neq("id", id);
+      if (activeBusinessId) {
+        otherOutletsQuery = otherOutletsQuery.eq("business_id", activeBusinessId);
+      }
+      const { data: otherOutlets } = await otherOutletsQuery.limit(1);
 
       const firstOther = otherOutlets?.[0];
-      if (firstOther) {
-        await supabase
-          .from("staff_profiles" as any)
-          .update({ outlet_id: firstOther.id })
-          .eq("outlet_id", id);
-      } else {
-        await supabase
-          .from("staff_profiles" as any)
-          .update({ outlet_id: null })
-          .eq("outlet_id", id);
+      const targetOid = firstOther ? firstOther.id : null;
+
+      let spUpdate = (supabase.from("staff_profiles" as any) as any)
+        .update({ outlet_id: targetOid })
+        .eq("outlet_id", id);
+      if (activeBusinessId) {
+        spUpdate = spUpdate.eq("business_id", activeBusinessId);
       }
+      await spUpdate;
+
+      let bmUpdate = (supabase.from("business_members" as any) as any)
+        .update({ outlet_id: targetOid })
+        .eq("outlet_id", id);
+      if (activeBusinessId) {
+        bmUpdate = bmUpdate.eq("business_id", activeBusinessId);
+      }
+      await bmUpdate;
     }
   } catch (e) {
     console.warn("[deleteOutlet] Reassigning staff_profiles warning:", e);
@@ -1108,21 +1194,28 @@ export async function deleteOutlet(id: string): Promise<boolean> {
     // ignore
   }
 
-  // 3. Attempt hard delete from outlets table
-  const { error } = await supabase.from("outlets").delete().eq("id", id);
+  // 3. Attempt hard delete from outlets table scoped strictly by business_id
+  let delQuery = supabase.from("outlets").delete().eq("id", id);
+  if (activeBusinessId) {
+    delQuery = delQuery.eq("business_id", activeBusinessId);
+  }
+  const { error } = await delQuery;
 
   if (error) {
     console.warn("[deleteOutlet] Hard delete blocked by constraint/FK, executing soft-delete / archive fallback:", error);
     // If foreign key constraint (code 23503) or any constraint error, fallback to soft delete
     try {
-      const { data: outletRow } = await supabase
+      let outSelect = supabase
         .from("outlets")
         .select("settings")
-        .eq("id", id)
-        .single();
+        .eq("id", id);
+      if (activeBusinessId) {
+        outSelect = outSelect.eq("business_id", activeBusinessId);
+      }
+      const { data: outletRow } = await outSelect.single();
 
       const currSettings: Record<string, any> = (outletRow?.settings && typeof outletRow.settings === "object" && !Array.isArray(outletRow.settings)) ? (outletRow.settings as Record<string, any>) : {};
-      const { error: softDeleteError } = await supabase
+      let softQuery = supabase
         .from("outlets")
         .update({
           active: false,
@@ -1134,6 +1227,10 @@ export async function deleteOutlet(id: string): Promise<boolean> {
           },
         })
         .eq("id", id);
+      if (activeBusinessId) {
+        softQuery = softQuery.eq("business_id", activeBusinessId);
+      }
+      const { error: softDeleteError } = await softQuery;
 
       if (softDeleteError) {
         console.error("[deleteOutlet] Soft delete error:", softDeleteError);

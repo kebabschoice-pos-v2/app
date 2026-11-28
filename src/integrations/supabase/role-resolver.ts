@@ -375,20 +375,42 @@ export async function checkHQRouteAccess(routeKey: HQRouteKey): Promise<{
   const simulatedDevRole =
     import.meta.env.DEV ? (localStorage.getItem("kebabschoicepos_simulated_role") as AppRole) : null;
 
-  let role: AppRole = simulatedDevRole || readSwrRole(user.id, activeBusinessId);
-  if (role) {
-    // Revalidate silently in background (stale-while-revalidate)
-    void getUserRole(user.id)
-      .then((fresh) => {
-        if (fresh) writeSwrRole(user.id, activeBusinessId, fresh);
-      })
-      .catch(() => {});
-  } else {
-    role = await getUserRole(user.id);
-    if (role) writeSwrRole(user.id, activeBusinessId, role);
+  const cachedRole: AppRole = simulatedDevRole || readSwrRole(user.id, activeBusinessId);
+
+  // 1. If role from cache is not owner/manager, immediately redirect to /pos without granting HQ access
+  if (cachedRole && !isHQRole(cachedRole)) {
+    return {
+      allowed: false,
+      role: cachedRole,
+      redirectTo: isPOSRole(cachedRole) ? "/pos" : "/auth",
+    };
   }
 
+  // 2. If role from cache is owner/manager/admin, do NOT trust it blindly:
+  // Always verify real role against Supabase server
+  const serverRole = await getUserRole(user.id);
+
+  // If real server role is cashier/staff/pos, purge cache and force redirect to /pos
+  if (serverRole && isStrictPOSOnlyRole(serverRole)) {
+    memoryRoleCache = null;
+    try {
+      localStorage.removeItem(STORAGE_SWR_ROLE_KEY);
+    } catch {}
+    return {
+      allowed: false,
+      role: serverRole,
+      redirectTo: "/pos",
+    };
+  }
+
+  const role: AppRole = serverRole || cachedRole;
+  if (role) writeSwrRole(user.id, activeBusinessId, role);
+
   if (!isHQRole(role)) {
+    memoryRoleCache = null;
+    try {
+      localStorage.removeItem(STORAGE_SWR_ROLE_KEY);
+    } catch {}
     return {
       allowed: false,
       role,

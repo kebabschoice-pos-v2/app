@@ -39,10 +39,15 @@ export interface OrderLite {
   id: string;
   outlet_id?: string | null;
   total?: number | null;
+  tax_amount?: number | null;
+  tax?: number | null;
+  order_meta?: Record<string, any> | null;
+  order_metadata?: Record<string, any> | null;
   status?: string | null;
   created_at?: string | null;
   paid_at?: string | null;
   items?: OrderItemLite[] | null;
+  [key: string]: any;
 }
 
 export interface OrderItemLite {
@@ -69,6 +74,9 @@ export interface ProductBomEstimate {
 
 export interface OrdersBomMetricsResult {
   totalRevenue: number;
+  netRevenue?: number;
+  totalTax?: number;
+  grossRevenue?: number;
   totalOrders: number;
   totalItemsSold: number;
   totalBomCost: number;
@@ -349,6 +357,7 @@ export function estimateOrdersBomMetrics(params: {
   }
 
   let totalRevenue = 0;
+  let totalTax = 0;
   let totalItemsSold = 0;
   let totalBomCost = 0;
   const productSalesMap: Record<string, { soldCount: number; revenue: number }> = {};
@@ -366,6 +375,15 @@ export function estimateOrdersBomMetrics(params: {
   for (const ord of orders) {
     const ordTotal = Number(ord.total) || 0;
     totalRevenue += ordTotal;
+
+    const ordTax = Number(
+      ord.tax_amount ??
+      ord.order_meta?.tax_amount ??
+      ord.order_metadata?.tax_amount ??
+      ord.tax ??
+      0
+    );
+    totalTax += ordTax;
 
     const directItems = itemsByOrderId.get(ord.id);
     const attachedItems =
@@ -417,10 +435,13 @@ export function estimateOrdersBomMetrics(params: {
     }
   }
 
-  const grossProfit = Math.max(0, totalRevenue - totalBomCost);
+  // Net Revenue excludes PB1 / tax_amount so profit margin reflects real business omzet
+  const netRevenue = Math.max(0, totalRevenue - totalTax);
+  const revenueForMargin = netRevenue > 0 ? netRevenue : totalRevenue;
+  const grossProfit = Math.max(0, revenueForMargin - totalBomCost);
   let marginPercentage = 0;
-  if (totalRevenue > 0) {
-    marginPercentage = Math.round((grossProfit / totalRevenue) * 100);
+  if (revenueForMargin > 0) {
+    marginPercentage = Math.round((grossProfit / revenueForMargin) * 100);
   } else if (anchorProduct && (Number(anchorProduct.price) || 0) > 0) {
     const apPrice = Number(anchorProduct.price) || 0;
     const apCost = productCostMap[anchorProduct.id] || 0;
@@ -429,6 +450,9 @@ export function estimateOrdersBomMetrics(params: {
 
   return {
     totalRevenue,
+    netRevenue,
+    totalTax,
+    grossRevenue: totalRevenue,
     totalOrders: orders.length,
     totalItemsSold,
     totalBomCost,

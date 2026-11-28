@@ -417,12 +417,15 @@ export async function syncPendingTransactions(
     if (!tx) continue;
 
     try {
-      // 1. Idempotency Check: Verify if order_number already exists in Supabase
-      const { data: existingOrder } = await supabase
+      // 1. Idempotency Check: Verify if order_number already exists in Supabase strictly within this business
+      let dupQuery = supabase
         .from("sales_orders")
         .select("id")
-        .eq("order_number", tx.order_number)
-        .maybeSingle();
+        .eq("order_number", tx.order_number);
+      if (tx.business_id) {
+        dupQuery = dupQuery.eq("business_id", tx.business_id);
+      }
+      const { data: existingOrder } = await dupQuery.maybeSingle();
 
       let orderId = existingOrder?.id;
 
@@ -436,6 +439,7 @@ export async function syncPendingTransactions(
           .single();
 
         if (orderErr) {
+          const resolvedOutletId = orderPayload.outlet_id || tx.outlet_id || null;
           const schemaSafePayload: Record<string, any> = {
             business_id: orderPayload.business_id || tx.business_id,
             order_number: orderPayload.order_number || tx.order_number,
@@ -445,7 +449,7 @@ export async function syncPendingTransactions(
             channel: orderPayload.channel || "dine_in",
             paid_at: orderPayload.paid_at || tx.created_at || new Date().toISOString(),
           };
-          if (orderPayload.outlet_id) schemaSafePayload.outlet_id = orderPayload.outlet_id;
+          if (resolvedOutletId) schemaSafePayload.outlet_id = resolvedOutletId;
           if (orderPayload.customer_id) schemaSafePayload.customer_id = orderPayload.customer_id;
 
           let retry = await supabase
@@ -455,7 +459,10 @@ export async function syncPendingTransactions(
             .single();
 
           if (retry.error) {
-            delete schemaSafePayload.outlet_id;
+            // Keep outlet_id strictly preserved so orders remain correctly attributed to branch
+            if (resolvedOutletId) {
+              schemaSafePayload.outlet_id = resolvedOutletId;
+            }
             retry = await supabase
               .from("sales_orders")
               .insert(schemaSafePayload as any)

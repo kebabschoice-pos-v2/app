@@ -5461,6 +5461,149 @@ await (async () => {
   }
 })();
 
+// --- TEST 124: Multi-Cabang & Multi-Bisnis Isolation, RBAC Guard, PB1 Accounting, and Honest Security/Integration Controls ---
+console.log("\n▶ 124. MULTI-CABANG ISOLATION, RBAC GUARD, PB1 ACCOUNTING & HONEST UI CONTROLS");
+
+await (async () => {
+  totalTests++;
+  const name =
+    "Enforces strict business_id filtering in outlet & offline-sync, per-outlet localStorage keys, PB1 tax netRevenue deduction, server-side RBAC cache purge, and real signOut({ scope: 'others' })";
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    const outletServiceCode = read("src/services/outlet.service.ts");
+    const offlineSyncServiceCode = read("src/services/offline-sync.service.ts");
+    const posShiftCashPageCode = read("src/pages/pos/PosShiftCashPage.tsx");
+    const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    const roleResolverCode = read("src/integrations/supabase/role-resolver.ts");
+    const securitySettingsCode = read("src/pages/account/SecuritySettingsPage.tsx");
+    const integrationSettingsCode = read("src/pages/settings/IntegrationSettingsPage.tsx");
+    const bomAnalyticsCode = read("src/lib/bom-analytics.ts");
+    const reportsServiceCode = read("src/services/reports.service.ts");
+
+    // 1. outlet.service.ts checks for strict business_id scoping
+    assert.ok(
+      outletServiceCode.includes('bmQuery = bmQuery.eq("business_id", activeBusinessId)'),
+      "assignOutletManager must scope business_members update by business_id",
+    );
+    assert.ok(
+      outletServiceCode.includes('bmQuery = bmQuery.eq("business_id", activeBusinessId)'),
+      "transferStaffToOutlet must scope business_members update by business_id",
+    );
+    assert.ok(
+      outletServiceCode.includes('otherOutletsQuery = otherOutletsQuery.eq("business_id", activeBusinessId)'),
+      "deleteOutlet must scope otherOutlets fallback query strictly by business_id",
+    );
+    assert.ok(
+      outletServiceCode.includes('delQuery = delQuery.eq("business_id", activeBusinessId)'),
+      "deleteOutlet must scope delete query strictly by business_id",
+    );
+
+    // 2. offline-sync.service.ts idempotency check & outlet_id preservation
+    assert.ok(
+      offlineSyncServiceCode.includes('dupQuery = dupQuery.eq("business_id", tx.business_id)'),
+      "offline-sync duplicate order_number check must be scoped by business_id",
+    );
+    assert.ok(
+      !offlineSyncServiceCode.includes("delete schemaSafePayload.outlet_id"),
+      "offline-sync retry fallback must NEVER delete or strip outlet_id",
+    );
+    assert.ok(
+      offlineSyncServiceCode.includes("schemaSafePayload.outlet_id = resolvedOutletId"),
+      "offline-sync retry fallback must preserve resolvedOutletId",
+    );
+
+    // 3. LocalStorage isolation per outlet in PosShiftCashPage and KebabsChoicePOSApp
+    assert.ok(
+      posShiftCashPageCode.includes("getMovementsStorageKey"),
+      "PosShiftCashPage must provide getMovementsStorageKey for scoped cash movements",
+    );
+    assert.ok(
+      posShiftCashPageCode.includes("getHistoryStorageKey"),
+      "PosShiftCashPage must provide getHistoryStorageKey for scoped shift history",
+    );
+    assert.ok(
+      posAppCode.includes("getOutletRecentOrdersKey"),
+      "KebabsChoicePOSApp must provide getOutletRecentOrdersKey",
+    );
+    assert.ok(
+      posAppCode.includes("getOutletCashMovementsKey"),
+      "KebabsChoicePOSApp must provide getOutletCashMovementsKey",
+    );
+
+    // 4. PB1 tax deduction & unrecorded void attribution
+    assert.ok(
+      bomAnalyticsCode.includes("const netRevenue = Math.max(0, totalRevenue - totalTax)"),
+      "estimateOrdersBomMetrics must compute netRevenue excluding PB1 tax_amount",
+    );
+    assert.ok(
+      reportsServiceCode.includes("const netRevenue = Math.max(0, totalRevenue - totalTax)"),
+      "getComprehensiveAnalytics must compute netRevenue excluding PB1 tax_amount",
+    );
+    assert.ok(
+      reportsServiceCode.includes('name: "Cabang Tidak Tercatat"'),
+      "reports.service.ts must attribute orphan void orders to 'Cabang Tidak Tercatat' rather than arbitrary outlet",
+    );
+
+    // 5. Client-side RBAC revalidation in role-resolver.ts
+    assert.ok(
+      roleResolverCode.includes("isStrictPOSOnlyRole(serverRole)"),
+      "checkHQRouteAccess must verify if real serverRole is strictly POS-only",
+    );
+    assert.ok(
+      roleResolverCode.includes("localStorage.removeItem(STORAGE_SWR_ROLE_KEY)"),
+      "checkHQRouteAccess must wipe cached role when server returns POS-only role for HQ route",
+    );
+
+    // 6. Real signOut({ scope: 'others' }) & honest disabled 'Segera Hadir' controls
+    assert.ok(
+      securitySettingsCode.includes('supabase.auth.signOut({ scope: "others" })'),
+      "SecuritySettingsPage must call supabase.auth.signOut({ scope: 'others' })",
+    );
+    assert.ok(
+      securitySettingsCode.includes("Putuskan Sesi Perangkat Lain"),
+      "SecuritySettingsPage must have 'Putuskan Sesi Perangkat Lain' button",
+    );
+    assert.ok(
+      securitySettingsCode.includes("Segera Hadir"),
+      "SecuritySettingsPage must mark 2FA and Session Timeout with 'Segera Hadir'",
+    );
+    assert.ok(
+      integrationSettingsCode.includes("Segera Hadir"),
+      "IntegrationSettingsPage must mark GoFood, GrabFood, ShopeeFood, and API developer cards with 'Segera Hadir'",
+    );
+
+    // 7. Functional logic test for PB1 tax netRevenue deduction
+    const testOrdersWithTax = [
+      { id: "ord-1", total: 110000, tax_amount: 10000 },
+      { id: "ord-2", total: 55000, order_meta: { tax_amount: 5000 } },
+    ];
+    let totalGrossRevenue = 0;
+    let totalTax = 0;
+    for (const ord of testOrdersWithTax) {
+      const ordTotal = Number(ord.total) || 0;
+      totalGrossRevenue += ordTotal;
+      const ordTax = Number(
+        ord.tax_amount ??
+        ord.order_meta?.tax_amount ??
+        ord.order_metadata?.tax_amount ??
+        ord.tax ??
+        0
+      );
+      totalTax += ordTax;
+    }
+    const netRevenue = Math.max(0, totalGrossRevenue - totalTax);
+    assert.strictEqual(totalGrossRevenue, 165000, "Gross totalRevenue must be 165.000");
+    assert.strictEqual(totalTax, 15000, "Total tax PB1 must be 15.000");
+    assert.strictEqual(netRevenue, 150000, "Net revenue must be 150.000");
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

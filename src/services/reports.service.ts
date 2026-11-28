@@ -94,6 +94,8 @@ export interface AnalyticsFilter {
 export interface BusinessAnalyticsSummary {
   businessId: string;
   totalRevenue: number;
+  netRevenue?: number;
+  totalTax?: number;
   totalOrders: number;
   totalItemsSold: number;
   totalProfitEstimate: number;
@@ -347,6 +349,15 @@ export async function getComprehensiveAnalytics(
       if (s.order_metadata) Object.assign(orderMetadata, s.order_metadata);
     }
 
+    if (typeof window !== "undefined") {
+      try {
+        const rawCache = localStorage.getItem("kebabschoicepos_order_metadata_cache");
+        if (rawCache) {
+          Object.assign(orderMetadata, JSON.parse(rawCache));
+        }
+      } catch {}
+    }
+
     // 2. Fetch Products
     const { data: productsData } = await supabase
       .from("products")
@@ -487,9 +498,38 @@ export async function getComprehensiveAnalytics(
 
     for (const ord of rawOrders) {
       (ord as any).outlet_id = normalizeOutletForOrder(ord);
+      const meta = orderMetadata[ord.id];
+      const taxAmt = Number(
+        (ord as any).tax_amount ??
+        (ord as any).order_meta?.tax_amount ??
+        meta?.tax_amount ??
+        meta?.pajak ??
+        (ord as any).tax ??
+        0
+      );
+      (ord as any).tax_amount = taxAmt;
+      (ord as any).order_meta = { ...((ord as any).order_meta || {}), ...(meta || {}), tax_amount: taxAmt };
     }
+
+    const resolveVoidOutletId = (ord: any): string | null => {
+      const activeIds = new Set(
+        outlets.filter((o) => Boolean(o?.id) && (o as any).is_active !== false).map((o) => String(o.id)),
+      );
+      if (ord?.outlet_id && activeIds.has(String(ord.outlet_id))) {
+        return String(ord.outlet_id);
+      }
+      const metaOid = orderMetadata[ord?.id]?.outlet_id;
+      if (metaOid && activeIds.has(String(metaOid))) {
+        return String(metaOid);
+      }
+      if (outlets.length === 1 && outlets[0]?.id) {
+        return String(outlets[0].id);
+      }
+      return null;
+    };
+
     for (const ord of rawVoidOrders) {
-      (ord as any).outlet_id = normalizeOutletForOrder(ord);
+      (ord as any).outlet_id = resolveVoidOutletId(ord);
     }
 
     // Apply Filter (Outlet & Date Range) to orders — never bypass outletId filter even when only 1 outlet exists
@@ -818,12 +858,10 @@ export async function getComprehensiveAnalytics(
       // Net profit = Revenue - HPP - Operational Cash Out
       const netProfit = Math.max(0, outletRevenue - cpmEstimate - operationalCashOut);
 
-      // Void & Refund orders
+      // Void & Refund orders strictly attributed to this outlet
       const outletVoidOrders = rawVoidOrders.filter((ord) => {
-        if ((ord as any).outlet_id) return (ord as any).outlet_id === o.id;
-        const meta = orderMetadata[ord.id];
-        if (meta?.outlet_id) return meta.outlet_id === o.id;
-        return activeOutletsList.length === 1;
+        const resolvedOid = (ord as any).outlet_id ?? resolveVoidOutletId(ord);
+        return resolvedOid === o.id;
       });
       const voidCount = outletVoidOrders.length;
       const voidAmount = outletVoidOrders.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0);
@@ -934,6 +972,51 @@ export async function getComprehensiveAnalytics(
         healthStatus,
         healthScoreLabel,
         anomalyNotes,
+      });
+    }
+
+    // Collect unrecorded void orders that could not be attributed to any valid branch
+    const unrecordedVoidOrders = rawVoidOrders.filter((ord) => {
+      const resolvedOid = (ord as any).outlet_id ?? resolveVoidOutletId(ord);
+      return !resolvedOid;
+    });
+
+    if (unrecordedVoidOrders.length > 0) {
+      const unassignedVoidCount = unrecordedVoidOrders.length;
+      const unassignedVoidAmount = unrecordedVoidOrders.reduce(
+        (sum, ord) => sum + (Number(ord.total) || 0),
+        0,
+      );
+      outletsReport.push({
+        id: "unrecorded-outlet",
+        name: "Cabang Tidak Tercatat",
+        code: "UNRECORDED",
+        city: "-",
+        address: "Transaksi void tanpa outlet_id",
+        ordersCount: 0,
+        revenue: 0,
+        cashRevenue: 0,
+        digitalRevenue: 0,
+        cpmEstimate: 0,
+        operationalCashOut: 0,
+        netProfit: 0,
+        itemsSold: 0,
+        profitEstimate: 0,
+        aov: 0,
+        peakTime: "-",
+        growth: "0%",
+        paymentMethods: { cash: 0, qris: 0, ewallet: 0, card: 0, ojol: 0 },
+        topProducts: [],
+        isTop: false,
+        voidCount: unassignedVoidCount,
+        voidAmount: unassignedVoidAmount,
+        cashDifference: 0,
+        wasteLoss: 0,
+        healthStatus: "warning",
+        healthScoreLabel: "Void Tanpa Cabang",
+        anomalyNotes: [
+          `${unassignedVoidCount} transaksi void tidak memiliki atribusi cabang (${formatRupiah(unassignedVoidAmount)})`,
+        ],
       });
     }
 
@@ -1101,12 +1184,29 @@ export async function getComprehensiveAnalytics(
           Math.max(inventory.length, 1),
       ) || 82;
 
+    const totalTax = orders.reduce((sum, ord) => {
+      const taxAmt = Number(
+        (ord as any).tax_amount ??
+        (ord as any).order_meta?.tax_amount ??
+        orderMetadata[ord.id]?.tax_amount ??
+        (ord as any).tax ??
+        0
+      );
+      return sum + taxAmt;
+    }, 0);
+    const netRevenue = Math.max(0, totalRevenue - totalTax);
+    const revenueForMargin = netRevenue > 0 ? netRevenue : totalRevenue;
+
     const marginPercentage =
-      totalRevenue > 0 ? Math.round((totalProfitEstimate / totalRevenue) * 100) : bomMetrics.marginPercentage;
+      revenueForMargin > 0
+        ? Math.round((totalProfitEstimate / revenueForMargin) * 100)
+        : bomMetrics.marginPercentage;
 
     return {
       businessId,
       totalRevenue,
+      netRevenue,
+      totalTax,
       totalOrders,
       totalItemsSold,
       totalProfitEstimate,

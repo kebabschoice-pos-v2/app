@@ -13,10 +13,8 @@ import {
 } from "@/services/manager-permissions.service";
 
 export function SecuritySettingsPage() {
-  const [twoFactor, setTwoFactor] = useState(false);
-  const [sessionTimeout, setSessionTimeout] = useState("60");
+  const [sessionTimeout] = useState("60");
   const [managerPermissions, setManagerPermissions] = useState<ManagerPermissions>(DEFAULT_MANAGER_PERMISSIONS);
-  const [savingPerms, setSavingPerms] = useState(false);
   // No default PIN: the Owner must explicitly set one before POS supervisor actions work.
   const [managerPin, setManagerPin] = useState(() => {
     if (typeof window !== "undefined") {
@@ -124,8 +122,22 @@ export function SecuritySettingsPage() {
     }
   };
 
-  const handleLogoutOtherDevices = () => {
-    toast.success("Semua sesi perangkat lain berhasil diputus!");
+  const [isLoggingOutOthers, setIsLoggingOutOthers] = useState(false);
+
+  const handleLogoutOtherDevices = async () => {
+    setIsLoggingOutOthers(true);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "others" });
+      if (error) {
+        toast.error(`Gagal memutuskan sesi perangkat lain: ${error.message}`);
+      } else {
+        toast.success("Semua sesi perangkat lain berhasil diputuskan!");
+      }
+    } catch (err: any) {
+      toast.error(`Gagal memutuskan sesi perangkat lain: ${err?.message || "Terjadi kesalahan"}`);
+    } finally {
+      setIsLoggingOutOthers(false);
+    }
   };
 
   return (
@@ -140,31 +152,65 @@ export function SecuritySettingsPage() {
 
       <div className="grid gap-6">
         {/* Autentikasi Dua Langkah (2FA) */}
-        <div className="rounded-2xl border bg-card p-6 shadow-soft space-y-4">
+        <div className="rounded-2xl border bg-card p-6 shadow-soft space-y-4 opacity-80">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                 <ShieldCheck className="size-5" />
               </div>
               <div>
-                <h2 className="text-base font-bold">Autentikasi Dua Langkah (2FA)</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold">Autentikasi Dua Langkah (2FA)</h2>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                    Segera Hadir
+                  </span>
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Verifikasi OTP saat login untuk perlindungan tingkat tinggi.
                 </p>
               </div>
             </div>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex items-center gap-2 cursor-not-allowed">
               <input
                 type="checkbox"
-                checked={twoFactor}
-                onChange={(e) => {
-                  setTwoFactor(e.target.checked);
-                  toast.info(e.target.checked ? "2FA diaktifkan" : "2FA dinonaktifkan");
-                }}
-                className="size-4 accent-primary rounded"
+                disabled
+                checked={false}
+                className="size-4 accent-primary rounded cursor-not-allowed opacity-50"
               />
-              <span className="text-sm font-bold">{twoFactor ? "Aktif" : "Nonaktif"}</span>
+              <span className="text-sm font-bold text-muted-foreground">Nonaktif (Segera Hadir)</span>
             </label>
+          </div>
+        </div>
+
+        {/* Batas Waktu Sesi (Timeout) */}
+        <div className="rounded-2xl border bg-card p-6 shadow-soft space-y-4 opacity-80">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <RefreshCw className="size-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold">Batas Waktu Sesi (Session Timeout)</h2>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                    Segera Hadir
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Otomatis logout saat aplikasi tidak aktif dalam jangka waktu tertentu.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                disabled
+                value={sessionTimeout}
+                className="rounded-xl border border-border bg-muted text-xs font-bold px-3 py-1.5 cursor-not-allowed text-muted-foreground opacity-60"
+              >
+                <option value="60">60 Menit</option>
+              </select>
+              <span className="text-xs font-semibold text-muted-foreground">(Segera Hadir)</span>
+            </div>
           </div>
         </div>
 
@@ -307,10 +353,11 @@ export function SecuritySettingsPage() {
               type="button"
               variant="outline"
               size="sm"
+              disabled={isLoggingOutOthers}
               onClick={handleLogoutOtherDevices}
               className="rounded-xl text-xs font-bold text-destructive hover:bg-destructive/10"
             >
-              Keluarkan Perangkat Lain
+              {isLoggingOutOthers ? "Memutuskan..." : "Putuskan Sesi Perangkat Lain"}
             </Button>
           </div>
 
@@ -333,7 +380,7 @@ export function SecuritySettingsPage() {
             </div>
             <p className="text-xs text-muted-foreground">
               Demi keamanan, daftar sesi hanya menampilkan sesi browser aktif saat ini. Gunakan tombol
-              &ldquo;Keluarkan Perangkat Lain&rdquo; untuk mengakhiri sesi autentikasi di perangkat lain.
+              &ldquo;Putuskan Sesi Perangkat Lain&rdquo; untuk mengakhiri sesi autentikasi di perangkat lain via Supabase Auth.
             </p>
           </div>
         </div>

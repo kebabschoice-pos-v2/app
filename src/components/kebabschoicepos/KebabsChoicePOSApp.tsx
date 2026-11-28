@@ -1078,8 +1078,28 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   let localSavedOrders: SalesOrder[] = [];
   if (typeof window !== "undefined") {
     try {
-      const raw = localStorage.getItem("kebabschoicepos_recent_orders");
-      if (raw) localSavedOrders = JSON.parse(raw);
+      const activeOid =
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id");
+      const recentKey =
+        activeOid && activeOid !== "all"
+          ? `kebabschoicepos_recent_orders_${activeOid}`
+          : "kebabschoicepos_recent_orders";
+      const raw =
+        (activeOid ? localStorage.getItem(recentKey) : null) ||
+        localStorage.getItem("kebabschoicepos_recent_orders");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        localSavedOrders = Array.isArray(parsed)
+          ? parsed.filter(
+              (o: any) =>
+                !activeOid ||
+                activeOid === "all" ||
+                !o.outlet_id ||
+                o.outlet_id === activeOid,
+            )
+          : [];
+      }
     } catch {}
   }
 
@@ -1945,7 +1965,12 @@ function Sidebar({
           localStorage.getItem("kebabschoicepos_active_shift");
         if (saved) {
           const parsed = JSON.parse(saved);
-          setHasActiveShift(parsed.status === "open");
+          const isMatchingOutlet =
+            !currentOid ||
+            currentOid === "all" ||
+            !parsed.outletId ||
+            parsed.outletId === currentOid;
+          setHasActiveShift(parsed.status === "open" && isMatchingOutlet);
         } else {
           setHasActiveShift(false);
         }
@@ -4149,6 +4174,14 @@ function getOutletShiftKey(outletId: string | null | undefined): string | null {
   return outletId && outletId !== "all" ? `kebabschoicepos_active_shift_${outletId}` : null;
 }
 
+function getOutletRecentOrdersKey(outletId: string | null | undefined): string {
+  return outletId && outletId !== "all" ? `kebabschoicepos_recent_orders_${outletId}` : "kebabschoicepos_recent_orders";
+}
+
+function getOutletCashMovementsKey(outletId: string | null | undefined): string {
+  return outletId && outletId !== "all" ? `kebabschoicepos_cash_movements_${outletId}` : "kebabschoicepos_cash_movements";
+}
+
 /** Marker prefix for cash movements created by refund/void reversals (already netted out of cash sales). */
 const ORDER_REVERSAL_MARKER = "[REVERSAL]";
 
@@ -6053,9 +6086,12 @@ function PosPage({
 
     if (typeof window !== "undefined") {
       try {
-        const raw = localStorage.getItem("kebabschoicepos_recent_orders");
+        const outId = chosenOutletId || newSalesOrder.outlet_id;
+        const outKey = getOutletRecentOrdersKey(outId);
+        const raw = localStorage.getItem(outKey);
         const existing: SalesOrder[] = raw ? JSON.parse(raw) : [];
         const updated = [newSalesOrder, ...existing.filter((o) => o.order_number !== orderNumber)].slice(0, 100);
+        localStorage.setItem(outKey, JSON.stringify(updated));
         localStorage.setItem("kebabschoicepos_recent_orders", JSON.stringify(updated));
       } catch (e) {
         console.warn("[QRIS] LocalStorage recent_orders warning:", e);
@@ -7054,9 +7090,12 @@ function PosPage({
 
     if (typeof window !== "undefined") {
       try {
-        const raw = localStorage.getItem("kebabschoicepos_recent_orders");
+        const outId = chosenOutletId || newSalesOrder.outlet_id;
+        const outKey = getOutletRecentOrdersKey(outId);
+        const raw = localStorage.getItem(outKey);
         const existing: SalesOrder[] = raw ? JSON.parse(raw) : [];
         const updated = [newSalesOrder, ...existing.filter((o) => o.order_number !== orderNumber)].slice(0, 100);
+        localStorage.setItem(outKey, JSON.stringify(updated));
         localStorage.setItem("kebabschoicepos_recent_orders", JSON.stringify(updated));
       } catch (e) {
         console.warn("[POS] LocalStorage recent_orders warning:", e);
@@ -10940,21 +10979,26 @@ function OrdersPage({
 
             // Sync with local cash movements history (tagged with ORDER_REVERSAL_MARKER for audit trail)
             try {
+              const outId = targetOutletId || actionModal.order?.outlet_id;
+              const movKey = getOutletCashMovementsKey(outId);
               const savedMovs = JSON.parse(
-                localStorage.getItem("kebabschoicepos_cash_movements") || "[]",
+                localStorage.getItem(movKey) || localStorage.getItem("kebabschoicepos_cash_movements") || "[]",
               );
               const newMov = {
                 id: `mov-${Date.now()}`,
                 shiftId: rawShiftId,
+                outlet_id: outId || null,
                 type: "out",
                 amount: ordTotal,
                 notes: movementDescription,
                 authorized_by: authorizedBy,
                 timestamp: new Date().toISOString(),
               };
+              const updatedMovs = [newMov, ...savedMovs];
+              localStorage.setItem(movKey, JSON.stringify(updatedMovs));
               localStorage.setItem(
                 "kebabschoicepos_cash_movements",
-                JSON.stringify([newMov, ...savedMovs]),
+                JSON.stringify(updatedMovs),
               );
             } catch {
               // ignore
@@ -11267,7 +11311,11 @@ function OrdersPage({
       // 3. Immediate local update with authorized_by and actionReason + sync localStorage recent_orders
       if (typeof window !== "undefined") {
         try {
-          const rawRecent = localStorage.getItem("kebabschoicepos_recent_orders");
+          const outId = targetOutletId || actionModal.order?.outlet_id;
+          const outKey = getOutletRecentOrdersKey(outId);
+          const rawRecent =
+            (outId ? localStorage.getItem(outKey) : null) ||
+            localStorage.getItem("kebabschoicepos_recent_orders");
           if (rawRecent) {
             const parsedRecent = JSON.parse(rawRecent);
             if (Array.isArray(parsedRecent)) {
@@ -11281,6 +11329,9 @@ function OrdersPage({
                     }
                   : r,
               );
+              if (outId) {
+                localStorage.setItem(outKey, JSON.stringify(updatedRecent));
+              }
               localStorage.setItem("kebabschoicepos_recent_orders", JSON.stringify(updatedRecent));
             }
           }
@@ -12971,7 +13022,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           return "";
         }
         const parsed = JSON.parse(rawShift);
-        if (parsed?.status !== "open") {
+        if (
+          parsed?.status !== "open" ||
+          (currentOid && currentOid !== "all" && parsed?.outletId && parsed.outletId !== currentOid)
+        ) {
           return "";
         }
         const activeCashier = localStorage.getItem("kebabschoicepos_active_cashier_name");

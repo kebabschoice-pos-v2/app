@@ -624,6 +624,14 @@ async function seedWorkspace(businessId: string) {
 }
 
 async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snapshot> {
+  // Fast path: Utamakan session lokal instan tanpa menunggu network round-trip berulang
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user?.id) {
+      userId = sessionData.session.user.id;
+    }
+  } catch {}
+
   const { data: existingProf } = await supabase
     .from("profiles")
     .select("display_name")
@@ -790,6 +798,18 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     .eq("user_id", userId)
     .maybeSingle();
 
+  const preferredActiveOutletId =
+    typeof window !== "undefined"
+      ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id")
+      : null;
+  const targetReceiptOutletId =
+    preferredActiveOutletId &&
+    preferredActiveOutletId !== "all" &&
+    preferredActiveOutletId !== "default"
+      ? preferredActiveOutletId
+      : null;
+
   const [
     productsResult,
     customersResult,
@@ -798,10 +818,11 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     insightsResult,
     outletsResult,
     menuItemsFallbackResult,
+    receiptSettingsResult,
   ] = await Promise.all([
     supabase
       .from("products")
-      .select("id, business_id, name, category, price, stock, ai_badge, image_url, active")
+      .select("id, business_id, name, category, price, cost_price, stock, ai_badge, image_url, active")
       .in("business_id", allUserBusinessIds)
       .eq("active", true)
       .order("created_at", { ascending: true }),
@@ -817,7 +838,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("health_score", { ascending: true }),
     supabase
       .from("sales_orders")
-      .select("*")
+      .select("id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id, notes, subtotal, discount_amount, service_charge, tax_amount")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: false })
       .limit(100),
@@ -837,6 +858,10 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         .select("id, name, price, selling_price, cost_price, category")
         .in("business_id", allUserBusinessIds),
     ).catch(() => ({ data: null })),
+    loadActiveReceiptSettings(business.id, targetReceiptOutletId).catch((err) => {
+      console.warn("[loadSnapshot] loadActiveReceiptSettings warning:", err);
+      return null;
+    }),
   ]);
 
   if (productsResult.error)
@@ -858,11 +883,6 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
 
   let bestOutletTaxSettings: any = null;
   let bestOutletTaxTs = -1;
-  const preferredActiveOutletId =
-    typeof window !== "undefined"
-      ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
-        localStorage.getItem("kebabschoicepos_active_outlet_id")
-      : null;
 
   const allOutletRows = (outletsResult.data || []) as any[];
   const orderedOutletsForMerge = [
@@ -939,17 +959,13 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     } catch {}
   }
 
-  // Load & synchronize active receipt settings from HQ / outlet
-  try {
-    const targetOutletId =
-      preferredActiveOutletId &&
-      preferredActiveOutletId !== "all" &&
-      preferredActiveOutletId !== "default"
-        ? preferredActiveOutletId
-        : null;
-    await loadActiveReceiptSettings(business.id, targetOutletId);
-  } catch (err) {
-    console.warn("[loadSnapshot] loadActiveReceiptSettings warning:", err);
+  // Load & synchronize active receipt settings was already fetched in parallel in primary Promise.all batch
+  if (!receiptSettingsResult) {
+    try {
+      await loadActiveReceiptSettings(business.id, targetReceiptOutletId);
+    } catch (err) {
+      console.warn("[loadSnapshot] loadActiveReceiptSettings fallback warning:", err);
+    }
   }
 
   function deduplicateEntitiesById<T extends { id?: string }>(items: T[]): T[] {
@@ -1124,20 +1140,14 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   // Enrich products, inventory BOM params & order items safely for unified Dashboard & Analytics KPIs
   let enrichedMappedProducts = mappedProducts;
   try {
-    const { data: prodCostRows } = await supabase
-      .from("products")
-      .select("id, cost_price")
-      .in("business_id", allUserBusinessIds);
-    if (prodCostRows && prodCostRows.length > 0) {
-      const prodCostMap = new Map<string, number>();
-      for (const r of prodCostRows as any[]) {
-        prodCostMap.set(r.id, Number(r.cost_price) || 0);
-      }
-      enrichedMappedProducts = mappedProducts.map((p) => ({
-        ...p,
-        cost_price: Number(p.cost_price) || prodCostMap.get(p.id) || 0,
-      }));
+    const prodCostMap = new Map<string, number>();
+    for (const r of (productsResult.data || []) as any[]) {
+      if (r?.id) prodCostMap.set(r.id, Number(r.cost_price) || 0);
     }
+    enrichedMappedProducts = mappedProducts.map((p) => ({
+      ...p,
+      cost_price: Number(p.cost_price) || prodCostMap.get(p.id) || 0,
+    }));
   } catch {}
 
   let enrichedMappedInventory = mappedInventory;
@@ -1152,14 +1162,8 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     }
 
     let invBomMap = new Map<string, any>();
-    const invFullRes = await supabase
-      .from("inventory_items")
-      .select("id, cost_price, yield_per_unit, yield_unit, outlet_id")
-      .in("business_id", allUserBusinessIds);
-    if (!invFullRes.error && invFullRes.data) {
-      for (const r of invFullRes.data as any[]) {
-        invBomMap.set(r.id, r);
-      }
+    for (const r of (inventoryResult.data || []) as any[]) {
+      if (r?.id) invBomMap.set(r.id, r);
     }
 
     enrichedMappedInventory = mappedInventory.map((inv) => {
@@ -1476,6 +1480,7 @@ function Header({
   activeCashierName,
   onOpenCashierSwitchModal,
   onOpenBranchPosSwitchModal,
+  onOpenMobileDrawer,
 }: {
   snapshot: Snapshot;
   profile: UserProfile;
@@ -1490,6 +1495,7 @@ function Header({
   activeCashierName?: string;
   onOpenCashierSwitchModal?: () => void;
   onOpenBranchPosSwitchModal?: () => void;
+  onOpenMobileDrawer?: () => void;
 }) {
   const { t, language, i18n } = useTranslation();
   const normalizedRole = (snapshot.role || "").toLowerCase();
@@ -1546,7 +1552,13 @@ function Header({
                 isPosPage && "hidden min-[680px]:inline-flex",
                 isSidebarCollapsed && "border-primary/50 text-primary bg-primary/10 shadow-sm",
               )}
-              onClick={onToggleSidebar}
+              onClick={() => {
+                if (typeof window !== "undefined" && window.innerWidth < 680 && !isPosPage) {
+                  onOpenMobileDrawer?.();
+                } else {
+                  onToggleSidebar();
+                }
+              }}
               title={
                 isSidebarCollapsed
                   ? "Buka Sidebar (Menu Navigasi)"
@@ -1909,6 +1921,8 @@ function Sidebar({
   activeCashierName,
   onOpenCashierSwitchModal,
   onOpenBranchPosSwitchModal,
+  isMobileDrawer,
+  onCloseMobileDrawer,
 }: {
   active: NavKey;
   role: string;
@@ -1921,6 +1935,8 @@ function Sidebar({
   activeCashierName?: string;
   onOpenCashierSwitchModal?: () => void;
   onOpenBranchPosSwitchModal?: () => void;
+  isMobileDrawer?: boolean;
+  onCloseMobileDrawer?: () => void;
 }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
@@ -2287,13 +2303,347 @@ function Sidebar({
     managerPermissions.includes("staff_schedule") ||
     managerPermissions.includes("payroll");
 
+  const hqNavContent = (
+    <nav className="space-y-4 pb-6 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      {/* 1. UTAMA (1-Klik Langsung, Tanpa Lipat) */}
+      {(canSeeReports || canSeeMoneyAllocation) && (
+        <div className="space-y-1">
+          <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
+            Utama
+          </p>
+          {canSeeReports && (
+            <Link to="/dashboard" className={hqLinkClass(active === "dashboard")}>
+              <Home className="size-4 shrink-0" />
+              <span>Dashboard</span>
+            </Link>
+          )}
+          {canSeeReports && (
+            <Link to="/orders" className={hqLinkClass(active === "orders")}>
+              <ReceiptText className="size-4 shrink-0" />
+              <span>Penjualan</span>
+            </Link>
+          )}
+          {canSeeMoneyAllocation && (
+            <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
+              <WalletCards className="size-4 shrink-0" />
+              <span>Alokasi &amp; Celengan</span>
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* 2. LAPORAN (1 Grup Lipat Bersih — tanpa duplikat /analytics) */}
+      {canSeeReports && (
+        <AccordionGroup
+          title="Laporan"
+          icon={BarChart3}
+          isOpen={reportOpen}
+          isActive={isReportActive}
+          onToggle={() => setReportOpen((prev) => !prev)}
+        >
+          <Link
+            to="/insight-analytics"
+            className={hqLinkClass(
+              active === "insight-analytics" ||
+                active === "analytics" ||
+                active === "business-summary",
+            )}
+          >
+            <TrendingUp className="size-3.5 shrink-0" />
+            <span>Ringkasan &amp; Insight</span>
+          </Link>
+          <Link
+            to="/performance-outlet"
+            className={hqLinkClass(active === "performance-outlet")}
+          >
+            <Store className="size-3.5 shrink-0" />
+            <span>Performa Outlet</span>
+          </Link>
+          <Link to="/performance-menu" className={hqLinkClass(active === "performance-menu")}>
+            <UtensilsCrossed className="size-3.5 shrink-0" />
+            <span>Performa Menu</span>
+          </Link>
+        </AccordionGroup>
+      )}
+
+      {/* 3. PRODUK & STOK (1 Grup Lipat Bersih) */}
+      {(canSeeMenu || canSeeInventory) && (
+        <AccordionGroup
+          title="Produk & Stok"
+          icon={Boxes}
+          isOpen={productStockOpen}
+          isActive={isProductStockActive}
+          onToggle={() => setProductStockOpen((prev) => !prev)}
+        >
+          {canSeeMenu && (
+            <Link to="/menu" className={hqLinkClass(active === "menu")}>
+              <UtensilsCrossed className="size-3.5 shrink-0" />
+              <span>Kelola Menu</span>
+            </Link>
+          )}
+          {canSeeInventory && (
+            <>
+              <Link to="/inventory" className={hqLinkClass(active === "inventory")}>
+                <Boxes className="size-3.5 shrink-0" />
+                <span>Stok &amp; Bahan</span>
+              </Link>
+
+              {/* Transfer & PO (1 baris 2 tombol cepat) */}
+              <div className="pt-1 space-y-1">
+                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                  Transfer &amp; PO
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link
+                    to="/purchase-orders"
+                    className={hqCompactPillClass(active === "purchase-orders")}
+                    title="Purchase Order"
+                  >
+                    <FileText className="size-3 shrink-0" />
+                    <span>PO</span>
+                  </Link>
+                  <Link
+                    to="/stock-transfer"
+                    className={hqCompactPillClass(active === "stock-transfer")}
+                    title="Transfer Stok Antar Cabang"
+                  >
+                    <ArrowLeftRight className="size-3 shrink-0" />
+                    <span>Transfer</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* Opname & Waste (1 baris 2 tombol cepat) */}
+              <div className="pt-0.5 space-y-1">
+                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                  Opname &amp; Waste
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link
+                    to="/stock-opname"
+                    className={hqCompactPillClass(active === "stock-opname")}
+                    title="Stock Opname"
+                  >
+                    <ClipboardList className="size-3 shrink-0" />
+                    <span>Opname</span>
+                  </Link>
+                  <Link
+                    to="/waste"
+                    className={hqCompactPillClass(active === "waste")}
+                    title="Barang Terbuang (Waste)"
+                  >
+                    <Trash2 className="size-3 shrink-0" />
+                    <span>Waste</span>
+                  </Link>
+                </div>
+              </div>
+
+              <Link to="/suppliers" className={hqLinkClass(active === "suppliers")}>
+                <Truck className="size-3.5 shrink-0" />
+                <span>Supplier</span>
+              </Link>
+            </>
+          )}
+        </AccordionGroup>
+      )}
+
+      {/* 4. CABANG & TIM (1 Grup Lipat Bersih) */}
+      {(canSeeOutlets || canSeeStaff || canSeeReports) && (
+        <AccordionGroup
+          title="Cabang & Tim"
+          icon={Building2}
+          isOpen={branchTeamOpen}
+          isActive={isBranchTeamActive}
+          onToggle={() => setBranchTeamOpen((prev) => !prev)}
+        >
+          {canSeeOutlets && (
+            <Link
+              to="/outlets"
+              className={hqLinkClass(active === "outlets" || active === "outlet")}
+            >
+              <Store className="size-3.5 shrink-0" />
+              <span>Outlet Cabang</span>
+            </Link>
+          )}
+          {canSeeStaff && (
+            <Link to="/staff" className={hqLinkClass(active === "staff")}>
+              <UserCog className="size-3.5 shrink-0" />
+              <span>Karyawan &amp; HR</span>
+            </Link>
+          )}
+          {canSeeReports && (
+            <Link to="/customers" className={hqLinkClass(active === "customers")}>
+              <UsersRound className="size-3.5 shrink-0" />
+              <span>Pelanggan CRM</span>
+            </Link>
+          )}
+        </AccordionGroup>
+      )}
+
+      {/* 5. PENGATURAN (Tertutup Default Agar Sidebar Pendek & Lega) */}
+      <AccordionGroup
+        title="Pengaturan"
+        icon={SlidersHorizontal}
+        isOpen={settingsOpen}
+        isActive={isSettingsActive}
+        onToggle={() => setSettingsOpen((prev) => !prev)}
+      >
+        {!isManager && (
+          <>
+            <Link
+              to="/business-profile"
+              className={hqLinkClass(active === "business-profile" || active === "business")}
+            >
+              <Building2 className="size-3.5 shrink-0" />
+              <span>Profil Bisnis</span>
+            </Link>
+
+            {/* Struk & Printer */}
+            <div className="pt-0.5 space-y-1">
+              <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                Struk &amp; Printer
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Link
+                  to="/receipt-settings"
+                  className={hqCompactPillClass(active === "receipt-settings")}
+                >
+                  <Receipt className="size-3 shrink-0" />
+                  <span>Struk</span>
+                </Link>
+                <Link
+                  to="/printer-settings"
+                  className={hqCompactPillClass(active === "printer-settings")}
+                >
+                  <Printer className="size-3 shrink-0" />
+                  <span>Printer</span>
+                </Link>
+              </div>
+            </div>
+
+            {/* Pajak & Pembayaran */}
+            <div className="pt-0.5 space-y-1">
+              <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                Pajak &amp; Pembayaran
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Link to="/tax" className={hqCompactPillClass(active === "tax")}>
+                  <Percent className="size-3 shrink-0" />
+                  <span>Pajak</span>
+                </Link>
+                <Link to="/payment" className={hqCompactPillClass(active === "payment")}>
+                  <CreditCard className="size-3 shrink-0" />
+                  <span>Bayar</span>
+                </Link>
+              </div>
+            </div>
+
+            <Link to="/integration" className={hqLinkClass(active === "integration")}>
+              <Puzzle className="size-3.5 shrink-0" />
+              <span>Integrasi</span>
+            </Link>
+          </>
+        )}
+
+        {/* Keamanan & Akun */}
+        <div className="pt-0.5 space-y-1">
+          <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+            Keamanan &amp; Akun
+          </span>
+          <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
+            {!isManager && (
+              <Link to="/security" className={hqCompactPillClass(active === "security")}>
+                <ShieldCheck className="size-3 shrink-0" />
+                <span>Keamanan</span>
+              </Link>
+            )}
+            <Link
+              to="/profile"
+              className={hqCompactPillClass(
+                active === "profile" ||
+                  active === "change-password" ||
+                  active === "login-activity",
+              )}
+            >
+              <UserRound className="size-3 shrink-0" />
+              <span>Akun</span>
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 pt-1">
+          <Link
+            to="/language-settings"
+            className={hqCompactPillClass(
+              active === "language-settings" || active === "language",
+            )}
+          >
+            <Globe2 className="size-3 shrink-0" />
+            <span>Bahasa</span>
+          </Link>
+          <button
+            type="button"
+            onClick={onOpenThemeModal}
+            className={cn(hqCompactPillClass(false), "cursor-pointer")}
+          >
+            <Palette className="size-3 shrink-0" />
+            <span>Tema</span>
+          </button>
+        </div>
+      </AccordionGroup>
+    </nav>
+  );
+
+  if (isMobileDrawer) {
+    return (
+      <div className="fixed inset-0 z-50 flex min-[680px]:hidden animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+          onClick={onCloseMobileDrawer}
+          aria-label="Tutup Menu Drawer"
+        />
+        <aside
+          aria-label="Navigasi Slide-Over Drawer HQ"
+          className="relative z-50 flex h-full w-[290px] max-w-[85vw] flex-col border-r border-border bg-card p-3.5 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+        >
+          <div className="mb-3 flex items-center justify-between pb-2 border-b border-border/60">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white shadow-xs">
+                <img
+                  src={snapshot?.logo || "/logo-brand.png?v=2"}
+                  alt={snapshot?.businessName || "Logo Bisnis"}
+                  className="size-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black truncate">{snapshot?.businessName || "HQ Workspace"}</p>
+                <p className="text-[10px] text-muted-foreground uppercase font-bold">{snapshot?.role || "Owner"}</p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7 rounded-xl hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+              onClick={onCloseMobileDrawer}
+              title="Tutup Menu"
+              aria-label="Tutup Menu"
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+          <div onClick={onCloseMobileDrawer}>{hqNavContent}</div>
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <aside
       aria-label="Navigasi Utama HQ"
       className={cn(
-        "sticky top-20 hidden h-[calc(100vh-5rem)] shrink-0 border-r border-border bg-card/80 backdrop-blur-xl transition-all duration-300 ease-in-out lg:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+        "sticky top-20 hidden h-[calc(100vh-5rem)] shrink-0 border-r border-border bg-card/80 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
         isCollapsed
-          ? "w-0 p-0 border-r-0 opacity-0 overflow-hidden pointer-events-none lg:w-0"
+          ? "w-0 p-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
           : "w-64 p-3.5 opacity-100",
       )}
     >
@@ -2316,294 +2666,7 @@ function Sidebar({
         </div>
       )}
 
-      <nav className="space-y-4 pb-6 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-        {/* 1. UTAMA (1-Klik Langsung, Tanpa Lipat) */}
-        {(canSeeReports || canSeeMoneyAllocation) && (
-          <div className="space-y-1">
-            <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
-              Utama
-            </p>
-            {canSeeReports && (
-              <Link to="/dashboard" className={hqLinkClass(active === "dashboard")}>
-                <Home className="size-4 shrink-0" />
-                <span>Dashboard</span>
-              </Link>
-            )}
-            {canSeeReports && (
-              <Link to="/orders" className={hqLinkClass(active === "orders")}>
-                <ReceiptText className="size-4 shrink-0" />
-                <span>Penjualan</span>
-              </Link>
-            )}
-            {canSeeMoneyAllocation && (
-              <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
-                <WalletCards className="size-4 shrink-0" />
-                <span>Alokasi &amp; Celengan</span>
-              </Link>
-            )}
-          </div>
-        )}
-
-        {/* 2. LAPORAN (1 Grup Lipat Bersih — tanpa duplikat /analytics) */}
-        {canSeeReports && (
-          <AccordionGroup
-            title="Laporan"
-            icon={BarChart3}
-            isOpen={reportOpen}
-            isActive={isReportActive}
-            onToggle={() => setReportOpen((prev) => !prev)}
-          >
-            <Link
-              to="/insight-analytics"
-              className={hqLinkClass(
-                active === "insight-analytics" ||
-                  active === "analytics" ||
-                  active === "business-summary",
-              )}
-            >
-              <TrendingUp className="size-3.5 shrink-0" />
-              <span>Ringkasan &amp; Insight</span>
-            </Link>
-            <Link
-              to="/performance-outlet"
-              className={hqLinkClass(active === "performance-outlet")}
-            >
-              <Store className="size-3.5 shrink-0" />
-              <span>Performa Outlet</span>
-            </Link>
-            <Link to="/performance-menu" className={hqLinkClass(active === "performance-menu")}>
-              <UtensilsCrossed className="size-3.5 shrink-0" />
-              <span>Performa Menu</span>
-            </Link>
-          </AccordionGroup>
-        )}
-
-        {/* 3. PRODUK & STOK (1 Grup Lipat Bersih) */}
-        {(canSeeMenu || canSeeInventory) && (
-          <AccordionGroup
-            title="Produk & Stok"
-            icon={Boxes}
-            isOpen={productStockOpen}
-            isActive={isProductStockActive}
-            onToggle={() => setProductStockOpen((prev) => !prev)}
-          >
-            {canSeeMenu && (
-              <Link to="/menu" className={hqLinkClass(active === "menu")}>
-                <UtensilsCrossed className="size-3.5 shrink-0" />
-                <span>Kelola Menu</span>
-              </Link>
-            )}
-            {canSeeInventory && (
-              <>
-                <Link to="/inventory" className={hqLinkClass(active === "inventory")}>
-                  <Boxes className="size-3.5 shrink-0" />
-                  <span>Stok &amp; Bahan</span>
-                </Link>
-
-                {/* Transfer & PO (1 baris 2 tombol cepat) */}
-                <div className="pt-1 space-y-1">
-                  <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                    Transfer &amp; PO
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Link
-                      to="/purchase-orders"
-                      className={hqCompactPillClass(active === "purchase-orders")}
-                      title="Purchase Order"
-                    >
-                      <FileText className="size-3 shrink-0" />
-                      <span>PO</span>
-                    </Link>
-                    <Link
-                      to="/stock-transfer"
-                      className={hqCompactPillClass(active === "stock-transfer")}
-                      title="Transfer Stok Antar Cabang"
-                    >
-                      <ArrowLeftRight className="size-3 shrink-0" />
-                      <span>Transfer</span>
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Opname & Waste (1 baris 2 tombol cepat) */}
-                <div className="pt-0.5 space-y-1">
-                  <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                    Opname &amp; Waste
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Link
-                      to="/stock-opname"
-                      className={hqCompactPillClass(active === "stock-opname")}
-                      title="Stock Opname"
-                    >
-                      <ClipboardList className="size-3 shrink-0" />
-                      <span>Opname</span>
-                    </Link>
-                    <Link
-                      to="/waste"
-                      className={hqCompactPillClass(active === "waste")}
-                      title="Barang Terbuang (Waste)"
-                    >
-                      <Trash2 className="size-3 shrink-0" />
-                      <span>Waste</span>
-                    </Link>
-                  </div>
-                </div>
-
-                <Link to="/suppliers" className={hqLinkClass(active === "suppliers")}>
-                  <Truck className="size-3.5 shrink-0" />
-                  <span>Supplier</span>
-                </Link>
-              </>
-            )}
-          </AccordionGroup>
-        )}
-
-        {/* 4. CABANG & TIM (1 Grup Lipat Bersih) */}
-        {(canSeeOutlets || canSeeStaff || canSeeReports) && (
-          <AccordionGroup
-            title="Cabang & Tim"
-            icon={Building2}
-            isOpen={branchTeamOpen}
-            isActive={isBranchTeamActive}
-            onToggle={() => setBranchTeamOpen((prev) => !prev)}
-          >
-            {canSeeOutlets && (
-              <Link
-                to="/outlets"
-                className={hqLinkClass(active === "outlets" || active === "outlet")}
-              >
-                <Store className="size-3.5 shrink-0" />
-                <span>Outlet Cabang</span>
-              </Link>
-            )}
-            {canSeeStaff && (
-              <Link to="/staff" className={hqLinkClass(active === "staff")}>
-                <UserCog className="size-3.5 shrink-0" />
-                <span>Karyawan &amp; HR</span>
-              </Link>
-            )}
-            {canSeeReports && (
-              <Link to="/customers" className={hqLinkClass(active === "customers")}>
-                <UsersRound className="size-3.5 shrink-0" />
-                <span>Pelanggan CRM</span>
-              </Link>
-            )}
-          </AccordionGroup>
-        )}
-
-        {/* 5. PENGATURAN (Tertutup Default Agar Sidebar Pendek & Lega) */}
-        <AccordionGroup
-          title="Pengaturan"
-          icon={SlidersHorizontal}
-          isOpen={settingsOpen}
-          isActive={isSettingsActive}
-          onToggle={() => setSettingsOpen((prev) => !prev)}
-        >
-          {!isManager && (
-            <>
-              <Link
-                to="/business-profile"
-                className={hqLinkClass(active === "business-profile" || active === "business")}
-              >
-                <Building2 className="size-3.5 shrink-0" />
-                <span>Profil Bisnis</span>
-              </Link>
-
-              {/* Struk & Printer */}
-              <div className="pt-0.5 space-y-1">
-                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                  Struk &amp; Printer
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Link
-                    to="/receipt-settings"
-                    className={hqCompactPillClass(active === "receipt-settings")}
-                  >
-                    <Receipt className="size-3 shrink-0" />
-                    <span>Struk</span>
-                  </Link>
-                  <Link
-                    to="/printer-settings"
-                    className={hqCompactPillClass(active === "printer-settings")}
-                  >
-                    <Printer className="size-3 shrink-0" />
-                    <span>Printer</span>
-                  </Link>
-                </div>
-              </div>
-
-              {/* Pajak & Pembayaran */}
-              <div className="pt-0.5 space-y-1">
-                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                  Pajak &amp; Pembayaran
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Link to="/tax" className={hqCompactPillClass(active === "tax")}>
-                    <Percent className="size-3 shrink-0" />
-                    <span>Pajak</span>
-                  </Link>
-                  <Link to="/payment" className={hqCompactPillClass(active === "payment")}>
-                    <CreditCard className="size-3 shrink-0" />
-                    <span>Bayar</span>
-                  </Link>
-                </div>
-              </div>
-
-              <Link to="/integration" className={hqLinkClass(active === "integration")}>
-                <Puzzle className="size-3.5 shrink-0" />
-                <span>Integrasi</span>
-              </Link>
-            </>
-          )}
-
-          {/* Keamanan & Akun */}
-          <div className="pt-0.5 space-y-1">
-            <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-              Keamanan &amp; Akun
-            </span>
-            <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
-              {!isManager && (
-                <Link to="/security" className={hqCompactPillClass(active === "security")}>
-                  <ShieldCheck className="size-3 shrink-0" />
-                  <span>Keamanan</span>
-                </Link>
-              )}
-              <Link
-                to="/profile"
-                className={hqCompactPillClass(
-                  active === "profile" ||
-                    active === "change-password" ||
-                    active === "login-activity",
-                )}
-              >
-                <UserRound className="size-3 shrink-0" />
-                <span>Akun</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 pt-1">
-            <Link
-              to="/language-settings"
-              className={hqCompactPillClass(
-                active === "language-settings" || active === "language",
-              )}
-            >
-              <Globe2 className="size-3 shrink-0" />
-              <span>Bahasa</span>
-            </Link>
-            <button
-              type="button"
-              onClick={onOpenThemeModal}
-              className={cn(hqCompactPillClass(false), "cursor-pointer")}
-            >
-              <Palette className="size-3 shrink-0" />
-              <span>Tema</span>
-            </button>
-          </div>
-        </AccordionGroup>
-      </nav>
+      {hqNavContent}
     </aside>
   );
 }
@@ -2655,10 +2718,7 @@ function MobileNav({ active, role }: { active: NavKey; role?: string }) {
 
   return (
     <nav
-      className={cn(
-        "fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-[1.75rem] border border-border bg-card/90 p-2 shadow-float backdrop-blur-2xl",
-        isPosMode ? "min-[680px]:hidden" : "lg:hidden",
-      )}
+      className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-[1.75rem] border border-border bg-card/90 p-2 shadow-float backdrop-blur-2xl min-[680px]:hidden"
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -5902,26 +5962,6 @@ function PosPage({
           }
         }
       }
-
-      if (chosenOutletId) {
-        try {
-          await recordOrderOutletMetadata(businessId, chosenOutletId, orderId, {
-            userId: profile?.email || "staff",
-            displayName: effectiveCashierName,
-            outletName: chosenOutlet?.name,
-            queueName: pendingOrder?.customerQueueName || null,
-            customerName: effectiveCustomerName || null,
-            orderType: pendingOrder?.orderType || "dine_in",
-            tableNumber: pendingOrder?.tableNumber || null,
-            ojolOrderCode: pendingOrder?.ojolOrderCode || null,
-            notes: orderPayload?.notes || null,
-            subtotal: safeQrisSubtotal,
-            discountAmount: safeQrisDiscount,
-            serviceChargeAmount: safeQrisService,
-            taxAmount: safeQrisTax,
-          });
-        } catch {}
-      }
     } catch (e: any) {
       failQrisPersist(e?.message || "koneksi ke database terputus");
       return;
@@ -5929,94 +5969,16 @@ function PosPage({
 
     setQrisPersistError(null);
 
-    // Automated Recipe / BOM Inventory Depletion
+    // Fast Checkout: Calculate local stock deduction in memory instantly
     const deductedInventory: Record<string, number> = {};
     const deductedProducts: Record<string, number> = {};
-
-    if (order && order.id) {
-      try {
-        let outletRecsQuery = supabase.from("outlets").select("settings");
-        if (chosenOutletId) {
-          outletRecsQuery = outletRecsQuery.eq("id", chosenOutletId);
-        } else {
-          outletRecsQuery = outletRecsQuery.eq("business_id", snapshot.businessId || "");
-        }
-
-        const { data: outletRecs } = await outletRecsQuery.limit(1);
-        const cachedRecipes = (outletRecs?.[0]?.settings as any)?.menu_recipes || {};
-
-        for (const cartItem of cartItems) {
-          const recipe = await resolveMenuRecipe(
-            cartItem,
-            snapshot.businessId,
-            chosenOutletId,
-            cachedRecipes,
-          );
-          if (recipe && Array.isArray(recipe.items)) {
-            for (const ing of recipe.items) {
-              if (ing.inventory_item_id || (ing as any).ingredient_name) {
-                const depletion = await depleteIngredientStock({
-                  ingredient: ing,
-                  cartItemQuantity: cartItem.quantity,
-                  cartItemName: cartItem.name,
-                  chosenOutletId,
-                  businessId: snapshot.businessId || "",
-                  orderId: order?.id || null,
-                  orderNumber,
-                  prefixNote: "POS QRIS",
-                });
-                if (depletion) {
-                  deductedInventory[depletion.inventoryId] =
-                    (deductedInventory[depletion.inventoryId] || 0) + depletion.deductedQuantity;
-                }
-              }
-            }
-          }
-          // Also deplete add-ons / toppings for QRIS orders (same rules as Cash checkout)
-          const addonDeducted = await depleteCartItemAddons(cartItem, {
-            chosenOutletId: chosenOutletId || null,
-            businessId,
-            orderId: order?.id || null,
-            orderNumber,
-            prefixNote: "POS QRIS Addon",
-          });
-          for (const [invId, qty] of Object.entries(addonDeducted)) {
-            deductedInventory[invId] = (deductedInventory[invId] || 0) + qty;
-          }
-        }
-      } catch (bomErr) {
-        console.warn("[BOM] QRIS Depletion warning:", bomErr);
-      }
-
-      // Deduct stock from products
-      try {
-        for (const cartItem of cartItems) {
-          if (cartItem.id && !cartItem.id.startsWith("demo-")) {
-            const currentProd = snapshot.products.find((p) => p.id === cartItem.id);
-            if (currentProd) {
-              const newProdStock = Math.max(0, (Number(currentProd.stock) || 0) - cartItem.quantity);
-              await supabase
-                .from("products")
-                .update({ stock: newProdStock, updated_at: new Date().toISOString() })
-                .eq("id", cartItem.id);
-
-              deductedProducts[cartItem.id] =
-                (deductedProducts[cartItem.id] || 0) + cartItem.quantity;
-            }
-          }
-        }
-      } catch (prodErr) {
-        console.warn("[POS] Product stock reduction warning:", prodErr);
+    for (const cartItem of cartItems) {
+      if (cartItem.id && !cartItem.id.startsWith("demo-")) {
+        deductedProducts[cartItem.id] = (deductedProducts[cartItem.id] || 0) + cartItem.quantity;
       }
     }
 
-    // Update local snapshot
-    if (Object.keys(deductedInventory).length > 0) {
-      for (const inv of snapshot.inventory) {
-        const dec = deductedInventory[inv.id];
-        if (dec) inv.stock = Math.max(0, (Number(inv.stock) || 0) - dec);
-      }
-    }
+    // Update local snapshot in place
     if (Object.keys(deductedProducts).length > 0) {
       for (const prod of snapshot.products) {
         const decProd = deductedProducts[prod.id];
@@ -6054,8 +6016,6 @@ function PosPage({
     try {
       localStorage.setItem("kebabschoicepos_last_receipt", JSON.stringify(receiptData));
     } catch {}
-
-    setLastReceiptNotice(receiptData);
 
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const newSalesOrder: SalesOrder & Record<string, any> = {
@@ -6099,12 +6059,13 @@ function PosPage({
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
     }
 
-    // Tampilkan modal struk setelah pembayaran QRIS selesai (cetak struk hanya saat kasir klik "Cetak Struk")
+    // SEGERA tampilkan struk & kosongkan keranjang (< 0.5 detik ala POS profesional)
     setIsQrisModalOpen(false);
     setQrisModalData(null);
     setQrisPendingOrder(null);
     setQrisStatus("PENDING");
     setCompletedReceipt(receiptData);
+    setLastReceiptNotice(receiptData);
 
     playPosSound("success");
     setCart([]);
@@ -6129,9 +6090,104 @@ function PosPage({
       description: `Order #${orderNumber} berhasil tercatat. Klik "Cetak Struk" pada pratinjau struk bila diperlukan.`,
     });
 
-    if (isOnline()) {
-      onRefresh().catch(() => {});
-    }
+    // Jalankan tugas pasca-transaksi secara asinkron di latar belakang tanpa menghambat kasir
+    void Promise.allSettled([
+      // 1. Rekam metadata order outlet
+      (async () => {
+        if (chosenOutletId && order?.id) {
+          try {
+            await recordOrderOutletMetadata(businessId, chosenOutletId, order.id, {
+              userId: profile?.email || "staff",
+              displayName: effectiveCashierName,
+              outletName: chosenOutlet?.name,
+              queueName: pendingOrder?.customerQueueName || null,
+              customerName: effectiveCustomerName || null,
+              orderType: pendingOrder?.orderType || "dine_in",
+              tableNumber: pendingOrder?.tableNumber || null,
+              ojolOrderCode: pendingOrder?.ojolOrderCode || null,
+              notes: orderPayload?.notes || null,
+              subtotal: safeQrisSubtotal,
+              discountAmount: safeQrisDiscount,
+              serviceChargeAmount: safeQrisService,
+              taxAmount: safeQrisTax,
+            });
+          } catch (err) {
+            console.warn("[Background QRIS] Metadata warning:", err);
+          }
+        }
+      })(),
+
+      // 2. Potong stok BOM recipe & add-ons & products table
+      (async () => {
+        if (order && order.id) {
+          try {
+            let outletRecsQuery = supabase.from("outlets").select("settings");
+            if (chosenOutletId) {
+              outletRecsQuery = outletRecsQuery.eq("id", chosenOutletId);
+            } else {
+              outletRecsQuery = outletRecsQuery.eq("business_id", snapshot.businessId || "");
+            }
+
+            const { data: outletRecs } = await outletRecsQuery.limit(1);
+            const cachedRecipes = (outletRecs?.[0]?.settings as any)?.menu_recipes || {};
+
+            for (const cartItem of cartItems) {
+              const recipe = await resolveMenuRecipe(
+                cartItem,
+                snapshot.businessId,
+                chosenOutletId,
+                cachedRecipes,
+              );
+              if (recipe && Array.isArray(recipe.items)) {
+                for (const ing of recipe.items) {
+                  if (ing.inventory_item_id || (ing as any).ingredient_name) {
+                    await depleteIngredientStock({
+                      ingredient: ing,
+                      cartItemQuantity: cartItem.quantity,
+                      cartItemName: cartItem.name,
+                      chosenOutletId,
+                      businessId: snapshot.businessId || "",
+                      orderId: order?.id || null,
+                      orderNumber,
+                      prefixNote: "POS QRIS",
+                    });
+                  }
+                }
+              }
+              await depleteCartItemAddons(cartItem, {
+                chosenOutletId: chosenOutletId || null,
+                businessId,
+                orderId: order?.id || null,
+                orderNumber,
+                prefixNote: "POS QRIS Addon",
+              });
+            }
+
+            for (const cartItem of cartItems) {
+              if (cartItem.id && !cartItem.id.startsWith("demo-")) {
+                const currentProd = snapshot.products.find((p) => p.id === cartItem.id);
+                if (currentProd) {
+                  const newProdStock = Math.max(0, (Number(currentProd.stock) || 0) - cartItem.quantity);
+                  await supabase
+                    .from("products")
+                    .update({ stock: newProdStock, updated_at: new Date().toISOString() })
+                    .eq("id", cartItem.id);
+                }
+              }
+            }
+          } catch (bomErr) {
+            console.warn("[Background BOM] QRIS Depletion warning:", bomErr);
+          }
+        }
+      })(),
+
+      // 3. Silent refresh latar belakang
+      (async () => {
+        if (isOnline()) {
+          await onRefresh().catch(() => {});
+        }
+      })(),
+    ]);
   }
 
   // Trigger auto-settlement completion when QRIS status changes to PAID
@@ -6649,153 +6705,153 @@ function PosPage({
     const deductedInventory: Record<string, number> = {};
     const deductedProducts: Record<string, number> = {};
 
-    if (isQueuedOffline) {
-      // Compute offline BOM stock_depletions (recipe + add-ons) & product_depletions from in-memory snapshot
-      const offlineStockDepletions: NonNullable<OfflineTransaction["stock_depletions"]> = [];
-      const offlineProductDepletions: NonNullable<OfflineTransaction["product_depletions"]> = [];
-      const cachedMenuRecipes = (snapshot.menuRecipes as Record<string, any>) || {};
+    // Compute offline BOM stock_depletions (recipe + add-ons) & product_depletions from in-memory snapshot
+    const offlineStockDepletions: NonNullable<OfflineTransaction["stock_depletions"]> = [];
+    const offlineProductDepletions: NonNullable<OfflineTransaction["product_depletions"]> = [];
+    const cachedMenuRecipes = (snapshot.menuRecipes as Record<string, any>) || {};
 
-      const resolveLocalTargetInv = (ing: {
+    const resolveLocalTargetInv = (ing: {
+      inventory_item_id?: string | null;
+      ingredient_name?: string | null;
+    }) => {
+      let origInv: any = null;
+      if (ing.inventory_item_id) {
+        origInv = (snapshot.inventory || []).find((i) => i.id === ing.inventory_item_id) || null;
+      }
+      if (!origInv && ing.ingredient_name) {
+        const lowerName = ing.ingredient_name.trim().toLowerCase();
+        origInv =
+          (snapshot.inventory || []).find(
+            (i) =>
+              (!chosenOutletId || i.outlet_id === chosenOutletId) &&
+              i.name.trim().toLowerCase() === lowerName,
+          ) ||
+          (snapshot.inventory || []).find((i) => i.name.trim().toLowerCase() === lowerName) ||
+          null;
+      }
+      if (!origInv) return null;
+      if (chosenOutletId && origInv.outlet_id && origInv.outlet_id !== chosenOutletId) {
+        const branchInv = (snapshot.inventory || []).find(
+          (i) =>
+            i.outlet_id === chosenOutletId &&
+            i.name.trim().toLowerCase() === origInv.name.trim().toLowerCase(),
+        );
+        if (branchInv) return branchInv;
+      }
+      return origInv;
+    };
+
+    for (const cartItem of cart) {
+      if (cartItem.id && !cartItem.id.startsWith("demo-")) {
+        offlineProductDepletions.push({
+          product_id: cartItem.id,
+          quantity: cartItem.quantity,
+        });
+        deductedProducts[cartItem.id] = (deductedProducts[cartItem.id] || 0) + cartItem.quantity;
+      }
+
+      const localRecipe =
+        cartItem.recipe ||
+        snapshot.products.find((p) => p.id === cartItem.id)?.recipe ||
+        cachedMenuRecipes[cartItem.id] ||
+        null;
+
+      const ingredientsToDeplete: Array<{
         inventory_item_id?: string | null;
         ingredient_name?: string | null;
-      }) => {
-        let origInv: any = null;
-        if (ing.inventory_item_id) {
-          origInv = (snapshot.inventory || []).find((i) => i.id === ing.inventory_item_id) || null;
-        }
-        if (!origInv && ing.ingredient_name) {
-          const lowerName = ing.ingredient_name.trim().toLowerCase();
-          origInv =
-            (snapshot.inventory || []).find(
-              (i) =>
-                (!chosenOutletId || i.outlet_id === chosenOutletId) &&
-                i.name.trim().toLowerCase() === lowerName,
-            ) ||
-            (snapshot.inventory || []).find((i) => i.name.trim().toLowerCase() === lowerName) ||
-            null;
-        }
-        if (!origInv) return null;
-        if (chosenOutletId && origInv.outlet_id && origInv.outlet_id !== chosenOutletId) {
-          const branchInv = (snapshot.inventory || []).find(
-            (i) =>
-              i.outlet_id === chosenOutletId &&
-              i.name.trim().toLowerCase() === origInv.name.trim().toLowerCase(),
-          );
-          if (branchInv) return branchInv;
-        }
-        return origInv;
-      };
+        quantity: number;
+        unit?: string;
+        label: string;
+      }> = [];
 
-      for (const cartItem of cart) {
-        if (cartItem.id && !cartItem.id.startsWith("demo-")) {
-          offlineProductDepletions.push({
-            product_id: cartItem.id,
-            quantity: cartItem.quantity,
-          });
-          deductedProducts[cartItem.id] = (deductedProducts[cartItem.id] || 0) + cartItem.quantity;
-        }
-
-        const localRecipe =
-          cartItem.recipe ||
-          snapshot.products.find((p) => p.id === cartItem.id)?.recipe ||
-          cachedMenuRecipes[cartItem.id] ||
-          null;
-
-        const ingredientsToDeplete: Array<{
-          inventory_item_id?: string | null;
-          ingredient_name?: string | null;
-          quantity: number;
-          unit?: string;
-          label: string;
-        }> = [];
-
-        if (localRecipe && Array.isArray(localRecipe.items)) {
-          for (const ing of localRecipe.items) {
-            ingredientsToDeplete.push({
-              inventory_item_id: ing.inventory_item_id,
-              ingredient_name: (ing as any).ingredient_name,
-              quantity: Number(ing.quantity) || 1,
-              unit: ing.unit || "gram",
-              label: `${cartItem.quantity}x ${cartItem.name}`,
-            });
-          }
-        }
-
-        // Also include add-ons / toppings for offline BOM depletion
-        const addOnList: Array<{ name: string }> = [];
-        if (Array.isArray(cartItem.selected_addons)) {
-          for (const addon of cartItem.selected_addons) {
-            if (addon?.name) addOnList.push(addon);
-          }
-        }
-        if (Array.isArray(cartItem.selected_variant_groups)) {
-          for (const vg of cartItem.selected_variant_groups) {
-            const gName = (vg.group_name || "").toLowerCase();
-            if (
-              gName.includes("topping") ||
-              gName.includes("addon") ||
-              gName.includes("extra") ||
-              gName.includes("tambahan")
-            ) {
-              for (const opt of vg.options || []) {
-                if (opt?.name) addOnList.push(opt);
-              }
-            }
-          }
-        }
-        for (const addon of addOnList) {
-          const rawName = addon.name.trim();
-          const lower = rawName.toLowerCase();
-          let estimatedQty = 1;
-          let estimatedUnit = "pcs";
-          if (
-            lower.includes("daging") ||
-            lower.includes("beef") ||
-            lower.includes("ayam") ||
-            lower.includes("chicken")
-          ) {
-            estimatedQty = 20;
-            estimatedUnit = "gram";
-          } else if (lower.includes("keju") || lower.includes("cheese")) {
-            estimatedQty = 15;
-            estimatedUnit = "gram";
-          } else if (lower.includes("saus") || lower.includes("sauce") || lower.includes("mayo")) {
-            estimatedQty = 15;
-            estimatedUnit = "ml";
-          }
-          const cleanName = rawName.replace(/^(extra|tambah|tambahan|\+)\s+/i, "").trim();
+      if (localRecipe && Array.isArray(localRecipe.items)) {
+        for (const ing of localRecipe.items) {
           ingredientsToDeplete.push({
-            ingredient_name: cleanName || rawName,
-            quantity: estimatedQty,
-            unit: estimatedUnit,
-            label: `${cartItem.quantity}x ${cartItem.name} (+${rawName})`,
+            inventory_item_id: ing.inventory_item_id,
+            ingredient_name: (ing as any).ingredient_name,
+            quantity: Number(ing.quantity) || 1,
+            unit: ing.unit || "gram",
+            label: `${cartItem.quantity}x ${cartItem.name}`,
           });
-        }
-
-        for (const ing of ingredientsToDeplete) {
-          const targetInv = resolveLocalTargetInv(ing);
-          if (!targetInv) continue;
-          const rawNeeded = (Number(ing.quantity) || 1) * cartItem.quantity;
-          const convertedQty = convertRecipeToInventoryQuantity(
-            rawNeeded,
-            ing.unit || "gram",
-            targetInv.unit || "kg",
-            targetInv.yield_per_unit,
-            targetInv.yield_unit,
-          );
-          if (convertedQty > 0) {
-            offlineStockDepletions.push({
-              inventory_item_id: targetInv.id,
-              quantity: convertedQty,
-              unit: targetInv.unit || ing.unit || "gram",
-              product_name: ing.label,
-            });
-            deductedInventory[targetInv.id] =
-              (deductedInventory[targetInv.id] || 0) + convertedQty;
-          }
         }
       }
 
+      // Also include add-ons / toppings for offline BOM depletion
+      const addOnList: Array<{ name: string }> = [];
+      if (Array.isArray(cartItem.selected_addons)) {
+        for (const addon of cartItem.selected_addons) {
+          if (addon?.name) addOnList.push(addon);
+        }
+      }
+      if (Array.isArray(cartItem.selected_variant_groups)) {
+        for (const vg of cartItem.selected_variant_groups) {
+          const gName = (vg.group_name || "").toLowerCase();
+          if (
+            gName.includes("topping") ||
+            gName.includes("addon") ||
+            gName.includes("extra") ||
+            gName.includes("tambahan")
+          ) {
+            for (const opt of vg.options || []) {
+              if (opt?.name) addOnList.push(opt);
+            }
+          }
+        }
+      }
+      for (const addon of addOnList) {
+        const rawName = addon.name.trim();
+        const lower = rawName.toLowerCase();
+        let estimatedQty = 1;
+        let estimatedUnit = "pcs";
+        if (
+          lower.includes("daging") ||
+          lower.includes("beef") ||
+          lower.includes("ayam") ||
+          lower.includes("chicken")
+        ) {
+          estimatedQty = 20;
+          estimatedUnit = "gram";
+        } else if (lower.includes("keju") || lower.includes("cheese")) {
+          estimatedQty = 15;
+          estimatedUnit = "gram";
+        } else if (lower.includes("saus") || lower.includes("sauce") || lower.includes("mayo")) {
+          estimatedQty = 15;
+          estimatedUnit = "ml";
+        }
+        const cleanName = rawName.replace(/^(extra|tambah|tambahan|\+)\s+/i, "").trim();
+        ingredientsToDeplete.push({
+          ingredient_name: cleanName || rawName,
+          quantity: estimatedQty,
+          unit: estimatedUnit,
+          label: `${cartItem.quantity}x ${cartItem.name} (+${rawName})`,
+        });
+      }
+
+      for (const ing of ingredientsToDeplete) {
+        const targetInv = resolveLocalTargetInv(ing);
+        if (!targetInv) continue;
+        const rawNeeded = (Number(ing.quantity) || 1) * cartItem.quantity;
+        const convertedQty = convertRecipeToInventoryQuantity(
+          rawNeeded,
+          ing.unit || "gram",
+          targetInv.unit || "kg",
+          targetInv.yield_per_unit,
+          targetInv.yield_unit,
+        );
+        if (convertedQty > 0) {
+          offlineStockDepletions.push({
+            inventory_item_id: targetInv.id,
+            quantity: convertedQty,
+            unit: targetInv.unit || ing.unit || "gram",
+            product_name: ing.label,
+          });
+          deductedInventory[targetInv.id] =
+            (deductedInventory[targetInv.id] || 0) + convertedQty;
+        }
+      }
+    }
+
+    if (isQueuedOffline) {
       // Mode Offline: simpan transaksi ke IndexedDB pending_transactions dengan idempotency_key
       const offlineTx: OfflineTransaction = {
         idempotency_key: idempotencyKey,
@@ -6824,144 +6880,9 @@ function PosPage({
       toast.warning("Transaksi Disimpan Offline", {
         description: `Order #${orderNumber} tersimpan di IndexedDB & akan otomatis disinkronkan ke Supabase saat online.`,
       });
-    } else if (order && order.id) {
-      // Persist single source of truth metadata for Outlet, Staff, Queue Name & Totals
-      if (chosenOutletId && order.id) {
-        try {
-          await recordOrderOutletMetadata(snapshot.businessId, chosenOutletId, order.id, {
-            userId: profile?.email || "staff",
-            displayName: effectiveCashierName,
-            outletName: chosenOutlet?.name,
-            queueName: trimmedQueueName || null,
-            customerName: effectiveCustomerName,
-            customerPhone: trimmedCustomerPhone || null,
-            orderType,
-            tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : null,
-            ojolOrderCode: ojolOrderCode || null,
-            notes: orderPayload.notes || null,
-            subtotal: safeSubtotal,
-            discountAmount: safeDiscountAmount,
-            serviceChargeAmount: safeServiceCharge,
-            taxAmount: safeTaxAmount,
-            cashReceived,
-            changeAmount,
-          });
-        } catch (metaErr) {
-          console.warn("[POS] Warning recording outlet metadata:", metaErr);
-        }
-      }
-
-      // Customer CRM Update: visits, total spend, points, and favorite product
-      if (selectedCustomerId) {
-        try {
-          const currentCust = snapshot.customers.find((c) => c.id === selectedCustomerId);
-          const topItemName = cart[0]?.name || null;
-          const pointsEarned = Math.max(1, Math.floor(total / 10000));
-          const newPoints = (currentCust?.points || 0) + pointsEarned;
-          const newSpend = (currentCust?.total_spend || 0) + total;
-          const newVisits = (currentCust?.visits || 0) + 1;
-
-          if (currentCust) {
-            currentCust.visits = newVisits;
-            currentCust.total_spend = newSpend;
-            currentCust.points = newPoints;
-            currentCust.favorite_product = topItemName || currentCust.favorite_product;
-          }
-
-          await supabase
-            .from("customers")
-            .update({
-              visits: newVisits,
-              total_spend: newSpend,
-              favorite_product: topItemName || currentCust?.favorite_product,
-              ai_insight: `Loyalty Member: +${pointsEarned} Poin (Total: ${newPoints} Poin). Transaksi ${formatRupiah(total)} pada ${new Date().toLocaleDateString("id-ID")}`,
-            })
-            .eq("id", selectedCustomerId);
-        } catch (custErr) {
-          console.warn("[CRM] Customer update warning:", custErr);
-        }
-      }
     }
 
-    if (!isQueuedOffline && order && order.id) {
-      try {
-        let outletRecsQuery = supabase.from("outlets").select("settings");
-
-        if (chosenOutletId) {
-          outletRecsQuery = outletRecsQuery.eq("id", chosenOutletId);
-        } else {
-          outletRecsQuery = outletRecsQuery.eq("business_id", snapshot.businessId);
-        }
-
-        const { data: outletRecs } = await outletRecsQuery.limit(1);
-        const cachedRecipes = (outletRecs?.[0]?.settings as any)?.menu_recipes || {};
-
-        for (const cartItem of cart) {
-          const recipe = await resolveMenuRecipe(
-            cartItem,
-            snapshot.businessId,
-            chosenOutletId,
-            cachedRecipes,
-          );
-          if (recipe && Array.isArray(recipe.items)) {
-            for (const ing of recipe.items) {
-              if (ing.inventory_item_id || (ing as any).ingredient_name) {
-                const depletion = await depleteIngredientStock({
-                  ingredient: ing,
-                  cartItemQuantity: cartItem.quantity,
-                  cartItemName: cartItem.name,
-                  chosenOutletId,
-                  businessId: snapshot.businessId || "",
-                  orderId: order?.id || null,
-                  orderNumber,
-                  prefixNote: "POS",
-                });
-                if (depletion) {
-                  deductedInventory[depletion.inventoryId] =
-                    (deductedInventory[depletion.inventoryId] || 0) + depletion.deductedQuantity;
-                }
-              }
-            }
-          }
-          // Also deplete add-ons / toppings (toppings, additional meat/cheese, etc.)
-          const addonDeducted = await depleteCartItemAddons(cartItem, {
-            chosenOutletId: chosenOutletId || null,
-            businessId: snapshot.businessId || "",
-            orderId: order?.id || null,
-            orderNumber,
-            prefixNote: "POS Addon",
-          });
-          for (const [invId, qty] of Object.entries(addonDeducted)) {
-            deductedInventory[invId] = (deductedInventory[invId] || 0) + qty;
-          }
-        }
-      } catch (bomErr) {
-        console.warn("[BOM] Depletion warning:", bomErr);
-      }
-
-      // Deduct stock directly from products table so depleted items immediately disappear or show stock 0
-      try {
-        for (const cartItem of cart) {
-          if (cartItem.id && !cartItem.id.startsWith("demo-")) {
-            const currentProd = snapshot.products.find((p) => p.id === cartItem.id);
-            if (currentProd) {
-              const newProdStock = Math.max(0, (Number(currentProd.stock) || 0) - cartItem.quantity);
-              await supabase
-                .from("products")
-                .update({ stock: newProdStock, updated_at: new Date().toISOString() })
-                .eq("id", cartItem.id);
-
-              deductedProducts[cartItem.id] =
-                (deductedProducts[cartItem.id] || 0) + cartItem.quantity;
-            }
-          }
-        }
-      } catch (prodStockErr) {
-        console.warn("[POS] Product stock reduction warning:", prodStockErr);
-      }
-    }
-
-    // Immediately update local snapshot inventory & products in place
+    // Immediately update local snapshot inventory & products in place (0 latency)
     if (Object.keys(deductedInventory).length > 0) {
       for (const inv of snapshot.inventory) {
         const dec = deductedInventory[inv.id];
@@ -6979,7 +6900,8 @@ function PosPage({
       }
     }
 
-    // Sync active shift cash sales if payment was made in cash (strictly per-outlet shift key)
+    // Update active shift cash sales in localStorage immediately if cash payment
+    let updatedShiftObj: any = null;
     if (paymentMethod === "cash") {
       try {
         const outletShiftKey = getOutletShiftKey(chosenOutletId);
@@ -6995,22 +6917,7 @@ function PosPage({
           shiftObj.cashSales = newCashSales;
           shiftObj.expectedEndingCash = newExpected;
           localStorage.setItem(outletShiftKey, JSON.stringify(shiftObj));
-
-          if (!isQueuedOffline && isValidUuid(shiftObj.id)) {
-            const { error: shiftUpdErr } = await supabase
-              .from("pos_shifts" as any)
-              .update({
-                cash_sales: newCashSales,
-                expected_ending_cash: newExpected,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", shiftObj.id)
-              .eq("business_id", snapshot.businessId)
-              .eq("status", "open");
-            if (shiftUpdErr) {
-              console.warn("[POS] pos_shifts cash_sales update failed:", shiftUpdErr.message);
-            }
-          }
+          updatedShiftObj = shiftObj;
         }
       } catch (shiftErr) {
         console.warn("[POS] Shift cash sales sync warning:", shiftErr);
@@ -7053,8 +6960,6 @@ function PosPage({
     try {
       localStorage.setItem("kebabschoicepos_last_receipt", JSON.stringify(receiptData));
     } catch {}
-    setCompletedReceipt(receiptData);
-    setLastReceiptNotice(receiptData);
 
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const localOrderId = order?.id || idempotencyKey || `ord-${Date.now()}`;
@@ -7103,6 +7008,10 @@ function PosPage({
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
     }
 
+    // SEGERA tampilkan struk & kosongkan keranjang (< 0.5 detik ala POS profesional)
+    setCompletedReceipt(receiptData);
+    setLastReceiptNotice(receiptData);
+
     // Otomatis kick cash drawer jika pembayaran tunai (ESC p 0)
     if (paymentMethod.toLowerCase() === "cash") {
       kickCashDrawer().catch(() => {});
@@ -7138,8 +7047,158 @@ function PosPage({
       });
     }
 
-    if (!isQueuedOffline && isOnline()) {
-      await onRefresh();
+    // Jalankan tugas pasca-transaksi secara asinkron di latar belakang tanpa menghambat kasir
+    if (!isQueuedOffline && order && order.id) {
+      const persistedOrderId = order.id;
+      void Promise.allSettled([
+        // 1. Rekam metadata order outlet
+        (async () => {
+          if (chosenOutletId && persistedOrderId) {
+            try {
+              await recordOrderOutletMetadata(snapshot.businessId || "", chosenOutletId, persistedOrderId, {
+                userId: profile?.email || "staff",
+                displayName: effectiveCashierName,
+                outletName: chosenOutlet?.name,
+                queueName: trimmedQueueName || null,
+                customerName: effectiveCustomerName,
+                customerPhone: trimmedCustomerPhone || null,
+                orderType,
+                tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : null,
+                ojolOrderCode: ojolOrderCode || null,
+                notes: orderPayload.notes || null,
+                subtotal: safeSubtotal,
+                discountAmount: safeDiscountAmount,
+                serviceChargeAmount: safeServiceCharge,
+                taxAmount: safeTaxAmount,
+                cashReceived,
+                changeAmount,
+              });
+            } catch (metaErr) {
+              console.warn("[Background POS] Metadata recording warning:", metaErr);
+            }
+          }
+        })(),
+
+        // 2. Customer CRM update: visits, total spend, points, favorite product
+        (async () => {
+          if (selectedCustomerId) {
+            try {
+              const currentCust = snapshot.customers.find((c) => c.id === selectedCustomerId);
+              const topItemName = cart[0]?.name || null;
+              const pointsEarned = Math.max(1, Math.floor(total / 10000));
+              const newPoints = (currentCust?.points || 0) + pointsEarned;
+              const newSpend = (currentCust?.total_spend || 0) + total;
+              const newVisits = (currentCust?.visits || 0) + 1;
+
+              await supabase
+                .from("customers")
+                .update({
+                  visits: newVisits,
+                  total_spend: newSpend,
+                  favorite_product: topItemName || currentCust?.favorite_product,
+                  ai_insight: `Loyalty Member: +${pointsEarned} Poin (Total: ${newPoints} Poin). Transaksi ${formatRupiah(total)} pada ${new Date().toLocaleDateString("id-ID")}`,
+                })
+                .eq("id", selectedCustomerId);
+            } catch (custErr) {
+              console.warn("[Background CRM] Customer update warning:", custErr);
+            }
+          }
+        })(),
+
+        // 3. Automated Recipe / BOM Inventory Depletion WITH UNIT CONVERSION & Products Stock
+        (async () => {
+          try {
+            let outletRecsQuery = supabase.from("outlets").select("settings");
+            if (chosenOutletId) {
+              outletRecsQuery = outletRecsQuery.eq("id", chosenOutletId);
+            } else {
+              outletRecsQuery = outletRecsQuery.eq("business_id", snapshot.businessId || "");
+            }
+
+            const { data: outletRecs } = await outletRecsQuery.limit(1);
+            const cachedRecipes = (outletRecs?.[0]?.settings as any)?.menu_recipes || {};
+
+            for (const cartItem of cart) {
+              const recipe = await resolveMenuRecipe(
+                cartItem,
+                snapshot.businessId || "",
+                chosenOutletId,
+                cachedRecipes,
+              );
+              if (recipe && Array.isArray(recipe.items)) {
+                for (const ing of recipe.items) {
+                  if (ing.inventory_item_id || (ing as any).ingredient_name) {
+                    await depleteIngredientStock({
+                      ingredient: ing,
+                      cartItemQuantity: cartItem.quantity,
+                      cartItemName: cartItem.name,
+                      chosenOutletId,
+                      businessId: snapshot.businessId || "",
+                      orderId: persistedOrderId,
+                      orderNumber,
+                      prefixNote: "POS",
+                    });
+                  }
+                }
+              }
+              // Deplete add-ons / toppings with POS Addon note
+              await depleteCartItemAddons(cartItem, {
+                chosenOutletId: chosenOutletId || null,
+                businessId: snapshot.businessId || "",
+                orderId: persistedOrderId,
+                orderNumber,
+                prefixNote: "POS Addon",
+              });
+            }
+
+            // Deduct stock directly from products table
+            for (const cartItem of cart) {
+              if (cartItem.id && !cartItem.id.startsWith("demo-")) {
+                const currentProd = snapshot.products.find((p) => p.id === cartItem.id);
+                if (currentProd) {
+                  const newProdStock = Math.max(0, (Number(currentProd.stock) || 0) - cartItem.quantity);
+                  await supabase
+                    .from("products")
+                    .update({ stock: newProdStock, updated_at: new Date().toISOString() })
+                    .eq("id", cartItem.id);
+                }
+              }
+            }
+          } catch (bomErr) {
+            console.warn("[Background BOM] Depletion warning:", bomErr);
+          }
+        })(),
+
+        // 4. Sync pos_shifts cash sales
+        (async () => {
+          if (paymentMethod === "cash" && updatedShiftObj && isValidUuid(updatedShiftObj.id)) {
+            try {
+              const { error: shiftUpdErr } = await supabase
+                .from("pos_shifts" as any)
+                .update({
+                  cash_sales: updatedShiftObj.cashSales,
+                  expected_ending_cash: updatedShiftObj.expectedEndingCash,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", updatedShiftObj.id)
+                .eq("business_id", snapshot.businessId || "")
+                .eq("status", "open");
+              if (shiftUpdErr) {
+                console.warn("[Background POS] pos_shifts cash_sales update warning:", shiftUpdErr.message);
+              }
+            } catch (shiftErr) {
+              console.warn("[Background POS] Shift cash sync warning:", shiftErr);
+            }
+          }
+        })(),
+
+        // 5. Background silent snapshot refresh
+        (async () => {
+          if (isOnline()) {
+            await onRefresh().catch(() => {});
+          }
+        })(),
+      ]);
     }
   }
 
@@ -7947,7 +8006,7 @@ function PosPage({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-3 sm:p-4 animate-in fade-in">
-            <div className="relative z-[9999] flex max-h-[94dvh] w-full max-w-md flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 p-4 shadow-2xl space-y-3.5 overflow-y-auto">
+            <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 p-4 shadow-2xl space-y-3.5 overflow-y-auto">
               {/* Header Data Pesanan & Pelanggan */}
               <div className="flex items-center justify-between border-b border-border pb-2.5">
                 <h3 className="text-base font-black text-foreground">
@@ -8197,7 +8256,7 @@ function PosPage({
       {/* ======================================================================== */}
       {isPaymentModalOpen && cart.length > 0 && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-3 sm:p-4 animate-in fade-in">
-          <div className="relative z-[9999] flex max-h-[94dvh] w-full max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+          <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
             {/* Header Modal Pembayaran */}
             <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-muted/25">
               <div>
@@ -8586,7 +8645,7 @@ function PosPage({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-2.5 sm:p-4 animate-in fade-in">
-            <div className="relative z-[9999] flex max-h-[94dvh] w-full max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 opacity-100 shadow-2xl overflow-hidden">
+            <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
               {/* Modal Header Kompak (h-11, thumbnail w-9 h-9, judul text-sm font-bold + harga dasar inline) */}
               <div className="flex h-11 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-muted/50 px-3.5">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -12949,6 +13008,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
   });
 
+  const [isMobileHqDrawerOpen, setIsMobileHqDrawerOpen] = useState<boolean>(false);
+
   const [isTabletFocusMode, setIsTabletFocusMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("kebabschoicepos_tablet_focus_mode") === "true";
@@ -13852,6 +13913,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         onOpenSearchModal={openSearchModal}
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
+        onOpenMobileDrawer={() => setIsMobileHqDrawerOpen(true)}
         isTabletFocusMode={isTabletFocusMode}
         onToggleTabletFocusMode={handleToggleTabletFocusMode}
         activeCashierName={activeCashierName}
@@ -13877,6 +13939,21 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           onOpenCashierSwitchModal={() => setIsCashierSwitchModalOpen(true)}
           onOpenBranchPosSwitchModal={() => setIsBranchPosModalOpen(true)}
         />
+        {isMobileHqDrawerOpen && !isPosMode && (
+          <Sidebar
+            active={page}
+            role={snapshot.role}
+            snapshot={snapshot}
+            profile={profile}
+            onSignOut={handleSignOut}
+            onOpenThemeModal={openThemeModal}
+            isMobileDrawer={true}
+            onCloseMobileDrawer={() => setIsMobileHqDrawerOpen(false)}
+            activeCashierName={activeCashierName}
+            onOpenCashierSwitchModal={() => setIsCashierSwitchModalOpen(true)}
+            onOpenBranchPosSwitchModal={() => setIsBranchPosModalOpen(true)}
+          />
+        )}
         <section
           className={cn(
             "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 transition-all duration-300",
@@ -13884,9 +13961,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
-                : "px-4 py-6 pb-28 lg:px-8 lg:pb-8",
+                : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
             isPosMode && isSidebarCollapsed && "min-[680px]:pl-14",
-            !isPosMode && isSidebarCollapsed && "lg:px-6",
+            !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >
           {content}

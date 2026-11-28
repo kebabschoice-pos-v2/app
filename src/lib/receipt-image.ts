@@ -119,10 +119,14 @@ function layoutReceipt(
   logoImg?: HTMLImageElement | null,
 ): number {
   let y = 34;
-  const font = (size: number, weight = 500, mono = false) =>
-    `${weight} ${size}px ${mono ? MONO_STACK : FONT_STACK}`;
 
   const settings = typeof window !== "undefined" ? getActiveReceiptSettings() : ({} as any);
+  const fontSizeChoice = (payload as any).fontSize || (payload as any).font_size || settings.font_size || "md";
+  const fontScale = fontSizeChoice === "sm" ? 0.88 : fontSizeChoice === "lg" ? 1.15 : 1.0;
+
+  const font = (size: number, weight = 500, mono = false) =>
+    `${weight} ${Math.round(size * fontScale)}px ${mono ? MONO_STACK : FONT_STACK}`;
+  const s = (base: number) => Math.round(base * fontScale);
   const showLogo = payload.showLogo ?? settings.show_logo ?? true;
   const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
   const showAddress = payload.showAddress ?? settings.show_address ?? true;
@@ -145,13 +149,14 @@ function layoutReceipt(
 
   const centered = (text: string, size: number, weight = 500, color = INK, gap = 6) => {
     ctx.font = font(size, weight);
+    const scaledSize = s(size);
     for (const line of wrapText(ctx, text, CONTENT_W)) {
       if (draw) {
         ctx.fillStyle = color;
         ctx.textAlign = "center";
-        ctx.fillText(line, RECEIPT_IMAGE_WIDTH / 2, y + size);
+        ctx.fillText(line, RECEIPT_IMAGE_WIDTH / 2, y + scaledSize);
       }
-      y += size + gap;
+      y += scaledSize + gap;
     }
   };
 
@@ -161,6 +166,7 @@ function layoutReceipt(
     opts: { size?: number; weight?: number; color?: string; valueColor?: string; mono?: boolean } = {},
   ) => {
     const size = opts.size ?? 20;
+    const scaledSize = s(size);
     const weight = opts.weight ?? 500;
     ctx.font = font(size, weight, opts.mono);
     const valueWidth = Math.min(ctx.measureText(value).width, CONTENT_W * 0.62);
@@ -169,14 +175,14 @@ function layoutReceipt(
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = opts.color ?? INK;
-        ctx.fillText(line, PAD_X, y + size);
+        ctx.fillText(line, PAD_X, y + scaledSize);
         if (idx === 0) {
           ctx.textAlign = "right";
           ctx.fillStyle = opts.valueColor ?? opts.color ?? INK;
-          ctx.fillText(value, RECEIPT_IMAGE_WIDTH - PAD_X, y + size, CONTENT_W * 0.62);
+          ctx.fillText(value, RECEIPT_IMAGE_WIDTH - PAD_X, y + scaledSize, CONTENT_W * 0.62);
         }
       }
-      y += size + 8;
+      y += scaledSize + 8;
     });
   };
 

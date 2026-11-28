@@ -1144,6 +1144,129 @@ export async function getAttendanceList(filter?: {
   return list;
 }
 
+/**
+ * Clean up old attendance selfie photos (> 30 days) to preserve Supabase database/storage quota.
+ * Only clears the photo columns (`face_snapshot_url: null`).
+ * NEVER deletes the attendance row, employee name, date, clock in/out times, or presence status!
+ */
+export async function cleanupOldAttendancePhotos(daysOlderThan = 30): Promise<{ updatedCount: number }> {
+  const cutoffDate = new Date(Date.now() - daysOlderThan * 24 * 60 * 60 * 1000);
+  const cutoffDateStr = formatLocalDateWIB(cutoffDate);
+  let updatedCount = 0;
+
+  // 1. Update in Supabase staff_attendances
+  try {
+    const businessId = await resolveBusinessId();
+    if (businessId) {
+      const { data, error } = await supabase
+        .from("staff_attendances" as any)
+        .update({ face_snapshot_url: null })
+        .eq("business_id", businessId)
+        .lt("date", cutoffDateStr)
+        .not("face_snapshot_url", "is", null)
+        .select("id");
+
+      if (!error && data) {
+        updatedCount = data.length;
+      }
+    }
+  } catch (err) {
+    console.warn("[cleanupOldAttendancePhotos] Supabase update warning:", err);
+  }
+
+  // 2. Clear photos from localStorage cache
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_ATTENDANCES_KEY);
+      if (raw) {
+        const list: StaffAttendance[] = JSON.parse(raw);
+        let localCount = 0;
+        const cleaned = list.map((item) => {
+          if (item.date && item.date < cutoffDateStr && item.face_snapshot_url) {
+            localCount++;
+            return { ...item, face_snapshot_url: undefined };
+          }
+          return item;
+        });
+        localStorage.setItem(LOCAL_STORAGE_ATTENDANCES_KEY, JSON.stringify(cleaned));
+        if (updatedCount === 0) updatedCount = localCount;
+      }
+    } catch {}
+  }
+
+  return { updatedCount };
+}
+
+/**
+ * Export Attendance Logs to CSV for Owner monthly archival
+ */
+export function exportAttendanceToCsv(
+  attendances: StaffAttendance[],
+  outletMap?: Record<string, string>,
+): boolean {
+  if (!attendances || attendances.length === 0) return false;
+
+  const headers = [
+    "No",
+    "Nama Karyawan",
+    "Cabang / Outlet",
+    "Tanggal",
+    "Jam Masuk",
+    "Jam Pulang",
+    "Status Kehadiran",
+    "Keterlambatan (Menit)",
+    "Perangkat",
+    "Catatan",
+  ];
+
+  const rows = attendances.map((item, idx) => {
+    const outletName =
+      (item.outlet_id && outletMap?.[item.outlet_id]) ||
+      item.outlet_name ||
+      "Outlet Cabang";
+    const statusLabel =
+      item.status === "on_time"
+        ? "Tepat Waktu"
+        : item.status === "late"
+          ? "Terlambat"
+          : item.status === "early_leave"
+            ? "Pulang Awal"
+            : item.status;
+
+    return [
+      idx + 1,
+      `"${String(item.staff_name || "").replace(/"/g, '""')}"`,
+      `"${String(outletName).replace(/"/g, '""')}"`,
+      item.date || "",
+      item.check_in_time || "-",
+      item.check_out_time || "-",
+      `"${statusLabel}"`,
+      item.late_minutes || 0,
+      `"${String(item.device || "POS Device").replace(/"/g, '""')}"`,
+      `"${String(item.notes || "").replace(/"/g, '""')}"`,
+    ];
+  });
+
+  const csvContent =
+    "\uFEFF" +
+    [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
+
+  if (typeof window !== "undefined") {
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const todayStr = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.setAttribute("download", `Rekap_Absensi_Karyawan_${todayStr}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    return true;
+  }
+  return false;
+}
+
 // -------------------------------------------------------------
 // 4. PAYROLL LINKED WITH ATTENDANCE
 // -------------------------------------------------------------

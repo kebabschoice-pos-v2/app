@@ -488,14 +488,21 @@ export function AttendancePage({
     }
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+
+    // Ringankan resolusi foto selfie (lebar maksimal 320px) agar hemat kuota storage Supabase (~15-25 KB)
+    const rawW = video.videoWidth || 640;
+    const rawH = video.videoHeight || 480;
+    const maxW = 320;
+    const scale = Math.min(1, maxW / rawW);
+    canvas.width = Math.round(rawW * scale);
+    canvas.height = Math.round(rawH * scale);
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     return {
       canvas,
-      dataUrl: canvas.toDataURL("image/jpeg", 0.86),
+      dataUrl: canvas.toDataURL("image/jpeg", 0.45),
     };
   }
 

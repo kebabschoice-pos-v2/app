@@ -1,3 +1,5 @@
+export type ReceiptFontSize = "sm" | "md" | "lg";
+
 export interface ReceiptSettings {
   id?: string;
   business_id: string;
@@ -17,6 +19,7 @@ export interface ReceiptSettings {
   show_discount: boolean;
   show_footer: boolean;
   paper_size?: "58mm" | "80mm";
+  font_size?: ReceiptFontSize;
   address?: string;
   phone?: string;
   updated_at?: string;
@@ -39,6 +42,7 @@ export interface ReceiptSettingsInput {
   show_discount?: boolean;
   show_footer?: boolean;
   paper_size?: "58mm" | "80mm";
+  font_size?: ReceiptFontSize;
   address?: string;
   phone?: string;
 }
@@ -77,6 +81,7 @@ export function getDefaultReceiptSettings(
     show_discount: true,
     show_footer: true,
     paper_size: "58mm",
+    font_size: "md",
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
     updated_at: new Date().toISOString(),

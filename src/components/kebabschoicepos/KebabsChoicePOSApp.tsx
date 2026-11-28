@@ -841,7 +841,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .select("id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id, notes, subtotal, discount_amount, service_charge, tax_amount")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(200),
     supabase
       .from("ai_insights")
       .select("id, type, title, body, confidence, action_label")
@@ -3701,16 +3701,24 @@ function ReceiptModal({
   const storePhone = receiptSettings.phone || (printerCfg as any).phone;
   const footerText =
     receiptSettings.receipt_footer || printerCfg.footerMessage || "Terima kasih atas kunjungan Anda!";
+  const activeLogo = receiptSettings.logo_url || (data as any)?.businessLogo || null;
+  const receiptFontSize = receiptSettings.font_size || "md";
+  const receiptFontSizeClass =
+    receiptFontSize === "sm"
+      ? "text-[11px] leading-tight"
+      : receiptFontSize === "lg"
+        ? "text-sm leading-normal"
+        : "text-xs leading-snug";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
       <div className="relative flex max-h-[92vh] w-full max-w-sm flex-col rounded-[2rem] border border-border bg-card p-6 shadow-float overflow-hidden">
         {/* Printable Struk Area */}
-        <div id="pos-printable-receipt" className="overflow-y-auto pr-1 text-center font-mono">
-          {receiptSettings.show_logo !== false && receiptSettings.logo_url ? (
+        <div id="pos-printable-receipt" className={cn("overflow-y-auto pr-1 text-center font-mono", receiptFontSizeClass)}>
+          {receiptSettings.show_logo !== false && activeLogo ? (
             <div className="flex justify-center mb-2">
               <img
-                src={receiptSettings.logo_url}
+                src={activeLogo}
                 alt="Logo Toko"
                 className="max-h-12 max-w-[140px] object-contain grayscale"
               />
@@ -10654,6 +10662,52 @@ function OrdersPage({
     setLocalOrders(getMergedOrders(snapshot.orders));
   }, [snapshot.orders]);
 
+  const [ordersLimit, setOrdersLimit] = useState<number>(200);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [hasMoreOrders, setHasMoreOrders] = useState<boolean>(true);
+
+  const fetchOrdersFromDb = async (limitToFetch = ordersLimit) => {
+    try {
+      setIsRefreshingOrders(true);
+      const bizId = snapshot.businessId;
+      if (!bizId) return;
+
+      const { data, error } = await supabase
+        .from("sales_orders" as any)
+        .select(
+          "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id",
+        )
+        .eq("business_id", bizId)
+        .order("created_at", { ascending: false })
+        .limit(limitToFetch);
+
+      if (!error && data) {
+        if (data.length < limitToFetch) {
+          setHasMoreOrders(false);
+        } else {
+          setHasMoreOrders(true);
+        }
+        setLocalOrders(getMergedOrders((data || []) as unknown as SalesOrder[]));
+      }
+    } catch (err) {
+      console.warn("[OrdersPage] fetchOrdersFromDb error:", err);
+    } finally {
+      setIsRefreshingOrders(false);
+      setIsLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchOrdersFromDb(ordersLimit);
+  }, [snapshot.businessId]);
+
+  const handleLoadMore = () => {
+    const nextLimit = ordersLimit + 100;
+    setOrdersLimit(nextLimit);
+    setIsLoadingMore(true);
+    void fetchOrdersFromDb(nextLimit);
+  };
+
   // Real-time synchronization when a new order is paid in the POS session
   useEffect(() => {
     const handleOrderCreated = (e: any) => {
@@ -11008,9 +11062,9 @@ function OrdersPage({
     try {
       await Promise.all([
         syncActiveOutletsFromDb(),
+        fetchOrdersFromDb(ordersLimit),
         onRefresh ? onRefresh() : Promise.resolve(),
       ]);
-      setLocalOrders(getMergedOrders(snapshot.orders));
       toast.success("Data transaksi & cabang berhasil diperbarui");
     } catch {
       toast.error("Gagal memuat ulang data transaksi");
@@ -12238,6 +12292,30 @@ function OrdersPage({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hasMoreOrders && filteredOrders.length > 0 && (
+          <div className="flex justify-center pt-4 pb-2 border-t border-border/60">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleLoadMore}
+              disabled={isLoadingMore || isRefreshingOrders}
+              className="rounded-2xl px-6 py-2.5 h-10 font-bold gap-2 text-xs border-border bg-card hover:bg-secondary shadow-xs cursor-pointer"
+            >
+              {isLoadingMore ? (
+                <>
+                  <Loader2 className="size-4 animate-spin text-primary" />
+                  <span>Memuat transaksi tambahan...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="size-3.5 text-muted-foreground" />
+                  <span>Muat Lebih Banyak ({localOrders.length} transaksi termuat)</span>
+                </>
+              )}
+            </Button>
           </div>
         )}
       </div>

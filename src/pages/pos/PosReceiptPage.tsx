@@ -730,12 +730,19 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
               /* Receipt Container styled as thermal paper */
               <div
                 ref={receiptPrintRef}
-                className="w-full max-w-sm rounded-2xl bg-white text-zinc-900 p-6 shadow-md border border-zinc-200 font-mono text-xs leading-relaxed transition-all"
+                className={`w-full max-w-sm rounded-2xl bg-white text-zinc-900 p-6 shadow-md border border-zinc-200 font-mono transition-all ${
+                  receiptSettings.font_size === "sm"
+                    ? "text-[11px] leading-tight"
+                    : receiptSettings.font_size === "lg"
+                      ? "text-sm leading-normal"
+                      : "text-xs leading-relaxed"
+                }`}
                 style={{ fontFamily: "'Courier New', Courier, monospace" }}
               >
                 {/* Header Struk */}
                 {(() => {
                   const printerConfig = getSavedPrinterConfig();
+                  const activeLogo = receiptSettings.logo_url || businessProfile?.logo || null;
                   const headerTitle =
                     receiptSettings.store_name ||
                     printerConfig.storeName ||
@@ -758,10 +765,10 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                   return (
                     <>
                       <div className="text-center space-y-1 pb-3 border-b border-dashed border-zinc-400">
-                        {receiptSettings.show_logo !== false && receiptSettings.logo_url && (
+                        {receiptSettings.show_logo !== false && activeLogo && (
                           <div className="flex justify-center pb-1">
                             <img
-                              src={receiptSettings.logo_url}
+                              src={activeLogo}
                               alt="Store Logo"
                               className="h-10 max-w-[120px] object-contain grayscale contrast-200"
                             />

@@ -161,6 +161,8 @@ export function isUsbSupported(): boolean {
  */
 export const ESC_POS = {
   INIT: [0x1b, 0x40], // Initialize printer
+  FONT_A: [0x1b, 0x4d, 0x00], // Font A (Standard 12x24)
+  FONT_B: [0x1b, 0x4d, 0x01], // Font B (Condensed 9x17)
   ALIGN_LEFT: [0x1b, 0x61, 0x00],
   ALIGN_CENTER: [0x1b, 0x61, 0x01],
   ALIGN_RIGHT: [0x1b, 0x61, 0x02],
@@ -483,6 +485,14 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
 
   // 1. Initialize
   appendBytes(ESC_POS.INIT);
+
+  // Set ESC/POS font size (sm = Font B condensed, md/lg = Font A standard)
+  const fontSize = (payload as any).font_size || (payload as any).fontSize || settings.font_size || "md";
+  if (fontSize === "sm") {
+    appendBytes(ESC_POS.FONT_B);
+  } else {
+    appendBytes(ESC_POS.FONT_A);
+  }
 
   // 2. Header (Center)
   appendBytes(ESC_POS.ALIGN_CENTER);

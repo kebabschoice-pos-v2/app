@@ -51,6 +51,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_discount: true,
             show_footer: true,
             paper_size: "58mm",
+            font_size: "md",
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
             updated_at: new Date().toISOString(),
@@ -91,6 +92,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                   show_tax: (rsData as any).show_tax !== false,
                   show_discount: (rsData as any).show_discount !== false,
                   show_footer: (rsData as any).show_footer !== false,
+                  font_size: (rsData as any).font_size || "md",
                 },
               });
             }
@@ -127,6 +129,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 show_tax: outletSettings.show_tax !== false,
                 show_discount: outletSettings.show_discount !== false,
                 show_footer: outletSettings.show_footer !== false,
+                font_size: outletSettings.font_size || "md",
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -161,6 +164,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 show_tax: outletSettings.show_tax !== false,
                 show_discount: outletSettings.show_discount !== false,
                 show_footer: outletSettings.show_footer !== false,
+                font_size: outletSettings.font_size || "md",
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -223,6 +227,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_discount: body.show_discount !== false,
             show_footer: body.show_footer !== false,
             paper_size: body.paper_size || "58mm",
+            font_size: body.font_size || "md",
             updated_at: new Date().toISOString(),
           };
 

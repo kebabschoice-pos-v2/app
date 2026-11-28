@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import {
   getReceiptSettings,
   updateReceiptSettings,
@@ -49,6 +50,7 @@ export function ReceiptSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [businessLogo, setBusinessLogo] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string | null>("owner");
   const [isConnectingPrinter, setIsConnectingPrinter] = useState(false);
   const [isTestingPrinter, setIsTestingPrinter] = useState(false);
@@ -116,9 +118,29 @@ export function ReceiptSettingsPage() {
         show_discount: settings.show_discount !== false,
         show_footer: settings.show_footer !== false,
         paper_size: settings.paper_size || "58mm",
+        font_size: settings.font_size || "md",
         address: settings.address || "",
         phone: settings.phone || "",
       });
+
+      // Fetch business profile logo as automatic fallback
+      try {
+        const { data: b } = await supabase
+          .from("businesses")
+          .select("logo")
+          .eq("id", settings.business_id)
+          .maybeSingle();
+        if (b?.logo) {
+          setBusinessLogo(b.logo);
+        } else {
+          const { data: bAny } = await supabase
+            .from("businesses")
+            .select("logo")
+            .limit(1)
+            .maybeSingle();
+          if (bAny?.logo) setBusinessLogo(bAny.logo);
+        }
+      } catch {}
     } catch (err) {
       console.error("[ReceiptSettingsPage] Load error:", err);
       toast.error(err instanceof Error ? err.message : "Gagal memuat konfigurasi struk");
@@ -240,13 +262,68 @@ export function ReceiptSettingsPage() {
     }
   }
 
+  async function compressLogoFile(file: File): Promise<File> {
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement("canvas");
+            const maxDim = 320;
+            let w = img.width || 320;
+            let h = img.height || 320;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              resolve(file);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob(
+              (blob) => {
+                if (blob) {
+                  const compressed = new File([blob], file.name.replace(/\.[^.]+$/, ".png"), {
+                    type: "image/png",
+                  });
+                  resolve(compressed);
+                } else {
+                  resolve(file);
+                }
+              },
+              "image/png",
+              0.85,
+            );
+          };
+          img.onerror = () => resolve(file);
+          img.src = e.target?.result as string;
+        };
+        reader.onerror = () => resolve(file);
+        reader.readAsDataURL(file);
+      } catch {
+        resolve(file);
+      }
+    });
+  }
+
   async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setUploadingLogo(true);
     try {
-      const publicUrl = await uploadReceiptLogo(file, form.business_id);
+      const compressed = await compressLogoFile(file);
+      const publicUrl = await uploadReceiptLogo(compressed, form.business_id);
       setForm((prev) => ({ ...prev, logo_url: publicUrl }));
       // Persist logo_url immediately to ensure persistence across page refreshes
       await updateReceiptSettings({
@@ -547,9 +624,9 @@ export function ReceiptSettingsPage() {
                   </label>
                   <div className="flex items-center gap-4 rounded-xl border border-border bg-muted/20 p-3">
                     <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
-                      {form.logo_url ? (
+                      {form.logo_url || businessLogo ? (
                         <img
-                          src={form.logo_url}
+                          src={form.logo_url || businessLogo!}
                           alt="Logo Struk"
                           className="size-full object-contain p-1 grayscale contrast-125"
                         />
@@ -560,17 +637,27 @@ export function ReceiptSettingsPage() {
 
                     <div className="flex-1 space-y-1">
                       <p className="text-xs font-semibold text-foreground">
-                        {form.logo_url ? "Logo Struk Aktif" : "Belum ada logo struk"}
+                        {form.logo_url
+                          ? "Logo Struk Kustom Aktif"
+                          : businessLogo
+                            ? "Menggunakan Logo Profil Bisnis (Fallback)"
+                            : "Belum Ada Logo Struk"}
                       </p>
                       <p className="text-[0.68rem] text-muted-foreground">
-                        Disarankan logo monokrom/hitam-putih transparan untuk hasil thermal optimal.
+                        {form.logo_url
+                          ? "Logo khusus struk aktif. Kompresi otomatis diterapkan untuk kecepatan cetak."
+                          : "Jika kosong, struk otomatis menggunakan logo dari Profil Bisnis."}
                       </p>
 
                       {canEdit && (
                         <div className="flex items-center gap-2 pt-1">
                           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 transition-colors">
                             <Upload className="size-3" />
-                            {uploadingLogo ? "Mengunggah..." : "Unggah Logo"}
+                            {uploadingLogo
+                              ? "Mengompres & Mengunggah..."
+                              : form.logo_url
+                                ? "Ganti Logo Struk"
+                                : "Unggah Logo Struk"}
                             <input
                               type="file"
                               accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -584,7 +671,7 @@ export function ReceiptSettingsPage() {
                             <button
                               type="button"
                               onClick={handleRemoveLogo}
-                              className="text-xs text-destructive hover:underline font-semibold"
+                              className="text-xs text-destructive hover:underline font-semibold cursor-pointer"
                             >
                               Hapus
                             </button>
@@ -595,21 +682,8 @@ export function ReceiptSettingsPage() {
                   </div>
                 </div>
 
-                {/* Address & Phone */}
+                {/* Format Kertas & Ukuran Teks */}
                 <div className="grid gap-3 grid-cols-1 xl:grid-cols-2">
-                  <div>
-                    <label className="text-xs font-bold text-foreground/80">
-                      Nomor Telepon Toko
-                    </label>
-                    <Input
-                      className="mt-1.5 rounded-xl font-mono"
-                      placeholder="0859-1066-60608"
-                      value={form.phone || ""}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                      disabled={!canEdit}
-                    />
-                  </div>
-
                   <div>
                     <label className="text-xs font-bold text-foreground/80">
                       Format Kertas Struk
@@ -626,6 +700,67 @@ export function ReceiptSettingsPage() {
                       <option value="80mm">80mm (Desktop Lebar)</option>
                     </select>
                   </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                      Ukuran Teks Struk (Font Size)
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, font_size: "sm" })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          form.font_size === "sm"
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Kecil (sm)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, font_size: "md" })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          form.font_size === "md" || !form.font_size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Normal (md)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, font_size: "lg" })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          form.font_size === "lg"
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Besar (lg)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Nomor Telepon Toko */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80">
+                    Nomor Telepon Toko
+                  </label>
+                  <Input
+                    className="mt-1.5 rounded-xl font-mono"
+                    placeholder="0859-1066-60608"
+                    value={form.phone || ""}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    disabled={!canEdit}
+                  />
                 </div>
 
                 <div>
@@ -930,36 +1065,50 @@ export function ReceiptSettingsPage() {
               </div>
 
               {/* Thermal Paper Container */}
-              <div className="relative mx-auto w-full max-w-[340px] rounded-xl bg-white p-5 font-mono text-[11px] leading-relaxed text-zinc-900 shadow-2xl border border-zinc-300 dark:border-zinc-700">
-                {/* Perforated Top Edge */}
-                <div className="absolute -top-1.5 inset-x-0 h-2 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-zinc-200 to-transparent dark:from-zinc-800" />
+              {(() => {
+                const activeLogoUrl = form.logo_url || businessLogo;
+                const previewFontClass =
+                  form.font_size === "sm"
+                    ? "text-[10px] leading-tight"
+                    : form.font_size === "lg"
+                      ? "text-[13px] leading-normal"
+                      : "text-[11px] leading-relaxed";
+                return (
+                  <div
+                    className={cn(
+                      "relative mx-auto w-full max-w-[340px] rounded-xl bg-white p-5 font-mono text-zinc-900 shadow-2xl border border-zinc-300 dark:border-zinc-700 transition-all",
+                      previewFontClass,
+                    )}
+                  >
+                    {/* Perforated Top Edge */}
+                    <div className="absolute -top-1.5 inset-x-0 h-2 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-zinc-200 to-transparent dark:from-zinc-800" />
 
-                {/* 1. Logo & Header */}
-                <div className="text-center space-y-1">
-                  {form.show_logo !== false && form.logo_url && (
-                    <div className="flex justify-center pb-1">
-                      <img
-                        src={form.logo_url}
-                        alt="Store Logo"
-                        className="h-10 max-w-[120px] object-contain grayscale contrast-200"
-                      />
+                    {/* 1. Logo & Header */}
+                    <div className="text-center space-y-1">
+                      {form.show_logo !== false && activeLogoUrl && (
+                        <div className="flex justify-center pb-1">
+                          <img
+                            src={activeLogoUrl}
+                            alt="Store Logo"
+                            className="h-10 max-w-[120px] object-contain grayscale contrast-200"
+                          />
+                        </div>
+                      )}
+
+                      {form.show_business_name !== false && (
+                        <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950">
+                          {form.store_name || "KEBABS CHOICE"}
+                        </h3>
+                      )}
+
+                      {form.show_address !== false && form.address && (
+                        <p className="text-[10px] text-zinc-700 leading-tight px-2">{form.address}</p>
+                      )}
+
+                      {form.show_phone !== false && form.phone && (
+                        <p className="text-[10px] text-zinc-700">Telp: {form.phone}</p>
+                      )}
                     </div>
-                  )}
-
-                  {form.show_business_name !== false && (
-                    <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950">
-                      {form.store_name || "KEBABS CHOICE"}
-                    </h3>
-                  )}
-
-                  {form.show_address !== false && form.address && (
-                    <p className="text-[10px] text-zinc-700 leading-tight px-2">{form.address}</p>
-                  )}
-
-                  {form.show_phone !== false && form.phone && (
-                    <p className="text-[10px] text-zinc-700">Telp: {form.phone}</p>
-                  )}
-                </div>
 
                 {/* Dashed Line */}
                 <div className="my-2.5 border-t border-dashed border-zinc-400" />
@@ -1095,6 +1244,8 @@ export function ReceiptSettingsPage() {
                   *** KebabsChoicePOS 2026 Engine ***
                 </div>
               </div>
+                );
+              })()}
 
               {/* Quick simulation helper */}
               <div className="rounded-xl border border-border bg-card p-3 text-xs text-muted-foreground flex items-center justify-between">

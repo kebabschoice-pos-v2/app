@@ -229,6 +229,7 @@ export async function getReceiptSettings(
             show_tax: outletSettings.show_tax !== false,
             show_discount: outletSettings.show_discount !== false,
             show_footer: outletSettings.show_footer !== false,
+            font_size: outletSettings.font_size || "md",
           };
           console.log("DATABASE RESPONSE:", merged);
           cacheReceiptSettingsLocally(merged);
@@ -267,6 +268,7 @@ export async function getReceiptSettings(
             show_tax: outletSettings.show_tax !== false,
             show_discount: outletSettings.show_discount !== false,
             show_footer: outletSettings.show_footer !== false,
+            font_size: outletSettings.font_size || "md",
           };
           console.log("DATABASE RESPONSE:", merged);
           cacheReceiptSettingsLocally(merged);
@@ -327,6 +329,7 @@ export async function updateReceiptSettings(
       show_discount: payload.show_discount !== false,
       show_footer: payload.show_footer !== false,
       paper_size: payload.paper_size || "58mm",
+      font_size: payload.font_size || "md",
       updated_at: new Date().toISOString(),
     };
 

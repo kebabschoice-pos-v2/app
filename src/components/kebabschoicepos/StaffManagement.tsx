@@ -83,6 +83,8 @@ import {
   getRosterSchedule,
   saveRosterSchedule,
   generateAutomaticRoster,
+  cleanupOldAttendancePhotos,
+  exportAttendanceToCsv,
   type StaffProfile,
   type StaffAttendance,
   type StaffShift,
@@ -205,9 +207,49 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
   const [isFaceCameraActive, setIsFaceCameraActive] = useState(false);
   const [faceCameraError, setFaceCameraError] = useState<string | null>(null);
   const [savingFace, setSavingFace] = useState(false);
+  const [isCleaningPhotos, setIsCleaningPhotos] = useState(false);
   const faceVideoRef = useRef<HTMLVideoElement | null>(null);
   const faceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const faceFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function handleExportAttendanceCSV() {
+    if (!attendances || attendances.length === 0) {
+      toast.error("Tidak ada data rekap absensi untuk diekspor");
+      return;
+    }
+    const outletMap: Record<string, string> = {};
+    for (const o of outlets) {
+      outletMap[o.id] = o.name;
+    }
+    const success = exportAttendanceToCsv(attendances, outletMap);
+    if (success) {
+      toast.success("Rekap absensi berhasil diekspor ke CSV!");
+    } else {
+      toast.error("Gagal mengekspor data absensi.");
+    }
+  }
+
+  async function handleCleanupOldPhotos() {
+    const confirmed = window.confirm(
+      "Apakah Anda yakin ingin membersihkan foto selfie absensi yang berumur lebih dari 30 hari?\n\nPERHATIAN:\n• Data jam masuk, jam pulang, tanggal, dan nama staf TETAP AMAN dan TIDAK DIHAPUS.\n• Hanya file foto selfie lama yang dihapus untuk menghemat kuota database Anda.",
+    );
+    if (!confirmed) return;
+
+    try {
+      setIsCleaningPhotos(true);
+      const res = await cleanupOldAttendancePhotos(30);
+      if (res.updatedCount > 0) {
+        toast.success(`Berhasil membersihkan ${res.updatedCount} foto absensi lama (>30 hari). Kuota database hemat!`);
+      } else {
+        toast.info("Tidak ada foto absensi berumur > 30 hari yang perlu dibersihkan.");
+      }
+      await loadData();
+    } catch (err: any) {
+      toast.error(`Gagal membersihkan foto lama: ${err?.message || "Kesalahan server"}`);
+    } finally {
+      setIsCleaningPhotos(false);
+    }
+  }
 
   // Create Staff Form State (including HR fields)
   const [form, setForm] = useState<
@@ -2579,21 +2621,43 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       {/* ======================================================== */}
       {activeTab === "attendance" && (
         <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
-          <div className="flex items-center justify-between border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
             <div>
               <h3 className="font-bold text-base">Rekapitulasi Absensi Wajah Seluruh Cabang</h3>
               <p className="text-xs text-muted-foreground">
                 Data kehadiran real-time dari pemindaian biometrik kamera POS
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadData}
-              className="rounded-xl text-xs gap-1"
-            >
-              <RefreshCw className="size-3" /> Refresh Log
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportAttendanceCSV}
+                className="rounded-xl text-xs gap-1.5"
+                title="Unduh seluruh rekap absensi dalam format CSV untuk arsip bulanan"
+              >
+                <Download className="size-3.5" /> Export Rekap Absensi (CSV)
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCleanupOldPhotos}
+                disabled={isCleaningPhotos}
+                className="rounded-xl text-xs gap-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                title="Hanya hapus snapshot foto selfie berumur > 30 hari untuk hemat kuota DB, data absensi tetap utuh"
+              >
+                <Trash2 className="size-3.5" />
+                {isCleaningPhotos ? "Membersihkan..." : "Bersihkan Foto > 30 Hari"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadData}
+                className="rounded-xl text-xs gap-1"
+              >
+                <RefreshCw className="size-3" /> Refresh Log
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-border">

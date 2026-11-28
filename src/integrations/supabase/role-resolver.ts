@@ -442,3 +442,56 @@ export async function checkHQRouteAccess(routeKey: HQRouteKey): Promise<{
     redirectTo: getDefaultManagerHQRoute(perms),
   };
 }
+
+/**
+ * Auto-redirect guard for /login/pos, /login/hq, and /auth when active Supabase session exists.
+ * Prevents re-login prompt on tablet POS APK unless explicitly logged out (?logged_out=1).
+ */
+export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const isLoggedOutParam =
+      new URLSearchParams(window.location.search).get("logged_out") === "1";
+    if (isLoggedOutParam) return null;
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const user = sessionData?.session?.user;
+    if (!user || !user.id) return null;
+
+    let role: AppRole = null;
+    try {
+      role = await getUserRole(user.id);
+    } catch {
+      role = "staff";
+    }
+
+    const normalizedRole = (role || "").toLowerCase();
+    const effectiveLoginType =
+      loginType ??
+      (["cashier", "staff", "pos"].includes(normalizedRole) ? "pos" : "hq");
+
+    // Jika role adalah cashier / staff / pos (atau dibuka lewat /login/pos): arahkan ke /pos
+    if (effectiveLoginType === "pos" || STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
+      return "/pos";
+    }
+
+    // Jika role adalah owner / manager dan dibuka lewat /login/hq: arahkan ke /dashboard
+    if (HQ_ROLES.includes(normalizedRole)) {
+      if (normalizedRole === "manager") {
+        try {
+          const perms = await getManagerPermissions().catch(() => undefined);
+          return getDefaultManagerHQRoute(perms);
+        } catch {
+          return "/dashboard";
+        }
+      }
+      return "/dashboard";
+    }
+
+    return "/pos";
+  } catch (err) {
+    console.warn("[checkActiveLoginRedirect] Error checking active session:", err);
+    return null;
+  }
+}

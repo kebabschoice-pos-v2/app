@@ -2303,340 +2303,6 @@ function Sidebar({
     managerPermissions.includes("staff_schedule") ||
     managerPermissions.includes("payroll");
 
-  const hqNavContent = (
-    <nav className="space-y-4 pb-6 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-      {/* 1. UTAMA (1-Klik Langsung, Tanpa Lipat) */}
-      {(canSeeReports || canSeeMoneyAllocation) && (
-        <div className="space-y-1">
-          <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
-            Utama
-          </p>
-          {canSeeReports && (
-            <Link to="/dashboard" className={hqLinkClass(active === "dashboard")}>
-              <Home className="size-4 shrink-0" />
-              <span>Dashboard</span>
-            </Link>
-          )}
-          {canSeeReports && (
-            <Link to="/orders" className={hqLinkClass(active === "orders")}>
-              <ReceiptText className="size-4 shrink-0" />
-              <span>Penjualan</span>
-            </Link>
-          )}
-          {canSeeMoneyAllocation && (
-            <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
-              <WalletCards className="size-4 shrink-0" />
-              <span>Alokasi &amp; Celengan</span>
-            </Link>
-          )}
-        </div>
-      )}
-
-      {/* 2. LAPORAN (1 Grup Lipat Bersih — tanpa duplikat /analytics) */}
-      {canSeeReports && (
-        <AccordionGroup
-          title="Laporan"
-          icon={BarChart3}
-          isOpen={reportOpen}
-          isActive={isReportActive}
-          onToggle={() => setReportOpen((prev) => !prev)}
-        >
-          <Link
-            to="/insight-analytics"
-            className={hqLinkClass(
-              active === "insight-analytics" ||
-                active === "analytics" ||
-                active === "business-summary",
-            )}
-          >
-            <TrendingUp className="size-3.5 shrink-0" />
-            <span>Ringkasan &amp; Insight</span>
-          </Link>
-          <Link
-            to="/performance-outlet"
-            className={hqLinkClass(active === "performance-outlet")}
-          >
-            <Store className="size-3.5 shrink-0" />
-            <span>Performa Outlet</span>
-          </Link>
-          <Link to="/performance-menu" className={hqLinkClass(active === "performance-menu")}>
-            <UtensilsCrossed className="size-3.5 shrink-0" />
-            <span>Performa Menu</span>
-          </Link>
-        </AccordionGroup>
-      )}
-
-      {/* 3. PRODUK & STOK (1 Grup Lipat Bersih) */}
-      {(canSeeMenu || canSeeInventory) && (
-        <AccordionGroup
-          title="Produk & Stok"
-          icon={Boxes}
-          isOpen={productStockOpen}
-          isActive={isProductStockActive}
-          onToggle={() => setProductStockOpen((prev) => !prev)}
-        >
-          {canSeeMenu && (
-            <Link to="/menu" className={hqLinkClass(active === "menu")}>
-              <UtensilsCrossed className="size-3.5 shrink-0" />
-              <span>Kelola Menu</span>
-            </Link>
-          )}
-          {canSeeInventory && (
-            <>
-              <Link to="/inventory" className={hqLinkClass(active === "inventory")}>
-                <Boxes className="size-3.5 shrink-0" />
-                <span>Stok &amp; Bahan</span>
-              </Link>
-
-              {/* Transfer & PO (1 baris 2 tombol cepat) */}
-              <div className="pt-1 space-y-1">
-                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                  Transfer &amp; PO
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Link
-                    to="/purchase-orders"
-                    className={hqCompactPillClass(active === "purchase-orders")}
-                    title="Purchase Order"
-                  >
-                    <FileText className="size-3 shrink-0" />
-                    <span>PO</span>
-                  </Link>
-                  <Link
-                    to="/stock-transfer"
-                    className={hqCompactPillClass(active === "stock-transfer")}
-                    title="Transfer Stok Antar Cabang"
-                  >
-                    <ArrowLeftRight className="size-3 shrink-0" />
-                    <span>Transfer</span>
-                  </Link>
-                </div>
-              </div>
-
-              {/* Opname & Waste (1 baris 2 tombol cepat) */}
-              <div className="pt-0.5 space-y-1">
-                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                  Opname &amp; Waste
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Link
-                    to="/stock-opname"
-                    className={hqCompactPillClass(active === "stock-opname")}
-                    title="Stock Opname"
-                  >
-                    <ClipboardList className="size-3 shrink-0" />
-                    <span>Opname</span>
-                  </Link>
-                  <Link
-                    to="/waste"
-                    className={hqCompactPillClass(active === "waste")}
-                    title="Barang Terbuang (Waste)"
-                  >
-                    <Trash2 className="size-3 shrink-0" />
-                    <span>Waste</span>
-                  </Link>
-                </div>
-              </div>
-
-              <Link to="/suppliers" className={hqLinkClass(active === "suppliers")}>
-                <Truck className="size-3.5 shrink-0" />
-                <span>Supplier</span>
-              </Link>
-            </>
-          )}
-        </AccordionGroup>
-      )}
-
-      {/* 4. CABANG & TIM (1 Grup Lipat Bersih) */}
-      {(canSeeOutlets || canSeeStaff || canSeeReports) && (
-        <AccordionGroup
-          title="Cabang & Tim"
-          icon={Building2}
-          isOpen={branchTeamOpen}
-          isActive={isBranchTeamActive}
-          onToggle={() => setBranchTeamOpen((prev) => !prev)}
-        >
-          {canSeeOutlets && (
-            <Link
-              to="/outlets"
-              className={hqLinkClass(active === "outlets" || active === "outlet")}
-            >
-              <Store className="size-3.5 shrink-0" />
-              <span>Outlet Cabang</span>
-            </Link>
-          )}
-          {canSeeStaff && (
-            <Link to="/staff" className={hqLinkClass(active === "staff")}>
-              <UserCog className="size-3.5 shrink-0" />
-              <span>Karyawan &amp; HR</span>
-            </Link>
-          )}
-          {canSeeReports && (
-            <Link to="/customers" className={hqLinkClass(active === "customers")}>
-              <UsersRound className="size-3.5 shrink-0" />
-              <span>Pelanggan CRM</span>
-            </Link>
-          )}
-        </AccordionGroup>
-      )}
-
-      {/* 5. PENGATURAN (Tertutup Default Agar Sidebar Pendek & Lega) */}
-      <AccordionGroup
-        title="Pengaturan"
-        icon={SlidersHorizontal}
-        isOpen={settingsOpen}
-        isActive={isSettingsActive}
-        onToggle={() => setSettingsOpen((prev) => !prev)}
-      >
-        {!isManager && (
-          <>
-            <Link
-              to="/business-profile"
-              className={hqLinkClass(active === "business-profile" || active === "business")}
-            >
-              <Building2 className="size-3.5 shrink-0" />
-              <span>Profil Bisnis</span>
-            </Link>
-
-            {/* Struk & Printer */}
-            <div className="pt-0.5 space-y-1">
-              <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                Struk &amp; Printer
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <Link
-                  to="/receipt-settings"
-                  className={hqCompactPillClass(active === "receipt-settings")}
-                >
-                  <Receipt className="size-3 shrink-0" />
-                  <span>Struk</span>
-                </Link>
-                <Link
-                  to="/printer-settings"
-                  className={hqCompactPillClass(active === "printer-settings")}
-                >
-                  <Printer className="size-3 shrink-0" />
-                  <span>Printer</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Pajak & Pembayaran */}
-            <div className="pt-0.5 space-y-1">
-              <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-                Pajak &amp; Pembayaran
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <Link to="/tax" className={hqCompactPillClass(active === "tax")}>
-                  <Percent className="size-3 shrink-0" />
-                  <span>Pajak</span>
-                </Link>
-                <Link to="/payment" className={hqCompactPillClass(active === "payment")}>
-                  <CreditCard className="size-3 shrink-0" />
-                  <span>Bayar</span>
-                </Link>
-              </div>
-            </div>
-
-            <Link to="/integration" className={hqLinkClass(active === "integration")}>
-              <Puzzle className="size-3.5 shrink-0" />
-              <span>Integrasi</span>
-            </Link>
-          </>
-        )}
-
-        {/* Keamanan & Akun */}
-        <div className="pt-0.5 space-y-1">
-          <span className="px-2 text-xs font-semibold text-muted-foreground/80">
-            Keamanan &amp; Akun
-          </span>
-          <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
-            {!isManager && (
-              <Link to="/security" className={hqCompactPillClass(active === "security")}>
-                <ShieldCheck className="size-3 shrink-0" />
-                <span>Keamanan</span>
-              </Link>
-            )}
-            <Link
-              to="/profile"
-              className={hqCompactPillClass(
-                active === "profile" ||
-                  active === "change-password" ||
-                  active === "login-activity",
-              )}
-            >
-              <UserRound className="size-3 shrink-0" />
-              <span>Akun</span>
-            </Link>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5 pt-1">
-          <Link
-            to="/language-settings"
-            className={hqCompactPillClass(
-              active === "language-settings" || active === "language",
-            )}
-          >
-            <Globe2 className="size-3 shrink-0" />
-            <span>Bahasa</span>
-          </Link>
-          <button
-            type="button"
-            onClick={onOpenThemeModal}
-            className={cn(hqCompactPillClass(false), "cursor-pointer")}
-          >
-            <Palette className="size-3 shrink-0" />
-            <span>Tema</span>
-          </button>
-        </div>
-      </AccordionGroup>
-    </nav>
-  );
-
-  if (isMobileDrawer) {
-    return (
-      <div className="fixed inset-0 z-50 flex min-[680px]:hidden animate-in fade-in duration-200">
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-          onClick={onCloseMobileDrawer}
-          aria-label="Tutup Menu Drawer"
-        />
-        <aside
-          aria-label="Navigasi Slide-Over Drawer HQ"
-          className="relative z-50 flex h-full w-[290px] max-w-[85vw] flex-col border-r border-border bg-card p-3.5 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
-        >
-          <div className="mb-3 flex items-center justify-between pb-2 border-b border-border/60">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white shadow-xs">
-                <img
-                  src={snapshot?.logo || "/logo-brand.png?v=2"}
-                  alt={snapshot?.businessName || "Logo Bisnis"}
-                  className="size-full object-contain"
-                />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black truncate">{snapshot?.businessName || "HQ Workspace"}</p>
-                <p className="text-[10px] text-muted-foreground uppercase font-bold">{snapshot?.role || "Owner"}</p>
-              </div>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7 rounded-xl hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
-              onClick={onCloseMobileDrawer}
-              title="Tutup Menu"
-              aria-label="Tutup Menu"
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-          <div onClick={onCloseMobileDrawer}>{hqNavContent}</div>
-        </aside>
-      </div>
-    );
-  }
-
   return (
     <aside
       aria-label="Navigasi Utama HQ"
@@ -2666,7 +2332,294 @@ function Sidebar({
         </div>
       )}
 
-      {hqNavContent}
+      <nav className="space-y-4 pb-6 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {/* 1. UTAMA (1-Klik Langsung, Tanpa Lipat) */}
+        {(canSeeReports || canSeeMoneyAllocation) && (
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
+              Utama
+            </p>
+            {canSeeReports && (
+              <Link to="/dashboard" className={hqLinkClass(active === "dashboard")}>
+                <Home className="size-4 shrink-0" />
+                <span>Dashboard</span>
+              </Link>
+            )}
+            {canSeeReports && (
+              <Link to="/orders" className={hqLinkClass(active === "orders")}>
+                <ReceiptText className="size-4 shrink-0" />
+                <span>Penjualan</span>
+              </Link>
+            )}
+            {canSeeMoneyAllocation && (
+              <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
+                <WalletCards className="size-4 shrink-0" />
+                <span>Alokasi &amp; Celengan</span>
+              </Link>
+            )}
+          </div>
+        )}
+
+        {/* 2. LAPORAN (1 Grup Lipat Bersih — tanpa duplikat /analytics) */}
+        {canSeeReports && (
+          <AccordionGroup
+            title="Laporan"
+            icon={BarChart3}
+            isOpen={reportOpen}
+            isActive={isReportActive}
+            onToggle={() => setReportOpen((prev) => !prev)}
+          >
+            <Link
+              to="/insight-analytics"
+              className={hqLinkClass(
+                active === "insight-analytics" ||
+                  active === "analytics" ||
+                  active === "business-summary",
+              )}
+            >
+              <TrendingUp className="size-3.5 shrink-0" />
+              <span>Ringkasan &amp; Insight</span>
+            </Link>
+            <Link
+              to="/performance-outlet"
+              className={hqLinkClass(active === "performance-outlet")}
+            >
+              <Store className="size-3.5 shrink-0" />
+              <span>Performa Outlet</span>
+            </Link>
+            <Link to="/performance-menu" className={hqLinkClass(active === "performance-menu")}>
+              <UtensilsCrossed className="size-3.5 shrink-0" />
+              <span>Performa Menu</span>
+            </Link>
+          </AccordionGroup>
+        )}
+
+        {/* 3. PRODUK & STOK (1 Grup Lipat Bersih) */}
+        {(canSeeMenu || canSeeInventory) && (
+          <AccordionGroup
+            title="Produk & Stok"
+            icon={Boxes}
+            isOpen={productStockOpen}
+            isActive={isProductStockActive}
+            onToggle={() => setProductStockOpen((prev) => !prev)}
+          >
+            {canSeeMenu && (
+              <Link to="/menu" className={hqLinkClass(active === "menu")}>
+                <UtensilsCrossed className="size-3.5 shrink-0" />
+                <span>Kelola Menu</span>
+              </Link>
+            )}
+            {canSeeInventory && (
+              <>
+                <Link to="/inventory" className={hqLinkClass(active === "inventory")}>
+                  <Boxes className="size-3.5 shrink-0" />
+                  <span>Stok &amp; Bahan</span>
+                </Link>
+
+                {/* Transfer & PO (1 baris 2 tombol cepat) */}
+                <div className="pt-1 space-y-1">
+                  <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                    Transfer &amp; PO
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Link
+                      to="/purchase-orders"
+                      className={hqCompactPillClass(active === "purchase-orders")}
+                      title="Purchase Order"
+                    >
+                      <FileText className="size-3 shrink-0" />
+                      <span>PO</span>
+                    </Link>
+                    <Link
+                      to="/stock-transfer"
+                      className={hqCompactPillClass(active === "stock-transfer")}
+                      title="Transfer Stok Antar Cabang"
+                    >
+                      <ArrowLeftRight className="size-3 shrink-0" />
+                      <span>Transfer</span>
+                    </Link>
+                  </div>
+                </div>
+
+                {/* Opname & Waste (1 baris 2 tombol cepat) */}
+                <div className="pt-0.5 space-y-1">
+                  <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                    Opname &amp; Waste
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Link
+                      to="/stock-opname"
+                      className={hqCompactPillClass(active === "stock-opname")}
+                      title="Stock Opname"
+                    >
+                      <ClipboardList className="size-3 shrink-0" />
+                      <span>Opname</span>
+                    </Link>
+                    <Link
+                      to="/waste"
+                      className={hqCompactPillClass(active === "waste")}
+                      title="Barang Terbuang (Waste)"
+                    >
+                      <Trash2 className="size-3 shrink-0" />
+                      <span>Waste</span>
+                    </Link>
+                  </div>
+                </div>
+
+                <Link to="/suppliers" className={hqLinkClass(active === "suppliers")}>
+                  <Truck className="size-3.5 shrink-0" />
+                  <span>Supplier</span>
+                </Link>
+              </>
+            )}
+          </AccordionGroup>
+        )}
+
+        {/* 4. CABANG & TIM (1 Grup Lipat Bersih) */}
+        {(canSeeOutlets || canSeeStaff || canSeeReports) && (
+          <AccordionGroup
+            title="Cabang & Tim"
+            icon={Building2}
+            isOpen={branchTeamOpen}
+            isActive={isBranchTeamActive}
+            onToggle={() => setBranchTeamOpen((prev) => !prev)}
+          >
+            {canSeeOutlets && (
+              <Link
+                to="/outlets"
+                className={hqLinkClass(active === "outlets" || active === "outlet")}
+              >
+                <Store className="size-3.5 shrink-0" />
+                <span>Outlet Cabang</span>
+              </Link>
+            )}
+            {canSeeStaff && (
+              <Link to="/staff" className={hqLinkClass(active === "staff")}>
+                <UserCog className="size-3.5 shrink-0" />
+                <span>Karyawan &amp; HR</span>
+              </Link>
+            )}
+            {canSeeReports && (
+              <Link to="/customers" className={hqLinkClass(active === "customers")}>
+                <UsersRound className="size-3.5 shrink-0" />
+                <span>Pelanggan CRM</span>
+              </Link>
+            )}
+          </AccordionGroup>
+        )}
+
+        {/* 5. PENGATURAN (Tertutup Default Agar Sidebar Pendek & Lega) */}
+        <AccordionGroup
+          title="Pengaturan"
+          icon={SlidersHorizontal}
+          isOpen={settingsOpen}
+          isActive={isSettingsActive}
+          onToggle={() => setSettingsOpen((prev) => !prev)}
+        >
+          {!isManager && (
+            <>
+              <Link
+                to="/business-profile"
+                className={hqLinkClass(active === "business-profile" || active === "business")}
+              >
+                <Building2 className="size-3.5 shrink-0" />
+                <span>Profil Bisnis</span>
+              </Link>
+
+              {/* Struk & Printer */}
+              <div className="pt-0.5 space-y-1">
+                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                  Struk &amp; Printer
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link
+                    to="/receipt-settings"
+                    className={hqCompactPillClass(active === "receipt-settings")}
+                  >
+                    <Receipt className="size-3 shrink-0" />
+                    <span>Struk</span>
+                  </Link>
+                  <Link
+                    to="/printer-settings"
+                    className={hqCompactPillClass(active === "printer-settings")}
+                  >
+                    <Printer className="size-3 shrink-0" />
+                    <span>Printer</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* Pajak & Pembayaran */}
+              <div className="pt-0.5 space-y-1">
+                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                  Pajak &amp; Pembayaran
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link to="/tax" className={hqCompactPillClass(active === "tax")}>
+                    <Percent className="size-3 shrink-0" />
+                    <span>Pajak</span>
+                  </Link>
+                  <Link to="/payment" className={hqCompactPillClass(active === "payment")}>
+                    <CreditCard className="size-3 shrink-0" />
+                    <span>Bayar</span>
+                  </Link>
+                </div>
+              </div>
+
+              <Link to="/integration" className={hqLinkClass(active === "integration")}>
+                <Puzzle className="size-3.5 shrink-0" />
+                <span>Integrasi</span>
+              </Link>
+            </>
+          )}
+
+          {/* Keamanan & Akun */}
+          <div className="pt-0.5 space-y-1">
+            <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+              Keamanan &amp; Akun
+            </span>
+            <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
+              {!isManager && (
+                <Link to="/security" className={hqCompactPillClass(active === "security")}>
+                  <ShieldCheck className="size-3 shrink-0" />
+                  <span>Keamanan</span>
+                </Link>
+              )}
+              <Link
+                to="/profile"
+                className={hqCompactPillClass(
+                  active === "profile" ||
+                    active === "change-password" ||
+                    active === "login-activity",
+                )}
+              >
+                <UserRound className="size-3 shrink-0" />
+                <span>Akun</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 pt-1">
+            <Link
+              to="/language-settings"
+              className={hqCompactPillClass(
+                active === "language-settings" || active === "language",
+              )}
+            >
+              <Globe2 className="size-3 shrink-0" />
+              <span>Bahasa</span>
+            </Link>
+            <button
+              type="button"
+              onClick={onOpenThemeModal}
+              className={cn(hqCompactPillClass(false), "cursor-pointer")}
+            >
+              <Palette className="size-3 shrink-0" />
+              <span>Tema</span>
+            </button>
+          </div>
+        </AccordionGroup>
+      </nav>
     </aside>
   );
 }
@@ -2739,6 +2692,433 @@ function MobileNav({ active, role }: { active: NavKey; role?: string }) {
         );
       })}
     </nav>
+  );
+}
+
+function MobileHqDrawer({
+  active,
+  role,
+  snapshot,
+  onClose,
+  onOpenThemeModal,
+}: {
+  active: NavKey;
+  role?: string;
+  snapshot: Snapshot;
+  profile?: UserProfile;
+  onSignOut?: () => void;
+  onOpenThemeModal?: () => void;
+  onClose: () => void;
+}) {
+  const normalizedRole = (role || "").toLowerCase();
+  const isManager = normalizedRole === "manager";
+  const [liveMgrPerms, setLiveMgrPerms] = useState<ManagerPermissions>(() =>
+    getCachedManagerPermissions(),
+  );
+
+  useEffect(() => {
+    if (!isManager) return;
+    let cancelled = false;
+    getManagerPermissions(snapshot?.businessId || undefined, snapshot?.assignedOutletId || undefined)
+      .then((perms) => {
+        if (!cancelled) setLiveMgrPerms(perms);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isManager, snapshot?.businessId, snapshot?.assignedOutletId]);
+
+  const managerPermissions: string[] = useMemo(() => {
+    if (!isManager) return [];
+    const allowed: string[] = [];
+    if (liveMgrPerms.can_view_branch_reports) allowed.push("reports");
+    if (liveMgrPerms.can_spend_ingredient_pockets || liveMgrPerms.can_view_owner_net_profit) {
+      allowed.push("money-allocation");
+    }
+    if (liveMgrPerms.can_manage_inventory) allowed.push("inventory");
+    if (liveMgrPerms.can_edit_menu_recipes) allowed.push("menu");
+    if (liveMgrPerms.can_manage_staff_shift) allowed.push("staff_schedule", "payroll");
+    return allowed;
+  }, [isManager, liveMgrPerms]);
+
+  const isReportActive =
+    active === "insight-analytics" ||
+    active === "analytics" ||
+    active === "performance-outlet" ||
+    active === "performance-menu";
+
+  const isProductStockActive =
+    active === "menu" ||
+    active === "inventory" ||
+    active === "purchase-orders" ||
+    active === "stock-opname" ||
+    active === "stock-transfer" ||
+    active === "waste" ||
+    active === "suppliers";
+
+  const isBranchTeamActive =
+    active === "outlets" ||
+    active === "outlet" ||
+    active === "staff" ||
+    active === "customers";
+
+  const isSettingsActive =
+    active === "business-profile" ||
+    active === "business" ||
+    active === "receipt-settings" ||
+    active === "printer-settings" ||
+    active === "tax" ||
+    active === "payment" ||
+    active === "integration" ||
+    active === "security" ||
+    active === "profile" ||
+    active === "change-password" ||
+    active === "login-activity" ||
+    active === "language-settings" ||
+    active === "language";
+
+  const [reportOpen, setReportOpen] = useState(true);
+  const [productStockOpen, setProductStockOpen] = useState(true);
+  const [branchTeamOpen, setBranchTeamOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(isSettingsActive);
+
+  const hqLinkClass = (selected: boolean) =>
+    cn(
+      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap",
+      selected
+        ? "bg-primary text-primary-foreground font-bold shadow-brand"
+        : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+    );
+
+  const hqCompactPillClass = (selected: boolean) =>
+    cn(
+      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all whitespace-nowrap",
+      selected
+        ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
+        : "bg-background/80 border-border/70 text-muted-foreground hover:bg-secondary hover:text-foreground",
+    );
+
+  const canSeeReports = !isManager || managerPermissions.includes("reports");
+  const canSeeMoneyAllocation = !isManager || managerPermissions.includes("money-allocation");
+  const canSeeMenu = !isManager || managerPermissions.includes("menu");
+  const canSeeInventory = !isManager || managerPermissions.includes("inventory");
+  const canSeeOutlets = !isManager || managerPermissions.includes("outlets");
+  const canSeeStaff =
+    !isManager ||
+    managerPermissions.includes("staff_schedule") ||
+    managerPermissions.includes("payroll");
+
+  return (
+    <div className="fixed inset-0 z-50 flex min-[680px]:hidden animate-in fade-in duration-200">
+      <div
+        className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+        onClick={onClose}
+        aria-label="Tutup Menu Drawer"
+      />
+      <aside
+        aria-label="Navigasi Slide-Over Drawer HQ"
+        className="relative z-50 flex h-full w-[290px] max-w-[85vw] flex-col border-r border-border bg-card p-3.5 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+      >
+        <div className="mb-3 flex items-center justify-between pb-2 border-b border-border/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white shadow-xs">
+              <img
+                src={snapshot?.logo || "/logo-brand.png?v=2"}
+                alt={snapshot?.businessName || "Logo Bisnis"}
+                className="size-full object-contain"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-black truncate">{snapshot?.businessName || "HQ Workspace"}</p>
+              <p className="text-[10px] text-muted-foreground uppercase font-bold">{snapshot?.role || "Owner"}</p>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7 rounded-xl hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+            onClick={onClose}
+            title="Tutup Menu"
+            aria-label="Tutup Menu"
+          >
+            <X className="size-4" />
+          </Button>
+        </div>
+        <div onClick={onClose}>
+          <nav className="space-y-4 pb-6 no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+            {(canSeeReports || canSeeMoneyAllocation) && (
+              <div className="space-y-1">
+                <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground/80">
+                  Utama
+                </p>
+                {canSeeReports && (
+                  <Link to="/dashboard" className={hqLinkClass(active === "dashboard")}>
+                    <Home className="size-4 shrink-0" />
+                    <span>Dashboard</span>
+                  </Link>
+                )}
+                {canSeeReports && (
+                  <Link to="/orders" className={hqLinkClass(active === "orders")}>
+                    <ReceiptText className="size-4 shrink-0" />
+                    <span>Penjualan</span>
+                  </Link>
+                )}
+                {canSeeMoneyAllocation && (
+                  <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
+                    <WalletCards className="size-4 shrink-0" />
+                    <span>Alokasi &amp; Celengan</span>
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {canSeeReports && (
+              <AccordionGroup
+                title="Laporan"
+                icon={BarChart3}
+                isOpen={reportOpen}
+                isActive={isReportActive}
+                onToggle={() => setReportOpen((prev) => !prev)}
+              >
+                <Link
+                  to="/insight-analytics"
+                  className={hqLinkClass(
+                    active === "insight-analytics" ||
+                      active === "analytics" ||
+                      active === "business-summary",
+                  )}
+                >
+                  <TrendingUp className="size-3.5 shrink-0" />
+                  <span>Ringkasan &amp; Insight</span>
+                </Link>
+                <Link
+                  to="/performance-outlet"
+                  className={hqLinkClass(active === "performance-outlet")}
+                >
+                  <Store className="size-3.5 shrink-0" />
+                  <span>Performa Outlet</span>
+                </Link>
+                <Link to="/performance-menu" className={hqLinkClass(active === "performance-menu")}>
+                  <UtensilsCrossed className="size-3.5 shrink-0" />
+                  <span>Performa Menu</span>
+                </Link>
+              </AccordionGroup>
+            )}
+
+            {(canSeeMenu || canSeeInventory) && (
+              <AccordionGroup
+                title="Produk & Stok"
+                icon={Boxes}
+                isOpen={productStockOpen}
+                isActive={isProductStockActive}
+                onToggle={() => setProductStockOpen((prev) => !prev)}
+              >
+                {canSeeMenu && (
+                  <Link to="/menu" className={hqLinkClass(active === "menu")}>
+                    <UtensilsCrossed className="size-3.5 shrink-0" />
+                    <span>Kelola Menu</span>
+                  </Link>
+                )}
+                {canSeeInventory && (
+                  <>
+                    <Link to="/inventory" className={hqLinkClass(active === "inventory")}>
+                      <Boxes className="size-3.5 shrink-0" />
+                      <span>Stok &amp; Bahan</span>
+                    </Link>
+                    <div className="pt-1 space-y-1">
+                      <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                        Transfer &amp; PO
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <Link
+                          to="/purchase-orders"
+                          className={hqCompactPillClass(active === "purchase-orders")}
+                          title="Purchase Order"
+                        >
+                          <FileText className="size-3 shrink-0" />
+                          <span>PO</span>
+                        </Link>
+                        <Link
+                          to="/stock-transfer"
+                          className={hqCompactPillClass(active === "stock-transfer")}
+                          title="Transfer Stok Antar Cabang"
+                        >
+                          <ArrowLeftRight className="size-3 shrink-0" />
+                          <span>Transfer</span>
+                        </Link>
+                      </div>
+                    </div>
+                    <div className="pt-0.5 space-y-1">
+                      <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                        Opname &amp; Waste
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <Link
+                          to="/stock-opname"
+                          className={hqCompactPillClass(active === "stock-opname")}
+                          title="Stock Opname"
+                        >
+                          <ClipboardList className="size-3 shrink-0" />
+                          <span>Opname</span>
+                        </Link>
+                        <Link
+                          to="/waste"
+                          className={hqCompactPillClass(active === "waste")}
+                          title="Barang Terbuang (Waste)"
+                        >
+                          <Trash2 className="size-3 shrink-0" />
+                          <span>Waste</span>
+                        </Link>
+                      </div>
+                    </div>
+                    <Link to="/suppliers" className={hqLinkClass(active === "suppliers")}>
+                      <Truck className="size-3.5 shrink-0" />
+                      <span>Supplier</span>
+                    </Link>
+                  </>
+                )}
+              </AccordionGroup>
+            )}
+
+            {(canSeeOutlets || canSeeStaff || canSeeReports) && (
+              <AccordionGroup
+                title="Cabang & Tim"
+                icon={Building2}
+                isOpen={branchTeamOpen}
+                isActive={isBranchTeamActive}
+                onToggle={() => setBranchTeamOpen((prev) => !prev)}
+              >
+                {canSeeOutlets && (
+                  <Link
+                    to="/outlets"
+                    className={hqLinkClass(active === "outlets" || active === "outlet")}
+                  >
+                    <Store className="size-3.5 shrink-0" />
+                    <span>Outlet Cabang</span>
+                  </Link>
+                )}
+                {canSeeStaff && (
+                  <Link to="/staff" className={hqLinkClass(active === "staff")}>
+                    <UserCog className="size-3.5 shrink-0" />
+                    <span>Karyawan &amp; HR</span>
+                  </Link>
+                )}
+                {canSeeReports && (
+                  <Link to="/customers" className={hqLinkClass(active === "customers")}>
+                    <UsersRound className="size-3.5 shrink-0" />
+                    <span>Pelanggan CRM</span>
+                  </Link>
+                )}
+              </AccordionGroup>
+            )}
+
+            <AccordionGroup
+              title="Pengaturan"
+              icon={SlidersHorizontal}
+              isOpen={settingsOpen}
+              isActive={isSettingsActive}
+              onToggle={() => setSettingsOpen((prev) => !prev)}
+            >
+              {!isManager && (
+                <>
+                  <Link
+                    to="/business-profile"
+                    className={hqLinkClass(active === "business-profile" || active === "business")}
+                  >
+                    <Building2 className="size-3.5 shrink-0" />
+                    <span>Profil Bisnis</span>
+                  </Link>
+                  <div className="pt-0.5 space-y-1">
+                    <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                      Struk &amp; Printer
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Link
+                        to="/receipt-settings"
+                        className={hqCompactPillClass(active === "receipt-settings")}
+                      >
+                        <Receipt className="size-3 shrink-0" />
+                        <span>Struk</span>
+                      </Link>
+                      <Link
+                        to="/printer-settings"
+                        className={hqCompactPillClass(active === "printer-settings")}
+                      >
+                        <Printer className="size-3 shrink-0" />
+                        <span>Printer</span>
+                      </Link>
+                    </div>
+                  </div>
+                  <div className="pt-0.5 space-y-1">
+                    <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                      Pajak &amp; Pembayaran
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Link to="/tax" className={hqCompactPillClass(active === "tax")}>
+                        <Percent className="size-3 shrink-0" />
+                        <span>Pajak</span>
+                      </Link>
+                      <Link to="/payment" className={hqCompactPillClass(active === "payment")}>
+                        <CreditCard className="size-3 shrink-0" />
+                        <span>Bayar</span>
+                      </Link>
+                    </div>
+                  </div>
+                  <Link to="/integration" className={hqLinkClass(active === "integration")}>
+                    <Puzzle className="size-3.5 shrink-0" />
+                    <span>Integrasi</span>
+                  </Link>
+                </>
+              )}
+              <div className="pt-0.5 space-y-1">
+                <span className="px-2 text-xs font-semibold text-muted-foreground/80">
+                  Keamanan &amp; Akun
+                </span>
+                <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
+                  {!isManager && (
+                    <Link to="/security" className={hqCompactPillClass(active === "security")}>
+                      <ShieldCheck className="size-3 shrink-0" />
+                      <span>Keamanan</span>
+                    </Link>
+                  )}
+                  <Link
+                    to="/profile"
+                    className={hqCompactPillClass(
+                      active === "profile" ||
+                        active === "change-password" ||
+                        active === "login-activity",
+                    )}
+                  >
+                    <UserRound className="size-3 shrink-0" />
+                    <span>Akun</span>
+                  </Link>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <Link
+                  to="/language-settings"
+                  className={hqCompactPillClass(
+                    active === "language-settings" || active === "language",
+                  )}
+                >
+                  <Globe2 className="size-3 shrink-0" />
+                  <span>Bahasa</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={onOpenThemeModal}
+                  className={cn(hqCompactPillClass(false), "cursor-pointer")}
+                >
+                  <Palette className="size-3 shrink-0" />
+                  <span>Tema</span>
+                </button>
+              </div>
+            </AccordionGroup>
+          </nav>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -13940,18 +14320,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           onOpenBranchPosSwitchModal={() => setIsBranchPosModalOpen(true)}
         />
         {isMobileHqDrawerOpen && !isPosMode && (
-          <Sidebar
+          <MobileHqDrawer
             active={page}
             role={snapshot.role}
             snapshot={snapshot}
             profile={profile}
             onSignOut={handleSignOut}
             onOpenThemeModal={openThemeModal}
-            isMobileDrawer={true}
-            onCloseMobileDrawer={() => setIsMobileHqDrawerOpen(false)}
-            activeCashierName={activeCashierName}
-            onOpenCashierSwitchModal={() => setIsCashierSwitchModalOpen(true)}
-            onOpenBranchPosSwitchModal={() => setIsBranchPosModalOpen(true)}
+            onClose={() => setIsMobileHqDrawerOpen(false)}
           />
         )}
         <section

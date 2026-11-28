@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  checkActiveLoginRedirect,
   getDefaultManagerHQRoute,
   getUserRole,
   resolveAccessLevel,
@@ -23,13 +24,29 @@ export function AuthExperience({ loginType }: Props) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [message, setMessage] = useState("");
-  const didCheckSessionRef = useRef(false);
 
   useEffect(() => {
-    if (didCheckSessionRef.current) return;
-    didCheckSessionRef.current = true;
-  }, []);
+    let isMounted = true;
+    checkActiveLoginRedirect(loginType)
+      .then((targetRoute) => {
+        if (!isMounted) return;
+        if (targetRoute) {
+          navigate({ to: targetRoute as any, replace: true });
+        } else {
+          setIsCheckingSession(false);
+        }
+      })
+      .catch((err) => {
+        console.warn("[AuthExperience] checkActiveLoginRedirect error:", err);
+        if (isMounted) setIsCheckingSession(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [loginType, navigate]);
 
   async function handleEmailSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,6 +105,24 @@ export function AuthExperience({ loginType }: Props) {
 
     if (error) toast.error(error.message);
     else toast.success("Email verifikasi dikirim ulang");
+  }
+
+  if (isCheckingSession) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50 dark:bg-slate-950">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <img
+            src="/logo-brand.png?v=2"
+            alt="Kebab's Choice"
+            className="h-16 w-16 rounded-2xl object-contain border border-border/60 bg-white p-1.5 shadow-md animate-pulse"
+          />
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+            <span>Memeriksa sesi login...</span>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

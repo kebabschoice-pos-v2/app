@@ -244,8 +244,10 @@ export function ReceiptSettingsPage() {
 
     setSubmitting(true);
     try {
+      const effectiveLogo = form.logo_url || businessLogo || null;
       await updateReceiptSettings({
         ...form,
+        logo_url: effectiveLogo,
         outlet_id: selectedOutletId || null,
       });
 
@@ -1066,7 +1068,7 @@ export function ReceiptSettingsPage() {
 
               {/* Thermal Paper Container */}
               {(() => {
-                const activeLogoUrl = form.logo_url || businessLogo;
+                const activeLogoUrl = form.logo_url || businessLogo || "/logo-brand.png?v=2";
                 const previewFontClass =
                   form.font_size === "sm"
                     ? "text-[10px] leading-tight"

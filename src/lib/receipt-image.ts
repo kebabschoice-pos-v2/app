@@ -366,7 +366,21 @@ async function preloadReceiptLogo(url?: string | null): Promise<HTMLImageElement
 /** Render the receipt and return it as a PNG `File` named `struk-<orderNumber>.png`. */
 export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise<File> {
   const settings = typeof window !== "undefined" ? getActiveReceiptSettings() : ({} as any);
-  const targetLogoUrl = payload.logoUrl ?? settings.logo_url;
+  const fallbackBusinessLogo = (() => {
+    try {
+      const raw =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_business_identity")
+          : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.logo) return parsed.logo;
+      }
+    } catch {}
+    return null;
+  })();
+  const targetLogoUrl =
+    payload.logoUrl || settings.logo_url || fallbackBusinessLogo || "/logo-brand.png?v=2";
   const showLogo = payload.showLogo ?? settings.show_logo ?? true;
 
   let logoImg: HTMLImageElement | null = null;
@@ -374,7 +388,11 @@ export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise
     try {
       logoImg = await preloadReceiptLogo(targetLogoUrl);
     } catch {
-      logoImg = null;
+      try {
+        logoImg = await preloadReceiptLogo("/logo-brand.png?v=2");
+      } catch {
+        logoImg = null;
+      }
     }
   }
 

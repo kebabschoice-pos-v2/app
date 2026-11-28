@@ -742,7 +742,8 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 {/* Header Struk */}
                 {(() => {
                   const printerConfig = getSavedPrinterConfig();
-                  const activeLogo = receiptSettings.logo_url || businessProfile?.logo || null;
+                  const activeLogo =
+                    receiptSettings.logo_url || businessProfile?.logo || "/logo-brand.png?v=2";
                   const headerTitle =
                     receiptSettings.store_name ||
                     printerConfig.storeName ||
@@ -771,6 +772,12 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                               src={activeLogo}
                               alt="Store Logo"
                               className="h-10 max-w-[120px] object-contain grayscale contrast-200"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.src !== "/logo-brand.png?v=2") {
+                                  img.src = "/logo-brand.png?v=2";
+                                }
+                              }}
                             />
                           </div>
                         )}

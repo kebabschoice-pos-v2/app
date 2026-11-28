@@ -2643,7 +2643,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                 size="sm"
                 onClick={handleCleanupOldPhotos}
                 disabled={isCleaningPhotos}
-                className="rounded-xl text-xs gap-1.5 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                className="rounded-xl text-xs gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted"
                 title="Hanya hapus snapshot foto selfie berumur > 30 hari untuk hemat kuota DB, data absensi tetap utuh"
               >
                 <Trash2 className="size-3.5" />

@@ -108,6 +108,7 @@ export function syncPaperSizeToPrinterSettings(paperSize?: "58mm" | "80mm"): voi
 
 /**
  * Persist Receipt Settings in localStorage and broadcast update event to all windows/components
+ * Overwrites active cache, business cache, and printer settings simultaneously
  */
 export function cacheReceiptSettingsLocally(
   settingsOrBizId: ReceiptSettings | string,
@@ -132,10 +133,45 @@ export function cacheReceiptSettingsLocally(
 
   if (typeof window === "undefined") return finalSettings;
   try {
+    const jsonStr = JSON.stringify(finalSettings);
     const key = getReceiptSettingsCacheKey(finalSettings.business_id, finalSettings.outlet_id);
-    localStorage.setItem(key, JSON.stringify(finalSettings));
-    localStorage.setItem("kebabschoicepos_receipt_settings_active", JSON.stringify(finalSettings));
-    syncPaperSizeToPrinterSettings(finalSettings.paper_size);
+    localStorage.setItem(key, jsonStr);
+    localStorage.setItem("kebabschoicepos_receipt_settings_active", jsonStr);
+
+    // If saving HQ / default settings (no specific outlet), overwrite all cached receipt keys for this business
+    if (!finalSettings.outlet_id) {
+      localStorage.setItem(getReceiptSettingsCacheKey(finalSettings.business_id, null), jsonStr);
+      localStorage.setItem(getReceiptSettingsCacheKey(finalSettings.business_id, "default"), jsonStr);
+      
+      // Update any existing cached receipt keys in localStorage
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(RECEIPT_SETTINGS_CACHE_PREFIX)) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(k) || "{}");
+            if (!parsed.business_id || parsed.business_id === finalSettings.business_id || parsed.business_id === "default") {
+              localStorage.setItem(k, jsonStr);
+            }
+          } catch {}
+        }
+      }
+    }
+
+    // Overwrite printer settings in localStorage so storeName and footer match immediately
+    try {
+      const rawPrinter = localStorage.getItem("kebabschoicepos_printer_settings");
+      const existingPrinter = rawPrinter ? JSON.parse(rawPrinter) : {};
+      const updatedPrinter = {
+        ...existingPrinter,
+        storeName: finalSettings.store_name,
+        branchAddress: finalSettings.address || "",
+        footerMessage: finalSettings.receipt_footer,
+        paperSize: finalSettings.paper_size === "80mm" ? "80mm" : "58mm",
+      };
+      localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(updatedPrinter));
+    } catch (printErr) {
+      console.warn("[receipt-settings-cache] Failed to sync printer settings:", printErr);
+    }
 
     window.dispatchEvent(
       new CustomEvent(RECEIPT_SETTINGS_UPDATED_EVENT, {
@@ -150,6 +186,7 @@ export function cacheReceiptSettingsLocally(
 
 /**
  * Synchronous getter: resolves currently active receipt settings from localStorage cache
+ * Prioritizes the active receipt settings saved from /receipt-settings
  */
 export function getActiveReceiptSettings(
   businessId?: string | null,
@@ -164,17 +201,17 @@ export function getActiveReceiptSettings(
     const effectiveOutletId =
       outletId || localStorage.getItem("kebabschoicepos_active_outlet_id") || null;
 
-    // 1. Check exact key
-    let raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
+    // 1. Check active cache first (saved from /receipt-settings)
+    let raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
 
-    // 2. Fallback to HQ default for this business
-    if (!raw && effectiveOutletId) {
-      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null));
+    // 2. Check exact key if active cache is not present
+    if (!raw) {
+      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
     }
 
-    // 3. Fallback to active cache
-    if (!raw) {
-      raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+    // 3. Fallback to HQ default for this business
+    if (!raw && effectiveOutletId) {
+      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null));
     }
 
     // 4. Fallback: scan any cached key

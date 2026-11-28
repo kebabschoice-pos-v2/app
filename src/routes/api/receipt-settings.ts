@@ -57,22 +57,44 @@ export const Route = createFileRoute("/api/receipt-settings")({
             updated_at: new Date().toISOString(),
           };
 
-          // 1. Try querying `receipt_settings` table
+          // 1. Try querying `receipt_settings` table (PRIORITY #1)
           let sourceTable = "outlets.settings";
           try {
-            let query = supabaseAdmin
-              .from("receipt_settings" as any)
-              .select("*")
-              .eq("business_id", activeBusinessId);
-
+            let rsData: any = null;
             if (outletId) {
-              query = query.eq("outlet_id", outletId);
-            } else {
-              query = query.is("outlet_id", null);
+              const { data: branchData } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .select("*")
+                .eq("business_id", activeBusinessId)
+                .eq("outlet_id", outletId)
+                .maybeSingle();
+              if (branchData) rsData = branchData;
             }
 
-            const { data: rsData, error: rsErr } = await query.maybeSingle();
-            if (!rsErr && rsData) {
+            if (!rsData) {
+              const { data: hqData } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .select("*")
+                .eq("business_id", activeBusinessId)
+                .is("outlet_id", null)
+                .order("updated_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (hqData) rsData = hqData;
+            }
+
+            if (!rsData) {
+              const { data: latestData } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .select("*")
+                .eq("business_id", activeBusinessId)
+                .order("updated_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (latestData) rsData = latestData;
+            }
+
+            if (rsData) {
               sourceTable = "receipt_settings";
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", rsData);
@@ -235,7 +257,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
 
           let savedToTable = false;
 
-          // 1. Try persisting to `receipt_settings` table
+          // 1. Persist to `receipt_settings` table (PRIORITY #1)
           try {
             const { error: rsErr } = await supabaseAdmin.from("receipt_settings" as any).upsert(
               {
@@ -250,11 +272,19 @@ export const Route = createFileRoute("/api/receipt-settings")({
               savedToTable = true;
               console.log("RECEIPT FETCH TABLE: receipt_settings (saved)");
             }
+
+            // If saving HQ / default (no specific outlet), sync all rows in receipt_settings for this business
+            if (!targetOutletId) {
+              await supabaseAdmin
+                .from("receipt_settings" as any)
+                .update(cleanPayload)
+                .eq("business_id", targetBusinessId);
+            }
           } catch {
             // Table doesn't exist yet, proceed to outlet settings
           }
 
-          // 2. Persist to `outlets.settings.receipt`
+          // 2. Persist to `outlets.settings.receipt` & `outlets.settings.printer_settings`
           if (targetOutletId) {
             const { data: curOutlet } = await supabaseAdmin
               .from("outlets")
@@ -269,6 +299,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 settings: {
                   ...existingSettings,
                   receipt: cleanPayload,
+                  printer_settings: {
+                    ...(existingSettings.printer_settings || {}),
+                    storeName: cleanPayload.store_name,
+                    branchAddress: cleanPayload.address || "",
+                    footerMessage: cleanPayload.receipt_footer,
+                    paperSize: cleanPayload.paper_size || "58mm",
+                  },
                 },
                 address: cleanPayload.address || existingSettings.address,
                 phone: cleanPayload.phone || existingSettings.phone,
@@ -285,7 +322,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 business_id: targetBusinessId,
                 name: cleanPayload.store_name || "Main Outlet",
                 code: "MAIN",
-                settings: { receipt: cleanPayload },
+                settings: {
+                  receipt: cleanPayload,
+                  printer_settings: {
+                    storeName: cleanPayload.store_name,
+                    branchAddress: cleanPayload.address || "",
+                    footerMessage: cleanPayload.receipt_footer,
+                    paperSize: cleanPayload.paper_size || "58mm",
+                  },
+                },
                 address: cleanPayload.address,
                 phone: cleanPayload.phone,
               });
@@ -298,6 +343,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     settings: {
                       ...existingSettings,
                       receipt: cleanPayload,
+                      printer_settings: {
+                        ...(existingSettings.printer_settings || {}),
+                        storeName: cleanPayload.store_name,
+                        branchAddress: cleanPayload.address || "",
+                        footerMessage: cleanPayload.receipt_footer,
+                        paperSize: cleanPayload.paper_size || "58mm",
+                      },
                     },
                     address: cleanPayload.address || existingSettings?.address,
                     phone: cleanPayload.phone || existingSettings?.phone,

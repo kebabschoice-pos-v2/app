@@ -742,8 +742,16 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 {/* Header Struk */}
                 {(() => {
                   const printerConfig = getSavedPrinterConfig();
+                  const rawLogo = receiptSettings.logo_url || businessProfile?.logo;
                   const activeLogo =
-                    receiptSettings.logo_url || businessProfile?.logo || "/logo-brand.png?v=2";
+                    rawLogo &&
+                    typeof rawLogo === "string" &&
+                    rawLogo.trim() &&
+                    rawLogo !== "null" &&
+                    rawLogo !== "undefined" &&
+                    !rawLogo.startsWith("[object")
+                      ? rawLogo.trim()
+                      : "/logo-brand.png?v=2";
                   const headerTitle =
                     receiptSettings.store_name ||
                     printerConfig.storeName ||
@@ -774,7 +782,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                               className="h-10 max-w-[120px] object-contain grayscale contrast-200"
                               onError={(e) => {
                                 const img = e.currentTarget;
-                                if (img.src !== "/logo-brand.png?v=2") {
+                                if (!img.src.includes("logo-brand.png")) {
                                   img.src = "/logo-brand.png?v=2";
                                 }
                               }}
@@ -917,7 +925,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                             </div>
                             <div className="flex justify-between text-[11px]">
                               <span>Kembalian:</span>
-                              <span className="font-bold text-emerald-700">
+                              <span className="font-bold text-zinc-900">
                                 {formatRupiah(selectedOrder.changeAmount ?? 0)}
                               </span>
                             </div>
@@ -925,7 +933,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                         )}
                         <div className="flex justify-between text-[11px]">
                           <span>Status:</span>
-                          <span className="font-bold text-emerald-700 uppercase">
+                          <span className="font-bold text-zinc-900 uppercase">
                             {selectedOrder.status}
                           </span>
                         </div>

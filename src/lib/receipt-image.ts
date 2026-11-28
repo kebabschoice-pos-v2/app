@@ -388,6 +388,9 @@ export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise
     try {
       logoImg = await preloadReceiptLogo(targetLogoUrl);
     } catch {
+      logoImg = null;
+    }
+    if (!logoImg && targetLogoUrl !== "/logo-brand.png?v=2") {
       try {
         logoImg = await preloadReceiptLogo("/logo-brand.png?v=2");
       } catch {

@@ -931,21 +931,6 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         localStorage.setItem("kebabschoicepos_payment_settings", JSON.stringify(setObj.payment_settings));
       } catch {}
     }
-    if (setObj.printer_settings) {
-      try {
-        localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(setObj.printer_settings));
-      } catch {}
-    }
-    if (setObj.receipt && typeof setObj.receipt === "object") {
-      try {
-        const cached = {
-          business_id: business.id,
-          outlet_id: o.id,
-          ...setObj.receipt,
-        };
-        cacheReceiptSettingsLocally(cached as any);
-      } catch {}
-    }
   }
 
   if (bestOutletTaxSettings && typeof window !== "undefined") {
@@ -959,8 +944,12 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     } catch {}
   }
 
-  // Load & synchronize active receipt settings was already fetched in parallel in primary Promise.all batch
-  if (!receiptSettingsResult) {
+  // Load & synchronize active receipt settings (Priority #1 source of truth)
+  if (receiptSettingsResult) {
+    try {
+      cacheReceiptSettingsLocally(receiptSettingsResult);
+    } catch {}
+  } else {
     try {
       await loadActiveReceiptSettings(business.id, targetReceiptOutletId);
     } catch (err) {
@@ -3720,10 +3709,23 @@ function ReceiptModal({
     return null;
   })();
 
-  const activeLogo =
-    receiptSettings.logo_url ||
-    fallbackBusinessLogo ||
-    "/logo-brand.png?v=2";
+  const sanitizeLogoUrl = (url?: string | null): string => {
+    if (!url || typeof url !== "string") return "/logo-brand.png?v=2";
+    const trimmed = url.trim();
+    if (
+      !trimmed ||
+      trimmed === "null" ||
+      trimmed === "undefined" ||
+      trimmed.startsWith("[object")
+    ) {
+      return "/logo-brand.png?v=2";
+    }
+    return trimmed;
+  };
+
+  const activeLogo = sanitizeLogoUrl(
+    receiptSettings.logo_url || fallbackBusinessLogo,
+  );
 
   const receiptFontSize = receiptSettings.font_size || "md";
   const receiptFontSizeClass =
@@ -3754,7 +3756,7 @@ function ReceiptModal({
                   className="h-10 max-w-[130px] object-contain grayscale contrast-200"
                   onError={(e) => {
                     const img = e.currentTarget;
-                    if (img.src !== "/logo-brand.png?v=2") {
+                    if (!img.src.includes("logo-brand.png")) {
                       img.src = "/logo-brand.png?v=2";
                     }
                   }}
@@ -3921,7 +3923,7 @@ function ReceiptModal({
                     {formatRupiah(data.cashReceived ?? data.total)}
                   </span>
                 </div>
-                <div className="flex justify-between font-bold text-emerald-700">
+                <div className="flex justify-between text-zinc-900 font-semibold">
                   <span>Kembalian</span>
                   <span className="font-black text-zinc-950">
                     {formatRupiah(

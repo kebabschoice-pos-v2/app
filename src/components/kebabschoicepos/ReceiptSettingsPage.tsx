@@ -82,7 +82,7 @@ export function ReceiptSettingsPage() {
     show_discount: true,
     show_footer: true,
     paper_size: "58mm",
-    address: "Jl. Abdul Fatah RT.07/RW.04, Tenjolaya, Bogor",
+    address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
   });
 
@@ -264,8 +264,8 @@ export function ReceiptSettingsPage() {
     }
   }
 
-  async function compressLogoFile(file: File): Promise<File> {
-    return new Promise((resolve) => {
+  async function compressLogoToBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
       try {
         const reader = new FileReader();
         reader.onload = (e) => {
@@ -288,32 +288,20 @@ export function ReceiptSettingsPage() {
             canvas.height = h;
             const ctx = canvas.getContext("2d");
             if (!ctx) {
-              resolve(file);
+              resolve(e.target?.result as string);
               return;
             }
             ctx.drawImage(img, 0, 0, w, h);
-            canvas.toBlob(
-              (blob) => {
-                if (blob) {
-                  const compressed = new File([blob], file.name.replace(/\.[^.]+$/, ".png"), {
-                    type: "image/png",
-                  });
-                  resolve(compressed);
-                } else {
-                  resolve(file);
-                }
-              },
-              "image/png",
-              0.85,
-            );
+            const base64 = canvas.toDataURL("image/png");
+            resolve(base64);
           };
-          img.onerror = () => resolve(file);
+          img.onerror = () => reject(new Error("Gagal membaca file gambar"));
           img.src = e.target?.result as string;
         };
-        reader.onerror = () => resolve(file);
+        reader.onerror = () => reject(new Error("Gagal memproses file gambar"));
         reader.readAsDataURL(file);
-      } catch {
-        resolve(file);
+      } catch (err) {
+        reject(err);
       }
     });
   }
@@ -324,16 +312,15 @@ export function ReceiptSettingsPage() {
 
     setUploadingLogo(true);
     try {
-      const compressed = await compressLogoFile(file);
-      const publicUrl = await uploadReceiptLogo(compressed, form.business_id);
-      setForm((prev) => ({ ...prev, logo_url: publicUrl }));
-      // Persist logo_url immediately to ensure persistence across page refreshes
+      const base64DataUrl = await compressLogoToBase64(file);
+      setForm((prev) => ({ ...prev, logo_url: base64DataUrl }));
+      // Persist logo_url immediately as Base64 Data URL to avoid storage CORS/403 issues
       await updateReceiptSettings({
         ...form,
-        logo_url: publicUrl,
+        logo_url: base64DataUrl,
         outlet_id: selectedOutletId || null,
       });
-      toast.success("Logo struk berhasil diunggah & disimpan");
+      toast.success("Logo struk berhasil disimpan sebagai Base64");
     } catch (err) {
       console.error("[ReceiptSettingsPage] Logo upload error:", err);
       toast.error(err instanceof Error ? err.message : "Gagal mengunggah logo");
@@ -631,6 +618,12 @@ export function ReceiptSettingsPage() {
                           src={form.logo_url || businessLogo!}
                           alt="Logo Struk"
                           className="size-full object-contain p-1 grayscale contrast-125"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (!img.src.includes("logo-brand.png")) {
+                              img.src = "/logo-brand.png?v=2";
+                            }
+                          }}
                         />
                       ) : (
                         <ImageIcon className="size-6 text-muted-foreground/40" />
@@ -1068,7 +1061,16 @@ export function ReceiptSettingsPage() {
 
               {/* Thermal Paper Container */}
               {(() => {
-                const activeLogoUrl = form.logo_url || businessLogo || "/logo-brand.png?v=2";
+                const rawLogo = form.logo_url || businessLogo;
+                const activeLogoUrl =
+                  rawLogo &&
+                  typeof rawLogo === "string" &&
+                  rawLogo.trim() &&
+                  rawLogo !== "null" &&
+                  rawLogo !== "undefined" &&
+                  !rawLogo.startsWith("[object")
+                    ? rawLogo.trim()
+                    : "/logo-brand.png?v=2";
                 const previewFontClass =
                   form.font_size === "sm"
                     ? "text-[10px] leading-tight"
@@ -1093,6 +1095,12 @@ export function ReceiptSettingsPage() {
                             src={activeLogoUrl}
                             alt="Store Logo"
                             className="h-10 max-w-[120px] object-contain grayscale contrast-200"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.src.includes("logo-brand.png")) {
+                                img.src = "/logo-brand.png?v=2";
+                              }
+                            }}
                           />
                         </div>
                       )}

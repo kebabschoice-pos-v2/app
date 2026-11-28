@@ -5373,6 +5373,13 @@ await (async () => {
     assert.ok(!escPosStringWithHq.includes("PB1 10%"), "ESC/POS must omit tax when show_tax is false");
     assert.ok(!escPosStringWithHq.includes("Diskon"), "ESC/POS must omit discount when show_discount is false");
 
+    // Raster logo insertion check via ESC/POS GS v 0 (0x1D 0x76 0x30 0x00)
+    assert.strictEqual(typeof thermalPrinterMod.imageToEscPosRasterBytes, "function", "Must export imageToEscPosRasterBytes helper");
+    const mockLogoRaster = new Uint8Array([0x1d, 0x76, 0x30, 0x00, 0x01, 0x00, 0x08, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    const escPosWithLogo = thermalPrinterMod.encodeEscPosReceipt(thermalPayload, undefined, mockLogoRaster);
+    const escPosLogoStr = Buffer.from(escPosWithLogo).toString("binary");
+    assert.ok(escPosLogoStr.includes(Buffer.from([0x1d, 0x76, 0x30, 0x00]).toString("binary")), "ESC/POS must include GS v 0 logo raster header when provided");
+
     // 3. Output 5: WhatsApp Text Receipt (buildWhatsAppReceiptText)
     const waPayload = {
       businessId: "biz-101",

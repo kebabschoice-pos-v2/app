@@ -211,7 +211,7 @@ export function ReceiptSettingsPage() {
   const handleTestPrint = async () => {
     setIsTestingPrinter(true);
     try {
-      const result = await testThermalPrint();
+      const result = await testThermalPrint(form as any);
       if (result.mode === "thermal") {
         toast.success("Test print terkirim ke printer thermal!", {
           description: `Mencetak struk uji coba ESC/POS (${printerInfo.paperSize}, ${printerInfo.type.toUpperCase()})`,

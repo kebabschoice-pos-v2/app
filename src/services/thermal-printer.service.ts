@@ -6,7 +6,10 @@
  */
 
 import { registerPlugin } from "@capacitor/core";
-import { getActiveReceiptSettings } from "../lib/receipt-settings-cache.ts";
+import {
+  getActiveReceiptSettings,
+  type ReceiptSettings,
+} from "../lib/receipt-settings-cache.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -43,7 +46,7 @@ export interface ThermalReceiptItem {
 
 export interface ThermalReceiptPayload {
   businessId?: string;
-  outletId?: string;
+  outletId?: string | null;
   storeName: string;
   outletName?: string;
   address?: string;
@@ -53,12 +56,17 @@ export interface ThermalReceiptPayload {
   receiptHeader?: string;
   footerMessage?: string;
   receiptFooter?: string;
+  logoUrl?: string | null;
+  logoRasterBytes?: Uint8Array | null;
+  fontSize?: "sm" | "md" | "lg";
+  font_size?: "sm" | "md" | "lg";
   orderNumber: string;
   orderType?: string;
   tableNumber?: string;
   cashierName?: string;
   customerName?: string | null;
   customerQueueName?: string | null;
+  queueNumber?: string | null;
   ojolOrderCode?: string | null;
   paymentMethod: string;
   createdAt?: string;
@@ -66,8 +74,11 @@ export interface ThermalReceiptPayload {
   items: ThermalReceiptItem[];
   subtotal?: number;
   discount?: number;
+  discountAmount?: number;
   serviceCharge?: number;
+  serviceChargeAmount?: number;
   tax?: number;
+  taxAmount?: number;
   taxName?: string;
   taxRate?: number;
   taxMode?: "exclusive" | "inclusive";
@@ -75,18 +86,28 @@ export interface ThermalReceiptPayload {
   cashTendered?: number;
   change?: number;
   paperSize?: PaperSize;
+  paper_size?: PaperSize;
   autoCut?: boolean;
   openDrawer?: boolean;
   autoPrint?: boolean;
   showLogo?: boolean;
+  show_logo?: boolean;
   showBusinessName?: boolean;
+  show_business_name?: boolean;
   showAddress?: boolean;
+  show_address?: boolean;
   showPhone?: boolean;
+  show_phone?: boolean;
   showCashier?: boolean;
+  show_cashier?: boolean;
   showQueue?: boolean;
+  show_queue?: boolean;
   showTax?: boolean;
+  show_tax?: boolean;
   showDiscount?: boolean;
+  show_discount?: boolean;
   showFooter?: boolean;
+  show_footer?: boolean;
 }
 
 // Check if running on client browser (SSR-safe guard)
@@ -436,13 +457,149 @@ function formatCurrency(num: number): string {
 }
 
 /**
- * Encode receipt data to ESC/POS binary buffer
+ * Convert an image URL (Base64 data URI or web path like /logo-brand.png?v=2)
+ * into ESC/POS monochrome raster bitmap byte sequence (GS v 0).
+ * Thresholds image to 1-bit B&W and packs 8 horizontal pixels per byte (MSB first).
+ * Width: 200px for 58mm / 280px for 80mm.
+ * SSR-safe: returns null safely in non-browser / test environments.
  */
-export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array {
+export async function imageToEscPosRasterBytes(
+  logoUrl: string,
+  maxWidthPx = 200,
+): Promise<Uint8Array | null> {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    typeof Image === "undefined" ||
+    !logoUrl ||
+    typeof logoUrl !== "string"
+  ) {
+    return null;
+  }
+
+  try {
+    const cleanUrl = logoUrl.trim();
+    if (
+      !cleanUrl ||
+      cleanUrl === "null" ||
+      cleanUrl === "undefined" ||
+      cleanUrl.startsWith("[object")
+    ) {
+      return null;
+    }
+
+    const img = new Image();
+    if (!cleanUrl.startsWith("data:") && !cleanUrl.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
+
+    const loadedImg = await new Promise<HTMLImageElement | null>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, 3500);
+
+      img.onload = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(img);
+        }
+      };
+      img.onerror = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      };
+      img.src = cleanUrl;
+    });
+
+    if (!loadedImg || loadedImg.width <= 0 || loadedImg.height <= 0) {
+      return null;
+    }
+
+    const maxTargetWidth = maxWidthPx > 0 ? maxWidthPx : 200;
+    const scale = Math.min(1, maxTargetWidth / loadedImg.width);
+    // Align width to multiple of 8 for 1-bit byte alignment
+    let width = Math.floor((loadedImg.width * scale) / 8) * 8;
+    if (width <= 0) width = 8;
+    const height = Math.max(1, Math.round((loadedImg.height / loadedImg.width) * width));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+
+    // Fill white background for transparent PNGs
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(loadedImg, 0, 0, width, height);
+
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+
+    const xBytes = width / 8;
+    const xL = xBytes & 0xff;
+    const xH = (xBytes >> 8) & 0xff;
+    const yL = height & 0xff;
+    const yH = (height >> 8) & 0xff;
+
+    // Standard ESC/POS raster bitmap command: GS v 0 0 xL xH yL yH
+    const header = [0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH];
+    const raster = new Uint8Array(header.length + xBytes * height);
+    raster.set(header, 0);
+
+    let offset = header.length;
+    for (let y = 0; y < height; y++) {
+      for (let xByte = 0; xByte < xBytes; xByte++) {
+        let byteVal = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const x = xByte * 8 + bit;
+          const pixelIdx = (y * width + x) * 4;
+          const r = data[pixelIdx] ?? 255;
+          const g = data[pixelIdx + 1] ?? 255;
+          const b = data[pixelIdx + 2] ?? 255;
+          const a = data[pixelIdx + 3] ?? 255;
+
+          // If opaque and dark, print black dot (1)
+          if (a >= 128) {
+            const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+            if (luminance < 180) {
+              byteVal |= 1 << (7 - bit);
+            }
+          }
+        }
+        raster[offset++] = byteVal;
+      }
+    }
+
+    return raster;
+  } catch (err) {
+    console.warn("[ThermalPrinter] Failed to convert logo to ESC/POS raster:", err);
+    return null;
+  }
+}
+
+/**
+ * Encode receipt data to ESC/POS binary buffer.
+ * Priority #1: reads active receipt settings from getActiveReceiptSettings()
+ * Monochromatic raster logo inserted via GS v 0 when show_logo !== false.
+ */
+export function encodeEscPosReceipt(
+  payload: ThermalReceiptPayload,
+  customSettings?: Partial<ReceiptSettings>,
+  logoRasterBytes?: Uint8Array | null,
+): Uint8Array {
   const bytes: number[] = [];
   const encoder = new TextEncoder();
 
-  const appendBytes = (arr: number[]) => {
+  const appendBytes = (arr: number[] | Uint8Array) => {
     for (let i = 0; i < arr.length; i++) {
       const b = arr[i];
       if (b !== undefined) bytes.push(b);
@@ -461,33 +618,114 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
     appendText(text + "\n");
   };
 
-  const settings = isClient()
+  const activeSettings = isClient()
     ? getActiveReceiptSettings(payload.businessId, payload.outletId)
     : ({} as any);
-  const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
-  const showAddress = payload.showAddress ?? settings.show_address ?? true;
-  const showPhone = payload.showPhone ?? settings.show_phone ?? true;
-  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
-  const showQueue = payload.showQueue ?? settings.show_queue ?? true;
-  const showTax = payload.showTax ?? settings.show_tax ?? true;
-  const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
-  const showFooter = payload.showFooter ?? settings.show_footer ?? true;
 
-  const effectivePaperSize = payload.paperSize || settings.paper_size || "58mm";
+  const settings: Partial<ReceiptSettings> = {
+    ...activeSettings,
+    ...(customSettings || {}),
+  };
+
+  const showBusinessName =
+    settings.show_business_name ??
+    payload.show_business_name ??
+    payload.showBusinessName ??
+    true;
+
+  const showLogo =
+    settings.show_logo ??
+    payload.show_logo ??
+    payload.showLogo ??
+    true;
+
+  const showAddress =
+    settings.show_address ??
+    payload.show_address ??
+    payload.showAddress ??
+    true;
+
+  const showPhone =
+    settings.show_phone ??
+    payload.show_phone ??
+    payload.showPhone ??
+    true;
+
+  const showCashier =
+    settings.show_cashier ??
+    payload.show_cashier ??
+    payload.showCashier ??
+    true;
+
+  const showQueue =
+    settings.show_queue ??
+    payload.show_queue ??
+    payload.showQueue ??
+    true;
+
+  const showTax =
+    settings.show_tax ??
+    payload.show_tax ??
+    payload.showTax ??
+    true;
+
+  const showDiscount =
+    settings.show_discount ??
+    payload.show_discount ??
+    payload.showDiscount ??
+    true;
+
+  const showFooter =
+    settings.show_footer ??
+    payload.show_footer ??
+    payload.showFooter ??
+    true;
+
+  const effectivePaperSize =
+    settings.paper_size ||
+    payload.paper_size ||
+    payload.paperSize ||
+    "58mm";
+
   const maxChars = effectivePaperSize === "80mm" ? 48 : 32;
   const divider = "-".repeat(maxChars);
 
-  const storeTitle = (payload.storeName || settings.store_name || "KEBAB'S CHOICE").trim();
-  const addressText = payload.branchAddress || payload.address || settings.address;
-  const phoneText = payload.phone || settings.phone;
-  const headerMessage = payload.headerMessage || payload.receiptHeader || settings.receipt_header;
-  const footerMessage = payload.footerMessage || payload.receiptFooter || settings.receipt_footer;
+  // Settings take priority #1 (overriding default/hardcoded text)
+  const storeTitle = (
+    settings.store_name ||
+    payload.storeName ||
+    "KEBAB'S CHOICE"
+  ).trim();
+
+  const addressText =
+    settings.address ||
+    payload.branchAddress ||
+    payload.address;
+
+  const phoneText =
+    settings.phone ||
+    payload.phone;
+
+  const headerMessage =
+    settings.receipt_header ||
+    payload.headerMessage ||
+    payload.receiptHeader;
+
+  const footerMessage =
+    settings.receipt_footer ||
+    payload.footerMessage ||
+    payload.receiptFooter;
 
   // 1. Initialize
   appendBytes(ESC_POS.INIT);
 
-  // Set ESC/POS font size (sm = Font B condensed, md/lg = Font A standard)
-  const fontSize = (payload as any).font_size || (payload as any).fontSize || settings.font_size || "md";
+  // Set ESC/POS font size (sm = Font B condensed, md = Font A standard, lg = Font A standard + header/total larger)
+  const fontSize =
+    settings.font_size ||
+    payload.font_size ||
+    payload.fontSize ||
+    "md";
+
   if (fontSize === "sm") {
     appendBytes(ESC_POS.FONT_B);
   } else {
@@ -496,10 +734,22 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
 
   // 2. Header (Center)
   appendBytes(ESC_POS.ALIGN_CENTER);
+
+  // Insert centered monochrome raster bitmap logo (GS v 0) at the receipt top before store name
+  const effectiveLogoBytes = logoRasterBytes || payload.logoRasterBytes;
+  if (showLogo !== false && effectiveLogoBytes && effectiveLogoBytes.length > 0) {
+    try {
+      appendBytes(effectiveLogoBytes);
+      appendLine();
+    } catch (logoErr) {
+      console.warn("[ThermalPrinter] Failed to append logo raster bytes:", logoErr);
+    }
+  }
+
   if (showBusinessName !== false) {
     appendBytes(ESC_POS.BOLD_ON);
     appendBytes(ESC_POS.TEXT_DOUBLE_SIZE);
-    appendLine(storeTitle);
+    appendLine(storeTitle.toUpperCase());
     appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.BOLD_OFF);
   }
@@ -546,8 +796,16 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
   if (showCashier !== false && payload.cashierName) {
     appendLine(`Kasir: ${payload.cashierName}`);
   }
-  if (showQueue !== false && payload.customerQueueName) {
-    appendLine(`Antrean: ${payload.customerQueueName}`);
+  if (showQueue !== false) {
+    const qNum = payload.queueNumber;
+    const qName = payload.customerQueueName;
+    if (qNum && qName) {
+      appendLine(`Antrean: ${qNum} - ${qName}`);
+    } else if (qNum) {
+      appendLine(`Antrean: ${qNum}`);
+    } else if (qName) {
+      appendLine(`Antrean: ${qName}`);
+    }
   }
   if (payload.ojolOrderCode) {
     appendLine(`Kode Ojol: ${payload.ojolOrderCode}`);
@@ -577,27 +835,37 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
   appendLine(divider);
 
   // 5. Totals
+  const discountVal = payload.discount ?? payload.discountAmount;
+  const serviceChargeVal = payload.serviceCharge ?? payload.serviceChargeAmount;
+  const taxVal = payload.tax ?? payload.taxAmount;
+
   if (
     payload.subtotal !== undefined &&
     payload.subtotal > 0 &&
-    (payload.discount || payload.tax || payload.serviceCharge)
+    (discountVal || taxVal || serviceChargeVal)
   ) {
     appendLine(padLine("Subtotal", formatCurrency(payload.subtotal), maxChars));
   }
-  if (showDiscount !== false && payload.discount && payload.discount > 0) {
-    appendLine(padLine("Diskon Promosi", `-${formatCurrency(payload.discount)}`, maxChars));
+  if (showDiscount !== false && discountVal && discountVal > 0) {
+    appendLine(padLine("Diskon Promosi", `-${formatCurrency(discountVal)}`, maxChars));
   }
-  if (payload.serviceCharge && payload.serviceCharge > 0) {
-    appendLine(padLine("Biaya Layanan", formatCurrency(payload.serviceCharge), maxChars));
+  if (serviceChargeVal && serviceChargeVal > 0) {
+    appendLine(padLine("Biaya Layanan", formatCurrency(serviceChargeVal), maxChars));
   }
-  if (showTax !== false && payload.tax && payload.tax > 0) {
+  if (showTax !== false && taxVal && taxVal > 0) {
     const rateNum = payload.taxRate !== undefined && payload.taxRate > 0 ? payload.taxRate : 10;
     const taxLabel = payload.taxName ? `${payload.taxName} (${rateNum}%)` : `Pajak Resto PB1 (${rateNum}%)`;
-    appendLine(padLine(taxLabel, formatCurrency(payload.tax), maxChars));
+    appendLine(padLine(taxLabel, formatCurrency(taxVal), maxChars));
   }
 
   appendBytes(ESC_POS.BOLD_ON);
+  if (fontSize === "lg") {
+    appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
+  }
   appendLine(padLine("TOTAL", formatCurrency(payload.total), maxChars));
+  if (fontSize === "lg") {
+    appendBytes(ESC_POS.TEXT_NORMAL);
+  }
   appendBytes(ESC_POS.BOLD_OFF);
 
   if (payload.cashTendered && payload.cashTendered > 0) {
@@ -642,6 +910,38 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
 }
 
 export const buildEscPosReceipt = encodeEscPosReceipt;
+
+/**
+ * Async helper that automatically fetches/rasterizes logo before encoding receipt bytes
+ */
+export async function encodeEscPosReceiptAsync(
+  payload: ThermalReceiptPayload,
+  customSettings?: Partial<ReceiptSettings>,
+): Promise<Uint8Array> {
+  const activeSettings = isClient()
+    ? getActiveReceiptSettings(payload.businessId, payload.outletId)
+    : ({} as any);
+  const settings = {
+    ...activeSettings,
+    ...(customSettings || {}),
+  };
+  const showLogo = settings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true;
+  const paperSize = settings.paper_size || payload.paper_size || payload.paperSize || "58mm";
+
+  let logoBytes: Uint8Array | null = payload.logoRasterBytes || null;
+  if (!logoBytes && showLogo !== false && isClient()) {
+    try {
+      const maxWidth = paperSize === "80mm" ? 280 : 200;
+      const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
+      if (logoUrl) {
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, maxWidth);
+      }
+    } catch (err) {
+      console.warn("[ThermalPrinter] Failed to encode logo async:", err);
+    }
+  }
+  return encodeEscPosReceipt(payload, settings, logoBytes);
+}
 
 /**
  * Write binary buffer in chunks to Bluetooth characteristic to avoid GATT buffer overflow
@@ -1028,24 +1328,74 @@ export async function kickCashDrawer(): Promise<boolean> {
 /**
  * Print receipt directly via Thermal Printer (Native SPP / Web BT / Web USB / RawBT),
  * with graceful fallback to window.print() on standard web browsers.
+ * Reads active receipt settings from HQ as Priority #1 and supports raster logo.
  */
 export async function printReceipt(
   payload: ThermalReceiptPayload,
+  customSettings?: Partial<ReceiptSettings>,
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
-  const effectivePaperSize = payload.paperSize || cfg.paperSize;
+  const activeSettings = isClient()
+    ? getActiveReceiptSettings(payload.businessId, payload.outletId)
+    : ({} as any);
+
+  const effectiveSettings: Partial<ReceiptSettings> = {
+    ...activeSettings,
+    ...(customSettings || {}),
+  };
+
+  const effectivePaperSize =
+    effectiveSettings.paper_size ||
+    payload.paper_size ||
+    payload.paperSize ||
+    cfg.paperSize ||
+    "58mm";
+
   const effectivePayload: ThermalReceiptPayload = {
     ...payload,
+    storeName: effectiveSettings.store_name || payload.storeName,
+    address: effectiveSettings.address || payload.branchAddress || payload.address,
+    branchAddress: effectiveSettings.address || payload.branchAddress || payload.address,
+    phone: effectiveSettings.phone || payload.phone,
+    headerMessage: effectiveSettings.receipt_header || payload.headerMessage || payload.receiptHeader,
+    footerMessage: effectiveSettings.receipt_footer || payload.footerMessage || payload.receiptFooter,
     paperSize: effectivePaperSize,
+    fontSize: effectiveSettings.font_size || payload.font_size || payload.fontSize || "md",
+    showLogo: effectiveSettings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true,
+    showBusinessName: effectiveSettings.show_business_name ?? payload.show_business_name ?? payload.showBusinessName ?? true,
+    showAddress: effectiveSettings.show_address ?? payload.show_address ?? payload.showAddress ?? true,
+    showPhone: effectiveSettings.show_phone ?? payload.show_phone ?? payload.showPhone ?? true,
+    showCashier: effectiveSettings.show_cashier ?? payload.show_cashier ?? payload.showCashier ?? true,
+    showQueue: effectiveSettings.show_queue ?? payload.show_queue ?? payload.showQueue ?? true,
+    showTax: effectiveSettings.show_tax ?? payload.show_tax ?? payload.showTax ?? true,
+    showDiscount: effectiveSettings.show_discount ?? payload.show_discount ?? payload.showDiscount ?? true,
+    showFooter: effectiveSettings.show_footer ?? payload.show_footer ?? payload.showFooter ?? true,
     autoCut: payload.autoCut ?? cfg.autoCut,
     openDrawer:
-      payload.openDrawer ?? (cfg.openCashDrawer && payload.paymentMethod.toLowerCase() === "cash"),
+      payload.openDrawer ?? (cfg.openCashDrawer && (payload.paymentMethod || "").toLowerCase() === "cash"),
   };
+
+  // Convert logo to ESC/POS monochrome raster bitmap if show_logo is enabled
+  let logoBytes: Uint8Array | null = effectivePayload.logoRasterBytes || null;
+  if (!logoBytes && effectivePayload.showLogo !== false && isClient()) {
+    try {
+      const maxWidth = effectivePaperSize === "80mm" ? 280 : 200;
+      const logoUrl =
+        payload.logoUrl ||
+        effectiveSettings.logo_url ||
+        "/logo-brand.png?v=2";
+      if (logoUrl) {
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, maxWidth);
+      }
+    } catch (logoErr) {
+      console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);
+    }
+  }
 
   // 0. Di dalam .apk Capacitor: cetak langsung lewat BluetoothPrinter.printBase64({ address, base64 })
   //    tanpa RawBT dan tanpa dialog print browser.
   if (isClient() && (window as any).Capacitor?.isNativePlatform?.()) {
-    const buffer = encodeEscPosReceipt(effectivePayload);
+    const buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
     if (activeUsbDevice) {
       await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
       return { success: true, mode: "thermal" };
@@ -1073,7 +1423,7 @@ export async function printReceipt(
   // 1. Try Direct Thermal Printing if connected on Web Browser (Web Bluetooth / Web USB / RawBT)
   if (currentPrinterInfo.status === "connected" || cfg.connectionType === "rawbt") {
     try {
-      const buffer = encodeEscPosReceipt(effectivePayload);
+      const buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
       if (activeBtCharacteristic) {
         await sendToBtCharacteristic(activeBtCharacteristic, buffer);
         return { success: true, mode: "thermal" };
@@ -1102,23 +1452,47 @@ export async function printReceipt(
 }
 
 /**
- * Execute a test print
+ * Execute a test print using active receipt settings from getActiveReceiptSettings()
+ * as Priority #1 (genuine store name, address, phone, header, logo, and footer).
  */
-export async function testThermalPrint(): Promise<{
+export async function testThermalPrint(
+  customSettings?: Partial<ReceiptSettings>,
+): Promise<{
   success: boolean;
   mode: "thermal" | "browser";
 }> {
   const cfg = getSavedPrinterConfig();
+  const activeSettings = isClient() ? getActiveReceiptSettings() : ({} as any);
+  const settings: Partial<ReceiptSettings> = {
+    ...activeSettings,
+    ...(customSettings || {}),
+  };
+
   const testPayload: ThermalReceiptPayload = {
-    storeName: "KEBAB'S CHOICE",
+    businessId: settings.business_id,
+    outletId: settings.outlet_id || undefined,
+    storeName: settings.store_name || cfg.storeName || "KEBAB'S CHOICE",
     outletName: "Outlet Uji Coba",
-    address: "Jl. Operasional POS Kasir",
-    phone: "0859-1066-60608",
-    headerMessage: "UJI COBA CETAK STRUK THERMAL",
+    address: settings.address || cfg.branchAddress || "Jl. Operasional POS Kasir",
+    phone: settings.phone || (cfg as any).phone || "0859-1066-60608",
+    headerMessage: settings.receipt_header || "UJI COBA CETAK STRUK THERMAL",
+    footerMessage: settings.receipt_footer || cfg.footerMessage || "Direct Thermal Printing ESC/POS Sukses!",
+    logoUrl: settings.logo_url || "/logo-brand.png?v=2",
     orderNumber: "TEST-001",
     cashierName: "Kasir Tester",
     paymentMethod: "CASH",
     createdAt: new Date().toISOString(),
+    paperSize: settings.paper_size || cfg.paperSize || "58mm",
+    fontSize: settings.font_size || "md",
+    showLogo: settings.show_logo ?? true,
+    showBusinessName: settings.show_business_name ?? true,
+    showAddress: settings.show_address ?? true,
+    showPhone: settings.show_phone ?? true,
+    showCashier: settings.show_cashier ?? true,
+    showQueue: settings.show_queue ?? true,
+    showTax: settings.show_tax ?? true,
+    showDiscount: settings.show_discount ?? true,
+    showFooter: settings.show_footer ?? true,
     items: [
       {
         name: "Kebab Beef Jumbo (Pedas)",
@@ -1137,11 +1511,9 @@ export async function testThermalPrint(): Promise<{
     total: 40000,
     cashTendered: 50000,
     change: 10000,
-    paperSize: cfg.paperSize,
     autoCut: cfg.autoCut,
     openDrawer: cfg.openCashDrawer,
-    footerMessage: "Direct Thermal Printing ESC/POS Sukses!",
   };
 
-  return await printReceipt(testPayload);
+  return await printReceipt(testPayload, settings);
 }

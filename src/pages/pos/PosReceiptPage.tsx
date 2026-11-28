@@ -386,15 +386,32 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         printerConfig.footerMessage ||
         "Terima kasih atas kunjungan Anda!";
 
+      const rawLogo = receiptSettings.logo_url || businessProfile?.logo;
+      const activeLogo =
+        rawLogo &&
+        typeof rawLogo === "string" &&
+        rawLogo.trim() &&
+        rawLogo !== "null" &&
+        rawLogo !== "undefined" &&
+        !rawLogo.startsWith("[object")
+          ? rawLogo.trim()
+          : "/logo-brand.png?v=2";
+
       const result = await printReceipt({
-        storeName: headerTitle,
+        businessId: receiptSettings.business_id,
+        outletId: receiptSettings.outlet_id || selectedOrder.outlet_id || undefined,
+        storeName: receiptSettings.store_name || headerTitle,
         outletName: selectedOrder.outlet_name || "Outlet Utama",
-        branchAddress,
-        address: branchAddress,
-        phone: storePhone,
+        branchAddress: receiptSettings.address || branchAddress,
+        address: receiptSettings.address || branchAddress,
+        phone: receiptSettings.phone || storePhone,
+        logoUrl: activeLogo,
         headerMessage: receiptSettings.receipt_header,
-        footerMessage: footerText,
+        receiptHeader: receiptSettings.receipt_header,
+        footerMessage: receiptSettings.receipt_footer || footerText,
+        receiptFooter: receiptSettings.receipt_footer || footerText,
         paperSize: receiptSettings.paper_size,
+        fontSize: receiptSettings.font_size,
         showLogo: receiptSettings.show_logo,
         showBusinessName: receiptSettings.show_business_name,
         showAddress: receiptSettings.show_address,
@@ -426,7 +443,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         paymentMethod: selectedOrder.payment_method || "CASH",
         cashTendered: selectedOrder.cashReceived,
         change: selectedOrder.changeAmount,
-      });
+      }, receiptSettings);
       if (result.mode === "thermal") {
         toast.success("Struk berhasil dicetak ke printer thermal!");
       }

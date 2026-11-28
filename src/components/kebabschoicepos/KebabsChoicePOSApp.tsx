@@ -4041,12 +4041,18 @@ function ReceiptModal({
               onClick={async () => {
                 try {
                   const res = await printReceipt({
-                    storeName: headerStoreName,
+                    businessId: receiptSettings.business_id,
+                    outletId: receiptSettings.outlet_id || undefined,
+                    storeName: receiptSettings.store_name || headerStoreName,
                     outletName: data.outletName,
-                    branchAddress: branchAddress,
-                    address: branchAddress,
-                    phone: storePhone,
+                    branchAddress: receiptSettings.address || branchAddress,
+                    address: receiptSettings.address || branchAddress,
+                    phone: receiptSettings.phone || storePhone,
+                    logoUrl: activeLogo,
                     headerMessage: receiptSettings.receipt_header,
+                    receiptHeader: receiptSettings.receipt_header,
+                    footerMessage: receiptSettings.receipt_footer || footerText,
+                    receiptFooter: receiptSettings.receipt_footer || footerText,
                     orderNumber: data.orderNumber,
                     cashierName: data.cashierName,
                     customerName: data.customerName,
@@ -4076,8 +4082,8 @@ function ReceiptModal({
                     change:
                       data.changeAmount ??
                       Math.max(0, (data.cashReceived ?? data.total) - data.total),
-                    footerMessage: footerText,
                     paperSize: receiptSettings.paper_size,
+                    fontSize: receiptSettings.font_size,
                     showLogo: receiptSettings.show_logo,
                     showBusinessName: receiptSettings.show_business_name,
                     showAddress: receiptSettings.show_address,
@@ -4087,7 +4093,7 @@ function ReceiptModal({
                     showTax: receiptSettings.show_tax,
                     showDiscount: receiptSettings.show_discount,
                     showFooter: receiptSettings.show_footer,
-                  });
+                  }, receiptSettings);
                   if (res.mode === "thermal") {
                     toast.success("Struk berhasil dicetak ke printer thermal!");
                   }

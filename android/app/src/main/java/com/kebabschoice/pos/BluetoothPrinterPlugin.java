@@ -64,8 +64,10 @@ public class BluetoothPrinterPlugin extends Plugin {
     /** Standard Serial Port Profile (SPP) UUID */
     public static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
-    private static final int WRITE_CHUNK_BYTES = 1024;
+    private static final int WRITE_CHUNK_BYTES = 256;
     private static final long FLUSH_SETTLE_MS = 120L;
+    /** Inter-chunk delay (ms) to prevent buffer overflow on cheap 58mm Bluetooth thermal printers */
+    private static final long CHUNK_DELAY_MS = 15L;
 
     private final ExecutorService printExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "KebabsChoice-BT-SPP");
@@ -357,6 +359,14 @@ public class BluetoothPrinterPlugin extends Plugin {
                     int length = Math.min(WRITE_CHUNK_BYTES, escPosBytes.length - offset);
                     outputStream.write(escPosBytes, offset, length);
                     offset += length;
+                    // Inter-chunk delay to prevent buffer overflow on cheap 58mm Bluetooth printers
+                    if (offset < escPosBytes.length) {
+                        try {
+                            Thread.sleep(CHUNK_DELAY_MS);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                 }
                 outputStream.flush();
 

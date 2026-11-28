@@ -460,12 +460,14 @@ function formatCurrency(num: number): string {
  * Convert an image URL (Base64 data URI or web path like /logo-brand.png?v=2)
  * into ESC/POS monochrome raster bitmap byte sequence (GS v 0).
  * Thresholds image to 1-bit B&W and packs 8 horizontal pixels per byte (MSB first).
- * Width: 200px for 58mm / 280px for 80mm.
+ * Width constrained to prevent Bluetooth buffer overflow on cheap 58mm/80mm printers:
+ *   58mm: maxWidthPx=144 (18 byte/row), maxHeightPx=72  → max ~1.296 bytes raster data
+ *   80mm: maxWidthPx=192 (24 byte/row), maxHeightPx=96  → max ~2.304 bytes raster data
  * SSR-safe: returns null safely in non-browser / test environments.
  */
 export async function imageToEscPosRasterBytes(
   logoUrl: string,
-  maxWidthPx = 200,
+  maxWidthPx = 144,
 ): Promise<Uint8Array | null> {
   if (
     typeof window === "undefined" ||
@@ -523,12 +525,22 @@ export async function imageToEscPosRasterBytes(
       return null;
     }
 
-    const maxTargetWidth = maxWidthPx > 0 ? maxWidthPx : 200;
-    const scale = Math.min(1, maxTargetWidth / loadedImg.width);
+    // Anti-buffer-overflow: enforce strict max dimensions per paper size
+    // 58mm: 144px wide (18 bytes/row), 72px tall → max 1.296 bytes bitmap
+    // 80mm: 192px wide (24 bytes/row), 96px tall → max 2.304 bytes bitmap
+    const is80mm = maxWidthPx > 144;
+    const hardMaxWidth = is80mm ? 192 : 144;
+    const hardMaxHeight = is80mm ? 96 : 72;
+
+    const effectiveMaxWidth = Math.min(maxWidthPx > 0 ? maxWidthPx : 144, hardMaxWidth);
+    const scale = Math.min(1, effectiveMaxWidth / loadedImg.width);
     // Align width to multiple of 8 for 1-bit byte alignment
     let width = Math.floor((loadedImg.width * scale) / 8) * 8;
     if (width <= 0) width = 8;
-    const height = Math.max(1, Math.round((loadedImg.height / loadedImg.width) * width));
+    if (width > hardMaxWidth) width = Math.floor(hardMaxWidth / 8) * 8;
+    let height = Math.max(1, Math.round((loadedImg.height / loadedImg.width) * width));
+    // Hard-cap height to prevent buffer overflow
+    if (height > hardMaxHeight) height = hardMaxHeight;
 
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -544,20 +556,21 @@ export async function imageToEscPosRasterBytes(
     const imgData = ctx.getImageData(0, 0, width, height);
     const data = imgData.data;
 
-    const xBytes = width / 8;
-    const xL = xBytes & 0xff;
-    const xH = (xBytes >> 8) & 0xff;
+    const widthBytes = width / 8;
+    const bitmapLen = widthBytes * height;
+    const xL = widthBytes & 0xff;
+    const xH = (widthBytes >> 8) & 0xff;
     const yL = height & 0xff;
     const yH = (height >> 8) & 0xff;
 
     // Standard ESC/POS raster bitmap command: GS v 0 0 xL xH yL yH
     const header = [0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH];
-    const raster = new Uint8Array(header.length + xBytes * height);
+    const raster = new Uint8Array(header.length + bitmapLen);
     raster.set(header, 0);
 
     let offset = header.length;
     for (let y = 0; y < height; y++) {
-      for (let xByte = 0; xByte < xBytes; xByte++) {
+      for (let xByte = 0; xByte < widthBytes; xByte++) {
         let byteVal = 0;
         for (let bit = 0; bit < 8; bit++) {
           const x = xByte * 8 + bit;
@@ -577,6 +590,11 @@ export async function imageToEscPosRasterBytes(
         }
         raster[offset++] = byteVal;
       }
+    }
+
+    // Verify: bitmap data length must be exactly widthBytes * height
+    if (offset - header.length !== bitmapLen) {
+      console.warn(`[ThermalPrinter] Raster size mismatch: expected ${bitmapLen}, got ${offset - header.length}`);
     }
 
     return raster;
@@ -740,6 +758,17 @@ export function encodeEscPosReceipt(
   if (showLogo !== false && effectiveLogoBytes && effectiveLogoBytes.length > 0) {
     try {
       appendBytes(effectiveLogoBytes);
+      // CRITICAL: After GS v 0 raster data, force printer to cleanly exit raster mode.
+      // Without this, some cheap 58mm Bluetooth printers swallow all subsequent text.
+      // Send LF + ESC @ (re-init) + font reset + alignment center so text prints reliably.
+      appendBytes(ESC_POS.LINE_FEED);       // 0x0A — flush raster
+      appendBytes(ESC_POS.INIT);            // ESC @ — full re-init, exits raster mode
+      if (fontSize === "sm") {
+        appendBytes(ESC_POS.FONT_B);
+      } else {
+        appendBytes(ESC_POS.FONT_A);
+      }
+      appendBytes(ESC_POS.ALIGN_CENTER);    // restore center alignment for store header
       appendLine();
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to append logo raster bytes:", logoErr);
@@ -931,7 +960,8 @@ export async function encodeEscPosReceiptAsync(
   let logoBytes: Uint8Array | null = payload.logoRasterBytes || null;
   if (!logoBytes && showLogo !== false && isClient()) {
     try {
-      const maxWidth = paperSize === "80mm" ? 280 : 200;
+      // Anti-buffer-overflow: 144px for 58mm, 192px for 80mm
+      const maxWidth = paperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
         logoBytes = await imageToEscPosRasterBytes(logoUrl, maxWidth);
@@ -1376,10 +1406,11 @@ export async function printReceipt(
   };
 
   // Convert logo to ESC/POS monochrome raster bitmap if show_logo is enabled
+  // Anti-buffer-overflow: 144px for 58mm, 192px for 80mm (matches imageToEscPosRasterBytes caps)
   let logoBytes: Uint8Array | null = effectivePayload.logoRasterBytes || null;
   if (!logoBytes && effectivePayload.showLogo !== false && isClient()) {
     try {
-      const maxWidth = effectivePaperSize === "80mm" ? 280 : 200;
+      const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl =
         payload.logoUrl ||
         effectiveSettings.logo_url ||
@@ -1454,6 +1485,11 @@ export async function printReceipt(
 /**
  * Execute a test print using active receipt settings from getActiveReceiptSettings()
  * as Priority #1 (genuine store name, address, phone, header, logo, and footer).
+ *
+ * This function builds a sample ThermalReceiptPayload (1 item: Kebab Original Rp 15.000,
+ * cash Rp 20.000, change Rp 5.000) and calls the EXACT SAME `printReceipt()` function
+ * used by the POS "Cetak Struk" button — guaranteeing 100% identical output between
+ * HQ test print and POS receipt print.
  */
 export async function testThermalPrint(
   customSettings?: Partial<ReceiptSettings>,
@@ -1468,15 +1504,16 @@ export async function testThermalPrint(
     ...(customSettings || {}),
   };
 
-  const testPayload: ThermalReceiptPayload = {
+  // Build a single sample receipt payload — identical structure to real POS orders
+  const samplePayload: ThermalReceiptPayload = {
     businessId: settings.business_id,
     outletId: settings.outlet_id || undefined,
     storeName: settings.store_name || cfg.storeName || "KEBAB'S CHOICE",
     outletName: "Outlet Uji Coba",
     address: settings.address || cfg.branchAddress || "Jl. Operasional POS Kasir",
     phone: settings.phone || (cfg as any).phone || "0859-1066-60608",
-    headerMessage: settings.receipt_header || "UJI COBA CETAK STRUK THERMAL",
-    footerMessage: settings.receipt_footer || cfg.footerMessage || "Direct Thermal Printing ESC/POS Sukses!",
+    headerMessage: settings.receipt_header || "",
+    footerMessage: settings.receipt_footer || cfg.footerMessage || "Terima kasih atas kunjungan Anda!",
     logoUrl: settings.logo_url || "/logo-brand.png?v=2",
     orderNumber: "TEST-001",
     cashierName: "Kasir Tester",
@@ -1495,25 +1532,19 @@ export async function testThermalPrint(
     showFooter: settings.show_footer ?? true,
     items: [
       {
-        name: "Kebab Beef Jumbo (Pedas)",
-        variantName: "Pedas Sedang",
+        name: "Kebab Original",
         quantity: 1,
-        price: 32000,
-        subtotal: 32000,
-      },
-      {
-        name: "Es Teh Manis Nusantara",
-        quantity: 1,
-        price: 8000,
-        subtotal: 8000,
+        price: 15000,
+        subtotal: 15000,
       },
     ],
-    total: 40000,
-    cashTendered: 50000,
-    change: 10000,
+    total: 15000,
+    cashTendered: 20000,
+    change: 5000,
     autoCut: cfg.autoCut,
     openDrawer: cfg.openCashDrawer,
   };
 
-  return await printReceipt(testPayload, settings);
+  // Call the EXACT SAME printReceipt() used by POS "Cetak Struk" — 100% unified template
+  return await printReceipt(samplePayload, settings);
 }

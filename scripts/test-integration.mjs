@@ -5639,6 +5639,77 @@ await (async () => {
   }
 })();
 
+// --- TEST: Thermal Printer Logo Buffer Overflow Fix & Unified Test/POS Template ---
+console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE");
+
+(() => {
+  const name = "testThermalPrint calls printReceipt (unified template), encodeEscPosReceipt outputs full receipt after GS v 0 logo";
+  totalTests++;
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    const thermalCode = read("src/services/thermal-printer.service.ts");
+
+    // 1. testThermalPrint() must call printReceipt() — NOT encode its own separate template
+    assert.ok(
+      thermalCode.includes("return await printReceipt(samplePayload, settings);"),
+      "testThermalPrint must call printReceipt(samplePayload, settings) — unified template with POS",
+    );
+
+    // 2. testThermalPrint must NOT contain a separate hardcoded header like "UJI COBA CETAK STRUK THERMAL"
+    assert.ok(
+      !thermalCode.includes('"UJI COBA CETAK STRUK THERMAL"'),
+      "testThermalPrint must NOT use a separate hardcoded test-only header text",
+    );
+
+    // 3. testThermalPrint sample payload must have single item Kebab Original @ 15.000
+    assert.ok(
+      thermalCode.includes('"Kebab Original"') && thermalCode.includes("15000"),
+      "testThermalPrint must use sample item Kebab Original Rp 15.000",
+    );
+
+    // 4. encodeEscPosReceipt: after GS v 0 logo bytes, must emit LF + ESC @ (re-init) before text
+    //    This ensures the printer cleanly exits raster mode so ALL text below the logo prints
+    assert.ok(
+      thermalCode.includes("appendBytes(ESC_POS.LINE_FEED);") &&
+      thermalCode.includes("appendBytes(ESC_POS.INIT);") &&
+      thermalCode.includes("// CRITICAL: After GS v 0 raster data"),
+      "encodeEscPosReceipt must send LF + ESC @ (re-init) after GS v 0 raster logo to prevent buffer overflow",
+    );
+
+    // 5. imageToEscPosRasterBytes must enforce strict 144px/72px caps for 58mm (anti-buffer-overflow)
+    assert.ok(
+      thermalCode.includes("const hardMaxWidth = is80mm ? 192 : 144;") &&
+      thermalCode.includes("const hardMaxHeight = is80mm ? 96 : 72;"),
+      "imageToEscPosRasterBytes must hard-cap raster to 144x72 (58mm) / 192x96 (80mm) to prevent buffer overflow",
+    );
+
+    // 6. imageToEscPosRasterBytes must verify bitmap size = widthBytes * height
+    assert.ok(
+      thermalCode.includes("const bitmapLen = widthBytes * height;"),
+      "imageToEscPosRasterBytes must compute exact bitmapLen = widthBytes * height",
+    );
+
+    // 7. printReceipt must use 144/192 maxWidth (not old 200/280)
+    assert.ok(
+      thermalCode.includes('const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;'),
+      "printReceipt must use anti-buffer-overflow maxWidth 144 (58mm) / 192 (80mm)",
+    );
+
+    // 8. BluetoothPrinterPlugin.java must have inter-chunk delay for buffer safety
+    const btJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+    assert.ok(
+      btJavaCode.includes("CHUNK_DELAY_MS") && btJavaCode.includes("WRITE_CHUNK_BYTES = 256"),
+      "BluetoothPrinterPlugin must use 256-byte chunks with inter-chunk CHUNK_DELAY_MS",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

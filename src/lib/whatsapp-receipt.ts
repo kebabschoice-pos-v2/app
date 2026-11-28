@@ -1,3 +1,5 @@
+import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
+
 export interface WhatsAppReceiptItem {
   name: string;
   quantity: number;
@@ -6,9 +8,15 @@ export interface WhatsAppReceiptItem {
 }
 
 export interface WhatsAppReceiptPayload {
+  businessId?: string;
+  outletId?: string;
   storeName?: string;
   outletName: string;
   branchAddress?: string;
+  address?: string;
+  phone?: string;
+  receiptHeader?: string;
+  receiptFooter?: string;
   orderNumber: string;
   orderType?: string;
   customerName?: string;
@@ -29,6 +37,15 @@ export interface WhatsAppReceiptPayload {
   cashReceived?: number;
   changeAmount?: number;
   footerMessage?: string;
+  showLogo?: boolean;
+  showBusinessName?: boolean;
+  showAddress?: boolean;
+  showPhone?: boolean;
+  showCashier?: boolean;
+  showQueue?: boolean;
+  showTax?: boolean;
+  showDiscount?: boolean;
+  showFooter?: boolean;
 }
 
 function formatIdr(amount: number): string {
@@ -57,7 +74,29 @@ export function normalizeWhatsAppPhone(rawPhone?: string | null): string {
 }
 
 export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): string {
-  const storeTitle = (payload.storeName || "Kebab's Choice").trim();
+  const settings =
+    typeof window !== "undefined"
+      ? getActiveReceiptSettings(payload.businessId, payload.outletId)
+      : ({} as any);
+  const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
+  const showAddress = payload.showAddress ?? settings.show_address ?? true;
+  const showPhone = payload.showPhone ?? settings.show_phone ?? true;
+  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
+  const showQueue = payload.showQueue ?? settings.show_queue ?? true;
+  const showTax = payload.showTax ?? settings.show_tax ?? true;
+  const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
+  const showFooter = payload.showFooter ?? settings.show_footer ?? true;
+
+  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim();
+  const addressText = payload.branchAddress || payload.address || settings.address;
+  const phoneText = payload.phone || settings.phone;
+  const headerMessage = payload.receiptHeader || settings.receipt_header;
+  const footerMessage =
+    payload.footerMessage ||
+    payload.receiptFooter ||
+    settings.receipt_footer ||
+    "Terima kasih atas pesanan Anda di Kebab's Choice!";
+
   const dateLabel = payload.createdAt
     ? new Date(payload.createdAt).toLocaleString("id-ID", {
         day: "2-digit",
@@ -75,24 +114,45 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
       });
 
   const lines: string[] = [];
-  lines.push(`*${storeTitle.toUpperCase()}*`);
-  lines.push(`Cabang: ${payload.outletName || "Outlet"}`);
-  if (payload.branchAddress) {
-    lines.push(payload.branchAddress);
+
+  if (showBusinessName !== false) {
+    lines.push(`*${storeTitle.toUpperCase()}*`);
   }
+
+  lines.push(`Cabang: ${payload.outletName || "Outlet"}`);
+
+  if (showAddress !== false && addressText) {
+    lines.push(addressText);
+  }
+
+  if (showPhone !== false && phoneText) {
+    lines.push(`Telp: ${phoneText}`);
+  }
+
+  if (headerMessage) {
+    lines.push(`_${headerMessage}_`);
+  }
+
   lines.push("--------------------------------");
   lines.push(`No. Order: *#${payload.orderNumber}*`);
   lines.push(`Waktu: ${dateLabel}`);
   if (payload.orderType) {
     lines.push(`Tipe: ${payload.orderType.replace(/_/g, " ").toUpperCase()}`);
   }
-  const customerDisplay = payload.customerName || payload.customerQueueName;
-  if (customerDisplay) {
+
+  if (showQueue !== false && payload.customerQueueName) {
+    lines.push(`Antrean: *${payload.customerQueueName}*`);
+  }
+
+  const customerDisplay = payload.customerName;
+  if (customerDisplay && customerDisplay !== payload.customerQueueName) {
     lines.push(`Pelanggan: ${customerDisplay}`);
   }
-  if (payload.cashierName) {
+
+  if (showCashier !== false && payload.cashierName) {
     lines.push(`Kasir: ${payload.cashierName}`);
   }
+
   lines.push("--------------------------------");
 
   for (const item of payload.items || []) {
@@ -104,13 +164,13 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   if (payload.subtotal !== undefined) {
     lines.push(`Subtotal: ${formatIdr(payload.subtotal)}`);
   }
-  if (payload.discountAmount && payload.discountAmount > 0) {
+  if (showDiscount !== false && payload.discountAmount && payload.discountAmount > 0) {
     lines.push(`Diskon: -${formatIdr(payload.discountAmount)}`);
   }
   if (payload.serviceChargeAmount && payload.serviceChargeAmount > 0) {
     lines.push(`Layanan: +${formatIdr(payload.serviceChargeAmount)}`);
   }
-  if (payload.taxAmount && payload.taxAmount > 0) {
+  if (showTax !== false && payload.taxAmount && payload.taxAmount > 0) {
     const rateLabel = payload.taxRate ? ` (${payload.taxRate}%)` : "";
     const modeLabel = payload.taxMode === "inclusive" ? " [Include]" : "";
     lines.push(
@@ -130,8 +190,10 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
     lines.push(`Kembalian: ${formatIdr(change)}`);
   }
 
-  lines.push("--------------------------------");
-  lines.push(payload.footerMessage || "Terima kasih atas pesanan Anda di Kebab's Choice!");
+  if (showFooter !== false && footerMessage) {
+    lines.push("--------------------------------");
+    lines.push(footerMessage);
+  }
 
   return lines.join("\n");
 }
@@ -151,12 +213,8 @@ export function openWhatsAppReceipt(
   payload: WhatsAppReceiptPayload,
   explicitPhone?: string | null,
 ): void {
-  if (typeof window === "undefined") return;
   const url = buildWhatsAppReceiptUrl(payload, explicitPhone);
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  if (cap?.isNativePlatform?.()) {
-    window.location.href = url;
-    return;
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
   }
-  window.open(url, "_blank", "noopener,noreferrer");
 }

@@ -8,6 +8,7 @@ import {
   openWhatsAppReceipt,
   type WhatsAppReceiptPayload,
 } from "@/lib/whatsapp-receipt";
+import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
 
@@ -25,6 +26,23 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   items: ReceiptImageItem[];
   ojolOrderCode?: string | null;
   tableNumber?: string | null;
+  logoUrl?: string | null;
+  storeName?: string;
+  receiptHeader?: string;
+  phone?: string;
+  address?: string;
+  branchAddress?: string;
+  footerMessage?: string;
+  paperSize?: "58mm" | "80mm";
+  showLogo?: boolean;
+  showBusinessName?: boolean;
+  showAddress?: boolean;
+  showPhone?: boolean;
+  showCashier?: boolean;
+  showQueue?: boolean;
+  showTax?: boolean;
+  showDiscount?: boolean;
+  showFooter?: boolean;
 }
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "text";
@@ -98,10 +116,32 @@ function layoutReceipt(
   ctx: CanvasRenderingContext2D,
   payload: ReceiptImagePayload,
   draw: boolean,
+  logoImg?: HTMLImageElement | null,
 ): number {
   let y = 34;
   const font = (size: number, weight = 500, mono = false) =>
     `${weight} ${size}px ${mono ? MONO_STACK : FONT_STACK}`;
+
+  const settings = typeof window !== "undefined" ? getActiveReceiptSettings() : ({} as any);
+  const showLogo = payload.showLogo ?? settings.show_logo ?? true;
+  const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
+  const showAddress = payload.showAddress ?? settings.show_address ?? true;
+  const showPhone = payload.showPhone ?? settings.show_phone ?? true;
+  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
+  const showQueue = payload.showQueue ?? settings.show_queue ?? true;
+  const showTax = payload.showTax ?? settings.show_tax ?? true;
+  const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
+  const showFooter = payload.showFooter ?? settings.show_footer ?? true;
+
+  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim().toUpperCase();
+  const addressText = payload.branchAddress || payload.address || settings.address;
+  const phoneText = payload.phone || settings.phone;
+  const headerText = payload.receiptHeader || settings.receipt_header;
+  const footerText =
+    payload.footerMessage ||
+    payload.receiptFooter ||
+    settings.receipt_footer ||
+    "Terima kasih atas kunjungan Anda!";
 
   const centered = (text: string, size: number, weight = 500, color = INK, gap = 6) => {
     ctx.font = font(size, weight);
@@ -156,20 +196,40 @@ function layoutReceipt(
     y += 16;
   };
 
+  // ---- 0. Optional Logo ----
+  if (showLogo && logoImg) {
+    const maxLogoH = 65;
+    const maxLogoW = CONTENT_W * 0.55;
+    const scale = Math.min(
+      1,
+      maxLogoH / (logoImg.naturalHeight || 65),
+      maxLogoW / (logoImg.naturalWidth || 130),
+    );
+    const drawW = (logoImg.naturalWidth || 130) * scale;
+    const drawH = (logoImg.naturalHeight || 65) * scale;
+    if (draw) {
+      ctx.drawImage(logoImg, (RECEIPT_IMAGE_WIDTH - drawW) / 2, y, drawW, drawH);
+    }
+    y += drawH + 12;
+  }
+
   // ---- Header: Nama Outlet + Alamat ----
-  const storeTitle = (payload.storeName || "Kebab's Choice").trim().toUpperCase();
-  centered(storeTitle, 32, 800, INK, 8);
+  if (showBusinessName !== false) {
+    centered(storeTitle, 32, 800, INK, 8);
+  }
   if (payload.outletName) centered(`Cabang: ${payload.outletName}`, 20, 600, INK);
-  if (payload.branchAddress) centered(payload.branchAddress, 18, 400, MUTED);
+  if (showAddress !== false && addressText) centered(addressText, 18, 400, MUTED);
+  if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, 18, 400, MUTED);
+  if (headerText) centered(`"${headerText}"`, 18, 500, MUTED, 8);
   divider();
 
   // ---- Order meta ----
   row("No. Order", `#${payload.orderNumber}`, { weight: 700 });
   const queue = payload.customerQueueName || "";
-  if (queue) row("Antrean", queue, { size: 24, weight: 800 });
+  if (showQueue !== false && queue) row("Antrean", queue, { size: 24, weight: 800 });
   if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { weight: 700 });
   row("Tanggal", formatDate(payload.createdAt));
-  if (payload.cashierName) row("Kasir", payload.cashierName);
+  if (showCashier !== false && payload.cashierName) row("Kasir", payload.cashierName);
   if (payload.customerName && payload.customerName !== queue) row("Pelanggan", payload.customerName);
   if (payload.orderType) {
     const typeLabel = payload.orderType.replace(/_/g, " ").toUpperCase();
@@ -221,13 +281,13 @@ function layoutReceipt(
 
   // ---- Totals ----
   if (payload.subtotal !== undefined) row("Subtotal", formatIdr(payload.subtotal));
-  if (payload.discountAmount && payload.discountAmount > 0) {
+  if (showDiscount !== false && payload.discountAmount && payload.discountAmount > 0) {
     row("Diskon", `-${formatIdr(payload.discountAmount)}`, { valueColor: "#B91C1C" });
   }
   if (payload.serviceChargeAmount && payload.serviceChargeAmount > 0) {
     row("Layanan", `+${formatIdr(payload.serviceChargeAmount)}`);
   }
-  if (payload.taxAmount && payload.taxAmount > 0) {
+  if (showTax !== false && payload.taxAmount && payload.taxAmount > 0) {
     const rateLabel = payload.taxRate ? ` (${payload.taxRate}%)` : "";
     const inclusive = payload.taxMode === "inclusive";
     row(
@@ -245,22 +305,28 @@ function layoutReceipt(
     row("Tunai", formatIdr(cash));
     row("Kembalian", formatIdr(change), { weight: 800, size: 22 });
   }
-  divider();
 
   // ---- Footer ----
-  centered(payload.footerMessage || "Terima kasih atas kunjungan Anda!", 19, 600, INK);
-  y += 22;
+  if (showFooter !== false) {
+    divider();
+    centered(footerText, 19, 600, INK);
+    y += 22;
+  }
+
   return Math.ceil(y);
 }
 
 /** Draw the receipt onto a new 580px canvas (browser only). */
-export function renderReceiptCanvas(payload: ReceiptImagePayload): HTMLCanvasElement {
+export function renderReceiptCanvas(
+  payload: ReceiptImagePayload,
+  logoImg?: HTMLImageElement | null,
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = RECEIPT_IMAGE_WIDTH;
   canvas.height = 200;
   const measureCtx = canvas.getContext("2d");
   if (!measureCtx) throw new Error("Canvas 2D tidak didukung perangkat ini.");
-  const height = layoutReceipt(measureCtx, payload, false);
+  const height = layoutReceipt(measureCtx, payload, false, logoImg);
 
   canvas.height = Math.max(240, height);
   const ctx = canvas.getContext("2d");
@@ -268,13 +334,45 @@ export function renderReceiptCanvas(payload: ReceiptImagePayload): HTMLCanvasEle
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.textBaseline = "alphabetic";
-  layoutReceipt(ctx, payload, true);
+  layoutReceipt(ctx, payload, true, logoImg);
   return canvas;
+}
+
+/** Preload image helper with timeout guard */
+async function preloadReceiptLogo(url?: string | null): Promise<HTMLImageElement | null> {
+  if (!url || typeof window === "undefined" || typeof Image === "undefined") return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    const timer = setTimeout(() => resolve(null), 2500);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = url;
+  });
 }
 
 /** Render the receipt and return it as a PNG `File` named `struk-<orderNumber>.png`. */
 export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise<File> {
-  const canvas = renderReceiptCanvas(payload);
+  const settings = typeof window !== "undefined" ? getActiveReceiptSettings() : ({} as any);
+  const targetLogoUrl = payload.logoUrl ?? settings.logo_url;
+  const showLogo = payload.showLogo ?? settings.show_logo ?? true;
+
+  let logoImg: HTMLImageElement | null = null;
+  if (showLogo && targetLogoUrl) {
+    try {
+      logoImg = await preloadReceiptLogo(targetLogoUrl);
+    } catch {
+      logoImg = null;
+    }
+  }
+
+  const canvas = renderReceiptCanvas(payload, logoImg);
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gagal membuat gambar struk."))), "image/png");
   });

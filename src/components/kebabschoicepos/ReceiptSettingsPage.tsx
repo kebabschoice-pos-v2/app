@@ -71,9 +71,14 @@ export function ReceiptSettingsPage() {
     receipt_footer: "Terima kasih atas kunjungan Anda. Kritik & Saran: wa.me/0859106660608",
     logo_url: null,
     show_business_name: true,
+    show_logo: true,
     show_address: true,
     show_phone: true,
+    show_cashier: true,
+    show_queue: true,
     show_tax: true,
+    show_discount: true,
+    show_footer: true,
     paper_size: "58mm",
     address: "Jl. Abdul Fatah RT.07/RW.04, Tenjolaya, Bogor",
     phone: "0859-1066-60608",
@@ -101,10 +106,15 @@ export function ReceiptSettingsPage() {
         receipt_header: settings.receipt_header || "",
         receipt_footer: settings.receipt_footer || "",
         logo_url: settings.logo_url || null,
-        show_business_name: settings.show_business_name,
-        show_address: settings.show_address,
-        show_phone: settings.show_phone,
-        show_tax: settings.show_tax,
+        show_business_name: settings.show_business_name !== false,
+        show_logo: settings.show_logo !== false,
+        show_address: settings.show_address !== false,
+        show_phone: settings.show_phone !== false,
+        show_cashier: settings.show_cashier !== false,
+        show_queue: settings.show_queue !== false,
+        show_tax: settings.show_tax !== false,
+        show_discount: settings.show_discount !== false,
+        show_footer: settings.show_footer !== false,
         paper_size: settings.paper_size || "58mm",
         address: settings.address || "",
         phone: settings.phone || "",
@@ -717,7 +727,7 @@ export function ReceiptSettingsPage() {
                 <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
                   <input
                     type="checkbox"
-                    checked={form.show_business_name}
+                    checked={form.show_business_name !== false}
                     onChange={(e) => setForm({ ...form, show_business_name: e.target.checked })}
                     disabled={!canEdit}
                     className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
@@ -732,11 +742,30 @@ export function ReceiptSettingsPage() {
                   </div>
                 </label>
 
-                {/* Toggle 2: Alamat */}
+                {/* Toggle 2: Logo Struk */}
                 <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
                   <input
                     type="checkbox"
-                    checked={form.show_address}
+                    checked={form.show_logo !== false}
+                    onChange={(e) => setForm({ ...form, show_logo: e.target.checked })}
+                    disabled={!canEdit}
+                    className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-foreground block">
+                      Tampilkan Logo Struk
+                    </span>
+                    <span className="text-[0.68rem] text-muted-foreground">
+                      Mencetak logo di bagian atas header struk kasir.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Toggle 3: Alamat */}
+                <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={form.show_address !== false}
                     onChange={(e) => setForm({ ...form, show_address: e.target.checked })}
                     disabled={!canEdit}
                     className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
@@ -751,11 +780,11 @@ export function ReceiptSettingsPage() {
                   </div>
                 </label>
 
-                {/* Toggle 3: Telepon */}
+                {/* Toggle 4: Telepon */}
                 <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
                   <input
                     type="checkbox"
-                    checked={form.show_phone}
+                    checked={form.show_phone !== false}
                     onChange={(e) => setForm({ ...form, show_phone: e.target.checked })}
                     disabled={!canEdit}
                     className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
@@ -770,11 +799,49 @@ export function ReceiptSettingsPage() {
                   </div>
                 </label>
 
-                {/* Toggle 4: Pajak */}
+                {/* Toggle 5: Kasir */}
                 <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
                   <input
                     type="checkbox"
-                    checked={form.show_tax}
+                    checked={form.show_cashier !== false}
+                    onChange={(e) => setForm({ ...form, show_cashier: e.target.checked })}
+                    disabled={!canEdit}
+                    className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-foreground block">
+                      Tampilkan Nama Kasir
+                    </span>
+                    <span className="text-[0.68rem] text-muted-foreground">
+                      Mencantumkan nama staf kasir bertugas.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Toggle 6: Antrean & Ojol */}
+                <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={form.show_queue !== false}
+                    onChange={(e) => setForm({ ...form, show_queue: e.target.checked })}
+                    disabled={!canEdit}
+                    className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-foreground block">
+                      Tampilkan Antrean / Kode Ojol
+                    </span>
+                    <span className="text-[0.68rem] text-muted-foreground">
+                      Banner nomor antrean atau kode pesanan ojek online.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Toggle 7: Pajak */}
+                <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={form.show_tax !== false}
                     onChange={(e) => setForm({ ...form, show_tax: e.target.checked })}
                     disabled={!canEdit}
                     className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
@@ -785,6 +852,44 @@ export function ReceiptSettingsPage() {
                     </span>
                     <span className="text-[0.68rem] text-muted-foreground">
                       Merinci besaran pajak pada ringkasan subtotal.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Toggle 8: Diskon */}
+                <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={form.show_discount !== false}
+                    onChange={(e) => setForm({ ...form, show_discount: e.target.checked })}
+                    disabled={!canEdit}
+                    className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-foreground block">
+                      Tampilkan Potongan Diskon
+                    </span>
+                    <span className="text-[0.68rem] text-muted-foreground">
+                      Mencantumkan baris potongan harga promosi.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Toggle 9: Footer */}
+                <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={form.show_footer !== false}
+                    onChange={(e) => setForm({ ...form, show_footer: e.target.checked })}
+                    disabled={!canEdit}
+                    className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-foreground block">
+                      Tampilkan Footer Struk (Pesan Penutup)
+                    </span>
+                    <span className="text-[0.68rem] text-muted-foreground">
+                      Mencetak ucapan terima kasih / kritik & saran di bagian bawah struk.
                     </span>
                   </div>
                 </label>
@@ -831,7 +936,7 @@ export function ReceiptSettingsPage() {
 
                 {/* 1. Logo & Header */}
                 <div className="text-center space-y-1">
-                  {form.logo_url && (
+                  {form.show_logo !== false && form.logo_url && (
                     <div className="flex justify-center pb-1">
                       <img
                         src={form.logo_url}
@@ -841,17 +946,17 @@ export function ReceiptSettingsPage() {
                     </div>
                   )}
 
-                  {form.show_business_name && (
+                  {form.show_business_name !== false && (
                     <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950">
                       {form.store_name || "KEBABS CHOICE"}
                     </h3>
                   )}
 
-                  {form.show_address && form.address && (
+                  {form.show_address !== false && form.address && (
                     <p className="text-[10px] text-zinc-700 leading-tight px-2">{form.address}</p>
                   )}
 
-                  {form.show_phone && form.phone && (
+                  {form.show_phone !== false && form.phone && (
                     <p className="text-[10px] text-zinc-700">Telp: {form.phone}</p>
                   )}
                 </div>
@@ -865,14 +970,22 @@ export function ReceiptSettingsPage() {
                     <span>No. Order</span>
                     <span className="font-bold text-zinc-900">#ORD-2026-0928</span>
                   </div>
+                  {form.show_queue !== false && (
+                    <div className="flex justify-between font-bold text-primary">
+                      <span>Antrean</span>
+                      <span>A-12 (Dine In)</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span>Waktu</span>
                     <span>28/09/2026 15:30 WIB</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Kasir</span>
-                    <span>Kasir Utama (Budi)</span>
-                  </div>
+                  {form.show_cashier !== false && (
+                    <div className="flex justify-between">
+                      <span>Kasir</span>
+                      <span>Kasir Utama (Budi)</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span>Metode Bayar</span>
                     <span>QRIS (Lunas)</span>
@@ -916,7 +1029,14 @@ export function ReceiptSettingsPage() {
                     <span>Rp {subtotal.toLocaleString("id-ID")}</span>
                   </div>
 
-                  {form.show_tax && (
+                  {form.show_discount !== false && (
+                    <div className="flex justify-between text-rose-600 font-medium">
+                      <span>Diskon Promosi</span>
+                      <span>-Rp 5.000</span>
+                    </div>
+                  )}
+
+                  {form.show_tax !== false && (
                     <div className="flex justify-between text-zinc-700">
                       <span>PB1 / Pajak (10%)</span>
                       <span>Rp {taxAmount.toLocaleString("id-ID")}</span>
@@ -925,7 +1045,12 @@ export function ReceiptSettingsPage() {
 
                   <div className="flex justify-between border-t border-dashed border-zinc-400 pt-1 text-xs font-black text-zinc-950">
                     <span>TOTAL</span>
-                    <span>Rp {grandTotal.toLocaleString("id-ID")}</span>
+                    <span>
+                      Rp{" "}
+                      {(grandTotal - (form.show_discount !== false ? 5000 : 0)).toLocaleString(
+                        "id-ID",
+                      )}
+                    </span>
                   </div>
 
                   <div className="flex justify-between text-[10px] text-zinc-700 pt-0.5">
@@ -935,7 +1060,13 @@ export function ReceiptSettingsPage() {
 
                   <div className="flex justify-between text-[10px] text-zinc-700">
                     <span>Kembalian</span>
-                    <span>Rp {(150000 - grandTotal).toLocaleString("id-ID")}</span>
+                    <span>
+                      Rp{" "}
+                      {(
+                        150000 -
+                        (grandTotal - (form.show_discount !== false ? 5000 : 0))
+                      ).toLocaleString("id-ID")}
+                    </span>
                   </div>
                 </div>
 
@@ -943,7 +1074,7 @@ export function ReceiptSettingsPage() {
                 <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
                 {/* 5. Footer Text */}
-                {form.receipt_footer && (
+                {form.show_footer !== false && form.receipt_footer && (
                   <div className="text-center text-[10px] text-zinc-750 px-2 leading-relaxed">
                     {form.receipt_footer}
                   </div>

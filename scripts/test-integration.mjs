@@ -5264,6 +5264,203 @@ await (async () => {
   }
 })();
 
+// --- TEST 123: 100% HQ Receipt Settings Synchronization to All 5 POS Receipt Outputs ---
+console.log("\n▶ 123. 100% HQ RECEIPT SETTINGS SYNCHRONIZATION TO ALL 5 POS RECEIPT OUTPUTS");
+
+const receiptSettingsCacheMod = await import("../src/lib/receipt-settings-cache.ts");
+const whatsappReceiptMod = await import("../src/lib/whatsapp-receipt.ts");
+
+await (async () => {
+  totalTests++;
+  const name =
+    "HQ Receipt Settings (/receipt-settings) synchronize 100% to localStorage cache, ESC/POS, WhatsApp text, ReceiptModal, PosReceiptPage, and receipt image";
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  try {
+    const memoryStorage = new Map();
+    const mockStorage = {
+      getItem: (k) => (memoryStorage.has(k) ? memoryStorage.get(k) : null),
+      setItem: (k, v) => memoryStorage.set(k, String(v)),
+      removeItem: (k) => memoryStorage.delete(k),
+      clear: () => memoryStorage.clear(),
+    };
+    globalThis.localStorage = mockStorage;
+    let customEventDispatched = false;
+    globalThis.window = {
+      localStorage: mockStorage,
+      dispatchEvent: (evt) => {
+        if (evt?.type === receiptSettingsCacheMod.RECEIPT_SETTINGS_UPDATED_EVENT) {
+          customEventDispatched = true;
+        }
+      },
+      CustomEvent: class {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+    };
+
+    // 1. Single Source of Truth & Local Caching
+    const hqConfig = {
+      store_name: "Kebabs Choice HQ Pusat",
+      receipt_header: "Kelezatan Kebab Asli Sejak 2020",
+      address: "Jl. Margonda Raya No. 45, Depok",
+      phone: "0812-9988-7766",
+      receipt_footer: "Terima kasih telah berbelanja di Kebabs Choice!\nFollow IG: @kebabschoice",
+      paper_size: "80mm",
+      show_logo: true,
+      show_business_name: true,
+      show_address: true,
+      show_phone: true,
+      show_cashier: false, // hidden toggle
+      show_queue: false,   // hidden toggle
+      show_tax: false,     // hidden toggle
+      show_discount: false,// hidden toggle
+      show_footer: true,
+    };
+
+    const cached = receiptSettingsCacheMod.cacheReceiptSettingsLocally("biz-101", "out-999", hqConfig);
+    assert.strictEqual(cached.store_name, "Kebabs Choice HQ Pusat");
+    assert.strictEqual(cached.paper_size, "80mm");
+    assert.strictEqual(customEventDispatched, true);
+
+    const activeSettings = receiptSettingsCacheMod.getActiveReceiptSettings("biz-101", "out-999");
+    assert.strictEqual(activeSettings.store_name, "Kebabs Choice HQ Pusat");
+    assert.strictEqual(activeSettings.receipt_header, "Kelezatan Kebab Asli Sejak 2020");
+    assert.strictEqual(activeSettings.address, "Jl. Margonda Raya No. 45, Depok");
+    assert.strictEqual(activeSettings.phone, "0812-9988-7766");
+    assert.strictEqual(activeSettings.show_cashier, false);
+    assert.strictEqual(activeSettings.show_queue, false);
+    assert.strictEqual(activeSettings.show_tax, false);
+    assert.strictEqual(activeSettings.show_discount, false);
+
+    // Verify paper_size synced to printer settings
+    const printerRaw = mockStorage.getItem("kebabschoicepos_printer_settings");
+    assert.ok(printerRaw, "Paper size must sync to kebabschoicepos_printer_settings");
+    assert.ok(printerRaw.includes('"paperSize":"80mm"'));
+
+    // 2. Output 4: Thermal Printer ESC/POS (encodeEscPosReceipt)
+    const thermalPayload = {
+      businessId: "biz-101",
+      outletId: "out-999",
+      storeName: "Default Store",
+      orderNumber: "KC-20261128-001",
+      items: [{ name: "Kebab Beef Jumbo", quantity: 2, price: 30000, subtotal: 60000 }],
+      total: 60000,
+      subtotal: 60000,
+      discountAmount: 5000,
+      taxAmount: 6000,
+      taxName: "PB1 10%",
+      paymentMethod: "cash",
+      cashierName: "Budi Santoso",
+      queueNumber: "Q-12",
+      customerQueueName: "Pak Joko",
+    };
+
+    const escPosBytesWithHq = thermalPrinterMod.encodeEscPosReceipt(thermalPayload);
+    const escPosStringWithHq = Buffer.from(escPosBytesWithHq).toString("binary");
+
+    // Header, address, phone, and footer from HQ must be included
+    assert.ok(escPosStringWithHq.includes("Kelezatan Kebab Asli Sejak 2020"), "ESC/POS must include receipt_header");
+    assert.ok(escPosStringWithHq.includes("Jl. Margonda Raya No. 45, Depok"), "ESC/POS must include address");
+    assert.ok(escPosStringWithHq.includes("0812-9988-7766"), "ESC/POS must include phone");
+    assert.ok(escPosStringWithHq.includes("Terima kasih telah berbelanja"), "ESC/POS must include receipt_footer");
+
+    // Toggles show_cashier: false, show_queue: false, show_tax: false, show_discount: false must omit those lines
+    assert.ok(!escPosStringWithHq.includes("Budi Santoso"), "ESC/POS must omit cashier name when show_cashier is false");
+    assert.ok(!escPosStringWithHq.includes("Q-12"), "ESC/POS must omit queue number when show_queue is false");
+    assert.ok(!escPosStringWithHq.includes("PB1 10%"), "ESC/POS must omit tax when show_tax is false");
+    assert.ok(!escPosStringWithHq.includes("Diskon"), "ESC/POS must omit discount when show_discount is false");
+
+    // 3. Output 5: WhatsApp Text Receipt (buildWhatsAppReceiptText)
+    const waPayload = {
+      businessId: "biz-101",
+      outletId: "out-999",
+      orderNumber: "KC-20261128-001",
+      outletName: "Default Outlet",
+      paymentMethod: "QRIS",
+      cashierName: "Budi Santoso",
+      customerQueueName: "Pak Joko",
+      items: [{ name: "Kebab Beef Jumbo", quantity: 2, price: 30000, subtotal: 60000 }],
+      subtotal: 60000,
+      discountAmount: 5000,
+      taxAmount: 6000,
+      totalAmount: 60000,
+    };
+
+    const waText = whatsappReceiptMod.buildWhatsAppReceiptText(waPayload);
+    assert.ok(waText.includes("KEBABS CHOICE HQ PUSAT") || waText.includes("Kebabs Choice HQ Pusat"), "WhatsApp text must include HQ store_name");
+    assert.ok(waText.includes("Kelezatan Kebab Asli Sejak 2020"), "WhatsApp text must include HQ receipt_header");
+    assert.ok(waText.includes("Jl. Margonda Raya No. 45, Depok"), "WhatsApp text must include HQ address");
+    assert.ok(waText.includes("0812-9988-7766"), "WhatsApp text must include HQ phone");
+    assert.ok(waText.includes("Follow IG: @kebabschoice"), "WhatsApp text must include HQ receipt_footer");
+    assert.ok(!waText.includes("Kasir:"), "WhatsApp text must omit cashier when show_cashier is false");
+    assert.ok(!waText.includes("Antrean:"), "WhatsApp text must omit queue when show_queue is false");
+    assert.ok(!waText.includes("Pajak"), "WhatsApp text must omit tax when show_tax is false");
+    assert.ok(!waText.includes("Diskon:"), "WhatsApp text must omit discount when show_discount is false");
+
+    // 4. Source code verification for ReceiptModal, PosReceiptPage, receipt-image, and ReceiptSettingsPage
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    const posReceiptPageCode = read("src/pages/pos/PosReceiptPage.tsx");
+    const receiptImageCode = read("src/lib/receipt-image.ts");
+    const receiptSettingsCode = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+    const receiptServiceCode = read("src/services/receipt.service.ts");
+    const apiReceiptSettingsCode = read("src/routes/api/receipt-settings.ts");
+
+    // KebabsChoicePOSApp.tsx checks
+    assert.ok(posAppCode.includes("loadActiveReceiptSettings"), "POS App must invoke loadActiveReceiptSettings in loadSnapshot");
+    assert.ok(posAppCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"), "POS App ReceiptModal must listen to receipt-settings:updated event");
+    assert.ok(posAppCode.includes("getActiveReceiptSettings"), "POS App ReceiptModal must read getActiveReceiptSettings");
+    assert.ok(posAppCode.includes("receiptSettings.show_logo"), "ReceiptModal must check show_logo");
+    assert.ok(posAppCode.includes("receiptSettings.show_address"), "ReceiptModal must check show_address");
+    assert.ok(posAppCode.includes("receiptSettings.show_phone"), "ReceiptModal must check show_phone");
+    assert.ok(posAppCode.includes("receiptSettings.show_cashier"), "ReceiptModal must check show_cashier");
+    assert.ok(posAppCode.includes("receiptSettings.show_queue"), "ReceiptModal must check show_queue");
+    assert.ok(posAppCode.includes("receiptSettings.show_tax"), "ReceiptModal must check show_tax");
+    assert.ok(posAppCode.includes("receiptSettings.show_discount"), "ReceiptModal must check show_discount");
+    assert.ok(posAppCode.includes("receiptSettings.show_footer"), "ReceiptModal must check show_footer");
+
+    // PosReceiptPage.tsx checks
+    assert.ok(posReceiptPageCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"), "PosReceiptPage must listen to receipt-settings:updated event");
+    assert.ok(posReceiptPageCode.includes("getActiveReceiptSettings"), "PosReceiptPage must read getActiveReceiptSettings");
+    assert.ok(posReceiptPageCode.includes("receiptSettings.show_logo"), "PosReceiptPage must check show_logo");
+    assert.ok(posReceiptPageCode.includes("receiptSettings.show_address"), "PosReceiptPage must check show_address");
+    assert.ok(posReceiptPageCode.includes("receiptSettings.show_phone"), "PosReceiptPage must check show_phone");
+    assert.ok(posReceiptPageCode.includes("receiptSettings.show_cashier"), "PosReceiptPage must check show_cashier");
+    assert.ok(posReceiptPageCode.includes("receiptSettings.show_queue"), "PosReceiptPage must check show_queue");
+
+    // receipt-image.ts checks
+    assert.ok(receiptImageCode.includes("getActiveReceiptSettings"), "receipt-image must read getActiveReceiptSettings");
+    assert.ok(receiptImageCode.includes("settings.show_logo"), "receipt-image must check show_logo");
+    assert.ok(receiptImageCode.includes("settings.show_address"), "receipt-image must check show_address");
+    assert.ok(receiptImageCode.includes("settings.show_phone"), "receipt-image must check show_phone");
+    assert.ok(receiptImageCode.includes("settings.show_cashier"), "receipt-image must check show_cashier");
+    assert.ok(receiptImageCode.includes("settings.show_queue"), "receipt-image must check show_queue");
+    assert.ok(receiptImageCode.includes("settings.show_tax"), "receipt-image must check show_tax");
+    assert.ok(receiptImageCode.includes("settings.show_discount"), "receipt-image must check show_discount");
+    assert.ok(receiptImageCode.includes("settings.show_footer"), "receipt-image must check show_footer");
+
+    // ReceiptSettingsPage.tsx & receipt.service.ts & api checks
+    assert.ok(receiptSettingsCode.includes("updateReceiptSettings"), "ReceiptSettingsPage must trigger updateReceiptSettings");
+    assert.ok(receiptServiceCode.includes("cacheReceiptSettingsLocally"), "receipt.service must cache receipt settings locally");
+    assert.ok(apiReceiptSettingsCode.includes("show_business_name"), "API receipt-settings must handle show_business_name");
+    assert.ok(apiReceiptSettingsCode.includes("show_queue"), "API receipt-settings must handle show_queue");
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

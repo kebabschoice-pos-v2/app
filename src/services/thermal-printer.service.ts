@@ -6,6 +6,7 @@
  */
 
 import { registerPlugin } from "@capacitor/core";
+import { getActiveReceiptSettings } from "../lib/receipt-settings-cache.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -41,13 +42,17 @@ export interface ThermalReceiptItem {
 }
 
 export interface ThermalReceiptPayload {
+  businessId?: string;
+  outletId?: string;
   storeName: string;
   outletName?: string;
   address?: string;
   branchAddress?: string;
   phone?: string;
   headerMessage?: string;
+  receiptHeader?: string;
   footerMessage?: string;
+  receiptFooter?: string;
   orderNumber: string;
   orderType?: string;
   tableNumber?: string;
@@ -73,6 +78,15 @@ export interface ThermalReceiptPayload {
   autoCut?: boolean;
   openDrawer?: boolean;
   autoPrint?: boolean;
+  showLogo?: boolean;
+  showBusinessName?: boolean;
+  showAddress?: boolean;
+  showPhone?: boolean;
+  showCashier?: boolean;
+  showQueue?: boolean;
+  showTax?: boolean;
+  showDiscount?: boolean;
+  showFooter?: boolean;
 }
 
 // Check if running on client browser (SSR-safe guard)
@@ -212,28 +226,49 @@ export function getSavedPrinterConfig(): {
   footerMessage?: string;
   autoPrint?: boolean;
 } {
+  const activeReceipt = isClient() ? getActiveReceiptSettings() : ({} as any);
   if (!isClient()) {
-    return { paperSize: "58mm", openCashDrawer: true, autoCut: true, autoPrint: true };
+    return {
+      paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
+      openCashDrawer: true,
+      autoCut: true,
+      autoPrint: true,
+      storeName: activeReceipt?.store_name,
+      branchAddress: activeReceipt?.address,
+      footerMessage: activeReceipt?.receipt_footer,
+    };
   }
   try {
     const raw = localStorage.getItem("kebabschoicepos_printer_settings");
     if (raw) {
       const parsed = JSON.parse(raw);
+      const effectivePaperSize =
+        parsed.paperSize === "80mm" || activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm";
       return {
         connectionType: parsed.connectionType || "bluetooth",
-        paperSize: parsed.paperSize === "80mm" ? "80mm" : "58mm",
+        paperSize: effectivePaperSize,
         openCashDrawer: parsed.openCashDrawer !== false,
         autoCut: parsed.autoCut !== false,
-        storeName: parsed.storeName || parsed.printerName || "Kebab's Choice",
-        branchAddress: parsed.branchAddress || "",
+        storeName:
+          parsed.storeName || parsed.printerName || activeReceipt?.store_name || "Kebab's Choice",
+        branchAddress: parsed.branchAddress || activeReceipt?.address || "",
         footerMessage:
           parsed.footerMessage ||
+          activeReceipt?.receipt_footer ||
           "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga",
         autoPrint: parsed.autoPrint !== false,
       };
     }
   } catch {}
-  return { paperSize: "58mm", openCashDrawer: true, autoCut: true, autoPrint: true };
+  return {
+    paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
+    openCashDrawer: true,
+    autoCut: true,
+    autoPrint: true,
+    storeName: activeReceipt?.store_name || "Kebab's Choice",
+    branchAddress: activeReceipt?.address || "",
+    footerMessage: activeReceipt?.receipt_footer || "Terima kasih atas kunjungan Anda!",
+  };
 }
 
 /**
@@ -424,31 +459,52 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
     appendText(text + "\n");
   };
 
-  const maxChars = payload.paperSize === "80mm" ? 48 : 32;
+  const settings = isClient()
+    ? getActiveReceiptSettings(payload.businessId, payload.outletId)
+    : ({} as any);
+  const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
+  const showAddress = payload.showAddress ?? settings.show_address ?? true;
+  const showPhone = payload.showPhone ?? settings.show_phone ?? true;
+  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
+  const showQueue = payload.showQueue ?? settings.show_queue ?? true;
+  const showTax = payload.showTax ?? settings.show_tax ?? true;
+  const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
+  const showFooter = payload.showFooter ?? settings.show_footer ?? true;
+
+  const effectivePaperSize = payload.paperSize || settings.paper_size || "58mm";
+  const maxChars = effectivePaperSize === "80mm" ? 48 : 32;
   const divider = "-".repeat(maxChars);
+
+  const storeTitle = (payload.storeName || settings.store_name || "KEBAB'S CHOICE").trim();
+  const addressText = payload.branchAddress || payload.address || settings.address;
+  const phoneText = payload.phone || settings.phone;
+  const headerMessage = payload.headerMessage || payload.receiptHeader || settings.receipt_header;
+  const footerMessage = payload.footerMessage || payload.receiptFooter || settings.receipt_footer;
 
   // 1. Initialize
   appendBytes(ESC_POS.INIT);
 
   // 2. Header (Center)
   appendBytes(ESC_POS.ALIGN_CENTER);
-  appendBytes(ESC_POS.BOLD_ON);
-  appendBytes(ESC_POS.TEXT_DOUBLE_SIZE);
-  appendLine(payload.storeName || "KEBAB'S CHOICE");
-  appendBytes(ESC_POS.TEXT_NORMAL);
-  appendBytes(ESC_POS.BOLD_OFF);
+  if (showBusinessName !== false) {
+    appendBytes(ESC_POS.BOLD_ON);
+    appendBytes(ESC_POS.TEXT_DOUBLE_SIZE);
+    appendLine(storeTitle);
+    appendBytes(ESC_POS.TEXT_NORMAL);
+    appendBytes(ESC_POS.BOLD_OFF);
+  }
 
   if (payload.outletName) {
     appendLine(`Cabang: ${payload.outletName}`);
   }
-  if (payload.branchAddress || payload.address) {
-    appendLine(payload.branchAddress || payload.address);
+  if (showAddress !== false && addressText) {
+    appendLine(addressText);
   }
-  if (payload.phone) {
-    appendLine(`Telp: ${payload.phone}`);
+  if (showPhone !== false && phoneText) {
+    appendLine(`Telp: ${phoneText}`);
   }
-  if (payload.headerMessage) {
-    appendLine(payload.headerMessage);
+  if (headerMessage) {
+    appendLine(headerMessage);
   }
 
   // Divider
@@ -464,17 +520,23 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
   const dateStr = isValidDate ? dateObj.toLocaleDateString("id-ID") : String(rawDate);
 
   appendBytes(ESC_POS.ALIGN_LEFT);
-  appendLine(padLine(`No: ${payload.orderNumber}`, payload.paymentMethod.toUpperCase(), maxChars));
+  appendLine(
+    padLine(
+      `No: ${payload.orderNumber}`,
+      (payload.paymentMethod || "CASH").toUpperCase(),
+      maxChars,
+    ),
+  );
   appendLine(padLine(`Waktu: ${timeStr}`, dateStr, maxChars));
   if (payload.orderType) {
     const formattedType = payload.orderType.replace("_", " ").toUpperCase();
     const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
     appendLine(`Tipe: ${formattedType}${tableInfo}`);
   }
-  if (payload.cashierName) {
+  if (showCashier !== false && payload.cashierName) {
     appendLine(`Kasir: ${payload.cashierName}`);
   }
-  if (payload.customerQueueName) {
+  if (showQueue !== false && payload.customerQueueName) {
     appendLine(`Antrean: ${payload.customerQueueName}`);
   }
   if (payload.ojolOrderCode) {
@@ -505,18 +567,22 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
   appendLine(divider);
 
   // 5. Totals
-  if (payload.subtotal !== undefined && payload.subtotal > 0 && (payload.discount || payload.tax || payload.serviceCharge)) {
+  if (
+    payload.subtotal !== undefined &&
+    payload.subtotal > 0 &&
+    (payload.discount || payload.tax || payload.serviceCharge)
+  ) {
     appendLine(padLine("Subtotal", formatCurrency(payload.subtotal), maxChars));
   }
-  if (payload.discount && payload.discount > 0) {
+  if (showDiscount !== false && payload.discount && payload.discount > 0) {
     appendLine(padLine("Diskon Promosi", `-${formatCurrency(payload.discount)}`, maxChars));
   }
   if (payload.serviceCharge && payload.serviceCharge > 0) {
     appendLine(padLine("Biaya Layanan", formatCurrency(payload.serviceCharge), maxChars));
   }
-  if (payload.tax && payload.tax > 0) {
+  if (showTax !== false && payload.tax && payload.tax > 0) {
     const rateNum = payload.taxRate !== undefined && payload.taxRate > 0 ? payload.taxRate : 10;
-    const taxLabel = `Pajak Resto PB1 (${rateNum}%)`;
+    const taxLabel = payload.taxName ? `${payload.taxName} (${rateNum}%)` : `Pajak Resto PB1 (${rateNum}%)`;
     appendLine(padLine(taxLabel, formatCurrency(payload.tax), maxChars));
   }
 
@@ -534,15 +600,17 @@ export function encodeEscPosReceipt(payload: ThermalReceiptPayload): Uint8Array 
   appendLine(divider);
 
   // 6. Footer (Center)
-  appendBytes(ESC_POS.ALIGN_CENTER);
-  if (payload.footerMessage) {
-    const lines = payload.footerMessage.split("\n");
-    for (const l of lines) {
-      if (l.trim()) appendLine(l.trim());
+  if (showFooter !== false) {
+    appendBytes(ESC_POS.ALIGN_CENTER);
+    if (footerMessage) {
+      const lines = footerMessage.split("\n");
+      for (const l of lines) {
+        if (l.trim()) appendLine(l.trim());
+      }
+    } else {
+      appendLine("Terima kasih atas kunjungan Anda!");
+      appendLine("Sajian Kebab Pilihan Keluarga");
     }
-  } else {
-    appendLine("Terima kasih atas kunjungan Anda!");
-    appendLine("Sajian Kebab Pilihan Keluarga");
   }
 
   // Feed 4 lines before cut

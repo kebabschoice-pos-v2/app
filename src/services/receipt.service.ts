@@ -1,39 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
+import {
+  type ReceiptSettings,
+  type ReceiptSettingsInput,
+  cacheReceiptSettingsLocally,
+  getReceiptSettingsCacheKey,
+  getActiveReceiptSettings,
+  syncPaperSizeToPrinterSettings,
+} from "../lib/receipt-settings-cache.ts";
 
-export interface ReceiptSettings {
-  id?: string;
-  business_id: string;
-  outlet_id?: string | null;
-  store_name: string;
-  business_name?: string;
-  receipt_header: string;
-  receipt_footer: string;
-  logo_url?: string | null;
-  show_business_name: boolean;
-  show_address: boolean;
-  show_phone: boolean;
-  show_tax: boolean;
-  paper_size?: "58mm" | "80mm";
-  address?: string;
-  phone?: string;
-  updated_at?: string;
-}
-
-export interface ReceiptSettingsInput {
-  business_id?: string;
-  outlet_id?: string | null;
-  store_name: string;
-  receipt_header: string;
-  receipt_footer: string;
-  logo_url?: string | null;
-  show_business_name: boolean;
-  show_address: boolean;
-  show_phone: boolean;
-  show_tax: boolean;
-  paper_size?: "58mm" | "80mm";
-  address?: string;
-  phone?: string;
-}
+export * from "../lib/receipt-settings-cache.ts";
 
 /**
  * Helper to resolve active business ID from current session
@@ -57,6 +32,18 @@ async function resolveActiveBusinessId(explicitBusinessId?: string): Promise<{
 
   const { data: authData } = await supabase.auth.getUser();
   if (!authData?.user) {
+    const storedBiz =
+      typeof window !== "undefined"
+        ? localStorage.getItem("kebabschoicepos_active_business_id")
+        : null;
+    if (storedBiz) {
+      const { data: b } = await supabase
+        .from("businesses")
+        .select("id, name, logo, address, phone")
+        .eq("id", storedBiz)
+        .maybeSingle();
+      if (b) return { id: b.id, name: b.name, logo: b.logo, address: b.address, phone: b.phone };
+    }
     throw new Error("Sesi login tidak aktif. Silakan login kembali.");
   }
 
@@ -124,16 +111,21 @@ export async function getReceiptSettings(
       receipt_footer: "Terima kasih atas kunjungan Anda. Kritik & Saran: wa.me/0859106660608",
       logo_url: activeBus.logo || null,
       show_business_name: true,
+      show_logo: true,
       show_address: true,
       show_phone: true,
+      show_cashier: true,
+      show_queue: true,
       show_tax: true,
+      show_discount: true,
+      show_footer: true,
       paper_size: "58mm",
       address: activeBus.address || "Jl. Kebabs Raya No. 1, Jakarta",
       phone: activeBus.phone || "0859-1066-60608",
       updated_at: new Date().toISOString(),
     };
 
-    // Method 1: Fetch via authenticated server API route (checks receipt_settings & outlets gracefully without browser 404)
+    // Method 1: Fetch via authenticated server API route
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -149,16 +141,66 @@ export async function getReceiptSettings(
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
+          const merged: ReceiptSettings = {
+            ...defaultSettings,
+            ...json.data,
+            show_business_name: json.data.show_business_name !== false,
+            show_logo: json.data.show_logo !== false,
+            show_address: json.data.show_address !== false,
+            show_phone: json.data.show_phone !== false,
+            show_cashier: json.data.show_cashier !== false,
+            show_queue: json.data.show_queue !== false,
+            show_tax: json.data.show_tax !== false,
+            show_discount: json.data.show_discount !== false,
+            show_footer: json.data.show_footer !== false,
+          };
           console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
-          console.log("DATABASE RESPONSE:", json.data);
-          return json.data;
+          console.log("DATABASE RESPONSE:", merged);
+          cacheReceiptSettingsLocally(merged);
+          return merged;
         }
       }
     } catch (apiErr) {
-      console.warn("[receipt.service] API fetch route fallback to client outlet query:", apiErr);
+      console.warn("[receipt.service] API fetch route fallback to client query:", apiErr);
     }
 
-    // Method 2: Direct Client Fallback querying `outlets` table (NEVER queries missing tables to prevent 404)
+    // Method 1b: Try client query to `receipt_settings` table directly
+    try {
+      let query = supabase
+        .from("receipt_settings" as any)
+        .select("*")
+        .eq("business_id", targetBusinessId);
+
+      if (outletId) {
+        query = query.eq("outlet_id", outletId);
+      } else {
+        query = query.is("outlet_id", null);
+      }
+
+      const { data: rsData, error: rsErr } = await query.maybeSingle();
+      if (!rsErr && rsData) {
+        const merged: ReceiptSettings = {
+          ...defaultSettings,
+          ...((rsData as any) || {}),
+          show_business_name: (rsData as any).show_business_name !== false,
+          show_logo: (rsData as any).show_logo !== false,
+          show_address: (rsData as any).show_address !== false,
+          show_phone: (rsData as any).show_phone !== false,
+          show_cashier: (rsData as any).show_cashier !== false,
+          show_queue: (rsData as any).show_queue !== false,
+          show_tax: (rsData as any).show_tax !== false,
+          show_discount: (rsData as any).show_discount !== false,
+          show_footer: (rsData as any).show_footer !== false,
+        };
+        console.log("RECEIPT FETCH TABLE: receipt_settings");
+        cacheReceiptSettingsLocally(merged);
+        return merged;
+      }
+    } catch {
+      // ignore table missing error
+    }
+
+    // Method 2: Direct Client Fallback querying `outlets` table
     console.log("RECEIPT FETCH TABLE: outlets.settings");
     if (outletId) {
       const { data: outletData } = await supabase
@@ -178,8 +220,18 @@ export async function getReceiptSettings(
             outlet_id: outletId,
             address: outletData.address || outletSettings.address || defaultSettings.address,
             phone: outletData.phone || outletSettings.phone || defaultSettings.phone,
+            show_business_name: outletSettings.show_business_name !== false,
+            show_logo: outletSettings.show_logo !== false,
+            show_address: outletSettings.show_address !== false,
+            show_phone: outletSettings.show_phone !== false,
+            show_cashier: outletSettings.show_cashier !== false,
+            show_queue: outletSettings.show_queue !== false,
+            show_tax: outletSettings.show_tax !== false,
+            show_discount: outletSettings.show_discount !== false,
+            show_footer: outletSettings.show_footer !== false,
           };
           console.log("DATABASE RESPONSE:", merged);
+          cacheReceiptSettingsLocally(merged);
           return merged;
         }
         if (outletData.address) defaultSettings.address = outletData.address;
@@ -206,8 +258,18 @@ export async function getReceiptSettings(
             outlet_id: null,
             address: o.address || outletSettings.address || defaultSettings.address,
             phone: o.phone || outletSettings.phone || defaultSettings.phone,
+            show_business_name: outletSettings.show_business_name !== false,
+            show_logo: outletSettings.show_logo !== false,
+            show_address: outletSettings.show_address !== false,
+            show_phone: outletSettings.show_phone !== false,
+            show_cashier: outletSettings.show_cashier !== false,
+            show_queue: outletSettings.show_queue !== false,
+            show_tax: outletSettings.show_tax !== false,
+            show_discount: outletSettings.show_discount !== false,
+            show_footer: outletSettings.show_footer !== false,
           };
           console.log("DATABASE RESPONSE:", merged);
+          cacheReceiptSettingsLocally(merged);
           return merged;
         }
         if (o.address) defaultSettings.address = o.address;
@@ -216,11 +278,24 @@ export async function getReceiptSettings(
     }
 
     console.log("DATABASE RESPONSE:", defaultSettings);
+    cacheReceiptSettingsLocally(defaultSettings);
     return defaultSettings;
   } catch (err) {
     console.error("[receipt.service] getReceiptSettings error:", err);
     throw err;
   }
+}
+
+/**
+ * Load Active Receipt Settings from Supabase and sync to localStorage cache & printer settings
+ */
+export async function loadActiveReceiptSettings(
+  businessId?: string,
+  outletId?: string | null,
+): Promise<ReceiptSettings> {
+  const settings = await getReceiptSettings(businessId, outletId);
+  cacheReceiptSettingsLocally(settings);
+  return settings;
 }
 
 /**
@@ -243,16 +318,21 @@ export async function updateReceiptSettings(
       phone: payload.phone?.trim() || activeBus.phone || null,
       address: payload.address?.trim() || activeBus.address || null,
       show_business_name: payload.show_business_name !== false,
+      show_logo: payload.show_logo !== false,
       show_address: payload.show_address !== false,
       show_phone: payload.show_phone !== false,
+      show_cashier: payload.show_cashier !== false,
+      show_queue: payload.show_queue !== false,
       show_tax: payload.show_tax !== false,
+      show_discount: payload.show_discount !== false,
+      show_footer: payload.show_footer !== false,
       paper_size: payload.paper_size || "58mm",
       updated_at: new Date().toISOString(),
     };
 
     console.log("RECEIPT SAVE PAYLOAD:", cleanPayload);
 
-    // Method 1: Save via authenticated server API route (attempts receipt_settings + outlets.settings gracefully)
+    // Method 1: Save via authenticated server API route
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -275,12 +355,35 @@ export async function updateReceiptSettings(
           const json = await res.json();
           if (json.success && json.data) {
             console.log("DATABASE RESPONSE:", "SUCCESS", json.data);
-            return await getReceiptSettings(targetBusinessId, targetOutletId);
+            const saved: ReceiptSettings = {
+              ...cleanPayload,
+              business_id: targetBusinessId,
+              outlet_id: targetOutletId,
+              business_name: activeBus.name,
+              address: cleanPayload.address || undefined,
+              phone: cleanPayload.phone || undefined,
+            };
+            cacheReceiptSettingsLocally(saved);
+            return saved;
           }
         }
       }
     } catch (apiErr) {
       console.warn("[receipt.service] API save route fallback to client outlet update:", apiErr);
+    }
+
+    // Method 1b: Direct client upsert to `receipt_settings` table
+    try {
+      await supabase.from("receipt_settings" as any).upsert(
+        {
+          business_id: targetBusinessId,
+          outlet_id: targetOutletId,
+          ...cleanPayload,
+        },
+        { onConflict: "business_id,outlet_id" },
+      );
+    } catch {
+      // ignore if table not ready
     }
 
     // Method 2: Direct Client Fallback updating `outlets.settings.receipt` by business_id
@@ -342,8 +445,16 @@ export async function updateReceiptSettings(
 
     console.log("DATABASE RESPONSE:", "SUCCESS", cleanPayload);
 
-    // Return the updated normalized settings
-    return await getReceiptSettings(targetBusinessId, targetOutletId);
+    const saved: ReceiptSettings = {
+      ...cleanPayload,
+      business_id: targetBusinessId,
+      outlet_id: targetOutletId,
+      business_name: activeBus.name,
+      address: cleanPayload.address || undefined,
+      phone: cleanPayload.phone || undefined,
+    };
+    cacheReceiptSettingsLocally(saved);
+    return saved;
   } catch (err) {
     console.error("[receipt.service] updateReceiptSettings error:", err);
     throw err;

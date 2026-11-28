@@ -147,6 +147,13 @@ import {
   testThermalPrint,
   type ConnectedPrinterInfo,
 } from "@/services/thermal-printer.service";
+import {
+  getActiveReceiptSettings,
+  loadActiveReceiptSettings,
+  cacheReceiptSettingsLocally,
+  RECEIPT_SETTINGS_UPDATED_EVENT,
+  type ReceiptSettings,
+} from "@/services/receipt.service";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import {
@@ -909,6 +916,16 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(setObj.printer_settings));
       } catch {}
     }
+    if (setObj.receipt && typeof setObj.receipt === "object") {
+      try {
+        const cached = {
+          business_id: business.id,
+          outlet_id: o.id,
+          ...setObj.receipt,
+        };
+        cacheReceiptSettingsLocally(cached as any);
+      } catch {}
+    }
   }
 
   if (bestOutletTaxSettings && typeof window !== "undefined") {
@@ -920,6 +937,19 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(bestOutletTaxSettings));
       }
     } catch {}
+  }
+
+  // Load & synchronize active receipt settings from HQ / outlet
+  try {
+    const targetOutletId =
+      preferredActiveOutletId &&
+      preferredActiveOutletId !== "all" &&
+      preferredActiveOutletId !== "default"
+        ? preferredActiveOutletId
+        : null;
+    await loadActiveReceiptSettings(business.id, targetOutletId);
+  } catch (err) {
+    console.warn("[loadSnapshot] loadActiveReceiptSettings warning:", err);
   }
 
   function deduplicateEntitiesById<T extends { id?: string }>(items: T[]): T[] {
@@ -3180,31 +3210,74 @@ function ReceiptModal({
 }) {
   const { t } = useTranslation();
   const [waPhoneInput, setWaPhoneInput] = useState(data?.customerPhone || "");
+  const [receiptSettings, setReceiptSettings] = useState<ReceiptSettings>(() =>
+    getActiveReceiptSettings(),
+  );
+
+  useEffect(() => {
+    setReceiptSettings(getActiveReceiptSettings());
+    const onSettingsUpdate = (e: any) => {
+      if (e.detail) setReceiptSettings(e.detail);
+      else setReceiptSettings(getActiveReceiptSettings());
+    };
+    window.addEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
+    return () => window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
+  }, []);
+
   useEffect(() => {
     setWaPhoneInput(data?.customerPhone || "");
   }, [data?.orderNumber, data?.customerPhone]);
 
   if (!data) return null;
   const printerCfg = getSavedPrinterConfig();
-  const headerStoreName = printerCfg.storeName || businessName || "KEBABSCHOICE POS";
-  const branchAddress = printerCfg.branchAddress;
-  const footerText = printerCfg.footerMessage || "Terima kasih atas kunjungan Anda!";
+  const headerStoreName =
+    receiptSettings.store_name || printerCfg.storeName || businessName || "KEBABSCHOICE POS";
+  const branchAddress = receiptSettings.address || printerCfg.branchAddress;
+  const storePhone = receiptSettings.phone || (printerCfg as any).phone;
+  const footerText =
+    receiptSettings.receipt_footer || printerCfg.footerMessage || "Terima kasih atas kunjungan Anda!";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
       <div className="relative flex max-h-[92vh] w-full max-w-sm flex-col rounded-[2rem] border border-border bg-card p-6 shadow-float overflow-hidden">
         {/* Printable Struk Area */}
         <div id="pos-printable-receipt" className="overflow-y-auto pr-1 text-center font-mono">
-          <div className="flex justify-center mb-2 text-primary">
-            <Receipt className="size-8" />
-          </div>
-          <h2 className="text-base font-black tracking-wider uppercase text-foreground">
-            {headerStoreName}
-          </h2>
+          {receiptSettings.show_logo !== false && receiptSettings.logo_url ? (
+            <div className="flex justify-center mb-2">
+              <img
+                src={receiptSettings.logo_url}
+                alt="Logo Toko"
+                className="max-h-12 max-w-[140px] object-contain grayscale"
+              />
+            </div>
+          ) : (
+            <div className="flex justify-center mb-2 text-primary">
+              <Receipt className="size-8" />
+            </div>
+          )}
+
+          {receiptSettings.show_business_name !== false && (
+            <h2 className="text-base font-black tracking-wider uppercase text-foreground">
+              {headerStoreName}
+            </h2>
+          )}
+
           <p className="text-xs text-muted-foreground mt-0.5">Cabang: {data.outletName}</p>
-          {branchAddress && (
+
+          {receiptSettings.show_address !== false && branchAddress && (
             <p className="text-[10px] text-muted-foreground">{branchAddress}</p>
           )}
+
+          {receiptSettings.show_phone !== false && storePhone && (
+            <p className="text-[10px] text-muted-foreground">Telp: {storePhone}</p>
+          )}
+
+          {receiptSettings.receipt_header && (
+            <p className="text-[11px] text-muted-foreground italic my-1">
+              &ldquo;{receiptSettings.receipt_header}&rdquo;
+            </p>
+          )}
+
           <p className="text-[11px] text-muted-foreground">
             {new Date(data.createdAt).toLocaleString("id-ID", {
               day: "numeric",
@@ -3216,16 +3289,20 @@ function ReceiptModal({
           </p>
 
           {/* Prominent Queue Name / Order Code Banner for Kitchen & Grill Crew */}
-          {(data.customerQueueName || data.ojolOrderCode) && (
+          {receiptSettings.show_queue !== false && (data.customerQueueName || data.ojolOrderCode) && (
             <div className="my-2 p-2 rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 text-center">
               {data.customerQueueName && (
                 <div className="text-xs font-black text-foreground uppercase tracking-wide">
-                  ANTREAN: <span className="text-base font-extrabold text-primary">{data.customerQueueName}</span>
+                  ANTREAN:{" "}
+                  <span className="text-base font-extrabold text-primary">
+                    {data.customerQueueName}
+                  </span>
                 </div>
               )}
               {data.ojolOrderCode && (
                 <div className="text-[11px] font-bold text-muted-foreground uppercase mt-0.5">
-                  KODE ORDER: <span className="text-foreground font-black">{data.ojolOrderCode}</span>
+                  KODE ORDER:{" "}
+                  <span className="text-foreground font-black">{data.ojolOrderCode}</span>
                 </div>
               )}
             </div>
@@ -3247,10 +3324,12 @@ function ReceiptModal({
                 </span>
               </div>
             )}
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Kasir:</span>
-              <span className="text-foreground">{data.cashierName}</span>
-            </div>
+            {receiptSettings.show_cashier !== false && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Kasir:</span>
+                <span className="text-foreground">{data.cashierName}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-muted-foreground">Pembayaran:</span>
               <span className="font-bold uppercase text-foreground">{data.paymentMethod}</span>
@@ -3290,7 +3369,7 @@ function ReceiptModal({
                 <span>{formatRupiah(data.subtotal)}</span>
               </div>
             )}
-            {Boolean(data.discountAmount) && (
+            {receiptSettings.show_discount !== false && Boolean(data.discountAmount) && (
               <div className="flex justify-between text-rose-600 dark:text-rose-400 font-semibold">
                 <span>Diskon:</span>
                 <span>-{formatRupiah(data.discountAmount || 0)}</span>
@@ -3302,7 +3381,7 @@ function ReceiptModal({
                 <span>+{formatRupiah(data.serviceChargeAmount || 0)}</span>
               </div>
             )}
-            {Boolean(data.taxAmount) && (
+            {receiptSettings.show_tax !== false && Boolean(data.taxAmount) && (
               <div className="flex justify-between text-muted-foreground">
                 <span>
                   {data.taxName || "Pajak Restoran (PB1)"}
@@ -3331,16 +3410,21 @@ function ReceiptModal({
                 <div className="flex justify-between font-bold text-emerald-600 dark:text-emerald-400">
                   <span>Kembalian:</span>
                   <span className="font-black text-sm">
-                    {formatRupiah(data.changeAmount ?? Math.max(0, (data.cashReceived ?? data.total) - data.total))}
+                    {formatRupiah(
+                      data.changeAmount ??
+                        Math.max(0, (data.cashReceived ?? data.total) - data.total),
+                    )}
                   </span>
                 </div>
               </div>
             )}
           </div>
 
-          <p className="mt-4 text-[10px] text-muted-foreground whitespace-pre-line">
-            *** {footerText} ***
-          </p>
+          {receiptSettings.show_footer !== false && (
+            <p className="mt-4 text-[10px] text-muted-foreground whitespace-pre-line">
+              *** {footerText} ***
+            </p>
+          )}
         </div>
 
         <div className="mt-3 flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
@@ -3382,6 +3466,10 @@ function ReceiptModal({
                   storeName: headerStoreName,
                   outletName: data.outletName,
                   branchAddress,
+                  address: branchAddress,
+                  phone: storePhone,
+                  logoUrl: receiptSettings.logo_url,
+                  receiptHeader: receiptSettings.receipt_header,
                   orderNumber: data.orderNumber,
                   orderType: data.orderType,
                   tableNumber: data.tableNumber,
@@ -3404,6 +3492,16 @@ function ReceiptModal({
                   cashReceived: data.cashReceived,
                   changeAmount: data.changeAmount,
                   footerMessage: footerText,
+                  paperSize: receiptSettings.paper_size,
+                  showLogo: receiptSettings.show_logo,
+                  showBusinessName: receiptSettings.show_business_name,
+                  showAddress: receiptSettings.show_address,
+                  showPhone: receiptSettings.show_phone,
+                  showCashier: receiptSettings.show_cashier,
+                  showQueue: receiptSettings.show_queue,
+                  showTax: receiptSettings.show_tax,
+                  showDiscount: receiptSettings.show_discount,
+                  showFooter: receiptSettings.show_footer,
                 },
                 targetWaPhone,
               );
@@ -3424,6 +3522,9 @@ function ReceiptModal({
                   storeName: headerStoreName,
                   outletName: data.outletName,
                   branchAddress: branchAddress,
+                  address: branchAddress,
+                  phone: storePhone,
+                  headerMessage: receiptSettings.receipt_header,
                   orderNumber: data.orderNumber,
                   cashierName: data.cashierName,
                   customerName: data.customerName,
@@ -3450,8 +3551,20 @@ function ReceiptModal({
                   total: data.total,
                   paymentMethod: data.paymentMethod,
                   cashTendered: data.cashReceived ?? data.total,
-                  change: data.changeAmount ?? Math.max(0, (data.cashReceived ?? data.total) - data.total),
+                  change:
+                    data.changeAmount ??
+                    Math.max(0, (data.cashReceived ?? data.total) - data.total),
                   footerMessage: footerText,
+                  paperSize: receiptSettings.paper_size,
+                  showLogo: receiptSettings.show_logo,
+                  showBusinessName: receiptSettings.show_business_name,
+                  showAddress: receiptSettings.show_address,
+                  showPhone: receiptSettings.show_phone,
+                  showCashier: receiptSettings.show_cashier,
+                  showQueue: receiptSettings.show_queue,
+                  showTax: receiptSettings.show_tax,
+                  showDiscount: receiptSettings.show_discount,
+                  showFooter: receiptSettings.show_footer,
                 });
                 if (res.mode === "thermal") {
                   toast.success("Struk berhasil dicetak ke printer thermal!");

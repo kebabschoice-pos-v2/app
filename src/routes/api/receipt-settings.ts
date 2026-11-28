@@ -42,9 +42,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             receipt_footer: "Terima kasih atas kunjungan Anda. Kritik & Saran: wa.me/0859106660608",
             logo_url: bus?.logo || null,
             show_business_name: true,
+            show_logo: true,
             show_address: true,
             show_phone: true,
+            show_cashier: true,
+            show_queue: true,
             show_tax: true,
+            show_discount: true,
+            show_footer: true,
             paper_size: "58mm",
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
@@ -77,6 +82,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                   ...defaultSettings,
                   ...((rsData as any) || {}),
                   business_name: bus?.name || defaultSettings.business_name,
+                  show_business_name: (rsData as any).show_business_name !== false,
+                  show_logo: (rsData as any).show_logo !== false,
+                  show_address: (rsData as any).show_address !== false,
+                  show_phone: (rsData as any).show_phone !== false,
+                  show_cashier: (rsData as any).show_cashier !== false,
+                  show_queue: (rsData as any).show_queue !== false,
+                  show_tax: (rsData as any).show_tax !== false,
+                  show_discount: (rsData as any).show_discount !== false,
+                  show_footer: (rsData as any).show_footer !== false,
                 },
               });
             }
@@ -104,6 +118,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 phone: outletData.phone || outletSettings.phone || defaultSettings.phone,
                 store_name:
                   outletSettings.store_name || outletData.name || defaultSettings.store_name,
+                show_business_name: outletSettings.show_business_name !== false,
+                show_logo: outletSettings.show_logo !== false,
+                show_address: outletSettings.show_address !== false,
+                show_phone: outletSettings.show_phone !== false,
+                show_cashier: outletSettings.show_cashier !== false,
+                show_queue: outletSettings.show_queue !== false,
+                show_tax: outletSettings.show_tax !== false,
+                show_discount: outletSettings.show_discount !== false,
+                show_footer: outletSettings.show_footer !== false,
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -129,6 +152,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 address: o.address || outletSettings.address || defaultSettings.address,
                 phone: o.phone || outletSettings.phone || defaultSettings.phone,
                 store_name: outletSettings.store_name || o.name || defaultSettings.store_name,
+                show_business_name: outletSettings.show_business_name !== false,
+                show_logo: outletSettings.show_logo !== false,
+                show_address: outletSettings.show_address !== false,
+                show_phone: outletSettings.show_phone !== false,
+                show_cashier: outletSettings.show_cashier !== false,
+                show_queue: outletSettings.show_queue !== false,
+                show_tax: outletSettings.show_tax !== false,
+                show_discount: outletSettings.show_discount !== false,
+                show_footer: outletSettings.show_footer !== false,
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -182,9 +214,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             phone: body.phone?.trim() || null,
             address: body.address?.trim() || null,
             show_business_name: body.show_business_name !== false,
+            show_logo: body.show_logo !== false,
             show_address: body.show_address !== false,
             show_phone: body.show_phone !== false,
+            show_cashier: body.show_cashier !== false,
+            show_queue: body.show_queue !== false,
             show_tax: body.show_tax !== false,
+            show_discount: body.show_discount !== false,
+            show_footer: body.show_footer !== false,
             paper_size: body.paper_size || "58mm",
             updated_at: new Date().toISOString(),
           };

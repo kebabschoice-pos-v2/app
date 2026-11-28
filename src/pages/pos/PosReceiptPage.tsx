@@ -39,6 +39,12 @@ import {
   disconnectPrinter,
   type ConnectedPrinterInfo,
 } from "@/services/thermal-printer.service";
+import {
+  getActiveReceiptSettings,
+  loadActiveReceiptSettings,
+  RECEIPT_SETTINGS_UPDATED_EVENT,
+  type ReceiptSettings,
+} from "@/services/receipt.service";
 
 interface ReceiptOrder {
   id: string;
@@ -87,6 +93,19 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     paperSize: "58mm",
     openCashDrawerOnCash: true,
   });
+  const [receiptSettings, setReceiptSettings] = useState<ReceiptSettings>(() =>
+    getActiveReceiptSettings(),
+  );
+
+  useEffect(() => {
+    loadActiveReceiptSettings().then((s) => setReceiptSettings(s)).catch(() => {});
+    const onSettingsUpdate = (e: any) => {
+      if (e.detail) setReceiptSettings(e.detail);
+      else setReceiptSettings(getActiveReceiptSettings());
+    };
+    window.addEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
+    return () => window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
+  }, []);
 
   useEffect(() => {
     const unsub = subscribePrinterStatus((info) => setPrinterInfo(info));
@@ -351,12 +370,40 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     toast.info("Mengirim data ke printer struk thermal...");
     try {
       const printerConfig = getSavedPrinterConfig();
+      const headerTitle =
+        receiptSettings.store_name ||
+        printerConfig.storeName ||
+        businessProfile?.name ||
+        "KebabsChoice POS";
+      const branchAddress =
+        receiptSettings.address ||
+        printerConfig.branchAddress ||
+        selectedOrder.outlet_address ||
+        businessProfile?.address;
+      const storePhone = receiptSettings.phone || businessProfile?.phone;
+      const footerText =
+        receiptSettings.receipt_footer ||
+        printerConfig.footerMessage ||
+        "Terima kasih atas kunjungan Anda!";
+
       const result = await printReceipt({
-        storeName: printerConfig.storeName || businessProfile?.name || "KebabsChoice POS",
+        storeName: headerTitle,
         outletName: selectedOrder.outlet_name || "Outlet Utama",
-        branchAddress: printerConfig.branchAddress || selectedOrder.outlet_address || businessProfile?.address,
-        address: printerConfig.branchAddress || selectedOrder.outlet_address || businessProfile?.address,
-        phone: businessProfile?.phone,
+        branchAddress,
+        address: branchAddress,
+        phone: storePhone,
+        headerMessage: receiptSettings.receipt_header,
+        footerMessage: footerText,
+        paperSize: receiptSettings.paper_size,
+        showLogo: receiptSettings.show_logo,
+        showBusinessName: receiptSettings.show_business_name,
+        showAddress: receiptSettings.show_address,
+        showPhone: receiptSettings.show_phone,
+        showCashier: receiptSettings.show_cashier,
+        showQueue: receiptSettings.show_queue,
+        showTax: receiptSettings.show_tax,
+        showDiscount: receiptSettings.show_discount,
+        showFooter: receiptSettings.show_footer,
         orderNumber: selectedOrder.order_number,
         orderType: selectedOrder.order_type || undefined,
         tableNumber: selectedOrder.table_number || undefined,
@@ -379,7 +426,6 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         paymentMethod: selectedOrder.payment_method || "CASH",
         cashTendered: selectedOrder.cashReceived,
         change: selectedOrder.changeAmount,
-        footerMessage: printerConfig.footerMessage || "Terima kasih atas kunjungan Anda!",
       });
       if (result.mode === "thermal") {
         toast.success("Struk berhasil dicetak ke printer thermal!");
@@ -502,10 +548,41 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
             onClick={async () => {
               if (!selectedOrder) return;
               const printerConfig = getSavedPrinterConfig();
+              const headerTitle =
+                receiptSettings.store_name ||
+                printerConfig.storeName ||
+                businessProfile?.name ||
+                "Kebab's Choice";
+              const branchAddress =
+                receiptSettings.address ||
+                printerConfig.branchAddress ||
+                selectedOrder.outlet_address ||
+                businessProfile?.address;
+              const storePhone = receiptSettings.phone || businessProfile?.phone;
+              const footerText =
+                receiptSettings.receipt_footer ||
+                printerConfig.footerMessage ||
+                "Terima kasih atas kunjungan Anda!";
+
               const res = await shareReceiptImage({
-                storeName: printerConfig.storeName || businessProfile?.name || "Kebab's Choice",
+                storeName: headerTitle,
                 outletName: selectedOrder.outlet_name || "Outlet Utama",
-                branchAddress: printerConfig.branchAddress || selectedOrder.outlet_address || businessProfile?.address,
+                branchAddress,
+                address: branchAddress,
+                phone: storePhone,
+                logoUrl: receiptSettings.logo_url,
+                receiptHeader: receiptSettings.receipt_header,
+                footerMessage: footerText,
+                paperSize: receiptSettings.paper_size,
+                showLogo: receiptSettings.show_logo,
+                showBusinessName: receiptSettings.show_business_name,
+                showAddress: receiptSettings.show_address,
+                showPhone: receiptSettings.show_phone,
+                showCashier: receiptSettings.show_cashier,
+                showQueue: receiptSettings.show_queue,
+                showTax: receiptSettings.show_tax,
+                showDiscount: receiptSettings.show_discount,
+                showFooter: receiptSettings.show_footer,
                 orderNumber: selectedOrder.order_number,
                 orderType: selectedOrder.order_type || undefined,
                 tableNumber: selectedOrder.table_number || undefined,
@@ -528,7 +605,6 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 total: selectedOrder.total,
                 cashReceived: selectedOrder.cashReceived,
                 changeAmount: selectedOrder.changeAmount,
-                footerMessage: printerConfig.footerMessage || "Terima kasih atas kunjungan Anda!",
               });
               if (res === "downloaded") {
                 toast.success("Gambar struk PNG diunduh — lampirkan pada chat WhatsApp.");
@@ -660,20 +736,56 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 {/* Header Struk */}
                 {(() => {
                   const printerConfig = getSavedPrinterConfig();
-                  const headerTitle = printerConfig.storeName || businessProfile?.name || snapshot?.businessName || "KEBABS CHOICE POS";
-                  const branchAddress = printerConfig.branchAddress || selectedOrder.outlet_address || businessProfile?.address || businessProfile?.city || "Jakarta, Indonesia";
-                  const footerText = printerConfig.footerMessage || "Terima kasih atas kunjungan Anda!";
+                  const headerTitle =
+                    receiptSettings.store_name ||
+                    printerConfig.storeName ||
+                    businessProfile?.name ||
+                    snapshot?.businessName ||
+                    "KEBABS CHOICE POS";
+                  const branchAddress =
+                    receiptSettings.address ||
+                    printerConfig.branchAddress ||
+                    selectedOrder.outlet_address ||
+                    businessProfile?.address ||
+                    businessProfile?.city ||
+                    "Jakarta, Indonesia";
+                  const storePhone = receiptSettings.phone || businessProfile?.phone;
+                  const footerText =
+                    receiptSettings.receipt_footer ||
+                    printerConfig.footerMessage ||
+                    "Terima kasih atas kunjungan Anda!";
 
                   return (
                     <>
                       <div className="text-center space-y-1 pb-3 border-b border-dashed border-zinc-400">
-                        <h3 className="font-black text-base uppercase tracking-wider">
-                          {headerTitle}
-                        </h3>
-                        <p className="text-[11px] text-zinc-600 font-bold">{selectedOrder.outlet_name}</p>
-                        <p className="text-[10px] text-zinc-500">
-                          {branchAddress} · Telp: {businessProfile?.phone || "0812-3456-7890"}
+                        {receiptSettings.show_logo !== false && receiptSettings.logo_url && (
+                          <div className="flex justify-center pb-1">
+                            <img
+                              src={receiptSettings.logo_url}
+                              alt="Store Logo"
+                              className="h-10 max-w-[120px] object-contain grayscale contrast-200"
+                            />
+                          </div>
+                        )}
+                        {receiptSettings.show_business_name !== false && (
+                          <h3 className="font-black text-base uppercase tracking-wider">
+                            {headerTitle}
+                          </h3>
+                        )}
+                        <p className="text-[11px] text-zinc-600 font-bold">
+                          {selectedOrder.outlet_name}
                         </p>
+                        {receiptSettings.show_address !== false && branchAddress && (
+                          <p className="text-[10px] text-zinc-500">{branchAddress}</p>
+                        )}
+                        {receiptSettings.show_phone !== false && storePhone && (
+                          <p className="text-[10px] text-zinc-500">Telp: {storePhone}</p>
+                        )}
+                        {receiptSettings.receipt_header && (
+                          <p className="text-[10px] text-zinc-600 italic py-0.5">
+                            &ldquo;{receiptSettings.receipt_header}&rdquo;
+                          </p>
+                        )}
                       </div>
 
                       {/* Metadata */}
@@ -698,10 +810,19 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                             {new Date(selectedOrder.created_at).toLocaleTimeString("id-ID")}
                           </span>
                         </div>
-                        <div className="flex justify-between">
-                          <span>Kasir:</span>
-                          <span>{selectedOrder.cashier_name}</span>
-                        </div>
+                        {receiptSettings.show_cashier !== false && (
+                          <div className="flex justify-between">
+                            <span>Kasir:</span>
+                            <span>{selectedOrder.cashier_name}</span>
+                          </div>
+                        )}
+                        {receiptSettings.show_queue !== false &&
+                          (selectedOrder.customer_name || selectedOrder.channel) && (
+                            <div className="flex justify-between font-bold text-primary">
+                              <span>Antrean / Info:</span>
+                              <span>{selectedOrder.customer_name || selectedOrder.channel}</span>
+                            </div>
+                          )}
                         <div className="flex justify-between">
                           <span>Pelanggan:</span>
                           <span className="font-bold">{selectedOrder.customer_name}</span>
@@ -741,24 +862,26 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                           <span>Subtotal:</span>
                           <span>{formatRupiah(selectedOrder.subtotal ?? selectedOrder.total)}</span>
                         </div>
-                        {Boolean(selectedOrder.discount_amount) && (
-                          <div className="flex justify-between text-rose-600 font-semibold">
-                            <span>Diskon:</span>
-                            <span>-{formatRupiah(selectedOrder.discount_amount || 0)}</span>
-                          </div>
-                        )}
+                        {receiptSettings.show_discount !== false &&
+                          Boolean(selectedOrder.discount_amount) && (
+                            <div className="flex justify-between text-rose-600 font-semibold">
+                              <span>Diskon:</span>
+                              <span>-{formatRupiah(selectedOrder.discount_amount || 0)}</span>
+                            </div>
+                          )}
                         {Boolean(selectedOrder.service_charge) && (
                           <div className="flex justify-between">
                             <span>Biaya Layanan:</span>
                             <span>+{formatRupiah(selectedOrder.service_charge || 0)}</span>
                           </div>
                         )}
-                        {Boolean(selectedOrder.tax_amount) && (
-                          <div className="flex justify-between">
-                            <span>Pajak Resto (PB1):</span>
-                            <span>+{formatRupiah(selectedOrder.tax_amount || 0)}</span>
-                          </div>
-                        )}
+                        {receiptSettings.show_tax !== false &&
+                          Boolean(selectedOrder.tax_amount) && (
+                            <div className="flex justify-between">
+                              <span>Pajak Resto (PB1):</span>
+                              <span>+{formatRupiah(selectedOrder.tax_amount || 0)}</span>
+                            </div>
+                          )}
                         <div className="flex justify-between font-black text-sm pt-1 border-t border-zinc-300">
                           <span>TOTAL:</span>
                           <span>{formatRupiah(selectedOrder.total)}</span>
@@ -795,11 +918,15 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                       </div>
 
                       {/* Footer */}
-                      <div className="text-center pt-4 space-y-1 text-[10px] text-zinc-500 whitespace-pre-line">
-                        <p className="font-bold text-zinc-800">*** {footerText} ***</p>
-                        <p>Barang yang sudah dibeli tidak dapat ditukar</p>
-                        <p className="text-[9px] pt-1">Powered by KebabsChoicePOS Enterprise V2.0</p>
-                      </div>
+                      {receiptSettings.show_footer !== false && (
+                        <div className="text-center pt-4 space-y-1 text-[10px] text-zinc-500 whitespace-pre-line">
+                          <p className="font-bold text-zinc-800">*** {footerText} ***</p>
+                          <p>Barang yang sudah dibeli tidak dapat ditukar</p>
+                          <p className="text-[9px] pt-1">
+                            Powered by KebabsChoicePOS Enterprise V2.0
+                          </p>
+                        </div>
+                      )}
                     </>
                   );
                 })()}

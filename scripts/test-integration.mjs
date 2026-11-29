@@ -5812,11 +5812,12 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
       migration.includes("logo_width_px") &&
       migration.includes("store_name_px") &&
       migration.includes("header_info_px") &&
+      migration.includes("meta_text_px") &&
       migration.includes("item_text_px") &&
       migration.includes("total_text_px") &&
       migration.includes("footer_text_px") &&
       migration.includes("qr_size_px"),
-      "Migration must include all 8 new columns with IF NOT EXISTS",
+      "Migration must include all 9 new columns with IF NOT EXISTS including meta_text_px",
     );
 
     // 4. Check thermal printer service for hybrid mode & vertical banding
@@ -5842,9 +5843,11 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
       paperView.includes("logo_width_px") &&
       paperView.includes("store_name_px") &&
       paperView.includes("header_info_px") &&
+      paperView.includes("meta_text_px") &&
+      paperView.includes("item_text_px") &&
       paperView.includes("58mm · 384 dot · 32 kol") &&
       paperView.includes("80mm · 576 dot · 48 kol"),
-      "ReceiptPaperView must adapt to px sizes, auto-crop logo, and 58mm/80mm dot matrix badges",
+      "ReceiptPaperView must adapt to px sizes (including meta_text_px), auto-crop logo, and 58mm/80mm dot matrix badges",
     );
 
     // 6. Check ReceiptSettingsPage for print_mode toggle cards and px sliders
@@ -5852,8 +5855,10 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
     assert.ok(
       settingsPage.includes("Presisi WYSIWYG (Gambar)") &&
       settingsPage.includes("Cepat (Teks ESC/POS)") &&
-      settingsPage.includes("Reset Ukuran Default"),
-      "ReceiptSettingsPage must include print_mode cards and Reset Ukuran Default button",
+      settingsPage.includes("Reset Ukuran Default") &&
+      settingsPage.includes("meta_text_px") &&
+      settingsPage.includes("item_text_px"),
+      "ReceiptSettingsPage must include print_mode cards, separated meta_text_px & item_text_px sliders, and Reset Ukuran Default button",
     );
 
     console.log(`  ✅ [PASS] ${name}`);

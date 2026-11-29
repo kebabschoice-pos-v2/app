@@ -82,7 +82,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       : (paperSize === "80mm" ? 200 : 150);
     const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
     const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
-    const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12;
+    const metaTextPx = Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11;
+    const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13;
     const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
     const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
@@ -266,7 +267,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 2. Order Metadata (6 Baris Rata Kiri-Kanan Presisi) */}
-        <div style={{ fontSize: `${itemTextPx * 0.9}px` }} className="space-y-0.5 text-zinc-700 font-mono">
+        <div style={{ fontSize: `${metaTextPx}px` }} className="space-y-0.5 text-zinc-700 font-mono">
           <div className="flex justify-between items-center gap-2 overflow-hidden">
             <span className="shrink-0 text-zinc-600">No:</span>
             <span className="truncate text-right font-bold text-zinc-950">{data.orderNumber}</span>

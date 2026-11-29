@@ -127,6 +127,14 @@ export interface ThermalReceiptPayload {
   qrUrl?: string;
   qr_label?: string;
   qrLabel?: string;
+  logo_width_px?: number;
+  store_name_px?: number;
+  header_info_px?: number;
+  meta_text_px?: number;
+  item_text_px?: number;
+  total_text_px?: number;
+  footer_text_px?: number;
+  qr_size_px?: number;
 }
 
 // Check if running on client browser (SSR-safe guard)
@@ -813,7 +821,8 @@ export async function renderThermalReceiptWysiwygRaster(
     : (paperSize === "80mm" ? 200 : 150);
   const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
   const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
-  const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12;
+  const metaTextPx = Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11;
+  const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13;
   const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
   const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
   const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
@@ -980,7 +989,7 @@ export async function renderThermalReceiptWysiwygRaster(
     y += 10;
 
     // 4. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
-    const metaFontPx = Math.max(10, Math.round(itemTextPx * 0.9));
+    const metaFontPx = Math.max(9, metaTextPx);
     ctx.font = `500 ${metaFontPx}px ${monoStack}`;
     ctx.fillStyle = "#000000";
 

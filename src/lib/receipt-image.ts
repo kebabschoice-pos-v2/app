@@ -61,6 +61,14 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   qrUrl?: string;
   qr_label?: string;
   qrLabel?: string;
+  logo_width_px?: number;
+  store_name_px?: number;
+  header_info_px?: number;
+  meta_text_px?: number;
+  item_text_px?: number;
+  total_text_px?: number;
+  footer_text_px?: number;
+  qr_size_px?: number;
 }
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "text";
@@ -265,16 +273,19 @@ function layoutReceipt(
   divider();
 
   // ---- Order meta ----
-  row("No. Order", `#${payload.orderNumber}`, { weight: 700 });
+  const metaFontPx = settings.meta_text_px
+    ? Math.round(settings.meta_text_px * 1.5)
+    : 18;
+  row("No. Order", `#${payload.orderNumber}`, { size: metaFontPx, weight: 700 });
   const queue = payload.customerQueueName || "";
-  if (showQueue !== false && queue) row("Antrean", queue, { size: 24, weight: 800 });
-  if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { weight: 700 });
-  row("Tanggal", formatDate(payload.createdAt));
-  if (showCashier !== false && payload.cashierName) row("Kasir", payload.cashierName);
-  if (payload.customerName && payload.customerName !== queue) row("Pelanggan", payload.customerName);
+  if (showQueue !== false && queue) row("Antrean", queue, { size: Math.round(metaFontPx * 1.25), weight: 800 });
+  if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { size: metaFontPx, weight: 700 });
+  row("Tanggal", formatDate(payload.createdAt), { size: metaFontPx });
+  if (showCashier !== false && payload.cashierName) row("Kasir", payload.cashierName, { size: metaFontPx });
+  if (payload.customerName && payload.customerName !== queue) row("Pelanggan", payload.customerName, { size: metaFontPx });
   if (payload.orderType) {
     const typeLabel = payload.orderType.replace(/_/g, " ").toUpperCase();
-    row("Tipe", payload.tableNumber ? `${typeLabel} (Meja ${payload.tableNumber})` : typeLabel);
+    row("Tipe", payload.tableNumber ? `${typeLabel} (Meja ${payload.tableNumber})` : typeLabel, { size: metaFontPx });
   }
   divider();
 

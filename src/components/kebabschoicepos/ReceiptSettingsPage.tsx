@@ -99,7 +99,8 @@ export function ReceiptSettingsPage() {
     logo_width_px: 150,
     store_name_px: 20,
     header_info_px: 12,
-    item_text_px: 12,
+    meta_text_px: 11,
+    item_text_px: 13,
     total_text_px: 16,
     footer_text_px: 11,
     qr_size_px: 150,
@@ -159,7 +160,8 @@ export function ReceiptSettingsPage() {
           : (settings.paper_size === "80mm" ? 200 : 150),
         store_name_px: Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20,
         header_info_px: Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12,
-        item_text_px: Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12,
+        meta_text_px: Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11,
+        item_text_px: Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13,
         total_text_px: Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16,
         footer_text_px: Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11,
         qr_size_px: Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150,
@@ -988,7 +990,8 @@ export function ReceiptSettingsPage() {
                           logo_width_px: form.paper_size === "80mm" ? 200 : 150,
                           store_name_px: 20,
                           header_info_px: 12,
-                          item_text_px: 12,
+                          meta_text_px: 11,
+                          item_text_px: 13,
                           total_text_px: 16,
                           footer_text_px: 11,
                           qr_size_px: 150,
@@ -1084,28 +1087,53 @@ export function ReceiptSettingsPage() {
                       </div>
                     </div>
 
-                    {/* Metadata & Daftar Menu */}
+                    {/* Metadata Pesanan */}
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                        <span className="text-foreground/90">Daftar Menu &amp; Metadata Pesanan</span>
+                        <span className="text-foreground/90">Metadata Pesanan (No, Waktu, Kasir, dsb)</span>
                         <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
-                          {form.item_text_px || 12} px
+                          {form.meta_text_px || 11} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={9}
+                        max={16}
+                        step={1}
+                        value={form.meta_text_px || 11}
+                        onChange={(e) => setForm({ ...form, meta_text_px: Number(e.target.value) })}
+                        disabled={!canEdit}
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>9 px</span>
+                        <span>Default: 11 px</span>
+                        <span>16 px</span>
+                      </div>
+                    </div>
+
+                    {/* Daftar Menu */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Daftar Menu &amp; Ringkasan Subtotal</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.item_text_px || 13} px
                         </span>
                       </div>
                       <input
                         type="range"
                         min={10}
-                        max={18}
+                        max={20}
                         step={1}
-                        value={form.item_text_px || 12}
+                        value={form.item_text_px || 13}
                         onChange={(e) => setForm({ ...form, item_text_px: Number(e.target.value) })}
                         disabled={!canEdit}
                         className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
                       />
                       <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
                         <span>10 px</span>
-                        <span>Default: 12 px</span>
-                        <span>18 px</span>
+                        <span>Default: 13 px</span>
+                        <span>20 px</span>
                       </div>
                     </div>
 

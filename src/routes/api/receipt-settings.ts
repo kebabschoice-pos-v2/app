@@ -201,6 +201,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             "logo_width_px",
             "store_name_px",
             "header_info_px",
+            "meta_text_px",
             "item_text_px",
             "total_text_px",
             "footer_text_px",
@@ -259,7 +260,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
             : (merged.paper_size === "80mm" ? 200 : 150);
           merged.store_name_px = Number.isFinite(Number(merged.store_name_px)) ? Number(merged.store_name_px) : 20;
           merged.header_info_px = Number.isFinite(Number(merged.header_info_px)) ? Number(merged.header_info_px) : 12;
-          merged.item_text_px = Number.isFinite(Number(merged.item_text_px)) ? Number(merged.item_text_px) : 12;
+          merged.meta_text_px = Number.isFinite(Number(merged.meta_text_px)) ? Number(merged.meta_text_px) : 11;
+          merged.item_text_px = Number.isFinite(Number(merged.item_text_px)) ? Number(merged.item_text_px) : 13;
           merged.total_text_px = Number.isFinite(Number(merged.total_text_px)) ? Number(merged.total_text_px) : 16;
           merged.footer_text_px = Number.isFinite(Number(merged.footer_text_px)) ? Number(merged.footer_text_px) : 11;
           merged.qr_size_px = Number.isFinite(Number(merged.qr_size_px)) ? Number(merged.qr_size_px) : 150;
@@ -343,7 +345,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
               : (body.paper_size === "80mm" ? 200 : 150),
             store_name_px: Number.isFinite(Number(body.store_name_px)) ? Number(body.store_name_px) : 20,
             header_info_px: Number.isFinite(Number(body.header_info_px)) ? Number(body.header_info_px) : 12,
-            item_text_px: Number.isFinite(Number(body.item_text_px)) ? Number(body.item_text_px) : 12,
+            meta_text_px: Number.isFinite(Number(body.meta_text_px)) ? Number(body.meta_text_px) : 11,
+            item_text_px: Number.isFinite(Number(body.item_text_px)) ? Number(body.item_text_px) : 13,
             total_text_px: Number.isFinite(Number(body.total_text_px)) ? Number(body.total_text_px) : 16,
             footer_text_px: Number.isFinite(Number(body.footer_text_px)) ? Number(body.footer_text_px) : 11,
             qr_size_px: Number.isFinite(Number(body.qr_size_px)) ? Number(body.qr_size_px) : 150,

@@ -38,6 +38,7 @@ export interface ReceiptSettings {
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
+  meta_text_px?: number;
   item_text_px?: number;
   total_text_px?: number;
   footer_text_px?: number;
@@ -77,6 +78,7 @@ export interface ReceiptSettingsInput {
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
+  meta_text_px?: number;
   item_text_px?: number;
   total_text_px?: number;
   footer_text_px?: number;
@@ -132,7 +134,8 @@ export function getDefaultReceiptSettings(
     logo_width_px: 150,
     store_name_px: 20,
     header_info_px: 12,
-    item_text_px: 12,
+    meta_text_px: 11,
+    item_text_px: 13,
     total_text_px: 16,
     footer_text_px: 11,
     qr_size_px: 150,
@@ -328,7 +331,8 @@ export function getActiveReceiptSettings(
         logo_width_px: Number.isFinite(Number(parsed.logo_width_px)) ? Number(parsed.logo_width_px) : (parsed.paper_size === "80mm" ? 200 : 150),
         store_name_px: Number.isFinite(Number(parsed.store_name_px)) ? Number(parsed.store_name_px) : 20,
         header_info_px: Number.isFinite(Number(parsed.header_info_px)) ? Number(parsed.header_info_px) : 12,
-        item_text_px: Number.isFinite(Number(parsed.item_text_px)) ? Number(parsed.item_text_px) : 12,
+        meta_text_px: Number.isFinite(Number(parsed.meta_text_px)) ? Number(parsed.meta_text_px) : 11,
+        item_text_px: Number.isFinite(Number(parsed.item_text_px)) ? Number(parsed.item_text_px) : 13,
         total_text_px: Number.isFinite(Number(parsed.total_text_px)) ? Number(parsed.total_text_px) : 16,
         footer_text_px: Number.isFinite(Number(parsed.footer_text_px)) ? Number(parsed.footer_text_px) : 11,
         qr_size_px: Number.isFinite(Number(parsed.qr_size_px)) ? Number(parsed.qr_size_px) : 150,

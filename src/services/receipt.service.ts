@@ -357,9 +357,12 @@ export async function getReceiptSettings(
       header_info_px: Number.isFinite(Number(primary?.header_info_px ?? secondary?.header_info_px))
         ? Number(primary?.header_info_px ?? secondary?.header_info_px)
         : 12,
+      meta_text_px: Number.isFinite(Number(primary?.meta_text_px ?? secondary?.meta_text_px))
+        ? Number(primary?.meta_text_px ?? secondary?.meta_text_px)
+        : 11,
       item_text_px: Number.isFinite(Number(primary?.item_text_px ?? secondary?.item_text_px))
         ? Number(primary?.item_text_px ?? secondary?.item_text_px)
-        : 12,
+        : 13,
       total_text_px: Number.isFinite(Number(primary?.total_text_px ?? secondary?.total_text_px))
         ? Number(primary?.total_text_px ?? secondary?.total_text_px)
         : 16,
@@ -447,7 +450,8 @@ export async function updateReceiptSettings(
         : (payload.paper_size === "80mm" ? 200 : 150),
       store_name_px: Number.isFinite(Number(payload.store_name_px)) ? Number(payload.store_name_px) : 20,
       header_info_px: Number.isFinite(Number(payload.header_info_px)) ? Number(payload.header_info_px) : 12,
-      item_text_px: Number.isFinite(Number(payload.item_text_px)) ? Number(payload.item_text_px) : 12,
+      meta_text_px: Number.isFinite(Number(payload.meta_text_px)) ? Number(payload.meta_text_px) : 11,
+      item_text_px: Number.isFinite(Number(payload.item_text_px)) ? Number(payload.item_text_px) : 13,
       total_text_px: Number.isFinite(Number(payload.total_text_px)) ? Number(payload.total_text_px) : 16,
       footer_text_px: Number.isFinite(Number(payload.footer_text_px)) ? Number(payload.footer_text_px) : 11,
       qr_size_px: Number.isFinite(Number(payload.qr_size_px)) ? Number(payload.qr_size_px) : 150,

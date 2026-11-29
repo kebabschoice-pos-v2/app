@@ -230,15 +230,23 @@ export function getActiveReceiptSettings(
     const effectiveOutletId =
       outletId || localStorage.getItem("kebabschoicepos_active_outlet_id") || null;
 
-    // 1. Check active cache first (saved from /receipt-settings)
-    let raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+    // 1. If a specific outlet is requested, check the exact key first
+    let raw: string | null = null;
+    if (effectiveOutletId) {
+      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
+    }
 
-    // 2. Check exact key if active cache is not present
+    // 2. Check active cache (saved from /receipt-settings)
+    if (!raw) {
+      raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+    }
+
+    // 3. Check exact key if not checked yet
     if (!raw) {
       raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
     }
 
-    // 3. Fallback to HQ default for this business
+    // 4. Fallback to HQ default for this business
     if (!raw && effectiveOutletId) {
       raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null));
     }

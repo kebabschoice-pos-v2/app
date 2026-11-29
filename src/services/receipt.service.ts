@@ -3,9 +3,7 @@ import {
   type ReceiptSettings,
   type ReceiptSettingsInput,
   cacheReceiptSettingsLocally,
-  getReceiptSettingsCacheKey,
   getActiveReceiptSettings,
-  syncPaperSizeToPrinterSettings,
 } from "../lib/receipt-settings-cache.ts";
 
 export * from "../lib/receipt-settings-cache.ts";
@@ -91,7 +89,7 @@ async function resolveActiveBusinessId(explicitBusinessId?: string): Promise<{
 
 /**
  * Get Receipt Settings for a business or specific outlet
- * Filters strictly by business_id
+ * Filters strictly by business_id and synchronizes both receipt_settings and outlets.settings.receipt
  */
 export async function getReceiptSettings(
   businessId?: string,
@@ -100,11 +98,18 @@ export async function getReceiptSettings(
   try {
     const activeBus = await resolveActiveBusinessId(businessId);
     const targetBusinessId = activeBus.id;
+    const isHqMode =
+      !outletId ||
+      outletId === "all" ||
+      outletId === "hq" ||
+      String(outletId).trim() === "" ||
+      String(outletId).trim().toLowerCase() === "null";
+    const targetOutletId = isHqMode ? null : String(outletId).trim();
 
     // Default template fallback values
     const defaultSettings: ReceiptSettings = {
       business_id: targetBusinessId,
-      outlet_id: outletId || null,
+      outlet_id: targetOutletId,
       store_name: activeBus.name || "Kebab's Choice",
       business_name: activeBus.name || "Kebab's Choice",
       receipt_header: "Selamat datang di Kebab's Choice! Nikmati sajian kebab autentik kami.",
@@ -120,9 +125,18 @@ export async function getReceiptSettings(
       show_discount: true,
       show_footer: true,
       paper_size: "58mm",
+      font_size: "md",
+      logo_size: "md",
+      header_font_size: "sm",
+      body_font_size: "md",
+      footer_font_size: "sm",
+      store_name_size: "lg",
+      show_qr: false,
+      qr_url: "",
+      qr_label: "",
       address: activeBus.address || "Jl. Kebabs Raya No. 1, Jakarta",
       phone: activeBus.phone || "0859-1066-60608",
-      updated_at: new Date().toISOString(),
+      updated_at: new Date(0).toISOString(),
     };
 
     // Method 1: Fetch via authenticated server API route
@@ -131,7 +145,7 @@ export async function getReceiptSettings(
       const token = sessionData.session?.access_token;
 
       const url = `/api/receipt-settings?businessId=${encodeURIComponent(targetBusinessId)}${
-        outletId ? `&outletId=${encodeURIComponent(outletId)}` : ""
+        targetOutletId ? `&outletId=${encodeURIComponent(targetOutletId)}` : ""
       }`;
 
       const res = await fetch(url, {
@@ -144,6 +158,8 @@ export async function getReceiptSettings(
           const merged: ReceiptSettings = {
             ...defaultSettings,
             ...json.data,
+            business_name: activeBus.name || defaultSettings.business_name,
+            store_name: json.data.store_name?.trim() || activeBus.name || defaultSettings.store_name,
             show_business_name: json.data.show_business_name !== false,
             show_logo: json.data.show_logo !== false,
             show_address: json.data.show_address !== false,
@@ -153,6 +169,24 @@ export async function getReceiptSettings(
             show_tax: json.data.show_tax !== false,
             show_discount: json.data.show_discount !== false,
             show_footer: json.data.show_footer !== false,
+            paper_size: json.data.paper_size === "80mm" ? "80mm" : "58mm",
+            font_size: ["sm", "md", "lg"].includes(json.data.font_size) ? json.data.font_size : "md",
+            logo_size: ["sm", "md", "lg"].includes(json.data.logo_size) ? json.data.logo_size : "md",
+            header_font_size: ["sm", "md"].includes(json.data.header_font_size)
+              ? json.data.header_font_size
+              : "sm",
+            body_font_size: ["sm", "md", "lg"].includes(json.data.body_font_size)
+              ? json.data.body_font_size
+              : (json.data.font_size || "md"),
+            footer_font_size: ["sm", "md"].includes(json.data.footer_font_size)
+              ? json.data.footer_font_size
+              : "sm",
+            store_name_size: ["md", "lg"].includes(json.data.store_name_size)
+              ? json.data.store_name_size
+              : "lg",
+            show_qr: Boolean(json.data.show_qr),
+            qr_url: typeof json.data.qr_url === "string" ? json.data.qr_url : "",
+            qr_label: typeof json.data.qr_label === "string" ? json.data.qr_label : "",
           };
           console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
           console.log("DATABASE RESPONSE:", merged);
@@ -164,20 +198,17 @@ export async function getReceiptSettings(
       console.warn("[receipt.service] API fetch route fallback to client query:", apiErr);
     }
 
-    // Method 1b: Try client query to `receipt_settings` table directly (PRIORITY #1)
+    // Method 2: Direct Client Fallback querying BOTH receipt_settings and outlets.settings.receipt
+    let rsData: any = null;
     try {
-      let rsData: any = null;
-      if (outletId) {
+      if (targetOutletId) {
         const { data: branchData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
           .eq("business_id", targetBusinessId)
-          .eq("outlet_id", outletId)
+          .eq("outlet_id", targetOutletId)
           .maybeSingle();
-        if (branchData) rsData = branchData;
-      }
 
-      if (!rsData) {
         const { data: hqData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
@@ -186,11 +217,28 @@ export async function getReceiptSettings(
           .order("updated_at", { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (hqData) rsData = hqData;
+
+        if (branchData && hqData) {
+          const branchTime = (branchData as any).updated_at ? new Date((branchData as any).updated_at).getTime() : 0;
+          const hqTime = (hqData as any).updated_at ? new Date((hqData as any).updated_at).getTime() : 0;
+          // If HQ default was updated more recently than branch row, HQ default wins
+          rsData = hqTime > branchTime ? hqData : branchData;
+        } else {
+          rsData = branchData || hqData;
+        }
+      } else {
+        const { data: hqData } = await supabase
+          .from("receipt_settings" as any)
+          .select("*")
+          .eq("business_id", targetBusinessId)
+          .is("outlet_id", null)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        rsData = hqData;
       }
 
       if (!rsData) {
-        // Fallback to any latest row in receipt_settings for this business
         const { data: latestData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
@@ -200,111 +248,118 @@ export async function getReceiptSettings(
           .maybeSingle();
         if (latestData) rsData = latestData;
       }
+    } catch {
+      // ignore
+    }
 
-      if (rsData) {
-        const merged: ReceiptSettings = {
-          ...defaultSettings,
-          ...((rsData as any) || {}),
-          show_business_name: (rsData as any).show_business_name !== false,
-          show_logo: (rsData as any).show_logo !== false,
-          show_address: (rsData as any).show_address !== false,
-          show_phone: (rsData as any).show_phone !== false,
-          show_cashier: (rsData as any).show_cashier !== false,
-          show_queue: (rsData as any).show_queue !== false,
-          show_tax: (rsData as any).show_tax !== false,
-          show_discount: (rsData as any).show_discount !== false,
-          show_footer: (rsData as any).show_footer !== false,
-        };
-        console.log("RECEIPT FETCH TABLE: receipt_settings (Priority #1)");
-        cacheReceiptSettingsLocally(merged);
-        return merged;
+    let outletSettings: any = null;
+    let outletAddress = activeBus.address || null;
+    let outletPhone = activeBus.phone || null;
+    try {
+      if (targetOutletId) {
+        const { data: outletData } = await supabase
+          .from("outlets")
+          .select("id, name, address, phone, settings")
+          .eq("id", targetOutletId)
+          .eq("business_id", targetBusinessId)
+          .maybeSingle();
+        if (outletData) {
+          outletSettings = (outletData.settings as any)?.receipt || null;
+          if (outletData.address) outletAddress = outletData.address;
+          if (outletData.phone) outletPhone = outletData.phone;
+        }
+      } else {
+        const { data: outlets } = await supabase
+          .from("outlets")
+          .select("id, name, address, phone, settings")
+          .eq("business_id", targetBusinessId)
+          .order("created_at", { ascending: true })
+          .limit(1);
+        const firstOutlet = outlets?.[0];
+        if (firstOutlet) {
+          outletSettings = (firstOutlet.settings as any)?.receipt || null;
+          if (firstOutlet.address) outletAddress = firstOutlet.address;
+          if (firstOutlet.phone) outletPhone = firstOutlet.phone;
+        }
       }
     } catch {
-      // ignore table missing error
+      // ignore
     }
 
-    // Method 2: Direct Client Fallback querying `outlets` table
-    console.log("RECEIPT FETCH TABLE: outlets.settings");
-    if (outletId) {
-      const { data: outletData } = await supabase
-        .from("outlets")
-        .select("id, name, address, phone, settings")
-        .eq("id", outletId)
-        .eq("business_id", targetBusinessId)
-        .maybeSingle();
+    const rsTime = rsData?.updated_at ? new Date(rsData.updated_at).getTime() : 0;
+    const outTime = outletSettings?.updated_at ? new Date(outletSettings.updated_at).getTime() : 0;
 
-      if (outletData) {
-        const outletSettings = (outletData.settings as any)?.receipt;
-        if (outletSettings) {
-          const merged: ReceiptSettings = {
-            ...defaultSettings,
-            ...outletSettings,
-            business_id: targetBusinessId,
-            outlet_id: outletId,
-            address: outletData.address || outletSettings.address || defaultSettings.address,
-            phone: outletData.phone || outletSettings.phone || defaultSettings.phone,
-            show_business_name: outletSettings.show_business_name !== false,
-            show_logo: outletSettings.show_logo !== false,
-            show_address: outletSettings.show_address !== false,
-            show_phone: outletSettings.show_phone !== false,
-            show_cashier: outletSettings.show_cashier !== false,
-            show_queue: outletSettings.show_queue !== false,
-            show_tax: outletSettings.show_tax !== false,
-            show_discount: outletSettings.show_discount !== false,
-            show_footer: outletSettings.show_footer !== false,
-            font_size: outletSettings.font_size || "md",
-          };
-          console.log("DATABASE RESPONSE:", merged);
-          cacheReceiptSettingsLocally(merged);
-          return merged;
-        }
-        if (outletData.address) defaultSettings.address = outletData.address;
-        if (outletData.phone) defaultSettings.phone = outletData.phone;
-        if (outletData.name) defaultSettings.store_name = outletData.name;
-      }
-    } else {
-      const { data: outlets } = await supabase
-        .from("outlets")
-        .select("id, name, address, phone, settings")
-        .eq("business_id", targetBusinessId)
-        .order("created_at", { ascending: true })
-        .limit(1);
+    const primary = rsTime >= outTime ? (rsData || outletSettings) : (outletSettings || rsData);
+    const secondary = rsTime >= outTime ? outletSettings : rsData;
+    const sourceTable = rsTime >= outTime && rsData ? "receipt_settings" : "outlets.settings";
 
-      const firstOutlet = outlets?.[0];
-      if (firstOutlet) {
-        const o = firstOutlet;
-        const outletSettings = (o.settings as any)?.receipt;
-        if (outletSettings) {
-          const merged: ReceiptSettings = {
-            ...defaultSettings,
-            ...outletSettings,
-            business_id: targetBusinessId,
-            outlet_id: null,
-            address: o.address || outletSettings.address || defaultSettings.address,
-            phone: o.phone || outletSettings.phone || defaultSettings.phone,
-            show_business_name: outletSettings.show_business_name !== false,
-            show_logo: outletSettings.show_logo !== false,
-            show_address: outletSettings.show_address !== false,
-            show_phone: outletSettings.show_phone !== false,
-            show_cashier: outletSettings.show_cashier !== false,
-            show_queue: outletSettings.show_queue !== false,
-            show_tax: outletSettings.show_tax !== false,
-            show_discount: outletSettings.show_discount !== false,
-            show_footer: outletSettings.show_footer !== false,
-            font_size: outletSettings.font_size || "md",
-          };
-          console.log("DATABASE RESPONSE:", merged);
-          cacheReceiptSettingsLocally(merged);
-          return merged;
-        }
-        if (o.address) defaultSettings.address = o.address;
-        if (o.phone) defaultSettings.phone = o.phone;
-      }
-    }
+    const merged: ReceiptSettings = {
+      ...defaultSettings,
+      ...(secondary || {}),
+      ...(primary || {}),
+      business_id: targetBusinessId,
+      outlet_id: targetOutletId,
+      business_name: activeBus.name || defaultSettings.business_name,
+      store_name:
+        (primary?.store_name || secondary?.store_name)?.trim() ||
+        activeBus.name ||
+        defaultSettings.store_name,
+      address:
+        primary?.address || secondary?.address || outletAddress || defaultSettings.address,
+      phone:
+        primary?.phone || secondary?.phone || outletPhone || defaultSettings.phone,
+      show_business_name:
+        (primary?.show_business_name ?? secondary?.show_business_name) !== false,
+      show_logo: (primary?.show_logo ?? secondary?.show_logo) !== false,
+      show_address: (primary?.show_address ?? secondary?.show_address) !== false,
+      show_phone: (primary?.show_phone ?? secondary?.show_phone) !== false,
+      show_cashier: (primary?.show_cashier ?? secondary?.show_cashier) !== false,
+      show_queue: (primary?.show_queue ?? secondary?.show_queue) !== false,
+      show_tax: (primary?.show_tax ?? secondary?.show_tax) !== false,
+      show_discount: (primary?.show_discount ?? secondary?.show_discount) !== false,
+      show_footer: (primary?.show_footer ?? secondary?.show_footer) !== false,
+      paper_size:
+        (primary?.paper_size || secondary?.paper_size) === "80mm" ? "80mm" : "58mm",
+      font_size: ["sm", "md", "lg"].includes(primary?.font_size || secondary?.font_size)
+        ? (primary?.font_size || secondary?.font_size)
+        : "md",
+      logo_size: ["sm", "md", "lg"].includes(primary?.logo_size || secondary?.logo_size)
+        ? (primary?.logo_size || secondary?.logo_size)
+        : "md",
+      header_font_size: ["sm", "md"].includes(
+        primary?.header_font_size || secondary?.header_font_size,
+      )
+        ? (primary?.header_font_size || secondary?.header_font_size)
+        : "sm",
+      body_font_size: ["sm", "md", "lg"].includes(
+        primary?.body_font_size || secondary?.body_font_size,
+      )
+        ? (primary?.body_font_size || secondary?.body_font_size)
+        : (primary?.font_size || secondary?.font_size || "md"),
+      footer_font_size: ["sm", "md"].includes(
+        primary?.footer_font_size || secondary?.footer_font_size,
+      )
+        ? (primary?.footer_font_size || secondary?.footer_font_size)
+        : "sm",
+      store_name_size: ["md", "lg"].includes(
+        primary?.store_name_size || secondary?.store_name_size,
+      )
+        ? (primary?.store_name_size || secondary?.store_name_size)
+        : "lg",
+      show_qr: Boolean(primary?.show_qr ?? secondary?.show_qr),
+      qr_url: typeof (primary?.qr_url ?? secondary?.qr_url) === "string"
+        ? (primary?.qr_url ?? secondary?.qr_url).trim()
+        : "",
+      qr_label: typeof (primary?.qr_label ?? secondary?.qr_label) === "string"
+        ? (primary?.qr_label ?? secondary?.qr_label).trim()
+        : "",
+      updated_at: primary?.updated_at || secondary?.updated_at || new Date().toISOString(),
+    };
 
-    console.log("DATABASE RESPONSE:", defaultSettings);
-    cacheReceiptSettingsLocally(defaultSettings);
-    return defaultSettings;
+    console.log("RECEIPT FETCH TABLE:", sourceTable);
+    console.log("DATABASE RESPONSE:", merged);
+    cacheReceiptSettingsLocally(merged);
+    return merged;
   } catch (err) {
     console.error("[receipt.service] getReceiptSettings error:", err);
     throw err;
@@ -325,7 +380,8 @@ export async function loadActiveReceiptSettings(
 
 /**
  * Update Receipt Settings for a business or specific outlet
- * Filters strictly by business_id
+ * Filters strictly by business_id. In HQ Default mode, overwrites all branch rows in
+ * receipt_settings and outlets.settings.receipt.
  */
 export async function updateReceiptSettings(
   payload: Partial<ReceiptSettingsInput>,
@@ -333,15 +389,22 @@ export async function updateReceiptSettings(
   try {
     const activeBus = await resolveActiveBusinessId(payload.business_id);
     const targetBusinessId = activeBus.id;
-    const targetOutletId = payload.outlet_id || null;
+    const rawOutletId = payload.outlet_id;
+    const isHqMode =
+      !rawOutletId ||
+      rawOutletId === "all" ||
+      rawOutletId === "hq" ||
+      String(rawOutletId).trim() === "" ||
+      String(rawOutletId).trim().toLowerCase() === "null";
+    const targetOutletId = isHqMode ? null : String(rawOutletId).trim();
 
     const cleanPayload = {
       store_name: payload.store_name?.trim() || activeBus.name || "Kebab's Choice",
-      receipt_header: payload.receipt_header?.trim() || "Selamat datang!",
-      receipt_footer: payload.receipt_footer?.trim() || "Terima kasih sudah berbelanja.",
+      receipt_header: typeof payload.receipt_header === "string" ? payload.receipt_header.trim() : "Selamat datang!",
+      receipt_footer: typeof payload.receipt_footer === "string" ? payload.receipt_footer.trim() : "Terima kasih sudah berbelanja.",
       logo_url: payload.logo_url ?? null,
-      phone: payload.phone?.trim() || activeBus.phone || null,
-      address: payload.address?.trim() || activeBus.address || null,
+      phone: typeof payload.phone === "string" ? payload.phone.trim() : (activeBus.phone || null),
+      address: typeof payload.address === "string" ? payload.address.trim() : (activeBus.address || null),
       show_business_name: payload.show_business_name !== false,
       show_logo: payload.show_logo !== false,
       show_address: payload.show_address !== false,
@@ -351,7 +414,7 @@ export async function updateReceiptSettings(
       show_tax: payload.show_tax !== false,
       show_discount: payload.show_discount !== false,
       show_footer: payload.show_footer !== false,
-      paper_size: payload.paper_size || "58mm",
+      paper_size: payload.paper_size === "80mm" ? "80mm" : "58mm",
       font_size: payload.font_size || "md",
       logo_size: payload.logo_size || "md",
       header_font_size: payload.header_font_size || "sm",
@@ -359,8 +422,8 @@ export async function updateReceiptSettings(
       footer_font_size: payload.footer_font_size || "sm",
       store_name_size: payload.store_name_size || "lg",
       show_qr: Boolean(payload.show_qr),
-      qr_url: payload.qr_url?.trim() || "",
-      qr_label: payload.qr_label?.trim() || "",
+      qr_url: typeof payload.qr_url === "string" ? payload.qr_url.trim() : "",
+      qr_label: typeof payload.qr_label === "string" ? payload.qr_label.trim() : "",
       updated_at: new Date().toISOString(),
     };
 
@@ -372,7 +435,7 @@ export async function updateReceiptSettings(
       const token = sessionData.session?.access_token;
 
       if (token) {
-        await fetch("/api/receipt-settings", {
+        const res = await fetch("/api/receipt-settings", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -384,88 +447,151 @@ export async function updateReceiptSettings(
             ...cleanPayload,
           }),
         });
+        if (!res.ok) {
+          console.warn("[receipt.service] API save route status:", res.status);
+        }
       }
     } catch (apiErr) {
-      console.warn("[receipt.service] API save route fallback to client outlet update:", apiErr);
+      console.warn("[receipt.service] API save route fallback to client query:", apiErr);
     }
 
-    // Method 1b: Direct client upsert to `receipt_settings` table (PRIORITY #1)
-    try {
-      await supabase.from("receipt_settings" as any).upsert(
-        {
-          business_id: targetBusinessId,
-          outlet_id: targetOutletId,
-          ...cleanPayload,
-        },
-        { onConflict: "business_id,outlet_id" },
-      );
+    // Method 1b: Direct client persistence to `receipt_settings` table
+    const persistClientReceiptSettings = async (targetRowOutletId: string | null) => {
+      let query = supabase
+        .from("receipt_settings" as any)
+        .select("id")
+        .eq("business_id", targetBusinessId);
 
-      // If saving HQ / default (no specific outlet), sync all rows in receipt_settings for this business
-      if (!targetOutletId) {
-        await supabase
+      if (targetRowOutletId === null) {
+        query = query.is("outlet_id", null);
+      } else {
+        query = query.eq("outlet_id", targetRowOutletId);
+      }
+
+      const { data: existingRow } = (await query.maybeSingle()) as { data: any; error: any };
+
+      if (existingRow?.id) {
+        const { error: updateErr } = await supabase
+          .from("receipt_settings" as any)
+          .update({ ...cleanPayload, outlet_id: targetRowOutletId })
+          .eq("id", existingRow.id);
+
+        if (updateErr) {
+          const baseCols = {
+            store_name: cleanPayload.store_name,
+            receipt_header: cleanPayload.receipt_header,
+            receipt_footer: cleanPayload.receipt_footer,
+            logo_url: cleanPayload.logo_url,
+            phone: cleanPayload.phone,
+            address: cleanPayload.address,
+            show_business_name: cleanPayload.show_business_name,
+            show_logo: cleanPayload.show_logo,
+            show_address: cleanPayload.show_address,
+            show_phone: cleanPayload.show_phone,
+            show_cashier: cleanPayload.show_cashier,
+            show_queue: cleanPayload.show_queue,
+            show_tax: cleanPayload.show_tax,
+            show_discount: cleanPayload.show_discount,
+            show_footer: cleanPayload.show_footer,
+            paper_size: cleanPayload.paper_size,
+            font_size: cleanPayload.font_size,
+            updated_at: cleanPayload.updated_at,
+          };
+          await supabase
+            .from("receipt_settings" as any)
+            .update(baseCols)
+            .eq("id", existingRow.id);
+        }
+      } else {
+        const { error: insertErr } = await supabase
+          .from("receipt_settings" as any)
+          .insert({
+            business_id: targetBusinessId,
+            outlet_id: targetRowOutletId,
+            ...cleanPayload,
+          });
+
+        if (insertErr) {
+          const baseCols = {
+            business_id: targetBusinessId,
+            outlet_id: targetRowOutletId,
+            store_name: cleanPayload.store_name,
+            receipt_header: cleanPayload.receipt_header,
+            receipt_footer: cleanPayload.receipt_footer,
+            logo_url: cleanPayload.logo_url,
+            phone: cleanPayload.phone,
+            address: cleanPayload.address,
+            show_business_name: cleanPayload.show_business_name,
+            show_logo: cleanPayload.show_logo,
+            show_address: cleanPayload.show_address,
+            show_phone: cleanPayload.show_phone,
+            show_cashier: cleanPayload.show_cashier,
+            show_queue: cleanPayload.show_queue,
+            show_tax: cleanPayload.show_tax,
+            show_discount: cleanPayload.show_discount,
+            show_footer: cleanPayload.show_footer,
+            paper_size: cleanPayload.paper_size,
+            font_size: cleanPayload.font_size,
+            updated_at: cleanPayload.updated_at,
+          };
+          await supabase.from("receipt_settings" as any).insert(baseCols);
+        }
+      }
+    };
+
+    if (isHqMode) {
+      // 1. Upsert HQ row (outlet_id IS NULL)
+      try {
+        await persistClientReceiptSettings(null);
+      } catch (err) {
+        console.warn("[receipt.service] Failed to persist HQ row:", err);
+      }
+
+      // 2. Overwrite all branch rows in receipt_settings for this business
+      try {
+        const { error: updateBranchErr } = await supabase
           .from("receipt_settings" as any)
           .update(cleanPayload)
           .eq("business_id", targetBusinessId);
+
+        if (updateBranchErr) {
+          const baseCols = {
+            store_name: cleanPayload.store_name,
+            receipt_header: cleanPayload.receipt_header,
+            receipt_footer: cleanPayload.receipt_footer,
+            logo_url: cleanPayload.logo_url,
+            phone: cleanPayload.phone,
+            address: cleanPayload.address,
+            show_business_name: cleanPayload.show_business_name,
+            show_logo: cleanPayload.show_logo,
+            show_address: cleanPayload.show_address,
+            show_phone: cleanPayload.show_phone,
+            show_cashier: cleanPayload.show_cashier,
+            show_queue: cleanPayload.show_queue,
+            show_tax: cleanPayload.show_tax,
+            show_discount: cleanPayload.show_discount,
+            show_footer: cleanPayload.show_footer,
+            paper_size: cleanPayload.paper_size,
+            font_size: cleanPayload.font_size,
+            updated_at: cleanPayload.updated_at,
+          };
+          await supabase
+            .from("receipt_settings" as any)
+            .update(baseCols)
+            .eq("business_id", targetBusinessId);
+        }
+      } catch (err) {
+        console.warn("[receipt.service] Failed to overwrite branch rows in receipt_settings:", err);
       }
-    } catch {
-      // ignore if table not ready
-    }
 
-    // Method 2: Direct Client Fallback updating `outlets.settings.receipt` & `outlets.settings.printer_settings`
-    try {
-      if (targetOutletId) {
-        const { data: curOutlet } = await supabase
-          .from("outlets")
-          .select("settings")
-          .eq("id", targetOutletId)
-          .eq("business_id", targetBusinessId)
-          .maybeSingle();
-
-        const existingSettings = (curOutlet?.settings as any) || {};
-        await supabase
-          .from("outlets")
-          .update({
-            settings: {
-              ...existingSettings,
-              receipt: cleanPayload,
-              printer_settings: {
-                ...(existingSettings?.printer_settings || {}),
-                storeName: cleanPayload.store_name,
-                branchAddress: cleanPayload.address || "",
-                footerMessage: cleanPayload.receipt_footer,
-                paperSize: cleanPayload.paper_size || "58mm",
-              },
-            },
-            address: cleanPayload.address || existingSettings?.address,
-            phone: cleanPayload.phone || existingSettings?.phone,
-          })
-          .eq("id", targetOutletId)
-          .eq("business_id", targetBusinessId);
-      } else {
-        // Save across all outlets of this business as default
+      // 3. Overwrite outlets.settings.receipt on ALL outlets of this business
+      try {
         const { data: outlets } = await supabase
           .from("outlets")
           .select("id, settings")
           .eq("business_id", targetBusinessId);
 
-        if (!outlets || outlets.length === 0) {
-          await supabase.from("outlets").insert({
-            business_id: targetBusinessId,
-            name: cleanPayload.store_name || activeBus.name || "Main Outlet",
-            code: "MAIN",
-            settings: {
-              receipt: cleanPayload,
-              printer_settings: {
-                storeName: cleanPayload.store_name,
-                branchAddress: cleanPayload.address || "",
-                footerMessage: cleanPayload.receipt_footer,
-                paperSize: cleanPayload.paper_size || "58mm",
-              },
-            },
-            address: cleanPayload.address,
-            phone: cleanPayload.phone,
-          });
-        } else {
+        if (outlets && outlets.length > 0) {
           for (const o of outlets) {
             const existingSettings = (o.settings as any) || {};
             await supabase
@@ -489,15 +615,55 @@ export async function updateReceiptSettings(
               .eq("business_id", targetBusinessId);
           }
         }
+      } catch (outletErr) {
+        console.warn("[receipt.service] Failed to overwrite all outlets.settings.receipt:", outletErr);
       }
-    } catch (outletErr) {
-      console.warn("[receipt.service] Outlet settings sync warning:", outletErr);
+    } else {
+      // Branch-specific mode
+      try {
+        await persistClientReceiptSettings(targetOutletId);
+      } catch (err) {
+        console.warn("[receipt.service] Failed to persist branch row:", err);
+      }
+
+      try {
+        const { data: curOutlet } = await supabase
+          .from("outlets")
+          .select("settings")
+          .eq("id", targetOutletId as string)
+          .eq("business_id", targetBusinessId)
+          .maybeSingle();
+
+        const existingSettings = (curOutlet?.settings as any) || {};
+        await supabase
+          .from("outlets")
+          .update({
+            settings: {
+              ...existingSettings,
+              receipt: cleanPayload,
+              printer_settings: {
+                ...(existingSettings?.printer_settings || {}),
+                storeName: cleanPayload.store_name,
+                branchAddress: cleanPayload.address || "",
+                footerMessage: cleanPayload.receipt_footer,
+                paperSize: cleanPayload.paper_size || "58mm",
+              },
+            },
+            address: cleanPayload.address || existingSettings?.address,
+            phone: cleanPayload.phone || existingSettings?.phone,
+          })
+          .eq("id", targetOutletId as string)
+          .eq("business_id", targetBusinessId);
+      } catch (outletErr) {
+        console.warn("[receipt.service] Failed to update outlet:", outletErr);
+      }
     }
 
     console.log("DATABASE RESPONSE:", "SUCCESS", cleanPayload);
 
     const saved: ReceiptSettings = {
       ...cleanPayload,
+      paper_size: cleanPayload.paper_size as "58mm" | "80mm",
       business_id: targetBusinessId,
       outlet_id: targetOutletId,
       business_name: activeBus.name,

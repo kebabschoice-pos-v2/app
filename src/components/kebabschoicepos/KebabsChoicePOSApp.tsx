@@ -3627,6 +3627,8 @@ function DashboardPage({
 interface ReceiptData {
   orderNumber: string;
   outletName: string;
+  outletId?: string | null;
+  businessId?: string | null;
   cashierName: string;
   paymentMethod: string;
   customerName?: string | null;
@@ -3656,30 +3658,58 @@ interface ReceiptData {
 
 function ReceiptModal({
   data,
+  businessId,
+  selectedOutletId,
   businessName,
   businessLogo,
   onClose,
 }: {
   data: ReceiptData | null;
+  businessId?: string | null;
+  selectedOutletId?: string | null;
   businessName?: string;
   businessLogo?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [waPhoneInput, setWaPhoneInput] = useState(data?.customerPhone || "");
+
+  const effectiveBizId = businessId || (data as any)?.businessId;
+  const effectiveOutId =
+    selectedOutletId && selectedOutletId !== "all"
+      ? selectedOutletId
+      : (data as any)?.outletId || null;
+
   const [receiptSettings, setReceiptSettings] = useState<ReceiptSettings>(() =>
-    getActiveReceiptSettings(),
+    getActiveReceiptSettings(effectiveBizId, effectiveOutId),
   );
 
   useEffect(() => {
-    setReceiptSettings(getActiveReceiptSettings());
+    if (!data) return;
+    let isCancelled = false;
+
+    // Selalu panggil loadActiveReceiptSettings saat ReceiptModal dibuka
+    // agar langsung mengambil data segar dari Supabase (anti cache basi lintas perangkat PC -> tablet)
+    loadActiveReceiptSettings(effectiveBizId, effectiveOutId)
+      .then((fresh) => {
+        if (!isCancelled && fresh) {
+          setReceiptSettings(fresh);
+        }
+      })
+      .catch((err) => {
+        console.warn("[ReceiptModal] Failed to load fresh receipt settings:", err);
+      });
+
     const onSettingsUpdate = (e: any) => {
       if (e.detail) setReceiptSettings(e.detail);
-      else setReceiptSettings(getActiveReceiptSettings());
+      else setReceiptSettings(getActiveReceiptSettings(effectiveBizId, effectiveOutId));
     };
     window.addEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
-    return () => window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
-  }, []);
+    return () => {
+      isCancelled = true;
+      window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
+    };
+  }, [data?.orderNumber, effectiveBizId, effectiveOutId]);
 
   useEffect(() => {
     setWaPhoneInput(data?.customerPhone || "");
@@ -3687,8 +3717,12 @@ function ReceiptModal({
 
   if (!data) return null;
   const printerCfg = getSavedPrinterConfig();
+  // JANGAN menimpa store_name dengan snapshot.businessName jika receiptSettings.store_name sudah terisi!
   const headerStoreName =
-    receiptSettings.store_name || printerCfg.storeName || businessName || "KEBABSCHOICE POS";
+    receiptSettings.store_name?.trim() ||
+    printerCfg.storeName ||
+    businessName ||
+    "Kebab's Choice";
   const branchAddress = receiptSettings.address || printerCfg.branchAddress;
   const storePhone = receiptSettings.phone || (printerCfg as any).phone;
   const footerText =
@@ -3782,7 +3816,7 @@ function ReceiptModal({
             }}
             settings={{
               ...receiptSettings,
-              store_name: receiptSettings.store_name || headerStoreName,
+              store_name: headerStoreName,
               address: branchAddress,
               phone: storePhone,
               receipt_footer: footerText,
@@ -3896,7 +3930,7 @@ function ReceiptModal({
                   const res = await printReceipt({
                     businessId: receiptSettings.business_id,
                     outletId: receiptSettings.outlet_id || undefined,
-                    storeName: receiptSettings.store_name || headerStoreName,
+                    storeName: headerStoreName,
                     outletName: data.outletName,
                     branchAddress: receiptSettings.address || branchAddress,
                     address: receiptSettings.address || branchAddress,
@@ -6294,6 +6328,8 @@ function PosPage({
     const receiptData: ReceiptData = {
       orderNumber,
       outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
+      outletId: chosenOutletId,
+      businessId: snapshot.businessId,
       cashierName: effectiveCashierName,
       paymentMethod: "QRIS",
       customerName: effectiveCustomerName,
@@ -7232,6 +7268,8 @@ function PosPage({
     const receiptData: ReceiptData = {
       orderNumber,
       outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
+      outletId: chosenOutletId,
+      businessId: snapshot.businessId,
       cashierName: effectiveCashierName,
       paymentMethod: paymentMethod.toUpperCase(),
       customerName: effectiveCustomerName,
@@ -9721,6 +9759,8 @@ function PosPage({
       {/* POS RECEIPT MODAL */}
       <ReceiptModal
         data={completedReceipt}
+        businessId={snapshot.businessId}
+        selectedOutletId={selectedOutletId !== "all" ? selectedOutletId : (completedReceipt as any)?.outletId || null}
         businessName={snapshot.businessName}
         businessLogo={snapshot.logo || undefined}
         onClose={() => setCompletedReceipt(null)}
@@ -11110,6 +11150,8 @@ function OrdersPage({
     const initialPayload: ReceiptData = {
       orderNumber: order.order_number,
       outletName: displayMeta.outletName,
+      outletId: order.outlet_id,
+      businessId: (order as any).business_id || snapshot.businessId,
       cashierName: displayMeta.staffName,
       paymentMethod: (order.payment_method || "CASH").toUpperCase(),
       customerName: displayMeta.custName || displayMeta.queueName,
@@ -12525,6 +12567,8 @@ function OrdersPage({
                           setReceiptModalData({
                             orderNumber: selectedDetailOrder.order_number,
                             outletName: detailOutletName,
+                            outletId: selectedDetailOrder.outlet_id,
+                            businessId: (selectedDetailOrder as any).business_id || snapshot.businessId,
                             cashierName: detailStaffName,
                             paymentMethod: (selectedDetailOrder.payment_method || "CASH").toUpperCase(),
                             customerName: detailCustName,
@@ -12731,6 +12775,12 @@ function OrdersPage({
       {/* POS RECEIPT MODAL FOR RE-PRINT */}
       <ReceiptModal
         data={receiptModalData}
+        businessId={snapshot.businessId}
+        selectedOutletId={
+          selectedOutletFilter !== "all"
+            ? selectedOutletFilter
+            : (receiptModalData as any)?.outletId || null
+        }
         businessName={snapshot.businessName}
         businessLogo={snapshot.logo || undefined}
         onClose={() => setReceiptModalData(null)}

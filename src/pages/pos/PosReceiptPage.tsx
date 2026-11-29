@@ -99,14 +99,16 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
   );
 
   useEffect(() => {
-    loadActiveReceiptSettings().then((s) => setReceiptSettings(s)).catch(() => {});
+    const bizId = snapshot?.businessId || businessProfile?.id;
+    const outId = selectedOrder?.outlet_id || null;
+    loadActiveReceiptSettings(bizId, outId).then((s) => setReceiptSettings(s)).catch(() => {});
     const onSettingsUpdate = (e: any) => {
       if (e.detail) setReceiptSettings(e.detail);
-      else setReceiptSettings(getActiveReceiptSettings());
+      else setReceiptSettings(getActiveReceiptSettings(bizId, outId));
     };
     window.addEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
     return () => window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, onSettingsUpdate);
-  }, []);
+  }, [selectedOrder?.outlet_id, snapshot?.businessId, businessProfile?.id]);
 
   useEffect(() => {
     const unsub = subscribePrinterStatus((info) => setPrinterInfo(info));

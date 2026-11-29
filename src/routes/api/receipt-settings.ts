@@ -9,7 +9,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
         try {
           const url = new URL(request.url);
           const requestedBusinessId = url.searchParams.get("businessId");
-          const outletId = url.searchParams.get("outletId");
+          const rawOutletId = url.searchParams.get("outletId");
+          const isHqMode =
+            !rawOutletId ||
+            rawOutletId === "all" ||
+            rawOutletId === "hq" ||
+            rawOutletId.trim() === "" ||
+            rawOutletId.trim().toLowerCase() === "null";
+          const outletId = isHqMode ? null : rawOutletId.trim();
 
           // Verifies the JWT and that the requested business belongs to the caller.
           const access = await requireBusinessAccess(request, requestedBusinessId);
@@ -35,7 +42,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
 
           const defaultSettings = {
             business_id: activeBusinessId,
-            outlet_id: outletId || null,
+            outlet_id: outletId,
             store_name: bus?.name || "Kebab's Choice",
             business_name: bus?.name || "Kebab's Choice",
             receipt_header: "Selamat datang di Kebab's Choice! Nikmati sajian kebab autentik kami.",
@@ -62,13 +69,12 @@ export const Route = createFileRoute("/api/receipt-settings")({
             qr_label: "",
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
-            updated_at: new Date().toISOString(),
+            updated_at: new Date(0).toISOString(),
           };
 
-          // 1. Try querying `receipt_settings` table (PRIORITY #1)
-          let sourceTable = "outlets.settings";
+          // 1. Fetch from `receipt_settings` table
+          let rsData: any = null;
           try {
-            let rsData: any = null;
             if (outletId) {
               const { data: branchData } = await supabaseAdmin
                 .from("receipt_settings" as any)
@@ -76,10 +82,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .eq("business_id", activeBusinessId)
                 .eq("outlet_id", outletId)
                 .maybeSingle();
-              if (branchData) rsData = branchData;
-            }
 
-            if (!rsData) {
               const { data: hqData } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .select("*")
@@ -88,7 +91,25 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .order("updated_at", { ascending: false })
                 .limit(1)
                 .maybeSingle();
-              if (hqData) rsData = hqData;
+
+              if (branchData && hqData) {
+                const branchTime = (branchData as any).updated_at ? new Date((branchData as any).updated_at).getTime() : 0;
+                const hqTime = (hqData as any).updated_at ? new Date((hqData as any).updated_at).getTime() : 0;
+                // If HQ default was updated more recently than branch row, HQ default takes precedence!
+                rsData = hqTime > branchTime ? hqData : branchData;
+              } else {
+                rsData = branchData || hqData;
+              }
+            } else {
+              const { data: hqData } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .select("*")
+                .eq("business_id", activeBusinessId)
+                .is("outlet_id", null)
+                .order("updated_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              rsData = hqData;
             }
 
             if (!rsData) {
@@ -101,134 +122,122 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .maybeSingle();
               if (latestData) rsData = latestData;
             }
+          } catch {
+            // receipt_settings table missing or column mismatch
+          }
 
-            if (rsData) {
-              sourceTable = "receipt_settings";
-              console.log("RECEIPT FETCH TABLE:", sourceTable);
-              console.log("DATABASE RESPONSE:", "SUCCESS", rsData);
-              return Response.json({
-                success: true,
-                sourceTable,
-                data: {
-                  ...defaultSettings,
-                  ...((rsData as any) || {}),
-                  business_name: bus?.name || defaultSettings.business_name,
-                  show_business_name: (rsData as any).show_business_name !== false,
-                  show_logo: (rsData as any).show_logo !== false,
-                  show_address: (rsData as any).show_address !== false,
-                  show_phone: (rsData as any).show_phone !== false,
-                  show_cashier: (rsData as any).show_cashier !== false,
-                  show_queue: (rsData as any).show_queue !== false,
-                  show_tax: (rsData as any).show_tax !== false,
-                  show_discount: (rsData as any).show_discount !== false,
-                  show_footer: (rsData as any).show_footer !== false,
-                  font_size: (rsData as any).font_size || "md",
-                  logo_size: (rsData as any).logo_size || "md",
-                  header_font_size: (rsData as any).header_font_size || "sm",
-                  body_font_size: (rsData as any).body_font_size || "md",
-                  footer_font_size: (rsData as any).footer_font_size || "sm",
-                  store_name_size: (rsData as any).store_name_size || "lg",
-                  show_qr: Boolean((rsData as any).show_qr),
-                  qr_url: (rsData as any).qr_url || "",
-                  qr_label: (rsData as any).qr_label || "",
-                },
-              });
+          // 2. Fetch from `outlets` table
+          let outletSettings: any = null;
+          let outletAddress = bus?.address || null;
+          let outletPhone = bus?.phone || null;
+          try {
+            if (outletId) {
+              const { data: outletData } = await supabaseAdmin
+                .from("outlets")
+                .select("id, name, address, phone, settings")
+                .eq("id", outletId)
+                .maybeSingle();
+              if (outletData) {
+                outletSettings = (outletData.settings as any)?.receipt || null;
+                if (outletData.address) outletAddress = outletData.address;
+                if (outletData.phone) outletPhone = outletData.phone;
+              }
+            } else {
+              const { data: outlets } = await supabaseAdmin
+                .from("outlets")
+                .select("id, name, address, phone, settings")
+                .eq("business_id", activeBusinessId)
+                .order("created_at", { ascending: true })
+                .limit(1);
+              const firstOutlet = outlets?.[0];
+              if (firstOutlet) {
+                outletSettings = (firstOutlet.settings as any)?.receipt || null;
+                if (firstOutlet.address) outletAddress = firstOutlet.address;
+                if (firstOutlet.phone) outletPhone = firstOutlet.phone;
+              }
             }
           } catch {
-            // receipt_settings table not in schema cache yet, fall back to outlets
+            // outlets table missing
           }
 
-          // 2. Fallback to `outlets` table
-          if (outletId) {
-            const { data: outletData } = await supabaseAdmin
-              .from("outlets")
-              .select("id, name, address, phone, settings")
-              .eq("id", outletId)
-              .maybeSingle();
+          // 3. Compare updated_at timestamps between receipt_settings and outlets.settings.receipt
+          const rsTime = rsData?.updated_at ? new Date(rsData.updated_at).getTime() : 0;
+          const outTime = outletSettings?.updated_at ? new Date(outletSettings.updated_at).getTime() : 0;
 
-            if (outletData) {
-              sourceTable = "outlets.settings";
-              const outletSettings = (outletData.settings as any)?.receipt || {};
-              const merged = {
-                ...defaultSettings,
-                ...outletSettings,
-                business_id: activeBusinessId,
-                outlet_id: outletId,
-                address: outletData.address || outletSettings.address || defaultSettings.address,
-                phone: outletData.phone || outletSettings.phone || defaultSettings.phone,
-                store_name:
-                  outletSettings.store_name || outletData.name || defaultSettings.store_name,
-                show_business_name: outletSettings.show_business_name !== false,
-                show_logo: outletSettings.show_logo !== false,
-                show_address: outletSettings.show_address !== false,
-                show_phone: outletSettings.show_phone !== false,
-                show_cashier: outletSettings.show_cashier !== false,
-                show_queue: outletSettings.show_queue !== false,
-                show_tax: outletSettings.show_tax !== false,
-                show_discount: outletSettings.show_discount !== false,
-                show_footer: outletSettings.show_footer !== false,
-                font_size: outletSettings.font_size || "md",
-                logo_size: outletSettings.logo_size || "md",
-                header_font_size: outletSettings.header_font_size || "sm",
-                body_font_size: outletSettings.body_font_size || "md",
-                footer_font_size: outletSettings.footer_font_size || "sm",
-                store_name_size: outletSettings.store_name_size || "lg",
-                show_qr: Boolean(outletSettings.show_qr),
-                qr_url: outletSettings.qr_url || "",
-                qr_label: outletSettings.qr_label || "",
-              };
-              console.log("RECEIPT FETCH TABLE:", sourceTable);
-              console.log("DATABASE RESPONSE:", "SUCCESS", merged);
-              return Response.json({ success: true, sourceTable, data: merged });
-            }
-          } else {
-            const { data: outlets } = await supabaseAdmin
-              .from("outlets")
-              .select("id, name, address, phone, settings")
-              .eq("business_id", activeBusinessId)
-              .order("created_at", { ascending: true })
-              .limit(1);
+          const primary = rsTime >= outTime ? (rsData || outletSettings) : (outletSettings || rsData);
+          const secondary = rsTime >= outTime ? outletSettings : rsData;
+          const sourceTable = rsTime >= outTime && rsData ? "receipt_settings" : "outlets.settings";
 
-            if (outlets && outlets.length > 0 && outlets[0]) {
-              sourceTable = "outlets.settings";
-              const o = outlets[0];
-              const outletSettings = (o.settings as any)?.receipt || {};
-              const merged = {
-                ...defaultSettings,
-                ...outletSettings,
-                business_id: activeBusinessId,
-                outlet_id: null,
-                address: o.address || outletSettings.address || defaultSettings.address,
-                phone: o.phone || outletSettings.phone || defaultSettings.phone,
-                store_name: outletSettings.store_name || o.name || defaultSettings.store_name,
-                show_business_name: outletSettings.show_business_name !== false,
-                show_logo: outletSettings.show_logo !== false,
-                show_address: outletSettings.show_address !== false,
-                show_phone: outletSettings.show_phone !== false,
-                show_cashier: outletSettings.show_cashier !== false,
-                show_queue: outletSettings.show_queue !== false,
-                show_tax: outletSettings.show_tax !== false,
-                show_discount: outletSettings.show_discount !== false,
-                show_footer: outletSettings.show_footer !== false,
-                font_size: outletSettings.font_size || "md",
-                logo_size: outletSettings.logo_size || "md",
-                header_font_size: outletSettings.header_font_size || "sm",
-                body_font_size: outletSettings.body_font_size || "md",
-                footer_font_size: outletSettings.footer_font_size || "sm",
-                store_name_size: outletSettings.store_name_size || "lg",
-                show_qr: Boolean(outletSettings.show_qr),
-                qr_url: outletSettings.qr_url || "",
-                qr_label: outletSettings.qr_label || "",
-              };
-              console.log("RECEIPT FETCH TABLE:", sourceTable);
-              console.log("DATABASE RESPONSE:", "SUCCESS", merged);
-              return Response.json({ success: true, sourceTable, data: merged });
+          const merged = {
+            ...defaultSettings,
+            ...(secondary || {}),
+            ...(primary || {}),
+          };
+
+          // Extended fields fallback: copy from secondary if primary doesn't have them
+          const extendedFields = [
+            "logo_size",
+            "header_font_size",
+            "body_font_size",
+            "footer_font_size",
+            "store_name_size",
+            "show_qr",
+            "qr_url",
+            "qr_label",
+            "show_business_name",
+            "show_logo",
+            "show_address",
+            "show_phone",
+            "show_cashier",
+            "show_queue",
+            "show_tax",
+            "show_discount",
+            "show_footer",
+          ] as const;
+
+          for (const f of extendedFields) {
+            if (
+              (primary?.[f] === undefined || primary?.[f] === null) &&
+              secondary?.[f] !== undefined &&
+              secondary?.[f] !== null
+            ) {
+              (merged as any)[f] = secondary[f];
             }
           }
+
+          merged.business_id = activeBusinessId;
+          merged.outlet_id = outletId;
+          merged.business_name = bus?.name || defaultSettings.business_name;
+          merged.store_name = merged.store_name?.trim() || bus?.name || defaultSettings.store_name;
+          merged.address = merged.address || outletAddress || defaultSettings.address;
+          merged.phone = merged.phone || outletPhone || defaultSettings.phone;
+          merged.show_business_name = merged.show_business_name !== false;
+          merged.show_logo = merged.show_logo !== false;
+          merged.show_address = merged.show_address !== false;
+          merged.show_phone = merged.show_phone !== false;
+          merged.show_cashier = merged.show_cashier !== false;
+          merged.show_queue = merged.show_queue !== false;
+          merged.show_tax = merged.show_tax !== false;
+          merged.show_discount = merged.show_discount !== false;
+          merged.show_footer = merged.show_footer !== false;
+          merged.paper_size = merged.paper_size === "80mm" ? "80mm" : "58mm";
+          merged.font_size = ["sm", "md", "lg"].includes(merged.font_size) ? merged.font_size : "md";
+          merged.logo_size = ["sm", "md", "lg"].includes(merged.logo_size) ? merged.logo_size : "md";
+          merged.header_font_size = ["sm", "md"].includes(merged.header_font_size) ? merged.header_font_size : "sm";
+          merged.body_font_size = ["sm", "md", "lg"].includes(merged.body_font_size)
+            ? merged.body_font_size
+            : (merged.font_size || "md");
+          merged.footer_font_size = ["sm", "md"].includes(merged.footer_font_size) ? merged.footer_font_size : "sm";
+          merged.store_name_size = ["md", "lg"].includes(merged.store_name_size) ? merged.store_name_size : "lg";
+          merged.show_qr = Boolean(merged.show_qr);
+          merged.qr_url = typeof merged.qr_url === "string" ? merged.qr_url : "";
+          merged.qr_label = typeof merged.qr_label === "string" ? merged.qr_label : "";
+          merged.updated_at = primary?.updated_at || secondary?.updated_at || new Date().toISOString();
 
           console.log("RECEIPT FETCH TABLE:", sourceTable);
-          console.log("DATABASE RESPONSE:", "SUCCESS (default)", defaultSettings);
-          return Response.json({ success: true, sourceTable, data: defaultSettings });
+          console.log("DATABASE RESPONSE:", "SUCCESS", merged);
+
+          return Response.json({ success: true, sourceTable, data: merged });
         } catch (err) {
           console.error("[api/receipt-settings] GET error:", err);
           return Response.json(
@@ -242,7 +251,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
         try {
           const body = await request.json();
           const targetBusinessId = body.business_id;
-          const targetOutletId = body.outlet_id || null;
+          const rawOutletId = body.outlet_id;
+          const isHqMode =
+            !rawOutletId ||
+            rawOutletId === "all" ||
+            rawOutletId === "hq" ||
+            String(rawOutletId).trim() === "" ||
+            String(rawOutletId).trim().toLowerCase() === "null";
+          const targetOutletId = isHqMode ? null : String(rawOutletId).trim();
 
           if (!targetBusinessId) {
             return Response.json({ error: "business_id wajib disertakan" }, { status: 400 });
@@ -266,11 +282,11 @@ export const Route = createFileRoute("/api/receipt-settings")({
 
           const cleanPayload = {
             store_name: body.store_name?.trim() || "Kebab's Choice",
-            receipt_header: body.receipt_header?.trim() || "",
-            receipt_footer: body.receipt_footer?.trim() || "",
+            receipt_header: typeof body.receipt_header === "string" ? body.receipt_header.trim() : "",
+            receipt_footer: typeof body.receipt_footer === "string" ? body.receipt_footer.trim() : "",
             logo_url: body.logo_url ?? null,
-            phone: body.phone?.trim() || null,
-            address: body.address?.trim() || null,
+            phone: typeof body.phone === "string" ? body.phone.trim() : null,
+            address: typeof body.address === "string" ? body.address.trim() : null,
             show_business_name: body.show_business_name !== false,
             show_logo: body.show_logo !== false,
             show_address: body.show_address !== false,
@@ -280,7 +296,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_tax: body.show_tax !== false,
             show_discount: body.show_discount !== false,
             show_footer: body.show_footer !== false,
-            paper_size: body.paper_size || "58mm",
+            paper_size: body.paper_size === "80mm" ? "80mm" : "58mm",
             font_size: body.font_size || "md",
             logo_size: body.logo_size || "md",
             header_font_size: body.header_font_size || "sm",
@@ -297,134 +313,207 @@ export const Route = createFileRoute("/api/receipt-settings")({
 
           let savedToTable = false;
 
-          // 1. Persist to `receipt_settings` table (PRIORITY #1)
-          try {
-            const { error: rsErr } = await supabaseAdmin.from("receipt_settings" as any).upsert(
-              {
-                business_id: targetBusinessId,
-                outlet_id: targetOutletId,
-                ...cleanPayload,
-              },
-              { onConflict: "business_id,outlet_id" },
-            );
+          // Helper to persist a specific row to receipt_settings
+          const persistToReceiptSettings = async (targetRowOutletId: string | null) => {
+            let query = supabaseAdmin
+              .from("receipt_settings" as any)
+              .select("id")
+              .eq("business_id", targetBusinessId);
 
-            if (!rsErr) {
-              savedToTable = true;
-              console.log("RECEIPT FETCH TABLE: receipt_settings (saved)");
+            if (targetRowOutletId === null) {
+              query = query.is("outlet_id", null);
             } else {
-              // Graceful fallback: retry without newly added columns if table has not been migrated yet
-              const baseCols = {
-                business_id: targetBusinessId,
-                outlet_id: targetOutletId,
-                store_name: cleanPayload.store_name,
-                receipt_header: cleanPayload.receipt_header,
-                receipt_footer: cleanPayload.receipt_footer,
-                logo_url: cleanPayload.logo_url,
-                phone: cleanPayload.phone,
-                address: cleanPayload.address,
-                show_business_name: cleanPayload.show_business_name,
-                show_logo: cleanPayload.show_logo,
-                show_address: cleanPayload.show_address,
-                show_phone: cleanPayload.show_phone,
-                show_cashier: cleanPayload.show_cashier,
-                show_queue: cleanPayload.show_queue,
-                show_tax: cleanPayload.show_tax,
-                show_discount: cleanPayload.show_discount,
-                show_footer: cleanPayload.show_footer,
-                paper_size: cleanPayload.paper_size,
-                font_size: cleanPayload.font_size,
-                updated_at: cleanPayload.updated_at,
-              };
-              const retryRes = await supabaseAdmin.from("receipt_settings" as any).upsert(
-                baseCols,
-                { onConflict: "business_id,outlet_id" },
-              );
-              if (!retryRes.error) savedToTable = true;
+              query = query.eq("outlet_id", targetRowOutletId);
             }
 
-            // If saving HQ / default (no specific outlet), sync all rows in receipt_settings for this business
-            if (!targetOutletId) {
-              await supabaseAdmin
+            const { data: existingRow } = (await query.maybeSingle()) as { data: any; error: any };
+
+            if (existingRow?.id) {
+              const { error: updateErr } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .update({ ...cleanPayload, outlet_id: targetRowOutletId })
+                .eq("id", existingRow.id);
+
+              if (updateErr) {
+                const baseCols = {
+                  store_name: cleanPayload.store_name,
+                  receipt_header: cleanPayload.receipt_header,
+                  receipt_footer: cleanPayload.receipt_footer,
+                  logo_url: cleanPayload.logo_url,
+                  phone: cleanPayload.phone,
+                  address: cleanPayload.address,
+                  show_business_name: cleanPayload.show_business_name,
+                  show_logo: cleanPayload.show_logo,
+                  show_address: cleanPayload.show_address,
+                  show_phone: cleanPayload.show_phone,
+                  show_cashier: cleanPayload.show_cashier,
+                  show_queue: cleanPayload.show_queue,
+                  show_tax: cleanPayload.show_tax,
+                  show_discount: cleanPayload.show_discount,
+                  show_footer: cleanPayload.show_footer,
+                  paper_size: cleanPayload.paper_size,
+                  font_size: cleanPayload.font_size,
+                  updated_at: cleanPayload.updated_at,
+                };
+                await supabaseAdmin
+                  .from("receipt_settings" as any)
+                  .update(baseCols)
+                  .eq("id", existingRow.id);
+              }
+            } else {
+              const { error: insertErr } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .insert({
+                  business_id: targetBusinessId,
+                  outlet_id: targetRowOutletId,
+                  ...cleanPayload,
+                });
+
+              if (insertErr) {
+                const baseCols = {
+                  business_id: targetBusinessId,
+                  outlet_id: targetRowOutletId,
+                  store_name: cleanPayload.store_name,
+                  receipt_header: cleanPayload.receipt_header,
+                  receipt_footer: cleanPayload.receipt_footer,
+                  logo_url: cleanPayload.logo_url,
+                  phone: cleanPayload.phone,
+                  address: cleanPayload.address,
+                  show_business_name: cleanPayload.show_business_name,
+                  show_logo: cleanPayload.show_logo,
+                  show_address: cleanPayload.show_address,
+                  show_phone: cleanPayload.show_phone,
+                  show_cashier: cleanPayload.show_cashier,
+                  show_queue: cleanPayload.show_queue,
+                  show_tax: cleanPayload.show_tax,
+                  show_discount: cleanPayload.show_discount,
+                  show_footer: cleanPayload.show_footer,
+                  paper_size: cleanPayload.paper_size,
+                  font_size: cleanPayload.font_size,
+                  updated_at: cleanPayload.updated_at,
+                };
+                await supabaseAdmin.from("receipt_settings" as any).insert(baseCols);
+              }
+            }
+          };
+
+          if (isHqMode) {
+            // Mode "Semua Cabang (HQ Default)":
+            // 1. Upsert HQ row (outlet_id IS NULL)
+            try {
+              await persistToReceiptSettings(null);
+              savedToTable = true;
+            } catch (err) {
+              console.warn("[api/receipt-settings] Failed to upsert HQ row:", err);
+            }
+
+            // 2. UPDATE SEMUA baris cabang yang sudah ada di tabel receipt_settings milik business_id tersebut
+            try {
+              const { error: allBranchErr } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .update(cleanPayload)
                 .eq("business_id", targetBusinessId);
-            }
-          } catch {
-            // Table doesn't exist yet, proceed to outlet settings
-          }
 
-          // 2. Persist to `outlets.settings.receipt` & `outlets.settings.printer_settings`
-          if (targetOutletId) {
-            const { data: curOutlet } = await supabaseAdmin
-              .from("outlets")
-              .select("settings")
-              .eq("id", targetOutletId)
-              .single();
-
-            const existingSettings = (curOutlet?.settings as any) || {};
-            await supabaseAdmin
-              .from("outlets")
-              .update({
-                settings: {
-                  ...existingSettings,
-                  receipt: cleanPayload,
-                  printer_settings: {
-                    ...(existingSettings.printer_settings || {}),
-                    storeName: cleanPayload.store_name,
-                    branchAddress: cleanPayload.address || "",
-                    footerMessage: cleanPayload.receipt_footer,
-                    paperSize: cleanPayload.paper_size || "58mm",
-                  },
-                },
-                address: cleanPayload.address || existingSettings.address,
-                phone: cleanPayload.phone || existingSettings.phone,
-              })
-              .eq("id", targetOutletId);
-          } else {
-            const { data: outlets } = await supabaseAdmin
-              .from("outlets")
-              .select("id, settings")
-              .eq("business_id", targetBusinessId);
-
-            if (!outlets || outlets.length === 0) {
-              await supabaseAdmin.from("outlets").insert({
-                business_id: targetBusinessId,
-                name: cleanPayload.store_name || "Main Outlet",
-                code: "MAIN",
-                settings: {
-                  receipt: cleanPayload,
-                  printer_settings: {
-                    storeName: cleanPayload.store_name,
-                    branchAddress: cleanPayload.address || "",
-                    footerMessage: cleanPayload.receipt_footer,
-                    paperSize: cleanPayload.paper_size || "58mm",
-                  },
-                },
-                address: cleanPayload.address,
-                phone: cleanPayload.phone,
-              });
-            } else {
-              for (const o of outlets) {
-                const existingSettings = (o.settings as any) || {};
+              if (allBranchErr) {
+                const baseCols = {
+                  store_name: cleanPayload.store_name,
+                  receipt_header: cleanPayload.receipt_header,
+                  receipt_footer: cleanPayload.receipt_footer,
+                  logo_url: cleanPayload.logo_url,
+                  phone: cleanPayload.phone,
+                  address: cleanPayload.address,
+                  show_business_name: cleanPayload.show_business_name,
+                  show_logo: cleanPayload.show_logo,
+                  show_address: cleanPayload.show_address,
+                  show_phone: cleanPayload.show_phone,
+                  show_cashier: cleanPayload.show_cashier,
+                  show_queue: cleanPayload.show_queue,
+                  show_tax: cleanPayload.show_tax,
+                  show_discount: cleanPayload.show_discount,
+                  show_footer: cleanPayload.show_footer,
+                  paper_size: cleanPayload.paper_size,
+                  font_size: cleanPayload.font_size,
+                  updated_at: cleanPayload.updated_at,
+                };
                 await supabaseAdmin
-                  .from("outlets")
-                  .update({
-                    settings: {
-                      ...existingSettings,
-                      receipt: cleanPayload,
-                      printer_settings: {
-                        ...(existingSettings.printer_settings || {}),
-                        storeName: cleanPayload.store_name,
-                        branchAddress: cleanPayload.address || "",
-                        footerMessage: cleanPayload.receipt_footer,
-                        paperSize: cleanPayload.paper_size || "58mm",
-                      },
-                    },
-                    address: cleanPayload.address || existingSettings?.address,
-                    phone: cleanPayload.phone || existingSettings?.phone,
-                  })
-                  .eq("id", o.id);
+                  .from("receipt_settings" as any)
+                  .update(baseCols)
+                  .eq("business_id", targetBusinessId);
               }
+            } catch (err) {
+              console.warn("[api/receipt-settings] Failed to update branch rows in receipt_settings:", err);
+            }
+
+            // 3. TIMPA outlets.settings.receipt pada SEMUA outlet aktif milik business_id tersebut
+            try {
+              const { data: outlets } = await supabaseAdmin
+                .from("outlets")
+                .select("id, settings")
+                .eq("business_id", targetBusinessId);
+
+              if (outlets && outlets.length > 0) {
+                for (const o of outlets) {
+                  const existingSettings = (o.settings as any) || {};
+                  await supabaseAdmin
+                    .from("outlets")
+                    .update({
+                      settings: {
+                        ...existingSettings,
+                        receipt: cleanPayload,
+                        printer_settings: {
+                          ...(existingSettings.printer_settings || {}),
+                          storeName: cleanPayload.store_name,
+                          branchAddress: cleanPayload.address || "",
+                          footerMessage: cleanPayload.receipt_footer,
+                          paperSize: cleanPayload.paper_size || "58mm",
+                        },
+                      },
+                      address: cleanPayload.address || existingSettings.address,
+                      phone: cleanPayload.phone || existingSettings.phone,
+                    })
+                    .eq("id", o.id);
+                }
+              }
+            } catch (outletErr) {
+              console.warn("[api/receipt-settings] Failed to update outlets.settings.receipt:", outletErr);
+            }
+          } else {
+            // Specific Branch Mode
+            try {
+              await persistToReceiptSettings(targetOutletId);
+              savedToTable = true;
+            } catch (err) {
+              console.warn("[api/receipt-settings] Failed to upsert branch in receipt_settings:", err);
+            }
+
+            try {
+              const { data: curOutlet } = await supabaseAdmin
+                .from("outlets")
+                .select("settings")
+                .eq("id", targetOutletId as string)
+                .single();
+
+              const existingSettings = (curOutlet?.settings as any) || {};
+              await supabaseAdmin
+                .from("outlets")
+                .update({
+                  settings: {
+                    ...existingSettings,
+                    receipt: cleanPayload,
+                    printer_settings: {
+                      ...(existingSettings.printer_settings || {}),
+                      storeName: cleanPayload.store_name,
+                      branchAddress: cleanPayload.address || "",
+                      footerMessage: cleanPayload.receipt_footer,
+                      paperSize: cleanPayload.paper_size || "58mm",
+                    },
+                  },
+                  address: cleanPayload.address || existingSettings.address,
+                  phone: cleanPayload.phone || existingSettings.phone,
+                })
+                .eq("id", targetOutletId as string);
+            } catch (outletErr) {
+              console.warn("[api/receipt-settings] Failed to update outlet:", outletErr);
             }
           }
 

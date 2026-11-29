@@ -353,6 +353,14 @@ export async function updateReceiptSettings(
       show_footer: payload.show_footer !== false,
       paper_size: payload.paper_size || "58mm",
       font_size: payload.font_size || "md",
+      logo_size: payload.logo_size || "md",
+      header_font_size: payload.header_font_size || "sm",
+      body_font_size: payload.body_font_size || "md",
+      footer_font_size: payload.footer_font_size || "sm",
+      store_name_size: payload.store_name_size || "lg",
+      show_qr: Boolean(payload.show_qr),
+      qr_url: payload.qr_url?.trim() || "",
+      qr_label: payload.qr_label?.trim() || "",
       updated_at: new Date().toISOString(),
     };
 

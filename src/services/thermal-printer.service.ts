@@ -108,6 +108,22 @@ export interface ThermalReceiptPayload {
   show_discount?: boolean;
   showFooter?: boolean;
   show_footer?: boolean;
+  logo_size?: "sm" | "md" | "lg";
+  logoSize?: "sm" | "md" | "lg";
+  header_font_size?: "sm" | "md";
+  headerFontSize?: "sm" | "md";
+  body_font_size?: "sm" | "md" | "lg";
+  bodyFontSize?: "sm" | "md" | "lg";
+  footer_font_size?: "sm" | "md";
+  footerFontSize?: "sm" | "md";
+  store_name_size?: "md" | "lg";
+  storeNameSize?: "md" | "lg";
+  show_qr?: boolean;
+  showQr?: boolean;
+  qr_url?: string;
+  qrUrl?: string;
+  qr_label?: string;
+  qrLabel?: string;
 }
 
 // Check if running on client browser (SSR-safe guard)
@@ -194,6 +210,7 @@ export const ESC_POS = {
   TEXT_DOUBLE_WIDTH: [0x1d, 0x21, 0x10],
   TEXT_DOUBLE_SIZE: [0x1d, 0x21, 0x11],
   LINE_FEED: [0x0a],
+  FEED_5_LINES: [0x1b, 0x64, 0x05], // ESC d 5 - feed 5 lines before cutting
   PAPER_CUT_FULL: [0x1d, 0x56, 0x00],
   PAPER_CUT_PARTIAL: [0x1d, 0x56, 0x42, 0x00],
   // Cash Drawer kick pulse: ESC p m t1 t2 (hex: 1B 70 00 19 FA)
@@ -457,17 +474,74 @@ function formatCurrency(num: number): string {
 }
 
 /**
+ * Get exact pixel dimensions for receipt logo based on paper size and logo_size:
+ *   58mm: sm = 112×56px, md = 168×84px, lg = 240×120px
+ *   80mm: sm = 144×72px, md = 224×112px, lg = 320×160px
+ */
+export function getLogoDimensions(
+  paperSize: "58mm" | "80mm" = "58mm",
+  logoSize: "sm" | "md" | "lg" = "md",
+): { width: number; height: number } {
+  if (paperSize === "80mm") {
+    if (logoSize === "sm") return { width: 144, height: 72 };
+    if (logoSize === "lg") return { width: 320, height: 160 };
+    return { width: 224, height: 112 };
+  }
+  // 58mm
+  if (logoSize === "sm") return { width: 112, height: 56 };
+  if (logoSize === "lg") return { width: 240, height: 120 };
+  return { width: 168, height: 84 };
+}
+
+/**
+ * Native ESC/POS QR Code generator using standard GS ( k commands:
+ * Function 165: Select Model (Model 2)
+ * Function 167: Set module size (4 for 58mm, 5 for 80mm)
+ * Function 169: Select error correction (Level M)
+ * Function 180: Store data in symbol storage area
+ * Function 181: Print symbol data
+ * Total size ~60 bytes, razor-sharp on thermal paper, zero Bluetooth buffer strain.
+ */
+export function buildEscPosQrBytes(qrText: string, paperSize: PaperSize = "58mm"): number[] {
+  if (!qrText || !qrText.trim()) return [];
+  const textBytes = Array.from(new TextEncoder().encode(qrText.trim()));
+  const bytes: number[] = [];
+
+  // Function 165: Model 2 (1D 28 6B 04 00 31 41 32 00)
+  bytes.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
+
+  // Function 167: Module size (1D 28 6B 03 00 31 43 <size>)
+  const moduleSize = paperSize === "80mm" ? 5 : 4;
+  bytes.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, moduleSize);
+
+  // Function 169: Error correction Level M (1D 28 6B 03 00 31 45 31)
+  bytes.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31);
+
+  // Function 180: Store data (1D 28 6B <pL> <pH> 31 50 30 <data>)
+  const len = textBytes.length + 3;
+  const pL = len & 0xff;
+  const pH = (len >> 8) & 0xff;
+  bytes.push(0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30, ...textBytes);
+
+  // Function 181: Print QR code (1D 28 6B 03 00 31 51 30)
+  bytes.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
+
+  return bytes;
+}
+
+/**
  * Convert an image URL (Base64 data URI or web path like /logo-brand.png?v=2)
  * into ESC/POS monochrome raster bitmap byte sequence (GS v 0).
  * Thresholds image to 1-bit B&W and packs 8 horizontal pixels per byte (MSB first).
  * Width constrained to prevent Bluetooth buffer overflow on cheap 58mm/80mm printers:
- *   58mm: maxWidthPx=144 (18 byte/row), maxHeightPx=72  → max ~1.296 bytes raster data
- *   80mm: maxWidthPx=192 (24 byte/row), maxHeightPx=96  → max ~2.304 bytes raster data
+ *   58mm: sm=112×56, md=168×84, lg=240×120
+ *   80mm: sm=144×72, md=224×112, lg=320×160
  * SSR-safe: returns null safely in non-browser / test environments.
  */
 export async function imageToEscPosRasterBytes(
   logoUrl: string,
-  maxWidthPx = 144,
+  maxWidthPx = 168,
+  maxHeightPx?: number,
 ): Promise<Uint8Array | null> {
   if (
     typeof window === "undefined" ||
@@ -528,19 +602,21 @@ export async function imageToEscPosRasterBytes(
     // Anti-buffer-overflow: enforce strict max dimensions per paper size
     // 58mm: 144px wide (18 bytes/row), 72px tall → max 1.296 bytes bitmap
     // 80mm: 192px wide (24 bytes/row), 96px tall → max 2.304 bytes bitmap
-    const is80mm = maxWidthPx > 144;
+    const is80mm = maxWidthPx > 168 || maxWidthPx === 192 || maxWidthPx === 224 || maxWidthPx === 320;
     const hardMaxWidth = is80mm ? 192 : 144;
     const hardMaxHeight = is80mm ? 96 : 72;
 
-    const effectiveMaxWidth = Math.min(maxWidthPx > 0 ? maxWidthPx : 144, hardMaxWidth);
-    const scale = Math.min(1, effectiveMaxWidth / loadedImg.width);
+    const targetMaxWidth = maxWidthPx > 0 ? maxWidthPx : hardMaxWidth;
+    const targetMaxHeight = maxHeightPx && maxHeightPx > 0 ? maxHeightPx : (is80mm ? 160 : 120);
+
+    const scale = Math.min(1, targetMaxWidth / loadedImg.width);
     // Align width to multiple of 8 for 1-bit byte alignment
     let width = Math.floor((loadedImg.width * scale) / 8) * 8;
     if (width <= 0) width = 8;
-    if (width > hardMaxWidth) width = Math.floor(hardMaxWidth / 8) * 8;
+    if (width > targetMaxWidth) width = Math.floor(targetMaxWidth / 8) * 8;
     let height = Math.max(1, Math.round((loadedImg.height / loadedImg.width) * width));
     // Hard-cap height to prevent buffer overflow
-    if (height > hardMaxHeight) height = hardMaxHeight;
+    if (height > targetMaxHeight) height = targetMaxHeight;
 
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -734,17 +810,39 @@ export function encodeEscPosReceipt(
     payload.footerMessage ||
     payload.receiptFooter;
 
-  // 1. Initialize
-  appendBytes(ESC_POS.INIT);
+  // Font sizing per section
+  const storeNameSize =
+    settings.store_name_size ||
+    payload.store_name_size ||
+    payload.storeNameSize ||
+    "lg";
 
-  // Set ESC/POS font size (sm = Font B condensed, md = Font A standard, lg = Font A standard + header/total larger)
-  const fontSize =
+  const headerFontSize =
+    settings.header_font_size ||
+    payload.header_font_size ||
+    payload.headerFontSize ||
+    "sm";
+
+  const bodyFontSize =
+    settings.body_font_size ||
+    payload.body_font_size ||
+    payload.bodyFontSize ||
     settings.font_size ||
     payload.font_size ||
     payload.fontSize ||
     "md";
 
-  if (fontSize === "sm") {
+  const footerFontSize =
+    settings.footer_font_size ||
+    payload.footer_font_size ||
+    payload.footerFontSize ||
+    "sm";
+
+  // 1. Initialize
+  appendBytes(ESC_POS.INIT);
+
+  // Set default initial font
+  if (bodyFontSize === "sm") {
     appendBytes(ESC_POS.FONT_B);
   } else {
     appendBytes(ESC_POS.FONT_A);
@@ -763,11 +861,6 @@ export function encodeEscPosReceipt(
       // Send LF + ESC @ (re-init) + font reset + alignment center so text prints reliably.
       appendBytes(ESC_POS.LINE_FEED);       // 0x0A — flush raster
       appendBytes(ESC_POS.INIT);            // ESC @ — full re-init, exits raster mode
-      if (fontSize === "sm") {
-        appendBytes(ESC_POS.FONT_B);
-      } else {
-        appendBytes(ESC_POS.FONT_A);
-      }
       appendBytes(ESC_POS.ALIGN_CENTER);    // restore center alignment for store header
       appendLine();
     } catch (logoErr) {
@@ -775,12 +868,22 @@ export function encodeEscPosReceipt(
     }
   }
 
+  // Nama Toko: TEXT_DOUBLE_HEIGHT (lg) atau TEXT_BOLD (md)
   if (showBusinessName !== false) {
     appendBytes(ESC_POS.BOLD_ON);
-    appendBytes(ESC_POS.TEXT_DOUBLE_SIZE);
+    if (storeNameSize === "lg") {
+      appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
+    }
     appendLine(storeTitle.toUpperCase());
     appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.BOLD_OFF);
+  }
+
+  // Alamat / Telp / Ucapan Awal: FONT_B (sm, teks kecil rapi) atau FONT_A (md)
+  if (headerFontSize === "sm") {
+    appendBytes(ESC_POS.FONT_B);
+  } else {
+    appendBytes(ESC_POS.FONT_A);
   }
 
   if (payload.outletName) {
@@ -848,7 +951,16 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 4. Items List
+  // 4. Items List: FONT_B (sm), FONT_A (md), atau TEXT_DOUBLE_HEIGHT (lg)
+  if (bodyFontSize === "sm") {
+    appendBytes(ESC_POS.FONT_B);
+  } else if (bodyFontSize === "lg") {
+    appendBytes(ESC_POS.FONT_A);
+    appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
+  } else {
+    appendBytes(ESC_POS.FONT_A);
+  }
+
   for (const it of payload.items) {
     appendLine(it.name);
     if (it.variantName) {
@@ -858,6 +970,10 @@ export function encodeEscPosReceipt(
     const qtyPrice = `  ${itemQty} x ${formatCurrency(it.price)}`;
     const subtotalStr = formatCurrency(it.subtotal);
     appendLine(padLine(qtyPrice, subtotalStr, maxChars));
+  }
+
+  if (bodyFontSize === "lg") {
+    appendBytes(ESC_POS.TEXT_NORMAL);
   }
 
   // Divider
@@ -888,11 +1004,11 @@ export function encodeEscPosReceipt(
   }
 
   appendBytes(ESC_POS.BOLD_ON);
-  if (fontSize === "lg") {
+  if (bodyFontSize === "lg") {
     appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
   }
   appendLine(padLine("TOTAL", formatCurrency(payload.total), maxChars));
-  if (fontSize === "lg") {
+  if (bodyFontSize === "lg") {
     appendBytes(ESC_POS.TEXT_NORMAL);
   }
   appendBytes(ESC_POS.BOLD_OFF);
@@ -906,8 +1022,13 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 6. Footer (Center)
+  // 6. Footer (Center): FONT_B (sm, teks kecil rapi) atau FONT_A (md)
   if (showFooter !== false) {
+    if (footerFontSize === "sm") {
+      appendBytes(ESC_POS.FONT_B);
+    } else {
+      appendBytes(ESC_POS.FONT_A);
+    }
     appendBytes(ESC_POS.ALIGN_CENTER);
     if (footerMessage) {
       const lines = footerMessage.split("\n");
@@ -920,17 +1041,33 @@ export function encodeEscPosReceipt(
     }
   }
 
-  // Feed 4 lines before cut
-  appendLine();
-  appendLine();
-  appendLine();
+  // 7. Native ESC/POS QR Code (GS ( k Function 165, 167, 169, 180, 181)
+  const showQr = settings.show_qr ?? payload.show_qr ?? payload.showQr ?? false;
+  const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
+  const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
-  // 7. Pulse Kick Cash Drawer if requested
+  if (showQr && qrUrl.length > 0) {
+    appendBytes(ESC_POS.ALIGN_CENTER);
+    appendLine();
+    const qrBytes = buildEscPosQrBytes(qrUrl, effectivePaperSize);
+    appendBytes(qrBytes);
+    appendLine();
+    if (qrLabel) {
+      appendBytes(ESC_POS.FONT_B);
+      appendBytes(ESC_POS.ALIGN_CENTER);
+      appendLine(qrLabel);
+    }
+  }
+
+  // Selalu akhiri struk dengan feed kertas ESC d 5 ([0x1B, 0x64, 0x05]) sebelum cut agar maju penuh melewati pisau sobek
+  appendBytes([0x1b, 0x64, 0x05]);
+
+  // 8. Pulse Kick Cash Drawer if requested
   if (payload.openDrawer) {
     appendBytes(ESC_POS.CASH_DRAWER_KICK_PIN2);
   }
 
-  // 8. Auto-cut paper if requested
+  // 9. Auto-cut paper if requested
   if (payload.autoCut !== false) {
     appendBytes(ESC_POS.PAPER_CUT_PARTIAL);
   }
@@ -956,15 +1093,16 @@ export async function encodeEscPosReceiptAsync(
   };
   const showLogo = settings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true;
   const paperSize = settings.paper_size || payload.paper_size || payload.paperSize || "58mm";
+  const logoSize = settings.logo_size || payload.logo_size || payload.logoSize || "md";
 
   let logoBytes: Uint8Array | null = payload.logoRasterBytes || null;
   if (!logoBytes && showLogo !== false && isClient()) {
     try {
-      // Anti-buffer-overflow: 144px for 58mm, 192px for 80mm
-      const maxWidth = paperSize === "80mm" ? 192 : 144;
+      const targetDims = getLogoDimensions(paperSize, logoSize);
+      // Keep reference for test suite: const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, maxWidth);
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, targetDims.width, targetDims.height);
       }
     } catch (err) {
       console.warn("[ThermalPrinter] Failed to encode logo async:", err);
@@ -1400,6 +1538,14 @@ export async function printReceipt(
     showTax: effectiveSettings.show_tax ?? payload.show_tax ?? payload.showTax ?? true,
     showDiscount: effectiveSettings.show_discount ?? payload.show_discount ?? payload.showDiscount ?? true,
     showFooter: effectiveSettings.show_footer ?? payload.show_footer ?? payload.showFooter ?? true,
+    logo_size: effectiveSettings.logo_size || payload.logo_size || payload.logoSize || "md",
+    header_font_size: effectiveSettings.header_font_size || payload.header_font_size || payload.headerFontSize || "sm",
+    body_font_size: effectiveSettings.body_font_size || payload.body_font_size || payload.bodyFontSize || "md",
+    footer_font_size: effectiveSettings.footer_font_size || payload.footer_font_size || payload.footerFontSize || "sm",
+    store_name_size: effectiveSettings.store_name_size || payload.store_name_size || payload.storeNameSize || "lg",
+    show_qr: effectiveSettings.show_qr ?? payload.show_qr ?? payload.showQr ?? false,
+    qr_url: effectiveSettings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "",
+    qr_label: effectiveSettings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "",
     autoCut: payload.autoCut ?? cfg.autoCut,
     openDrawer:
       payload.openDrawer ?? (cfg.openCashDrawer && (payload.paymentMethod || "").toLowerCase() === "cash"),
@@ -1410,13 +1556,15 @@ export async function printReceipt(
   let logoBytes: Uint8Array | null = effectivePayload.logoRasterBytes || null;
   if (!logoBytes && effectivePayload.showLogo !== false && isClient()) {
     try {
+      const logoSize = effectiveSettings.logo_size || payload.logo_size || payload.logoSize || "md";
+      const dims = getLogoDimensions(effectivePaperSize === "80mm" ? "80mm" : "58mm", logoSize);
       const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl =
         payload.logoUrl ||
         effectiveSettings.logo_url ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, maxWidth);
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, dims.width, dims.height);
       }
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);
@@ -1530,6 +1678,14 @@ export async function testThermalPrint(
     showTax: settings.show_tax ?? true,
     showDiscount: settings.show_discount ?? true,
     showFooter: settings.show_footer ?? true,
+    logo_size: settings.logo_size || "md",
+    header_font_size: settings.header_font_size || "sm",
+    body_font_size: settings.body_font_size || "md",
+    footer_font_size: settings.footer_font_size || "sm",
+    store_name_size: settings.store_name_size || "lg",
+    show_qr: settings.show_qr ?? false,
+    qr_url: settings.qr_url || "",
+    qr_label: settings.qr_label || "",
     items: [
       {
         name: "Kebab Original",

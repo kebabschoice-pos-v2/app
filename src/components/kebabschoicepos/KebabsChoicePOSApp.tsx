@@ -154,6 +154,7 @@ import {
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "@/services/receipt.service";
+import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import {
@@ -3738,213 +3739,57 @@ function ReceiptModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
       <div className="relative flex max-h-[92vh] w-full max-w-sm flex-col rounded-[2rem] border border-border bg-card p-5 shadow-float overflow-hidden">
-        {/* Printable Struk Area - Thermal Paper Container */}
-        <div
-          id="pos-printable-receipt"
-          className={cn(
-            "flex-1 min-h-0 overflow-y-auto rounded-xl bg-white p-5 font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all text-center",
-            receiptFontSizeClass,
-          )}
-        >
-          {/* Logo & Header */}
-          <div className="text-center space-y-1">
-            {receiptSettings.show_logo !== false && (
-              <div className="flex justify-center pb-1">
-                <img
-                  src={activeLogo}
-                  alt="Store Logo"
-                  className="h-10 max-w-[130px] object-contain grayscale contrast-200"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (!img.src.includes("logo-brand.png")) {
-                      img.src = "/logo-brand.png?v=2";
-                    }
-                  }}
-                />
-              </div>
-            )}
-
-            {receiptSettings.show_business_name !== false && (
-              <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950">
-                {headerStoreName}
-              </h3>
-            )}
-
-            <p className="text-[10px] text-zinc-700">Cabang: {data.outletName}</p>
-
-            {receiptSettings.show_address !== false && branchAddress && (
-              <p className="text-[10px] text-zinc-700 leading-tight px-2">{branchAddress}</p>
-            )}
-
-            {receiptSettings.show_phone !== false && storePhone && (
-              <p className="text-[10px] text-zinc-700">Telp: {storePhone}</p>
-            )}
-          </div>
-
-          {/* Dashed Line */}
-          <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-          {/* Transaction Meta */}
-          <div className="text-[10px] text-zinc-700 space-y-0.5 text-left">
-            <div className="flex justify-between">
-              <span>No. Order</span>
-              <span className="font-bold text-zinc-900">{data.orderNumber}</span>
-            </div>
-            {data.orderType && (
-              <div className="flex justify-between">
-                <span>Tipe Pesanan</span>
-                <span className="font-bold text-zinc-900 uppercase">
-                  {data.orderType.replace("_", " ")}
-                  {data.tableNumber ? ` (Meja ${data.tableNumber})` : ""}
-                </span>
-              </div>
-            )}
-            {receiptSettings.show_queue !== false && (data.customerQueueName || data.ojolOrderCode) && (
-              <div className="my-1.5 p-1.5 rounded border border-dashed border-zinc-400 bg-zinc-50 text-center">
-                {data.customerQueueName && (
-                  <div className="text-[10px] font-bold text-zinc-700 uppercase">
-                    ANTREAN:{" "}
-                    <span className="text-xs font-black text-zinc-950">
-                      {data.customerQueueName}
-                    </span>
-                  </div>
-                )}
-                {data.ojolOrderCode && (
-                  <div className="text-[9px] font-bold text-zinc-600 uppercase mt-0.5">
-                    KODE ORDER:{" "}
-                    <span className="text-zinc-950 font-black">{data.ojolOrderCode}</span>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span>Waktu</span>
-              <span className="text-zinc-900">
-                {new Date(data.createdAt).toLocaleString("id-ID", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            </div>
-            {receiptSettings.show_cashier !== false && (
-              <div className="flex justify-between">
-                <span>Kasir</span>
-                <span className="text-zinc-900">{data.cashierName}</span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span>Metode Bayar</span>
-              <span className="font-bold text-zinc-900 uppercase">{data.paymentMethod}</span>
-            </div>
-            {data.customerName && (
-              <div className="flex justify-between">
-                <span>Pelanggan</span>
-                <span className="font-semibold text-zinc-900">{data.customerName}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Header Welcome Text if present */}
-          {receiptSettings.receipt_header && (
-            <div className="my-2 border-y border-dashed border-zinc-300 py-1 text-center text-[10px] italic text-zinc-600">
-              &ldquo;{receiptSettings.receipt_header}&rdquo;
-            </div>
-          )}
-
-          {/* Dashed Line */}
-          <div className="my-2 border-t border-dashed border-zinc-400" />
-
-          {/* Items Table */}
-          <div className="space-y-1.5 text-[10px] text-left">
-            {data.items.map((item, idx) => (
-              <div key={idx} className="space-y-0.5">
-                <div className="font-bold text-zinc-950 block truncate">{item.name}</div>
-                <div className="flex justify-between text-zinc-700">
-                  <span>
-                    {item.quantity} x {formatRupiah(item.price)}
-                  </span>
-                  <span className="font-bold text-zinc-950">
-                    {formatRupiah(item.subtotal)}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Dashed Line */}
-          <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-          {/* Subtotal & Totals */}
-          <div className="space-y-1 text-[10px]">
-            {data.subtotal !== undefined && (
-              <div className="flex justify-between text-zinc-700">
-                <span>Subtotal</span>
-                <span>{formatRupiah(data.subtotal)}</span>
-              </div>
-            )}
-            {receiptSettings.show_discount !== false && Boolean(data.discountAmount) && (
-              <div className="flex justify-between text-rose-600 font-medium">
-                <span>Diskon Promosi</span>
-                <span>-{formatRupiah(data.discountAmount || 0)}</span>
-              </div>
-            )}
-            {Boolean(data.serviceChargeAmount) && (
-              <div className="flex justify-between text-zinc-700">
-                <span>Biaya Layanan</span>
-                <span>+{formatRupiah(data.serviceChargeAmount || 0)}</span>
-              </div>
-            )}
-            {receiptSettings.show_tax !== false && Boolean(data.taxAmount) && (
-              <div className="flex justify-between text-zinc-700">
-                <span>
-                  {data.taxName || "PB1 / Pajak (10%)"}
-                  {data.taxRate ? ` (${data.taxRate}%)` : ""}
-                  {data.taxMode === "inclusive" ? " [Inc]" : ""}:
-                </span>
-                <span>
-                  {data.taxMode === "inclusive"
-                    ? formatRupiah(data.taxAmount || 0)
-                    : `+${formatRupiah(data.taxAmount || 0)}`}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between border-t border-dashed border-zinc-400 pt-1 text-xs font-black text-zinc-950">
-              <span className="font-black text-zinc-950">TOTAL TAGIHAN</span>
-              <span className="font-black text-zinc-950">{formatRupiah(data.total)}</span>
-            </div>
-            {data.paymentMethod.toUpperCase() === "CASH" && (
-              <div className="pt-1 mt-1 border-t border-dashed border-zinc-300 space-y-0.5 text-[10px] text-left">
-                <div className="flex justify-between text-zinc-700">
-                  <span>Tunai Diterima:</span>
-                  <span className="font-bold text-zinc-900">
-                    {formatRupiah(data.cashReceived ?? data.total)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-zinc-900 font-semibold">
-                  <span>Kembalian</span>
-                  <span className="font-black text-zinc-950">
-                    {formatRupiah(
-                      data.changeAmount ??
-                        Math.max(0, (data.cashReceived ?? data.total) - data.total),
-                    )}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Dashed Line */}
-          <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-          {/* Footer Text (with ample bottom padding so never clipped) */}
-          {receiptSettings.show_footer !== false && (
-            <div className="text-center text-[10px] text-zinc-600 px-2 pb-2 leading-relaxed whitespace-pre-line">
-              *** {footerText} ***
-            </div>
-          )}
+        {/* Printable Struk Area - Unified Thermal Paper Component (TOTAL TAGIHAN, Tunai Diterima:, Kembalian:) */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <ReceiptPaperView
+            id="pos-printable-receipt"
+            data={{
+              orderNumber: data.orderNumber,
+              createdAt: data.createdAt,
+              date: new Date(data.createdAt).toLocaleString("id-ID"),
+              orderType: data.orderType,
+              tableNumber: data.tableNumber,
+              cashierName: data.cashierName,
+              paymentMethod: data.paymentMethod,
+              customerName: data.customerName,
+              customerQueueName: data.customerQueueName,
+              queueNumber: (data as any).queueNumber || null,
+              ojolOrderCode: data.ojolOrderCode,
+              outletName: data.outletName,
+              items: data.items.map((it) => ({
+                name: it.name,
+                variantName: (it as any).variantName || null,
+                quantity: it.quantity,
+                qty: it.quantity,
+                price: it.price,
+                subtotal: it.subtotal,
+              })),
+              subtotal: data.subtotal,
+              discount: data.discountAmount,
+              discountAmount: data.discountAmount,
+              serviceCharge: data.serviceChargeAmount,
+              serviceChargeAmount: data.serviceChargeAmount,
+              tax: data.taxAmount,
+              taxAmount: data.taxAmount,
+              taxName: data.taxName,
+              taxRate: data.taxRate,
+              taxMode: data.taxMode,
+              total: data.total,
+              cashReceived: data.cashReceived ?? data.total,
+              cashTendered: data.cashReceived ?? data.total,
+              change: data.changeAmount ?? Math.max(0, (data.cashReceived ?? data.total) - data.total),
+              changeAmount: data.changeAmount ?? Math.max(0, (data.cashReceived ?? data.total) - data.total),
+            }}
+            settings={{
+              ...receiptSettings,
+              store_name: receiptSettings.store_name || headerStoreName,
+              address: branchAddress,
+              phone: storePhone,
+              receipt_footer: footerText,
+              logo_url: activeLogo,
+            }}
+            fallbackLogo={fallbackBusinessLogo}
+          />
         </div>
 
         {/* Action Controls Container (shrink-0 so never covers receipt footer) */}
@@ -4024,6 +3869,14 @@ function ReceiptModal({
                     showTax: receiptSettings.show_tax,
                     showDiscount: receiptSettings.show_discount,
                     showFooter: receiptSettings.show_footer,
+                    logo_size: receiptSettings.logo_size,
+                    header_font_size: receiptSettings.header_font_size,
+                    body_font_size: receiptSettings.body_font_size,
+                    footer_font_size: receiptSettings.footer_font_size,
+                    store_name_size: receiptSettings.store_name_size,
+                    show_qr: receiptSettings.show_qr,
+                    qr_url: receiptSettings.qr_url,
+                    qr_label: receiptSettings.qr_label,
                   },
                   targetWaPhone,
                 );
@@ -4093,6 +3946,14 @@ function ReceiptModal({
                     showTax: receiptSettings.show_tax,
                     showDiscount: receiptSettings.show_discount,
                     showFooter: receiptSettings.show_footer,
+                    logo_size: receiptSettings.logo_size,
+                    header_font_size: receiptSettings.header_font_size,
+                    body_font_size: receiptSettings.body_font_size,
+                    footer_font_size: receiptSettings.footer_font_size,
+                    store_name_size: receiptSettings.store_name_size,
+                    show_qr: receiptSettings.show_qr,
+                    qr_url: receiptSettings.qr_url,
+                    qr_label: receiptSettings.qr_label,
                   }, receiptSettings);
                   if (res.mode === "thermal") {
                     toast.success("Struk berhasil dicetak ke printer thermal!");

@@ -9,6 +9,7 @@ import {
   type WhatsAppReceiptPayload,
 } from "@/lib/whatsapp-receipt";
 import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
+import { generateQrDataUrl } from "./qr-tools";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
 
@@ -43,6 +44,22 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   showTax?: boolean;
   showDiscount?: boolean;
   showFooter?: boolean;
+  logo_size?: "sm" | "md" | "lg";
+  logoSize?: "sm" | "md" | "lg";
+  header_font_size?: "sm" | "md";
+  headerFontSize?: "sm" | "md";
+  body_font_size?: "sm" | "md" | "lg";
+  bodyFontSize?: "sm" | "md" | "lg";
+  footer_font_size?: "sm" | "md";
+  footerFontSize?: "sm" | "md";
+  store_name_size?: "md" | "lg";
+  storeNameSize?: "md" | "lg";
+  show_qr?: boolean;
+  showQr?: boolean;
+  qr_url?: string;
+  qrUrl?: string;
+  qr_label?: string;
+  qrLabel?: string;
 }
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "text";
@@ -117,6 +134,7 @@ function layoutReceipt(
   payload: ReceiptImagePayload,
   draw: boolean,
   logoImg?: HTMLImageElement | null,
+  qrImg?: HTMLImageElement | null,
 ): number {
   let y = 34;
 
@@ -136,6 +154,15 @@ function layoutReceipt(
   const showTax = payload.showTax ?? settings.show_tax ?? true;
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
   const showFooter = payload.showFooter ?? settings.show_footer ?? true;
+
+  const logoSize = payload.logo_size || payload.logoSize || settings.logo_size || "md";
+  const storeNameSize = payload.store_name_size || payload.storeNameSize || settings.store_name_size || "lg";
+  const headerFontSize = payload.header_font_size || payload.headerFontSize || settings.header_font_size || "sm";
+  const bodyFontSize = payload.body_font_size || payload.bodyFontSize || settings.body_font_size || fontSizeChoice || "md";
+  const footerFontSize = payload.footer_font_size || payload.footerFontSize || settings.footer_font_size || "sm";
+
+  const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
+  const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
 
   const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim().toUpperCase();
   const addressText = payload.branchAddress || payload.address || settings.address;
@@ -202,10 +229,11 @@ function layoutReceipt(
     y += 16;
   };
 
-  // ---- 0. Optional Logo ----
+  // ---- 0. Logo (Sized per logo_size: sm / md / lg) ----
   if (showLogo && logoImg) {
-    const maxLogoH = 65;
-    const maxLogoW = CONTENT_W * 0.55;
+    const maxLogoH = logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68;
+    const maxLogoW =
+      logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.70 : CONTENT_W * 0.52;
     const scale = Math.min(
       1,
       maxLogoH / (logoImg.naturalHeight || 65),
@@ -220,13 +248,15 @@ function layoutReceipt(
   }
 
   // ---- Header: Nama Outlet + Alamat ----
+  const storeNameFontPx = storeNameSize === "md" ? 26 : 34;
   if (showBusinessName !== false) {
-    centered(storeTitle, 32, 800, INK, 8);
+    centered(storeTitle, storeNameFontPx, 800, INK, 8);
   }
-  if (payload.outletName) centered(`Cabang: ${payload.outletName}`, 20, 600, INK);
-  if (showAddress !== false && addressText) centered(addressText, 18, 400, MUTED);
-  if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, 18, 400, MUTED);
-  if (headerText) centered(`"${headerText}"`, 18, 500, MUTED, 8);
+  const headerFontPx = headerFontSize === "md" ? 20 : 16;
+  if (payload.outletName) centered(`Cabang: ${payload.outletName}`, headerFontPx, 600, INK);
+  if (showAddress !== false && addressText) centered(addressText, headerFontPx, 400, MUTED);
+  if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, headerFontPx, 400, MUTED);
+  if (headerText) centered(`"${headerText}"`, headerFontPx, 500, MUTED, 8);
   divider();
 
   // ---- Order meta ----
@@ -243,20 +273,23 @@ function layoutReceipt(
   }
   divider();
 
-  // ---- Items ----
+  // ---- Items (Sized per body_font_size) ----
+  const itemTitlePx = bodyFontSize === "sm" ? 18 : bodyFontSize === "lg" ? 24 : 21;
+  const itemDetailPx = bodyFontSize === "sm" ? 16 : bodyFontSize === "lg" ? 21 : 19;
+
   for (const item of payload.items || []) {
     const rawName = String(item.name || "").trim();
     const rawVariant = String(item.variant || "").trim();
     const variantAlreadyInName =
       Boolean(rawVariant) && rawName.toLowerCase().includes(rawVariant.toLowerCase());
-    ctx.font = font(21, 700);
+    ctx.font = font(itemTitlePx, 700);
     for (const line of wrapText(ctx, rawName, CONTENT_W)) {
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = INK;
-        ctx.fillText(line, PAD_X, y + 21);
+        ctx.fillText(line, PAD_X, y + itemTitlePx);
       }
-      y += 28;
+      y += itemTitlePx + 7;
     }
     const extra = [
       !variantAlreadyInName ? rawVariant : "",
@@ -265,18 +298,18 @@ function layoutReceipt(
       .filter(Boolean)
       .join(" • ");
     if (extra) {
-      ctx.font = font(17, 500);
+      ctx.font = font(itemDetailPx - 2, 500);
       for (const line of wrapText(ctx, extra, CONTENT_W - 16)) {
         if (draw) {
           ctx.textAlign = "left";
           ctx.fillStyle = MUTED;
-          ctx.fillText(line, PAD_X + 16, y + 17);
+          ctx.fillText(line, PAD_X + 16, y + (itemDetailPx - 2));
         }
-        y += 24;
+        y += itemDetailPx + 5;
       }
     }
     row(`  ${item.quantity} x ${formatIdr(item.price)}`, formatIdr(item.subtotal), {
-      size: 19,
+      size: itemDetailPx,
       color: MUTED,
       valueColor: INK,
       mono: true,
@@ -313,10 +346,25 @@ function layoutReceipt(
   }
 
   // ---- Footer ----
+  const footerFontPx = footerFontSize === "md" ? 21 : 17;
   if (showFooter !== false) {
     divider();
-    centered(footerText, 19, 600, INK);
-    y += 22;
+    centered(footerText, footerFontPx, 600, INK);
+    y += 12;
+  }
+
+  // ---- QR Code (Native Real QR) ----
+  if (showQr && qrImg) {
+    divider();
+    const qrSize = 130;
+    if (draw) {
+      ctx.drawImage(qrImg, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
+    }
+    y += qrSize + 10;
+    if (qrLabel) {
+      centered(qrLabel, 16, 700, MUTED, 6);
+    }
+    y += 10;
   }
 
   return Math.ceil(y);
@@ -326,13 +374,14 @@ function layoutReceipt(
 export function renderReceiptCanvas(
   payload: ReceiptImagePayload,
   logoImg?: HTMLImageElement | null,
+  qrImg?: HTMLImageElement | null,
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = RECEIPT_IMAGE_WIDTH;
   canvas.height = 200;
   const measureCtx = canvas.getContext("2d");
   if (!measureCtx) throw new Error("Canvas 2D tidak didukung perangkat ini.");
-  const height = layoutReceipt(measureCtx, payload, false, logoImg);
+  const height = layoutReceipt(measureCtx, payload, false, logoImg, qrImg);
 
   canvas.height = Math.max(240, height);
   const ctx = canvas.getContext("2d");
@@ -340,7 +389,7 @@ export function renderReceiptCanvas(
   ctx.fillStyle = "#FFFFFF";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.textBaseline = "alphabetic";
-  layoutReceipt(ctx, payload, true, logoImg);
+  layoutReceipt(ctx, payload, true, logoImg, qrImg);
   return canvas;
 }
 
@@ -399,7 +448,19 @@ export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise
     }
   }
 
-  const canvas = renderReceiptCanvas(payload, logoImg);
+  let qrImg: HTMLImageElement | null = null;
+  const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
+  const qrUrl = (payload.qr_url ?? payload.qrUrl ?? settings.qr_url ?? "").trim();
+  if (showQr && qrUrl) {
+    try {
+      const dataUrl = await generateQrDataUrl(qrUrl, { width: 240, margin: 1, errorCorrectionLevel: "M" });
+      qrImg = await preloadReceiptLogo(dataUrl);
+    } catch (qrErr) {
+      console.warn("[receipt-image] Failed to generate QR code for PNG:", qrErr);
+    }
+  }
+
+  const canvas = renderReceiptCanvas(payload, logoImg, qrImg);
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gagal membuat gambar struk."))), "image/png");
   });

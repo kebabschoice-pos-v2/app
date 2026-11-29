@@ -1,4 +1,9 @@
 export type ReceiptFontSize = "sm" | "md" | "lg";
+export type LogoSize = "sm" | "md" | "lg";
+export type HeaderFontSize = "sm" | "md";
+export type BodyFontSize = "sm" | "md" | "lg";
+export type FooterFontSize = "sm" | "md";
+export type StoreNameSize = "md" | "lg";
 
 export interface ReceiptSettings {
   id?: string;
@@ -20,6 +25,14 @@ export interface ReceiptSettings {
   show_footer: boolean;
   paper_size?: "58mm" | "80mm";
   font_size?: ReceiptFontSize;
+  logo_size?: LogoSize;
+  header_font_size?: HeaderFontSize;
+  body_font_size?: BodyFontSize;
+  footer_font_size?: FooterFontSize;
+  store_name_size?: StoreNameSize;
+  show_qr?: boolean;
+  qr_url?: string;
+  qr_label?: string;
   address?: string;
   phone?: string;
   updated_at?: string;
@@ -43,6 +56,14 @@ export interface ReceiptSettingsInput {
   show_footer?: boolean;
   paper_size?: "58mm" | "80mm";
   font_size?: ReceiptFontSize;
+  logo_size?: LogoSize;
+  header_font_size?: HeaderFontSize;
+  body_font_size?: BodyFontSize;
+  footer_font_size?: FooterFontSize;
+  store_name_size?: StoreNameSize;
+  show_qr?: boolean;
+  qr_url?: string;
+  qr_label?: string;
   address?: string;
   phone?: string;
 }
@@ -82,6 +103,14 @@ export function getDefaultReceiptSettings(
     show_footer: true,
     paper_size: "58mm",
     font_size: "md",
+    logo_size: "md",
+    header_font_size: "sm",
+    body_font_size: "md",
+    footer_font_size: "sm",
+    store_name_size: "lg",
+    show_qr: false,
+    qr_url: "",
+    qr_label: "",
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
     updated_at: new Date().toISOString(),
@@ -240,6 +269,14 @@ export function getActiveReceiptSettings(
         show_discount: parsed.show_discount !== false,
         show_footer: parsed.show_footer !== false,
         paper_size: parsed.paper_size === "80mm" ? "80mm" : "58mm",
+        logo_size: (["sm", "md", "lg"].includes(parsed.logo_size) ? parsed.logo_size : "md") as LogoSize,
+        header_font_size: (["sm", "md"].includes(parsed.header_font_size) ? parsed.header_font_size : "sm") as HeaderFontSize,
+        body_font_size: (["sm", "md", "lg"].includes(parsed.body_font_size) ? parsed.body_font_size : "md") as BodyFontSize,
+        footer_font_size: (["sm", "md"].includes(parsed.footer_font_size) ? parsed.footer_font_size : "sm") as FooterFontSize,
+        store_name_size: (["md", "lg"].includes(parsed.store_name_size) ? parsed.store_name_size : "lg") as StoreNameSize,
+        show_qr: Boolean(parsed.show_qr),
+        qr_url: typeof parsed.qr_url === "string" ? parsed.qr_url : "",
+        qr_label: typeof parsed.qr_label === "string" ? parsed.qr_label : "",
       };
     }
   } catch (err) {

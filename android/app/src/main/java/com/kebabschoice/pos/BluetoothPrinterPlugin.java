@@ -64,10 +64,10 @@ public class BluetoothPrinterPlugin extends Plugin {
     /** Standard Serial Port Profile (SPP) UUID */
     public static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
-    private static final int WRITE_CHUNK_BYTES = 256;
-    private static final long FLUSH_SETTLE_MS = 120L;
+    private static final int WRITE_CHUNK_BYTES = 128;
+    private static final long FLUSH_SETTLE_MS = 600L;
     /** Inter-chunk delay (ms) to prevent buffer overflow on cheap 58mm Bluetooth thermal printers */
-    private static final long CHUNK_DELAY_MS = 15L;
+    private static final long CHUNK_DELAY_MS = 20L;
 
     private final ExecutorService printExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "KebabsChoice-BT-SPP");
@@ -355,11 +355,20 @@ public class BluetoothPrinterPlugin extends Plugin {
                 outputStream = socket.getOutputStream();
 
                 int offset = 0;
+                int bytesSinceFlush = 0;
                 while (offset < escPosBytes.length) {
                     int length = Math.min(WRITE_CHUNK_BYTES, escPosBytes.length - offset);
                     outputStream.write(escPosBytes, offset, length);
                     offset += length;
-                    // Inter-chunk delay to prevent buffer overflow on cheap 58mm Bluetooth printers
+                    bytesSinceFlush += length;
+
+                    // Flush buffer ke hardware printer setiap 1024 byte agar tidak menumpuk
+                    if (bytesSinceFlush >= 1024) {
+                        outputStream.flush();
+                        bytesSinceFlush = 0;
+                    }
+
+                    // Inter-chunk delay (20ms) to prevent buffer overflow on cheap 58mm Bluetooth printers
                     if (offset < escPosBytes.length) {
                         try {
                             Thread.sleep(CHUNK_DELAY_MS);
@@ -370,7 +379,7 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
                 outputStream.flush();
 
-                // Beri jeda singkat agar buffer UART printer thermal selesai menerima paket terakhir
+                // Beri jeda 600ms agar seluruh data yang masih berada di buffer Bluetooth Android selesai dikirim tuntas ke kepala cetak printer thermal
                 try {
                     Thread.sleep(FLUSH_SETTLE_MS);
                 } catch (InterruptedException ie) {

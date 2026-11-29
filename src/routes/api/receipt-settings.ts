@@ -52,6 +52,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_footer: true,
             paper_size: "58mm",
             font_size: "md",
+            logo_size: "md",
+            header_font_size: "sm",
+            body_font_size: "md",
+            footer_font_size: "sm",
+            store_name_size: "lg",
+            show_qr: false,
+            qr_url: "",
+            qr_label: "",
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
             updated_at: new Date().toISOString(),
@@ -115,6 +123,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
                   show_discount: (rsData as any).show_discount !== false,
                   show_footer: (rsData as any).show_footer !== false,
                   font_size: (rsData as any).font_size || "md",
+                  logo_size: (rsData as any).logo_size || "md",
+                  header_font_size: (rsData as any).header_font_size || "sm",
+                  body_font_size: (rsData as any).body_font_size || "md",
+                  footer_font_size: (rsData as any).footer_font_size || "sm",
+                  store_name_size: (rsData as any).store_name_size || "lg",
+                  show_qr: Boolean((rsData as any).show_qr),
+                  qr_url: (rsData as any).qr_url || "",
+                  qr_label: (rsData as any).qr_label || "",
                 },
               });
             }
@@ -152,6 +168,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 show_discount: outletSettings.show_discount !== false,
                 show_footer: outletSettings.show_footer !== false,
                 font_size: outletSettings.font_size || "md",
+                logo_size: outletSettings.logo_size || "md",
+                header_font_size: outletSettings.header_font_size || "sm",
+                body_font_size: outletSettings.body_font_size || "md",
+                footer_font_size: outletSettings.footer_font_size || "sm",
+                store_name_size: outletSettings.store_name_size || "lg",
+                show_qr: Boolean(outletSettings.show_qr),
+                qr_url: outletSettings.qr_url || "",
+                qr_label: outletSettings.qr_label || "",
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -187,6 +211,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 show_discount: outletSettings.show_discount !== false,
                 show_footer: outletSettings.show_footer !== false,
                 font_size: outletSettings.font_size || "md",
+                logo_size: outletSettings.logo_size || "md",
+                header_font_size: outletSettings.header_font_size || "sm",
+                body_font_size: outletSettings.body_font_size || "md",
+                footer_font_size: outletSettings.footer_font_size || "sm",
+                store_name_size: outletSettings.store_name_size || "lg",
+                show_qr: Boolean(outletSettings.show_qr),
+                qr_url: outletSettings.qr_url || "",
+                qr_label: outletSettings.qr_label || "",
               };
               console.log("RECEIPT FETCH TABLE:", sourceTable);
               console.log("DATABASE RESPONSE:", "SUCCESS", merged);
@@ -250,6 +282,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_footer: body.show_footer !== false,
             paper_size: body.paper_size || "58mm",
             font_size: body.font_size || "md",
+            logo_size: body.logo_size || "md",
+            header_font_size: body.header_font_size || "sm",
+            body_font_size: body.body_font_size || "md",
+            footer_font_size: body.footer_font_size || "sm",
+            store_name_size: body.store_name_size || "lg",
+            show_qr: Boolean(body.show_qr),
+            qr_url: typeof body.qr_url === "string" ? body.qr_url.trim() : "",
+            qr_label: typeof body.qr_label === "string" ? body.qr_label.trim() : "",
             updated_at: new Date().toISOString(),
           };
 
@@ -271,6 +311,35 @@ export const Route = createFileRoute("/api/receipt-settings")({
             if (!rsErr) {
               savedToTable = true;
               console.log("RECEIPT FETCH TABLE: receipt_settings (saved)");
+            } else {
+              // Graceful fallback: retry without newly added columns if table has not been migrated yet
+              const baseCols = {
+                business_id: targetBusinessId,
+                outlet_id: targetOutletId,
+                store_name: cleanPayload.store_name,
+                receipt_header: cleanPayload.receipt_header,
+                receipt_footer: cleanPayload.receipt_footer,
+                logo_url: cleanPayload.logo_url,
+                phone: cleanPayload.phone,
+                address: cleanPayload.address,
+                show_business_name: cleanPayload.show_business_name,
+                show_logo: cleanPayload.show_logo,
+                show_address: cleanPayload.show_address,
+                show_phone: cleanPayload.show_phone,
+                show_cashier: cleanPayload.show_cashier,
+                show_queue: cleanPayload.show_queue,
+                show_tax: cleanPayload.show_tax,
+                show_discount: cleanPayload.show_discount,
+                show_footer: cleanPayload.show_footer,
+                paper_size: cleanPayload.paper_size,
+                font_size: cleanPayload.font_size,
+                updated_at: cleanPayload.updated_at,
+              };
+              const retryRes = await supabaseAdmin.from("receipt_settings" as any).upsert(
+                baseCols,
+                { onConflict: "business_id,outlet_id" },
+              );
+              if (!retryRes.error) savedToTable = true;
             }
 
             // If saving HQ / default (no specific outlet), sync all rows in receipt_settings for this business

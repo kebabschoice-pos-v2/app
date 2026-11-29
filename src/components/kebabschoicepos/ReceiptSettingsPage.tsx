@@ -45,6 +45,7 @@ import {
   testThermalPrint,
   type ConnectedPrinterInfo,
 } from "@/services/thermal-printer.service";
+import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 
 export function ReceiptSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -82,6 +83,15 @@ export function ReceiptSettingsPage() {
     show_discount: true,
     show_footer: true,
     paper_size: "58mm",
+    font_size: "md",
+    logo_size: "md",
+    header_font_size: "sm",
+    body_font_size: "md",
+    footer_font_size: "sm",
+    store_name_size: "lg",
+    show_qr: false,
+    qr_url: "",
+    qr_label: "",
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
   });
@@ -119,6 +129,14 @@ export function ReceiptSettingsPage() {
         show_footer: settings.show_footer !== false,
         paper_size: settings.paper_size || "58mm",
         font_size: settings.font_size || "md",
+        logo_size: settings.logo_size || "md",
+        header_font_size: settings.header_font_size || "sm",
+        body_font_size: settings.body_font_size || "md",
+        footer_font_size: settings.footer_font_size || "sm",
+        store_name_size: settings.store_name_size || "lg",
+        show_qr: Boolean(settings.show_qr),
+        qr_url: settings.qr_url || "",
+        qr_label: settings.qr_label || "",
         address: settings.address || "",
         phone: settings.phone || "",
       });
@@ -837,6 +855,203 @@ export function ReceiptSettingsPage() {
               </div>
             </div>
 
+            {/* CARD 2b: Ukuran Logo, Ukuran Teks per Bagian & QR Code */}
+            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
+              <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Sliders className="size-4.5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold">2b. Ukuran Teks & QR Code</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Kontrol ukuran logo, ukuran teks per bagian struk, dan QR code bawah struk.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {/* Logo Size */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                    Ukuran Logo Struk
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                    {(["sm", "md", "lg"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setForm({ ...form, logo_size: size })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          form.logo_size === size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {size === "sm" ? "Kecil" : size === "md" ? "Sedang" : "Besar"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Store Name Size */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                    Ukuran Nama Toko
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                    {(["md", "lg"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setForm({ ...form, store_name_size: size })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          (form.store_name_size || "lg") === size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {size === "md" ? "Sedang (Bold)" : "Besar (Double)"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Header Font Size */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                    Ukuran Teks Alamat / Telp / Ucapan
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                    {(["sm", "md"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setForm({ ...form, header_font_size: size })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          (form.header_font_size || "sm") === size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {size === "sm" ? "Kecil (Rapi)" : "Sedang"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Body Font Size */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                    Ukuran Teks Item & Harga
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                    {(["sm", "md", "lg"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setForm({ ...form, body_font_size: size })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          (form.body_font_size || "md") === size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {size === "sm" ? "Kecil" : size === "md" ? "Sedang" : "Besar"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Footer Font Size */}
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
+                    Ukuran Teks Ucapan Akhir / Footer
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
+                    {(["sm", "md"] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => setForm({ ...form, footer_font_size: size })}
+                        disabled={!canEdit}
+                        className={cn(
+                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          (form.footer_font_size || "sm") === size
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {size === "sm" ? "Kecil (Rapi)" : "Sedang"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* QR Code Section */}
+                <div className="border-t border-border pt-4 space-y-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <QrCode className="size-4 text-primary" />
+                    <span className="text-xs font-bold text-foreground">QR Code Bawah Struk</span>
+                  </div>
+
+                  <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/20 p-3.5 cursor-pointer hover:bg-muted/40 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.show_qr)}
+                      onChange={(e) => setForm({ ...form, show_qr: e.target.checked })}
+                      disabled={!canEdit}
+                      className="mt-0.5 size-4 rounded accent-primary cursor-pointer"
+                    />
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">
+                        Tampilkan QR Code di Struk
+                      </span>
+                      <span className="text-[0.68rem] text-muted-foreground">
+                        QR code asli dicetak di bagian bawah struk (Instagram, Google Maps, WA, dll).
+                      </span>
+                    </div>
+                  </label>
+
+                  {form.show_qr && (
+                    <div className="space-y-3 pl-1">
+                      <div>
+                        <label className="text-xs font-bold text-foreground/80">
+                          URL / Teks QR Code <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          className="mt-1.5 rounded-xl font-mono text-xs"
+                          placeholder="cth. https://instagram.com/kebabschoice"
+                          value={form.qr_url || ""}
+                          onChange={(e) => setForm({ ...form, qr_url: e.target.value })}
+                          disabled={!canEdit}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-foreground/80">
+                          Label di Bawah QR (Opsional)
+                        </label>
+                        <Input
+                          className="mt-1.5 rounded-xl text-xs"
+                          placeholder='cth. Follow IG @kebabschoice'
+                          value={form.qr_label || ""}
+                          onChange={(e) => setForm({ ...form, qr_label: e.target.value })}
+                          disabled={!canEdit}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* CARD 3: Display Options */}
             <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
@@ -1059,203 +1274,44 @@ export function ReceiptSettingsPage() {
                 </span>
               </div>
 
-              {/* Thermal Paper Container */}
-              {(() => {
-                const rawLogo = form.logo_url || businessLogo;
-                const activeLogoUrl =
-                  rawLogo &&
-                  typeof rawLogo === "string" &&
-                  rawLogo.trim() &&
-                  rawLogo !== "null" &&
-                  rawLogo !== "undefined" &&
-                  !rawLogo.startsWith("[object")
-                    ? rawLogo.trim()
-                    : "/logo-brand.png?v=2";
-                const previewFontClass =
-                  form.font_size === "sm"
-                    ? "text-[10px] leading-tight"
-                    : form.font_size === "lg"
-                      ? "text-[13px] leading-normal"
-                      : "text-[11px] leading-relaxed";
-                return (
-                  <div
-                    className={cn(
-                      "relative mx-auto w-full max-w-[340px] rounded-xl bg-white p-5 font-mono text-zinc-900 shadow-2xl border border-zinc-300 dark:border-zinc-700 transition-all",
-                      previewFontClass,
-                    )}
-                  >
-                    {/* Perforated Top Edge */}
-                    <div className="absolute -top-1.5 inset-x-0 h-2 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-zinc-200 to-transparent dark:from-zinc-800" />
-
-                    {/* 1. Logo & Header */}
-                    <div className="text-center space-y-1">
-                      {form.show_logo !== false && activeLogoUrl && (
-                        <div className="flex justify-center pb-1">
-                          <img
-                            src={activeLogoUrl}
-                            alt="Store Logo"
-                            className="h-10 max-w-[120px] object-contain grayscale contrast-200"
-                            onError={(e) => {
-                              const img = e.currentTarget;
-                              if (!img.src.includes("logo-brand.png")) {
-                                img.src = "/logo-brand.png?v=2";
-                              }
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      {form.show_business_name !== false && (
-                        <h3 className="text-sm font-black uppercase tracking-wider text-zinc-950">
-                          {form.store_name || "KEBABS CHOICE"}
-                        </h3>
-                      )}
-
-                      {form.show_address !== false && form.address && (
-                        <p className="text-[10px] text-zinc-700 leading-tight px-2">{form.address}</p>
-                      )}
-
-                      {form.show_phone !== false && form.phone && (
-                        <p className="text-[10px] text-zinc-700">Telp: {form.phone}</p>
-                      )}
-                    </div>
-
-                {/* Dashed Line */}
-                <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-                {/* 2. Transaction Meta */}
-                <div className="text-[10px] text-zinc-700 space-y-0.5">
-                  <div className="flex justify-between">
-                    <span>No. Order</span>
-                    <span className="font-bold text-zinc-900">#ORD-2026-0928</span>
-                  </div>
-                  {form.show_queue !== false && (
-                    <div className="flex justify-between font-bold text-primary">
-                      <span>Antrean</span>
-                      <span>A-12 (Dine In)</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>Waktu</span>
-                    <span>28/09/2026 15:30 WIB</span>
-                  </div>
-                  {form.show_cashier !== false && (
-                    <div className="flex justify-between">
-                      <span>Kasir</span>
-                      <span>Kasir Utama (Budi)</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>Metode Bayar</span>
-                    <span>QRIS (Lunas)</span>
-                  </div>
-                </div>
-
-                {/* Header Welcome Text if present */}
-                {form.receipt_header && (
-                  <div className="my-2 border-y border-dashed border-zinc-300 py-1 text-center text-[10px] italic text-zinc-600">
-                    &ldquo;{form.receipt_header}&rdquo;
-                  </div>
-                )}
-
-                {/* Dashed Line */}
-                <div className="my-2 border-t border-dashed border-zinc-400" />
-
-                {/* 3. Items Table */}
-                <div className="space-y-1.5 text-[10px]">
-                  {previewItems.map((item, idx) => (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="font-bold text-zinc-950">{item.name}</div>
-                      <div className="flex justify-between text-zinc-700">
-                        <span>
-                          {item.qty} x Rp {item.price.toLocaleString("id-ID")}
-                        </span>
-                        <span className="font-bold text-zinc-950">
-                          Rp {item.total.toLocaleString("id-ID")}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Dashed Line */}
-                <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-                {/* 4. Subtotal & Totals */}
-                <div className="space-y-1 text-[10px]">
-                  <div className="flex justify-between text-zinc-700">
-                    <span>Subtotal</span>
-                    <span>Rp {subtotal.toLocaleString("id-ID")}</span>
-                  </div>
-
-                  {form.show_discount !== false && (
-                    <div className="flex justify-between text-rose-600 font-medium">
-                      <span>Diskon Promosi</span>
-                      <span>-Rp 5.000</span>
-                    </div>
-                  )}
-
-                  {form.show_tax !== false && (
-                    <div className="flex justify-between text-zinc-700">
-                      <span>PB1 / Pajak (10%)</span>
-                      <span>Rp {taxAmount.toLocaleString("id-ID")}</span>
-                    </div>
-                  )}
-
-                  <div className="flex justify-between border-t border-dashed border-zinc-400 pt-1 text-xs font-black text-zinc-950">
-                    <span>TOTAL</span>
-                    <span>
-                      Rp{" "}
-                      {(grandTotal - (form.show_discount !== false ? 5000 : 0)).toLocaleString(
-                        "id-ID",
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="flex justify-between text-[10px] text-zinc-700 pt-0.5">
-                    <span>Tunai (Diterima)</span>
-                    <span>Rp {(150000).toLocaleString("id-ID")}</span>
-                  </div>
-
-                  <div className="flex justify-between text-[10px] text-zinc-700">
-                    <span>Kembalian</span>
-                    <span>
-                      Rp{" "}
-                      {(
-                        150000 -
-                        (grandTotal - (form.show_discount !== false ? 5000 : 0))
-                      ).toLocaleString("id-ID")}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Dashed Line */}
-                <div className="my-2.5 border-t border-dashed border-zinc-400" />
-
-                {/* 5. Footer Text */}
-                {form.show_footer !== false && form.receipt_footer && (
-                  <div className="text-center text-[10px] text-zinc-750 px-2 leading-relaxed">
-                    {form.receipt_footer}
-                  </div>
-                )}
-
-                {/* QR Code / Barcode Simulation */}
-                <div className="mt-4 flex flex-col items-center justify-center space-y-1">
-                  <div className="flex size-14 items-center justify-center rounded-lg border border-zinc-300 bg-white p-1">
-                    <QrCode className="size-full text-zinc-800" />
-                  </div>
-                  <span className="text-[8px] text-zinc-500 font-mono tracking-widest uppercase">
-                    Scan Struk untuk e-Nota
-                  </span>
-                </div>
-
-                {/* Perforated Bottom Edge */}
-                <div className="mt-4 text-center text-[8px] text-zinc-400 border-t border-dashed border-zinc-300 pt-2">
-                  *** KebabsChoicePOS 2026 Engine ***
-                </div>
-              </div>
-                );
-              })()}
+              {/* Thermal Paper Container — uses unified ReceiptPaperView */}
+              <ReceiptPaperView
+                data={{
+                  orderNumber: "#ORD-2026-0928",
+                  createdAt: "2026-09-28T15:30:00+07:00",
+                  orderType: "dine_in",
+                  tableNumber: "5",
+                  cashierName: "Kasir Utama (Budi)",
+                  paymentMethod: "QRIS",
+                  customerName: "Pelanggan Setia",
+                  queueNumber: "A-12",
+                  items: previewItems.map((it) => ({
+                    name: it.name,
+                    quantity: it.qty,
+                    qty: it.qty,
+                    price: it.price,
+                    subtotal: it.total,
+                  })),
+                  subtotal,
+                  discount: form.show_discount !== false ? 5000 : 0,
+                  discountAmount: form.show_discount !== false ? 5000 : 0,
+                  tax: form.show_tax ? taxAmount : 0,
+                  taxAmount: form.show_tax ? taxAmount : 0,
+                  taxRate: 10,
+                  taxName: "PB1 / Pajak Resto",
+                  total: grandTotal - (form.show_discount !== false ? 5000 : 0),
+                  cashTendered: 150000,
+                  cashReceived: 150000,
+                  change: 150000 - (grandTotal - (form.show_discount !== false ? 5000 : 0)),
+                  changeAmount: 150000 - (grandTotal - (form.show_discount !== false ? 5000 : 0)),
+                }}
+                settings={{
+                  ...form,
+                  store_name: form.store_name || "KEBABS CHOICE",
+                  logo_url: form.logo_url || businessLogo || null,
+                }}
+                fallbackLogo={businessLogo}
+              />
 
               {/* Quick simulation helper */}
               <div className="rounded-xl border border-border bg-card p-3 text-xs text-muted-foreground flex items-center justify-between">

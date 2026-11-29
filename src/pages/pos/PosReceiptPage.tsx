@@ -45,6 +45,7 @@ import {
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "@/services/receipt.service";
+import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 
 interface ReceiptOrder {
   id: string;
@@ -421,6 +422,14 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         showTax: receiptSettings.show_tax,
         showDiscount: receiptSettings.show_discount,
         showFooter: receiptSettings.show_footer,
+        logo_size: receiptSettings.logo_size,
+        header_font_size: receiptSettings.header_font_size,
+        body_font_size: receiptSettings.body_font_size,
+        footer_font_size: receiptSettings.footer_font_size,
+        store_name_size: receiptSettings.store_name_size,
+        show_qr: receiptSettings.show_qr,
+        qr_url: receiptSettings.qr_url,
+        qr_label: receiptSettings.qr_label,
         orderNumber: selectedOrder.order_number,
         orderType: selectedOrder.order_type || undefined,
         tableNumber: selectedOrder.table_number || undefined,
@@ -600,6 +609,14 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 showTax: receiptSettings.show_tax,
                 showDiscount: receiptSettings.show_discount,
                 showFooter: receiptSettings.show_footer,
+                logo_size: receiptSettings.logo_size,
+                header_font_size: receiptSettings.header_font_size,
+                body_font_size: receiptSettings.body_font_size,
+                footer_font_size: receiptSettings.footer_font_size,
+                store_name_size: receiptSettings.store_name_size,
+                show_qr: receiptSettings.show_qr,
+                qr_url: receiptSettings.qr_url,
+                qr_label: receiptSettings.qr_label,
                 orderNumber: selectedOrder.order_number,
                 orderType: selectedOrder.order_type || undefined,
                 tableNumber: selectedOrder.table_number || undefined,
@@ -744,19 +761,8 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
             </div>
 
             {selectedOrder ? (
-              /* Receipt Container styled as thermal paper */
-              <div
-                ref={receiptPrintRef}
-                className={`w-full max-w-sm rounded-2xl bg-white text-zinc-900 p-6 shadow-md border border-zinc-200 font-mono transition-all ${
-                  receiptSettings.font_size === "sm"
-                    ? "text-[11px] leading-tight"
-                    : receiptSettings.font_size === "lg"
-                      ? "text-sm leading-normal"
-                      : "text-xs leading-relaxed"
-                }`}
-                style={{ fontFamily: "'Courier New', Courier, monospace" }}
-              >
-                {/* Header Struk */}
+              /* Receipt Container — unified ReceiptPaperView (<span>Tunai Diterima:</span>, <span>Kembalian:</span>) */
+              <div className="w-full flex justify-center">
                 {(() => {
                   const printerConfig = getSavedPrinterConfig();
                   const rawLogo = receiptSettings.logo_url || businessProfile?.logo;
@@ -789,184 +795,53 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                     "Terima kasih atas kunjungan Anda!";
 
                   return (
-                    <>
-                      <div className="text-center space-y-1 pb-3 border-b border-dashed border-zinc-400">
-                        {receiptSettings.show_logo !== false && activeLogo && (
-                          <div className="flex justify-center pb-1">
-                            <img
-                              src={activeLogo}
-                              alt="Store Logo"
-                              className="h-10 max-w-[120px] object-contain grayscale contrast-200"
-                              onError={(e) => {
-                                const img = e.currentTarget;
-                                if (!img.src.includes("logo-brand.png")) {
-                                  img.src = "/logo-brand.png?v=2";
-                                }
-                              }}
-                            />
-                          </div>
-                        )}
-                        {receiptSettings.show_business_name !== false && (
-                          <h3 className="font-black text-base uppercase tracking-wider">
-                            {headerTitle}
-                          </h3>
-                        )}
-                        <p className="text-[11px] text-zinc-600 font-bold">
-                          {selectedOrder.outlet_name}
-                        </p>
-                        {receiptSettings.show_address !== false && branchAddress && (
-                          <p className="text-[10px] text-zinc-500">{branchAddress}</p>
-                        )}
-                        {receiptSettings.show_phone !== false && storePhone && (
-                          <p className="text-[10px] text-zinc-500">Telp: {storePhone}</p>
-                        )}
-                        {receiptSettings.receipt_header && (
-                          <p className="text-[10px] text-zinc-600 italic py-0.5">
-                            &ldquo;{receiptSettings.receipt_header}&rdquo;
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Metadata */}
-                      <div className="py-2.5 space-y-0.5 border-b border-dashed border-zinc-400 text-[11px]">
-                        <div className="flex justify-between">
-                          <span>No. Order:</span>
-                          <span className="font-bold">{selectedOrder.order_number}</span>
-                        </div>
-                        {selectedOrder.order_type && (
-                          <div className="flex justify-between">
-                            <span>Tipe Pesanan:</span>
-                            <span className="font-bold uppercase">
-                              {selectedOrder.order_type.replace("_", " ")}
-                              {selectedOrder.table_number ? ` (Meja ${selectedOrder.table_number})` : ""}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex justify-between">
-                          <span>Tanggal:</span>
-                          <span>
-                            {new Date(selectedOrder.created_at).toLocaleDateString("id-ID")}{" "}
-                            {new Date(selectedOrder.created_at).toLocaleTimeString("id-ID")}
-                          </span>
-                        </div>
-                        {receiptSettings.show_cashier !== false && (
-                          <div className="flex justify-between">
-                            <span>Kasir:</span>
-                            <span>{selectedOrder.cashier_name}</span>
-                          </div>
-                        )}
-                        {receiptSettings.show_queue !== false &&
-                          (selectedOrder.customer_name || selectedOrder.channel) && (
-                            <div className="flex justify-between font-bold text-primary">
-                              <span>Antrean / Info:</span>
-                              <span>{selectedOrder.customer_name || selectedOrder.channel}</span>
-                            </div>
-                          )}
-                        <div className="flex justify-between">
-                          <span>Pelanggan:</span>
-                          <span className="font-bold">{selectedOrder.customer_name}</span>
-                        </div>
-                      </div>
-
-                      {/* Items */}
-                      <div className="py-3 border-b border-dashed border-zinc-400 space-y-2 text-[11px]">
-                        {(selectedOrder.items || []).map((item, idx) => (
-                          <div key={idx} className="space-y-0.5">
-                            <div className="font-bold text-zinc-900">{item.name}</div>
-                            {item.variant_name && (
-                              <div className="text-[10px] text-zinc-500 pl-2">
-                                Varian: {item.variant_name}
-                              </div>
-                            )}
-                            {item.notes && (
-                              <div className="text-[10px] text-zinc-500 pl-2 italic">
-                                Note: {item.notes}
-                              </div>
-                            )}
-                            <div className="flex justify-between text-zinc-600 text-[10px]">
-                              <span>
-                                {item.quantity} x {formatRupiah(item.unit_price)}
-                              </span>
-                              <span className="font-bold text-zinc-900">
-                                {formatRupiah(item.subtotal)}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Totals */}
-                      <div className="py-3 space-y-1 border-b border-dashed border-zinc-400 text-[11px]">
-                        <div className="flex justify-between">
-                          <span>Subtotal:</span>
-                          <span>{formatRupiah(selectedOrder.subtotal ?? selectedOrder.total)}</span>
-                        </div>
-                        {receiptSettings.show_discount !== false &&
-                          Boolean(selectedOrder.discount_amount) && (
-                            <div className="flex justify-between text-rose-600 font-semibold">
-                              <span>Diskon:</span>
-                              <span>-{formatRupiah(selectedOrder.discount_amount || 0)}</span>
-                            </div>
-                          )}
-                        {Boolean(selectedOrder.service_charge) && (
-                          <div className="flex justify-between">
-                            <span>Biaya Layanan:</span>
-                            <span>+{formatRupiah(selectedOrder.service_charge || 0)}</span>
-                          </div>
-                        )}
-                        {receiptSettings.show_tax !== false &&
-                          Boolean(selectedOrder.tax_amount) && (
-                            <div className="flex justify-between">
-                              <span>Pajak Resto (PB1):</span>
-                              <span>+{formatRupiah(selectedOrder.tax_amount || 0)}</span>
-                            </div>
-                          )}
-                        <div className="flex justify-between font-black text-sm pt-1 border-t border-zinc-300">
-                          <span>TOTAL:</span>
-                          <span>{formatRupiah(selectedOrder.total)}</span>
-                        </div>
-                        <div className="flex justify-between text-[11px] pt-1">
-                          <span>Metode:</span>
-                          <span className="font-bold uppercase">{selectedOrder.payment_method}</span>
-                        </div>
-                        {selectedOrder.payment_method?.toUpperCase() === "CASH" && (
-                          <>
-                            <div className="flex justify-between text-[11px]">
-                              <span>Tunai Diterima:</span>
-                              <span className="font-bold">
-                                {formatRupiah(
-                                  selectedOrder.cashReceived ??
-                                    (selectedOrder.total ? selectedOrder.total : 0),
-                                )}
-                              </span>
-                            </div>
-                            <div className="flex justify-between text-[11px]">
-                              <span>Kembalian:</span>
-                              <span className="font-bold text-zinc-900">
-                                {formatRupiah(selectedOrder.changeAmount ?? 0)}
-                              </span>
-                            </div>
-                          </>
-                        )}
-                        <div className="flex justify-between text-[11px]">
-                          <span>Status:</span>
-                          <span className="font-bold text-zinc-900 uppercase">
-                            {selectedOrder.status}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Footer */}
-                      {receiptSettings.show_footer !== false && (
-                        <div className="text-center pt-4 space-y-1 text-[10px] text-zinc-500 whitespace-pre-line">
-                          <p className="font-bold text-zinc-800">*** {footerText} ***</p>
-                          <p>Barang yang sudah dibeli tidak dapat ditukar</p>
-                          <p className="text-[9px] pt-1">
-                            Powered by KebabsChoicePOS Enterprise V2.0
-                          </p>
-                        </div>
-                      )}
-                    </>
+                    <ReceiptPaperView
+                      id="pos-printable-receipt"
+                      ref={receiptPrintRef}
+                      data={{
+                        orderNumber: selectedOrder.order_number,
+                        createdAt: selectedOrder.created_at,
+                        date: new Date(selectedOrder.created_at).toLocaleString("id-ID"),
+                        orderType: selectedOrder.order_type,
+                        tableNumber: selectedOrder.table_number,
+                        cashierName: selectedOrder.cashier_name || "Kasir POS",
+                        paymentMethod: selectedOrder.payment_method || "CASH",
+                        customerName: selectedOrder.customer_name,
+                        customerQueueName: selectedOrder.customer_name || selectedOrder.channel || null,
+                        queueNumber: null,
+                        ojolOrderCode: null,
+                        outletName: selectedOrder.outlet_name,
+                        items: (selectedOrder.items || []).map((it) => ({
+                          name: it.name,
+                          variantName: it.variant_name || null,
+                          quantity: it.quantity,
+                          qty: it.quantity,
+                          price: it.unit_price,
+                          subtotal: it.subtotal,
+                        })),
+                        subtotal: selectedOrder.subtotal ?? selectedOrder.total,
+                        discount: selectedOrder.discount_amount ?? 0,
+                        discountAmount: selectedOrder.discount_amount ?? 0,
+                        serviceCharge: selectedOrder.service_charge ?? 0,
+                        serviceChargeAmount: selectedOrder.service_charge ?? 0,
+                        tax: selectedOrder.tax_amount ?? 0,
+                        taxAmount: selectedOrder.tax_amount ?? 0,
+                        total: selectedOrder.total,
+                        cashReceived: selectedOrder.cashReceived,
+                        cashTendered: selectedOrder.cashReceived,
+                        change: selectedOrder.changeAmount,
+                        changeAmount: selectedOrder.changeAmount,
+                      }}
+                      settings={{
+                        ...receiptSettings,
+                        store_name: receiptSettings.store_name || headerTitle,
+                        address: branchAddress,
+                        phone: storePhone,
+                        receipt_footer: footerText,
+                        logo_url: activeLogo,
+                      }}
+                      fallbackLogo={businessProfile?.logo}
+                    />
                   );
                 })()}
               </div>

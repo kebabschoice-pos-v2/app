@@ -5698,8 +5698,9 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
     // 8. BluetoothPrinterPlugin.java must have inter-chunk delay for buffer safety
     const btJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
     assert.ok(
-      btJavaCode.includes("CHUNK_DELAY_MS") && btJavaCode.includes("WRITE_CHUNK_BYTES = 256"),
-      "BluetoothPrinterPlugin must use 256-byte chunks with inter-chunk CHUNK_DELAY_MS",
+      btJavaCode.includes("CHUNK_DELAY_MS") &&
+        (btJavaCode.includes("WRITE_CHUNK_BYTES = 128") || btJavaCode.includes("WRITE_CHUNK_BYTES = 256")),
+      "BluetoothPrinterPlugin must use 128-byte chunks with inter-chunk CHUNK_DELAY_MS",
     );
 
     console.log(`  ✅ [PASS] ${name}`);

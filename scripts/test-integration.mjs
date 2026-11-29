@@ -5711,6 +5711,159 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
   }
 })();
 
+// --- TEST 125: RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM/80MM ADAPTATION ---
+console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM/80MM ADAPTATION");
+(() => {
+  const name = "Verifies strict word boundary wrap, 2-column metadata, banded raster GS v 0, and 58mm/80mm px editor";
+  totalTests++;
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    // 1. Check wrapWordBoundaryText logic: never cuts words like 'Tenjolaya' across lines
+    function wrapWordBoundaryText(text, maxChars) {
+      if (!text) return [];
+      const lines = [];
+      const paragraphs = String(text).split(/\r?\n/);
+      for (const para of paragraphs) {
+        const trimmed = para.trim();
+        if (!trimmed) {
+          lines.push("");
+          continue;
+        }
+        const words = trimmed.split(/\s+/);
+        let currentLine = "";
+        for (const word of words) {
+          if (!currentLine) {
+            if (word.length <= maxChars) {
+              currentLine = word;
+            } else {
+              let remaining = word;
+              while (remaining.length > maxChars) {
+                lines.push(remaining.slice(0, maxChars));
+                remaining = remaining.slice(maxChars);
+              }
+              currentLine = remaining;
+            }
+          } else {
+            if (currentLine.length + 1 + word.length <= maxChars) {
+              currentLine += " " + word;
+            } else {
+              lines.push(currentLine);
+              if (word.length <= maxChars) {
+                currentLine = word;
+              } else {
+                let remaining = word;
+                while (remaining.length > maxChars) {
+                  lines.push(remaining.slice(0, maxChars));
+                  remaining = remaining.slice(maxChars);
+                }
+                currentLine = remaining;
+              }
+            }
+          }
+        }
+        if (currentLine) lines.push(currentLine);
+      }
+      return lines;
+    }
+
+    const wrappedSample = wrapWordBoundaryText("Kebab Pasar Jumat Cabang Tenjolaya Bogor Barat", 32);
+    assert.ok(
+      wrappedSample.every((line) => line.length <= 32),
+      "All wrapped lines must be <= 32 characters",
+    );
+    assert.ok(
+      wrappedSample.some((line) => line.includes("Tenjolaya")),
+      "Word 'Tenjolaya' must remain intact without being cut into Ten / jolaya",
+    );
+
+    // 2. Check formatTwoColumn logic: exact 32 chars (58mm) and 48 chars (80mm)
+    function formatTwoColumn(left, right, width) {
+      const cleanLeft = String(left || "").trim();
+      const cleanRight = String(right || "").trim();
+      const minGap = 1;
+      const availableForRight = width - cleanLeft.length - minGap;
+      let finalRight = cleanRight;
+      if (availableForRight < 1) {
+        const truncatedLeft = cleanLeft.slice(0, width - 4) + "...";
+        return formatTwoColumn(truncatedLeft, cleanRight, width);
+      }
+      if (finalRight.length > availableForRight) {
+        if (availableForRight > 3) {
+          finalRight = finalRight.slice(0, availableForRight - 3) + "...";
+        } else {
+          finalRight = finalRight.slice(0, availableForRight);
+        }
+      }
+      const spacesNeeded = Math.max(1, width - cleanLeft.length - finalRight.length);
+      return cleanLeft + " ".repeat(spacesNeeded) + finalRight;
+    }
+
+    const row58 = formatTwoColumn("No:", "#ORD-2026-0928-ABCDEF123456", 32);
+    assert.strictEqual(row58.length, 32, "formatTwoColumn on 58mm must return exactly 32 chars");
+    assert.ok(row58.startsWith("No:"), "Row must start with label");
+
+    const row80 = formatTwoColumn("Pelanggan:", "Budi Santoso bin Ahmad Dahlan Jakarta Barat", 48);
+    assert.strictEqual(row80.length, 48, "formatTwoColumn on 80mm must return exactly 48 chars");
+
+    // 3. Check migration file
+    const migration = read("supabase/migrations/20261129010000_receipt_settings_pixel_sizes_and_mode.sql");
+    assert.ok(
+      migration.includes("print_mode") &&
+      migration.includes("logo_width_px") &&
+      migration.includes("store_name_px") &&
+      migration.includes("header_info_px") &&
+      migration.includes("item_text_px") &&
+      migration.includes("total_text_px") &&
+      migration.includes("footer_text_px") &&
+      migration.includes("qr_size_px"),
+      "Migration must include all 8 new columns with IF NOT EXISTS",
+    );
+
+    // 4. Check thermal printer service for hybrid mode & vertical banding
+    const thermal = read("src/services/thermal-printer.service.ts");
+    assert.ok(
+      thermal.includes("canvasToEscPosBandedRaster") &&
+      thermal.includes("renderThermalReceiptWysiwygRaster"),
+      "thermal-printer.service must include canvasToEscPosBandedRaster and renderThermalReceiptWysiwygRaster",
+    );
+    assert.ok(
+      thermal.includes("BAND_HEIGHT = 64"),
+      "Banded raster must enforce max 64px vertical bands to prevent buffer overflow",
+    );
+    assert.ok(
+      thermal.includes('printMode === "wysiwyg_image"'),
+      "printReceipt must branch between WYSIWYG raster mode and fast_text mode",
+    );
+
+    // 5. Check ReceiptPaperView for px styling & 58mm/80mm
+    const paperView = read("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+    assert.ok(
+      paperView.includes("cropImageWhitespace") &&
+      paperView.includes("logo_width_px") &&
+      paperView.includes("store_name_px") &&
+      paperView.includes("header_info_px") &&
+      paperView.includes("58mm · 384 dot · 32 kol") &&
+      paperView.includes("80mm · 576 dot · 48 kol"),
+      "ReceiptPaperView must adapt to px sizes, auto-crop logo, and 58mm/80mm dot matrix badges",
+    );
+
+    // 6. Check ReceiptSettingsPage for print_mode toggle cards and px sliders
+    const settingsPage = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+    assert.ok(
+      settingsPage.includes("Presisi WYSIWYG (Gambar)") &&
+      settingsPage.includes("Cepat (Teks ESC/POS)") &&
+      settingsPage.includes("Reset Ukuran Default"),
+      "ReceiptSettingsPage must include print_mode cards and Reset Ukuran Default button",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

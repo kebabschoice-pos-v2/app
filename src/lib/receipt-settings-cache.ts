@@ -4,6 +4,7 @@ export type HeaderFontSize = "sm" | "md";
 export type BodyFontSize = "sm" | "md" | "lg";
 export type FooterFontSize = "sm" | "md";
 export type StoreNameSize = "md" | "lg";
+export type ReceiptPrintMode = "wysiwyg_image" | "fast_text";
 
 export interface ReceiptSettings {
   id?: string;
@@ -33,6 +34,14 @@ export interface ReceiptSettings {
   show_qr?: boolean;
   qr_url?: string;
   qr_label?: string;
+  print_mode?: ReceiptPrintMode;
+  logo_width_px?: number;
+  store_name_px?: number;
+  header_info_px?: number;
+  item_text_px?: number;
+  total_text_px?: number;
+  footer_text_px?: number;
+  qr_size_px?: number;
   address?: string;
   phone?: string;
   updated_at?: string;
@@ -64,6 +73,14 @@ export interface ReceiptSettingsInput {
   show_qr?: boolean;
   qr_url?: string;
   qr_label?: string;
+  print_mode?: ReceiptPrintMode;
+  logo_width_px?: number;
+  store_name_px?: number;
+  header_info_px?: number;
+  item_text_px?: number;
+  total_text_px?: number;
+  footer_text_px?: number;
+  qr_size_px?: number;
   address?: string;
   phone?: string;
 }
@@ -111,6 +128,14 @@ export function getDefaultReceiptSettings(
     show_qr: false,
     qr_url: "",
     qr_label: "",
+    print_mode: "wysiwyg_image",
+    logo_width_px: 150,
+    store_name_px: 20,
+    header_info_px: 12,
+    item_text_px: 12,
+    total_text_px: 16,
+    footer_text_px: 11,
+    qr_size_px: 150,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
     updated_at: new Date().toISOString(),
@@ -299,6 +324,14 @@ export function getActiveReceiptSettings(
         show_qr: Boolean(parsed.show_qr),
         qr_url: typeof parsed.qr_url === "string" ? parsed.qr_url : "",
         qr_label: typeof parsed.qr_label === "string" ? parsed.qr_label : "",
+        print_mode: parsed.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+        logo_width_px: Number.isFinite(Number(parsed.logo_width_px)) ? Number(parsed.logo_width_px) : (parsed.paper_size === "80mm" ? 200 : 150),
+        store_name_px: Number.isFinite(Number(parsed.store_name_px)) ? Number(parsed.store_name_px) : 20,
+        header_info_px: Number.isFinite(Number(parsed.header_info_px)) ? Number(parsed.header_info_px) : 12,
+        item_text_px: Number.isFinite(Number(parsed.item_text_px)) ? Number(parsed.item_text_px) : 12,
+        total_text_px: Number.isFinite(Number(parsed.total_text_px)) ? Number(parsed.total_text_px) : 16,
+        footer_text_px: Number.isFinite(Number(parsed.footer_text_px)) ? Number(parsed.footer_text_px) : 11,
+        qr_size_px: Number.isFinite(Number(parsed.qr_size_px)) ? Number(parsed.qr_size_px) : 150,
       };
     }
   } catch (err) {

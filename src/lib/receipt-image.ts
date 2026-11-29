@@ -10,6 +10,7 @@ import {
 } from "@/lib/whatsapp-receipt";
 import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
 import { generateQrDataUrl } from "./qr-tools";
+import { cropImageWhitespace } from "./receipt-image-crop.ts";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
 
@@ -229,11 +230,11 @@ function layoutReceipt(
     y += 16;
   };
 
-  // ---- 0. Logo (Sized per logo_size: sm / md / lg) ----
+  // ---- 0. Logo (Sized per logo_size: sm / md / lg or custom logo_width_px) ----
+  const customLogoW = settings.logo_width_px ? Math.round(settings.logo_width_px * 1.35) : null;
   if (showLogo && logoImg) {
     const maxLogoH = logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68;
-    const maxLogoW =
-      logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.70 : CONTENT_W * 0.52;
+    const maxLogoW = customLogoW || (logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.70 : CONTENT_W * 0.52);
     const scale = Math.min(
       1,
       maxLogoH / (logoImg.naturalHeight || 65),
@@ -248,11 +249,15 @@ function layoutReceipt(
   }
 
   // ---- Header: Nama Outlet + Alamat ----
-  const storeNameFontPx = storeNameSize === "md" ? 26 : 34;
+  const storeNameFontPx = settings.store_name_px
+    ? Math.round(settings.store_name_px * 1.35)
+    : (storeNameSize === "md" ? 26 : 34);
   if (showBusinessName !== false) {
     centered(storeTitle, storeNameFontPx, 800, INK, 8);
   }
-  const headerFontPx = headerFontSize === "md" ? 20 : 16;
+  const headerFontPx = settings.header_info_px
+    ? Math.round(settings.header_info_px * 1.35)
+    : (headerFontSize === "md" ? 20 : 16);
   if (payload.outletName) centered(`Cabang: ${payload.outletName}`, headerFontPx, 600, INK);
   if (showAddress !== false && addressText) centered(addressText, headerFontPx, 400, MUTED);
   if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, headerFontPx, 400, MUTED);
@@ -273,9 +278,11 @@ function layoutReceipt(
   }
   divider();
 
-  // ---- Items (Sized per body_font_size) ----
-  const itemTitlePx = bodyFontSize === "sm" ? 18 : bodyFontSize === "lg" ? 24 : 21;
-  const itemDetailPx = bodyFontSize === "sm" ? 16 : bodyFontSize === "lg" ? 21 : 19;
+  // ---- Items (Sized per body_font_size or item_text_px) ----
+  const itemTitlePx = settings.item_text_px
+    ? Math.round(settings.item_text_px * 1.35)
+    : (bodyFontSize === "sm" ? 18 : bodyFontSize === "lg" ? 24 : 21);
+  const itemDetailPx = Math.max(14, itemTitlePx - 2);
 
   for (const item of payload.items || []) {
     const rawName = String(item.name || "").trim();
@@ -346,7 +353,9 @@ function layoutReceipt(
   }
 
   // ---- Footer ----
-  const footerFontPx = footerFontSize === "md" ? 21 : 17;
+  const footerFontPx = settings.footer_text_px
+    ? Math.round(settings.footer_text_px * 1.35)
+    : (footerFontSize === "md" ? 21 : 17);
   if (showFooter !== false) {
     divider();
     centered(footerText, footerFontPx, 600, INK);
@@ -356,7 +365,7 @@ function layoutReceipt(
   // ---- QR Code (Native Real QR) ----
   if (showQr && qrImg) {
     divider();
-    const qrSize = 130;
+    const qrSize = settings.qr_size_px ? Math.min(220, Math.round(settings.qr_size_px * 1.1)) : 130;
     if (draw) {
       ctx.drawImage(qrImg, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
     }
@@ -393,9 +402,14 @@ export function renderReceiptCanvas(
   return canvas;
 }
 
-/** Preload image helper with timeout guard */
+/** Preload image helper with timeout guard and whitespace auto-cropping */
 async function preloadReceiptLogo(url?: string | null): Promise<HTMLImageElement | null> {
   if (!url || typeof window === "undefined" || typeof Image === "undefined") return null;
+  let effectiveUrl = url;
+  try {
+    const cropped = await cropImageWhitespace(url, 2);
+    if (cropped) effectiveUrl = cropped;
+  } catch {}
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -408,7 +422,7 @@ async function preloadReceiptLogo(url?: string | null): Promise<HTMLImageElement
       clearTimeout(timer);
       resolve(null);
     };
-    img.src = url;
+    img.src = effectiveUrl;
   });
 }
 

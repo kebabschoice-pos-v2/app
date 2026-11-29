@@ -22,6 +22,9 @@ import {
   Usb,
   WalletCards,
   PowerOff,
+  RotateCcw,
+  Zap,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +95,14 @@ export function ReceiptSettingsPage() {
     show_qr: false,
     qr_url: "",
     qr_label: "",
+    print_mode: "wysiwyg_image",
+    logo_width_px: 150,
+    store_name_px: 20,
+    header_info_px: 12,
+    item_text_px: 12,
+    total_text_px: 16,
+    footer_text_px: 11,
+    qr_size_px: 150,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
   });
@@ -142,6 +153,16 @@ export function ReceiptSettingsPage() {
         show_qr: Boolean(settings.show_qr),
         qr_url: settings.qr_url || "",
         qr_label: settings.qr_label || "",
+        print_mode: settings.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+        logo_width_px: Number.isFinite(Number(settings.logo_width_px))
+          ? Number(settings.logo_width_px)
+          : (settings.paper_size === "80mm" ? 200 : 150),
+        store_name_px: Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20,
+        header_info_px: Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12,
+        item_text_px: Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12,
+        total_text_px: Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16,
+        footer_text_px: Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11,
+        qr_size_px: Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150,
         address: settings.address || "",
         phone: settings.phone || "",
       });
@@ -714,9 +735,17 @@ export function ReceiptSettingsPage() {
                     <select
                       className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-xs sm:text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       value={form.paper_size || "58mm"}
-                      onChange={(e) =>
-                        setForm({ ...form, paper_size: e.target.value as "58mm" | "80mm" })
-                      }
+                      onChange={(e) => {
+                        const newSize = e.target.value as "58mm" | "80mm";
+                        setForm({
+                          ...form,
+                          paper_size: newSize,
+                          logo_width_px:
+                            newSize === "80mm"
+                              ? Math.max(form.logo_width_px || 150, 180)
+                              : Math.min(form.logo_width_px || 200, 220),
+                        });
+                      }}
                       disabled={!canEdit}
                     >
                       <option value="58mm">58mm (Mobile / Standar)</option>
@@ -865,143 +894,297 @@ export function ReceiptSettingsPage() {
               </div>
             </div>
 
-            {/* CARD 2b: Ukuran Logo, Ukuran Teks per Bagian & QR Code */}
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
+            {/* CARD 2b: Mode Cetak & Ukuran Elemen Struk (px) */}
+            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-5">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Sliders className="size-4.5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold">2b. Ukuran Teks & QR Code</h2>
+                  <h2 className="text-base font-bold">2b. Mode Cetak & Ukuran Elemen (px)</h2>
                   <p className="text-xs text-muted-foreground">
-                    Kontrol ukuran logo, ukuran teks per bagian struk, dan QR code bawah struk.
+                    Pilihan mode kecepatan vs presisi serta kontrol piksel (px) setiap elemen struk.
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-4">
-                {/* Logo Size */}
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
-                    Ukuran Logo Struk
+              <div className="space-y-5">
+                {/* Mode Cetak Thermal Hybrid */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-foreground/80 block">
+                    Pilihan Mode Cetak Printer Thermal
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
-                    {(["sm", "md", "lg"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setForm({ ...form, logo_size: size })}
-                        disabled={!canEdit}
-                        className={cn(
-                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                          form.logo_size === size
-                            ? "bg-primary text-primary-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {size === "sm" ? "Kecil" : size === "md" ? "Sedang" : "Besar"}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => setForm({ ...form, print_mode: "wysiwyg_image" })}
+                      className={cn(
+                        "text-left p-3.5 rounded-2xl border transition-all cursor-pointer relative",
+                        (form.print_mode || "wysiwyg_image") === "wysiwyg_image"
+                          ? "border-primary bg-primary/5 text-foreground ring-1 ring-primary shadow-xs"
+                          : "border-border bg-muted/10 hover:bg-muted/30 text-muted-foreground",
+                      )}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <Sparkles className="size-3.5 text-primary" />
+                          Presisi WYSIWYG (Gambar)
+                        </span>
+                        <span className="text-[0.65rem] font-bold px-1.5 py-0.5 rounded-md bg-primary/15 text-primary">
+                          Presisi Penuh
+                        </span>
+                      </div>
+                      <p className="text-[0.7rem] text-muted-foreground leading-relaxed">
+                        Cetak 100% identik piksel-demi-piksel dengan Live Preview. Mendukung semua ukuran px bebas (~1.5–2.5 dtk).
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => setForm({ ...form, print_mode: "fast_text" })}
+                      className={cn(
+                        "text-left p-3.5 rounded-2xl border transition-all cursor-pointer relative",
+                        form.print_mode === "fast_text"
+                          ? "border-primary bg-primary/5 text-foreground ring-1 ring-primary shadow-xs"
+                          : "border-border bg-muted/10 hover:bg-muted/30 text-muted-foreground",
+                      )}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <Zap className="size-3.5 text-primary" />
+                          Cepat (Teks ESC/POS)
+                        </span>
+                        <span className="text-[0.65rem] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                          Super Cepat
+                        </span>
+                      </div>
+                      <p className="text-[0.7rem] text-muted-foreground leading-relaxed">
+                        Cetak teks murni super cepat (~0.5 dtk) untuk jam sibuk kasir. Preset font bawaan printer + ukuran logo &amp; QR px.
+                      </p>
+                    </button>
                   </div>
+
+                  {form.print_mode === "fast_text" && (
+                    <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 text-[0.7rem] text-muted-foreground leading-relaxed flex items-start gap-2">
+                      <Info className="size-3.5 text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-semibold text-foreground">Catatan Mode Cepat:</span> Slider ukuran px teks berlaku penuh di Live Preview, Struk WA/PNG, dan Mode Presisi. Printer thermal fisik mencetak teks murni berkecepatan tinggi (~0,5 detik) menggunakan skala font ESC/POS, sedangkan Logo dan QR tetap mengikuti ukuran piksel (px).
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Store Name Size */}
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
-                    Ukuran Nama Toko
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
-                    {(["md", "lg"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setForm({ ...form, store_name_size: size })}
-                        disabled={!canEdit}
-                        className={cn(
-                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                          (form.store_name_size || "lg") === size
-                            ? "bg-primary text-primary-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {size === "md" ? "Sedang (Bold)" : "Besar (Double)"}
-                      </button>
-                    ))}
+                {/* Editor Ukuran Elemen Struk (px) Header */}
+                <div className="border-t border-border pt-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold text-foreground">Editor Ukuran Elemen Struk (px)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm({
+                          ...form,
+                          logo_width_px: form.paper_size === "80mm" ? 200 : 150,
+                          store_name_px: 20,
+                          header_info_px: 12,
+                          item_text_px: 12,
+                          total_text_px: 16,
+                          footer_text_px: 11,
+                          qr_size_px: 150,
+                          logo_size: "md",
+                          store_name_size: "lg",
+                          header_font_size: "sm",
+                          body_font_size: "md",
+                          footer_font_size: "sm",
+                        });
+                        toast.success("Ukuran elemen berhasil direset ke default.");
+                      }}
+                      disabled={!canEdit}
+                      className="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="size-3" />
+                      <span>Reset Ukuran Default</span>
+                    </button>
                   </div>
-                </div>
 
-                {/* Header Font Size */}
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
-                    Ukuran Teks Alamat / Telp / Ucapan
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
-                    {(["sm", "md"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setForm({ ...form, header_font_size: size })}
+                  {/* Sliders Grid */}
+                  <div className="space-y-3.5">
+                    {/* Lebar Logo */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Lebar Logo Struk</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.logo_width_px || (form.paper_size === "80mm" ? 200 : 150)} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={form.paper_size === "80mm" ? 100 : 80}
+                        max={form.paper_size === "80mm" ? 360 : 260}
+                        step={5}
+                        value={form.logo_width_px || (form.paper_size === "80mm" ? 200 : 150)}
+                        onChange={(e) => setForm({ ...form, logo_width_px: Number(e.target.value) })}
                         disabled={!canEdit}
-                        className={cn(
-                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                          (form.header_font_size || "sm") === size
-                            ? "bg-primary text-primary-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {size === "sm" ? "Kecil (Rapi)" : "Sedang"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>{form.paper_size === "80mm" ? "100 px (Kecil)" : "80 px (Kecil)"}</span>
+                        <span>{form.paper_size === "80mm" ? "360 px (Besar)" : "260 px (Besar)"}</span>
+                      </div>
+                    </div>
 
-                {/* Body Font Size */}
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
-                    Ukuran Teks Item & Harga
-                  </label>
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
-                    {(["sm", "md", "lg"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setForm({ ...form, body_font_size: size })}
+                    {/* Judul / Nama Toko */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Nama Toko / Judul</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.store_name_px || 20} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={14}
+                        max={32}
+                        step={1}
+                        value={form.store_name_px || 20}
+                        onChange={(e) => setForm({ ...form, store_name_px: Number(e.target.value) })}
                         disabled={!canEdit}
-                        className={cn(
-                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                          (form.body_font_size || "md") === size
-                            ? "bg-primary text-primary-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {size === "sm" ? "Kecil" : size === "md" ? "Sedang" : "Besar"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>14 px</span>
+                        <span>Default: 20 px</span>
+                        <span>32 px</span>
+                      </div>
+                    </div>
 
-                {/* Footer Font Size */}
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-1.5">
-                    Ukuran Teks Ucapan Akhir / Footer
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
-                    {(["sm", "md"] as const).map((size) => (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() => setForm({ ...form, footer_font_size: size })}
+                    {/* Info Header / Cabang / Alamat */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Info Header / Cabang / Alamat / Telp</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.header_info_px || 12} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={9}
+                        max={18}
+                        step={1}
+                        value={form.header_info_px || 12}
+                        onChange={(e) => setForm({ ...form, header_info_px: Number(e.target.value) })}
                         disabled={!canEdit}
-                        className={cn(
-                          "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
-                          (form.footer_font_size || "sm") === size
-                            ? "bg-primary text-primary-foreground shadow-xs"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {size === "sm" ? "Kecil (Rapi)" : "Sedang"}
-                      </button>
-                    ))}
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>9 px</span>
+                        <span>Default: 12 px</span>
+                        <span>18 px</span>
+                      </div>
+                    </div>
+
+                    {/* Metadata & Daftar Menu */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Daftar Menu &amp; Metadata Pesanan</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.item_text_px || 12} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={18}
+                        step={1}
+                        value={form.item_text_px || 12}
+                        onChange={(e) => setForm({ ...form, item_text_px: Number(e.target.value) })}
+                        disabled={!canEdit}
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>10 px</span>
+                        <span>Default: 12 px</span>
+                        <span>18 px</span>
+                      </div>
+                    </div>
+
+                    {/* Baris Total Tagihan */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Baris Total Tagihan</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.total_text_px || 16} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={12}
+                        max={24}
+                        step={1}
+                        value={form.total_text_px || 16}
+                        onChange={(e) => setForm({ ...form, total_text_px: Number(e.target.value) })}
+                        disabled={!canEdit}
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>12 px</span>
+                        <span>Default: 16 px</span>
+                        <span>24 px</span>
+                      </div>
+                    </div>
+
+                    {/* Teks Footer */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                        <span className="text-foreground/90">Teks Footer (Pesan Penutup)</span>
+                        <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                          {form.footer_text_px || 11} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={9}
+                        max={16}
+                        step={1}
+                        value={form.footer_text_px || 11}
+                        onChange={(e) => setForm({ ...form, footer_text_px: Number(e.target.value) })}
+                        disabled={!canEdit}
+                        className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                      />
+                      <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                        <span>9 px</span>
+                        <span>Default: 11 px</span>
+                        <span>16 px</span>
+                      </div>
+                    </div>
+
+                    {/* Ukuran QR (jika QR aktif) */}
+                    {form.show_qr && (
+                      <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                        <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                          <span className="text-foreground/90">Ukuran QR Code</span>
+                          <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
+                            {form.qr_size_px || 150} px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={100}
+                          max={240}
+                          step={5}
+                          value={form.qr_size_px || 150}
+                          onChange={(e) => setForm({ ...form, qr_size_px: Number(e.target.value) })}
+                          disabled={!canEdit}
+                          className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
+                        />
+                        <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
+                          <span>100 px</span>
+                          <span>Default: 150 px</span>
+                          <span>240 px</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

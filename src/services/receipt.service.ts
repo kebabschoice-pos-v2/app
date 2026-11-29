@@ -3,6 +3,7 @@ import { resolveCurrentBusinessIds } from "./outlet.service";
 import {
   type ReceiptSettings,
   type ReceiptSettingsInput,
+  type ReceiptPrintMode,
   cacheReceiptSettingsLocally,
   getActiveReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
@@ -106,6 +107,14 @@ export async function getReceiptSettings(
       show_qr: false,
       qr_url: "",
       qr_label: "",
+      print_mode: "wysiwyg_image",
+      logo_width_px: 150,
+      store_name_px: 20,
+      header_info_px: 12,
+      item_text_px: 12,
+      total_text_px: 16,
+      footer_text_px: 11,
+      qr_size_px: 150,
       address: activeBus.address || "Jl. Kebabs Raya No. 1, Jakarta",
       phone: activeBus.phone || "0859-1066-60608",
       updated_at: new Date(0).toISOString(),
@@ -159,6 +168,16 @@ export async function getReceiptSettings(
             show_qr: Boolean(json.data.show_qr),
             qr_url: typeof json.data.qr_url === "string" ? json.data.qr_url : "",
             qr_label: typeof json.data.qr_label === "string" ? json.data.qr_label : "",
+            print_mode: json.data.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+            logo_width_px: Number.isFinite(Number(json.data.logo_width_px))
+              ? Number(json.data.logo_width_px)
+              : (json.data.paper_size === "80mm" ? 200 : 150),
+            store_name_px: Number.isFinite(Number(json.data.store_name_px)) ? Number(json.data.store_name_px) : 20,
+            header_info_px: Number.isFinite(Number(json.data.header_info_px)) ? Number(json.data.header_info_px) : 12,
+            item_text_px: Number.isFinite(Number(json.data.item_text_px)) ? Number(json.data.item_text_px) : 12,
+            total_text_px: Number.isFinite(Number(json.data.total_text_px)) ? Number(json.data.total_text_px) : 16,
+            footer_text_px: Number.isFinite(Number(json.data.footer_text_px)) ? Number(json.data.footer_text_px) : 11,
+            qr_size_px: Number.isFinite(Number(json.data.qr_size_px)) ? Number(json.data.qr_size_px) : 150,
           };
           console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
           console.log("DATABASE RESPONSE:", merged);
@@ -328,6 +347,28 @@ export async function getReceiptSettings(
       qr_label: typeof (primary?.qr_label ?? secondary?.qr_label) === "string"
         ? (primary?.qr_label ?? secondary?.qr_label).trim()
         : "",
+      print_mode: (primary?.print_mode || secondary?.print_mode) === "fast_text" ? "fast_text" : "wysiwyg_image",
+      logo_width_px: Number.isFinite(Number(primary?.logo_width_px ?? secondary?.logo_width_px))
+        ? Number(primary?.logo_width_px ?? secondary?.logo_width_px)
+        : ((primary?.paper_size || secondary?.paper_size) === "80mm" ? 200 : 150),
+      store_name_px: Number.isFinite(Number(primary?.store_name_px ?? secondary?.store_name_px))
+        ? Number(primary?.store_name_px ?? secondary?.store_name_px)
+        : 20,
+      header_info_px: Number.isFinite(Number(primary?.header_info_px ?? secondary?.header_info_px))
+        ? Number(primary?.header_info_px ?? secondary?.header_info_px)
+        : 12,
+      item_text_px: Number.isFinite(Number(primary?.item_text_px ?? secondary?.item_text_px))
+        ? Number(primary?.item_text_px ?? secondary?.item_text_px)
+        : 12,
+      total_text_px: Number.isFinite(Number(primary?.total_text_px ?? secondary?.total_text_px))
+        ? Number(primary?.total_text_px ?? secondary?.total_text_px)
+        : 16,
+      footer_text_px: Number.isFinite(Number(primary?.footer_text_px ?? secondary?.footer_text_px))
+        ? Number(primary?.footer_text_px ?? secondary?.footer_text_px)
+        : 11,
+      qr_size_px: Number.isFinite(Number(primary?.qr_size_px ?? secondary?.qr_size_px))
+        ? Number(primary?.qr_size_px ?? secondary?.qr_size_px)
+        : 150,
       updated_at: primary?.updated_at || secondary?.updated_at || new Date().toISOString(),
     };
 
@@ -400,6 +441,16 @@ export async function updateReceiptSettings(
       show_qr: Boolean(payload.show_qr),
       qr_url: typeof payload.qr_url === "string" ? payload.qr_url.trim() : "",
       qr_label: typeof payload.qr_label === "string" ? payload.qr_label.trim() : "",
+      print_mode: (payload.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image") as ReceiptPrintMode,
+      logo_width_px: Number.isFinite(Number(payload.logo_width_px))
+        ? Number(payload.logo_width_px)
+        : (payload.paper_size === "80mm" ? 200 : 150),
+      store_name_px: Number.isFinite(Number(payload.store_name_px)) ? Number(payload.store_name_px) : 20,
+      header_info_px: Number.isFinite(Number(payload.header_info_px)) ? Number(payload.header_info_px) : 12,
+      item_text_px: Number.isFinite(Number(payload.item_text_px)) ? Number(payload.item_text_px) : 12,
+      total_text_px: Number.isFinite(Number(payload.total_text_px)) ? Number(payload.total_text_px) : 16,
+      footer_text_px: Number.isFinite(Number(payload.footer_text_px)) ? Number(payload.footer_text_px) : 11,
+      qr_size_px: Number.isFinite(Number(payload.qr_size_px)) ? Number(payload.qr_size_px) : 150,
       updated_at: new Date().toISOString(),
     };
 
@@ -638,6 +689,7 @@ export async function updateReceiptSettings(
 
     const saved: ReceiptSettings = {
       ...cleanPayload,
+      print_mode: cleanPayload.print_mode as ReceiptPrintMode,
       paper_size: cleanPayload.paper_size as "58mm" | "80mm",
       business_id: targetBusinessId,
       outlet_id: targetOutletId,

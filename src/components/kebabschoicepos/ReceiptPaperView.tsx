@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ReceiptSettings } from "@/lib/receipt-settings-cache";
 import { generateQrDataUrl } from "@/lib/qr-tools";
+import { cropImageWhitespace } from "@/lib/receipt-image-crop";
 
 export interface ReceiptPaperItem {
   name: string;
@@ -61,6 +62,7 @@ function formatRupiah(amount: number): string {
 export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperViewProps>(
   ({ id, data, settings, fallbackLogo, className }, ref) => {
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+    const [croppedLogoUrl, setCroppedLogoUrl] = useState<string | null>(null);
 
     const showLogo = settings.show_logo !== false;
     const showBusinessName = settings.show_business_name !== false;
@@ -73,11 +75,17 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const showFooter = settings.show_footer !== false;
 
     const paperSize = settings.paper_size || "58mm";
-    const logoSize = settings.logo_size || "md";
-    const headerFontSize = settings.header_font_size || "sm";
-    const bodyFontSize = settings.body_font_size || settings.font_size || "md";
-    const footerFontSize = settings.footer_font_size || "sm";
-    const storeNameSize = settings.store_name_size || "lg";
+
+    // Pixel sizes with fallbacks
+    const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
+      ? Number(settings.logo_width_px)
+      : (paperSize === "80mm" ? 200 : 150);
+    const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
+    const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
+    const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12;
+    const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
+    const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
+    const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
 
     const showQr = Boolean(settings.show_qr);
     const qrUrl = (settings.qr_url || "").trim();
@@ -95,39 +103,24 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         ? rawLogo.trim()
         : "/logo-brand.png?v=2";
 
-    // Logo height based on logo_size: sm = h-10, md = h-16, lg = h-24
-    const logoHeightClass =
-      logoSize === "sm"
-        ? "h-10 max-w-[120px]"
-        : logoSize === "lg"
-          ? "h-24 max-w-[220px]"
-          : "h-16 max-w-[160px]";
-
-    // Store Name font style
-    const storeNameClass =
-      storeNameSize === "md"
-        ? "text-sm font-black uppercase tracking-wider text-zinc-950"
-        : "text-base font-black uppercase tracking-wider text-zinc-950";
-
-    // Header font class (Alamat, Telp, Cabang, Ucapan Awal)
-    const headerFontClass =
-      headerFontSize === "md"
-        ? "text-xs leading-normal text-zinc-700"
-        : "text-[10px] leading-tight text-zinc-700";
-
-    // Body font class (Items & Prices)
-    const bodyFontClass =
-      bodyFontSize === "sm"
-        ? "text-[10px] leading-tight"
-        : bodyFontSize === "lg"
-          ? "text-[13px] leading-normal font-medium"
-          : "text-[11px] leading-relaxed";
-
-    // Footer font class
-    const footerFontClass =
-      footerFontSize === "md"
-        ? "text-xs leading-normal text-zinc-700"
-        : "text-[10px] leading-tight text-zinc-700";
+    // Auto-crop logo whitespace
+    useEffect(() => {
+      let isMounted = true;
+      if (showLogo && activeLogoUrl) {
+        cropImageWhitespace(activeLogoUrl, 2)
+          .then((cropped) => {
+            if (isMounted) setCroppedLogoUrl(cropped);
+          })
+          .catch(() => {
+            if (isMounted) setCroppedLogoUrl(activeLogoUrl);
+          });
+      } else {
+        setCroppedLogoUrl(null);
+      }
+      return () => {
+        isMounted = false;
+      };
+    }, [showLogo, activeLogoUrl]);
 
     const storeTitle = (
       settings.store_name ||
@@ -159,7 +152,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       let isMounted = true;
       if (showQr && qrUrl.length > 0) {
         generateQrDataUrl(qrUrl, {
-          width: paperSize === "80mm" ? 180 : 140,
+          width: Math.min(240, Math.max(100, qrSizePx)),
           margin: 1,
           errorCorrectionLevel: "M",
         })
@@ -176,7 +169,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       return () => {
         isMounted = false;
       };
-    }, [showQr, qrUrl, paperSize]);
+    }, [showQr, qrUrl, qrSizePx]);
 
     // Financial values
     const discountVal = data.discount ?? data.discountAmount ?? 0;
@@ -194,18 +187,25 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         ref={ref}
         className={cn(
           "relative mx-auto w-full bg-white font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
-          paperSize === "80mm" ? "max-w-[380px] p-6" : "max-w-[340px] p-5",
+          paperSize === "80mm" ? "max-w-[420px] p-6" : "max-w-[310px] p-4.5",
           className,
         )}
       >
+        {/* Paper Size & Dot Matrix Badge */}
+        <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1.5 mb-2.5 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">
+          <span>Struk Thermal</span>
+          <span>{paperSize === "80mm" ? "80mm · 576 dot · 48 kol" : "58mm · 384 dot · 32 kol"}</span>
+        </div>
+
         {/* 1. Header (Center) */}
         <div className="text-center space-y-1">
-          {showLogo && activeLogoUrl && (
+          {showLogo && (croppedLogoUrl || activeLogoUrl) && (
             <div className="flex justify-center pb-1">
               <img
-                src={activeLogoUrl}
+                src={croppedLogoUrl || activeLogoUrl}
                 alt="Logo Struk"
-                className={cn("object-contain grayscale contrast-200", logoHeightClass)}
+                style={{ width: `${logoWidthPx}px`, maxWidth: "100%", height: "auto" }}
+                className="object-contain grayscale contrast-200"
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (!img.src.includes("logo-brand.png")) {
@@ -216,22 +216,47 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             </div>
           )}
 
-          {showBusinessName && <h3 className={storeNameClass}>{storeTitle}</h3>}
+          {showBusinessName && (
+            <h3
+              style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+              className="font-black uppercase tracking-wider text-zinc-950 leading-tight"
+            >
+              {storeTitle}
+            </h3>
+          )}
 
           {data.outletName && (
-            <p className={headerFontClass}>Cabang: {data.outletName}</p>
+            <p
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+              className="leading-tight text-zinc-700"
+            >
+              Cabang: {data.outletName}
+            </p>
           )}
 
           {showAddress && addressText && (
-            <p className={cn(headerFontClass, "px-2 leading-tight")}>{addressText}</p>
+            <p
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+              className="px-1 leading-tight text-zinc-700"
+            >
+              {addressText}
+            </p>
           )}
 
           {showPhone && phoneText && (
-            <p className={headerFontClass}>Telp: {phoneText}</p>
+            <p
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+              className="leading-tight text-zinc-700"
+            >
+              Telp: {phoneText}
+            </p>
           )}
 
           {headerMessage && (
-            <p className={cn(headerFontClass, "italic px-2 pt-0.5 leading-tight")}>
+            <p
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+              className="italic px-1 pt-0.5 leading-tight text-zinc-700"
+            >
               &ldquo;{headerMessage}&rdquo;
             </p>
           )}
@@ -240,43 +265,42 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* Divider */}
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
-        {/* 2. Order Metadata (Left) */}
-        <div className="space-y-0.5 text-[10px] text-zinc-700">
-          <div className="flex justify-between">
-            <span>No:</span>
-            <span className="font-bold text-zinc-900">{data.orderNumber}</span>
+        {/* 2. Order Metadata (6 Baris Rata Kiri-Kanan Presisi) */}
+        <div style={{ fontSize: `${itemTextPx * 0.9}px` }} className="space-y-0.5 text-zinc-700 font-mono">
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">No:</span>
+            <span className="truncate text-right font-bold text-zinc-950">{data.orderNumber}</span>
           </div>
-          <div className="flex justify-between">
-            <span>Waktu:</span>
-            <span className="text-zinc-900">{formattedDate}</span>
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">Waktu:</span>
+            <span className="truncate text-right text-zinc-900">{formattedDate}</span>
           </div>
-          {data.orderType && (
-            <div className="flex justify-between">
-              <span>Tipe:</span>
-              <span className="font-bold text-zinc-900 uppercase">
-                {data.orderType.replace("_", " ")}
-                {data.tableNumber ? ` (Meja ${data.tableNumber})` : ""}
-              </span>
-            </div>
-          )}
-          {showCashier && data.cashierName && (
-            <div className="flex justify-between">
-              <span>Kasir:</span>
-              <span className="text-zinc-900">{data.cashierName}</span>
-            </div>
-          )}
-          <div className="flex justify-between">
-            <span>Metode:</span>
-            <span className="font-bold text-zinc-900 uppercase">
-              {data.paymentMethod}
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">Tipe:</span>
+            <span className="truncate text-right font-bold text-zinc-950 uppercase">
+              {data.orderType ? data.orderType.replace("_", " ") : "DINE IN"}
+              {data.tableNumber ? ` (Meja ${data.tableNumber})` : ""}
             </span>
           </div>
-          {data.customerName && (
-            <div className="flex justify-between">
-              <span>Pelanggan:</span>
-              <span className="font-semibold text-zinc-900">{data.customerName}</span>
-            </div>
-          )}
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">Kasir:</span>
+            <span className="truncate text-right text-zinc-900">
+              {showCashier && data.cashierName ? data.cashierName : "Kasir"}
+            </span>
+          </div>
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">Metode:</span>
+            <span className="truncate text-right font-bold text-zinc-950 uppercase">
+              {data.paymentMethod || "CASH"}
+            </span>
+          </div>
+          <div className="flex justify-between items-center gap-2 overflow-hidden">
+            <span className="shrink-0 text-zinc-600">Pelanggan:</span>
+            <span className="truncate text-right font-semibold text-zinc-900">
+              {data.customerName || "-"}
+            </span>
+          </div>
+
           {showQueue && (data.queueNumber || data.customerQueueName || data.ojolOrderCode) && (
             <div className="my-1 rounded border border-dashed border-zinc-300 bg-zinc-50 p-1 text-center">
               {(data.queueNumber || data.customerQueueName) && (
@@ -300,20 +324,30 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 3. Items List */}
-        <div className={cn("space-y-1.5", bodyFontClass)}>
+        <div style={{ fontSize: `${itemTextPx}px` }} className="space-y-1.5 font-mono">
           {data.items.map((item, idx) => {
             const itemQty = item.quantity ?? item.qty ?? 1;
             return (
               <div key={idx} className="space-y-0.5">
-                <div className="font-bold text-zinc-950 block truncate">{item.name}</div>
+                <div
+                  style={{ wordBreak: "normal", overflowWrap: "break-word" }}
+                  className="font-bold text-zinc-950 block"
+                >
+                  {item.name}
+                </div>
                 {item.variantName && (
-                  <div className="text-[9px] text-zinc-600 pl-2">[{item.variantName}]</div>
+                  <div
+                    style={{ fontSize: `${Math.max(9, itemTextPx - 2)}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+                    className="text-zinc-600 pl-2"
+                  >
+                    [{item.variantName}]
+                  </div>
                 )}
-                <div className="flex justify-between text-zinc-700">
-                  <span className="pl-2">
+                <div className="flex justify-between items-baseline text-zinc-700">
+                  <span className="pl-2 shrink-0">
                     {itemQty} x {formatRupiah(item.price)}
                   </span>
-                  <span className="font-bold text-zinc-950">
+                  <span className="font-bold text-zinc-950 text-right">
                     {formatRupiah(item.subtotal)}
                   </span>
                 </div>
@@ -326,7 +360,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 4. Subtotal & Totals */}
-        <div className="space-y-1 text-[10px]">
+        <div style={{ fontSize: `${Math.max(10, itemTextPx - 1)}px` }} className="space-y-1 font-mono">
           {data.subtotal !== undefined && data.subtotal > 0 && (discountVal > 0 || taxVal > 0 || serviceChargeVal > 0) && (
             <div className="flex justify-between text-zinc-700">
               <span>Subtotal</span>
@@ -364,7 +398,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           )}
 
           {/* TOTAL (Hitam Tebal Monokrom) */}
-          <div className="flex justify-between border-t border-dashed border-zinc-400 pt-1 text-xs font-black text-zinc-950">
+          <div
+            style={{ fontSize: `${totalTextPx}px` }}
+            className="flex justify-between items-baseline border-t border-dashed border-zinc-400 pt-1 font-black text-zinc-950"
+          >
             <span>TOTAL</span>
             <span>{formatRupiah(data.total)}</span>
           </div>
@@ -390,7 +427,14 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
         {/* 5. Footer (Center) */}
         {showFooter && (
-          <div className={cn("text-center px-2 leading-relaxed whitespace-pre-line", footerFontClass)}>
+          <div
+            style={{
+              fontSize: `${footerTextPx}px`,
+              wordBreak: "normal",
+              overflowWrap: "break-word",
+            }}
+            className="text-center px-1 leading-relaxed whitespace-pre-line text-zinc-700 font-mono"
+          >
             {footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga"}
           </div>
         )}
@@ -402,18 +446,22 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               <img
                 src={qrDataUrl}
                 alt="Struk QR Code"
-                className={cn(
-                  "object-contain p-1 border border-zinc-300 bg-white rounded-lg",
-                  paperSize === "80mm" ? "size-28" : "size-24",
-                )}
+                style={{ width: `${qrSizePx}px`, height: `${qrSizePx}px` }}
+                className="object-contain p-1 border border-zinc-300 bg-white rounded-lg"
               />
             ) : (
-              <div className="size-20 bg-zinc-100 flex items-center justify-center text-[9px] text-zinc-400">
+              <div
+                style={{ width: `${qrSizePx}px`, height: `${qrSizePx}px` }}
+                className="bg-zinc-100 flex items-center justify-center text-[9px] text-zinc-400 rounded-lg border border-dashed border-zinc-300"
+              >
                 Memuat QR...
               </div>
             )}
             {qrLabel && (
-              <p className="text-[9px] font-bold text-zinc-700 text-center uppercase tracking-wide">
+              <p
+                style={{ fontSize: `${Math.max(9, footerTextPx - 1)}px` }}
+                className="font-bold text-zinc-700 text-center uppercase tracking-wide"
+              >
                 {qrLabel}
               </p>
             )}

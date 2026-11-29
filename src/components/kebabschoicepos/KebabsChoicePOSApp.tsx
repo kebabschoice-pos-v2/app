@@ -3775,7 +3775,12 @@ function ReceiptModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-      <div className="relative flex max-h-[92vh] w-full max-w-sm flex-col rounded-[2rem] border border-border bg-card p-5 shadow-float overflow-hidden">
+      <div
+        className={cn(
+          "relative flex max-h-[92vh] w-full flex-col rounded-[2rem] border border-border bg-card p-5 shadow-float overflow-hidden transition-all",
+          receiptSettings?.paper_size === "80mm" ? "max-w-md" : "max-w-sm",
+        )}
+      >
         {/* Printable Struk Area - Unified Thermal Paper Component (TOTAL TAGIHAN, Tunai Diterima:, Kembalian:) */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           <ReceiptPaperView

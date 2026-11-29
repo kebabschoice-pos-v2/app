@@ -10,6 +10,9 @@ import {
   getActiveReceiptSettings,
   type ReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
+import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
+import { formatTwoColumn, wrapWordBoundaryText } from "../lib/receipt-text-tools.ts";
+import { generateQrDataUrl } from "../lib/qr-tools.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -554,7 +557,7 @@ export async function imageToEscPosRasterBytes(
   }
 
   try {
-    const cleanUrl = logoUrl.trim();
+    let cleanUrl = logoUrl.trim();
     if (
       !cleanUrl ||
       cleanUrl === "null" ||
@@ -563,6 +566,11 @@ export async function imageToEscPosRasterBytes(
     ) {
       return null;
     }
+
+    try {
+      const cropped = await cropImageWhitespace(cleanUrl, 2);
+      if (cropped) cleanUrl = cropped;
+    } catch {}
 
     const img = new Image();
     if (!cleanUrl.startsWith("data:") && !cleanUrl.startsWith("blob:")) {
@@ -678,6 +686,557 @@ export async function imageToEscPosRasterBytes(
     console.warn("[ThermalPrinter] Failed to convert logo to ESC/POS raster:", err);
     return null;
   }
+}
+
+/**
+ * Convert an HTML5 Canvas into ESC/POS banded 1-bit monochrome raster commands (GS v 0).
+ * Slices the canvas vertically into bands of maximum 64px height to avoid GATT / SPP buffer overflow.
+ */
+export function canvasToEscPosBandedRaster(
+  canvas: HTMLCanvasElement,
+  options?: { openDrawer?: boolean; autoCut?: boolean; luminanceThreshold?: number },
+): Uint8Array {
+  const threshold = options?.luminanceThreshold ?? 170;
+  const width = canvas.width;
+  const height = canvas.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return new Uint8Array();
+
+  const widthBytes = Math.ceil(width / 8);
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const data = imgData.data;
+
+  const BAND_HEIGHT = 64;
+  const chunks: Uint8Array[] = [];
+
+  // Initialize printer
+  chunks.push(new Uint8Array(ESC_POS.INIT));
+
+  for (let startY = 0; startY < height; startY += BAND_HEIGHT) {
+    const currentBandHeight = Math.min(BAND_HEIGHT, height - startY);
+    const bandBitmapLen = widthBytes * currentBandHeight;
+    const xL = widthBytes & 0xff;
+    const xH = (widthBytes >> 8) & 0xff;
+    const yL = currentBandHeight & 0xff;
+    const yH = (currentBandHeight >> 8) & 0xff;
+
+    // Header: GS v 0 0 xL xH yL yH
+    const header = [0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH];
+    const bandBuffer = new Uint8Array(header.length + bandBitmapLen);
+    bandBuffer.set(header, 0);
+
+    let offset = header.length;
+    for (let y = 0; y < currentBandHeight; y++) {
+      const actualY = startY + y;
+      for (let bx = 0; bx < widthBytes; bx++) {
+        let byteVal = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const actualX = bx * 8 + bit;
+          if (actualX < width) {
+            const pixelIdx = (actualY * width + actualX) * 4;
+            const r = data[pixelIdx] ?? 255;
+            const g = data[pixelIdx + 1] ?? 255;
+            const b = data[pixelIdx + 2] ?? 255;
+            const a = data[pixelIdx + 3] ?? 255;
+
+            // Transparent pixel is treated as white
+            if (a > 64) {
+              const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (luminance < threshold) {
+                byteVal |= 1 << (7 - bit);
+              }
+            }
+          }
+        }
+        bandBuffer[offset++] = byteVal;
+      }
+    }
+
+    chunks.push(bandBuffer);
+  }
+
+  // Paper feed: ESC d 5 ([0x1B, 0x64, 0x05]) so receipt advances fully past the tear bar
+  chunks.push(new Uint8Array([0x1b, 0x64, 0x05]));
+
+  // Cash drawer kick if requested
+  if (options?.openDrawer) {
+    chunks.push(new Uint8Array(ESC_POS.CASH_DRAWER_KICK_PIN2));
+  }
+
+  // Auto-cut if requested
+  if (options?.autoCut) {
+    chunks.push(new Uint8Array(ESC_POS.PAPER_CUT_PARTIAL));
+  }
+
+  // Merge all chunks
+  const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
+  const result = new Uint8Array(totalLength);
+  let pos = 0;
+  for (const c of chunks) {
+    result.set(c, pos);
+    pos += c.length;
+  }
+
+  return result;
+}
+
+/**
+ * Render thermal receipt in WYSIWYG mode onto a 384px (58mm) or 576px (80mm) canvas
+ * in pure black (#000000) on white (#FFFFFF), applying all custom px sizes,
+ * and converts it to a banded 1-bit monochrome raster buffer (GS v 0).
+ */
+export async function renderThermalReceiptWysiwygRaster(
+  payload: ThermalReceiptPayload,
+  settings: Partial<ReceiptSettings>,
+): Promise<Uint8Array> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return encodeEscPosReceipt(payload, settings);
+  }
+
+  const paperSize = settings.paper_size || payload.paper_size || payload.paperSize || "58mm";
+  const canvasWidth = paperSize === "80mm" ? 576 : 384;
+  const PAD = paperSize === "80mm" ? 24 : 14;
+  const CONTENT_W = canvasWidth - PAD * 2;
+
+  const showLogo = settings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true;
+  const showBusinessName = settings.show_business_name ?? payload.show_business_name ?? payload.showBusinessName ?? true;
+  const showAddress = settings.show_address ?? payload.show_address ?? payload.showAddress ?? true;
+  const showPhone = settings.show_phone ?? payload.show_phone ?? payload.showPhone ?? true;
+  const showCashier = settings.show_cashier ?? payload.show_cashier ?? payload.showCashier ?? true;
+  const showQueue = settings.show_queue ?? payload.show_queue ?? payload.showQueue ?? true;
+  const showTax = settings.show_tax ?? payload.show_tax ?? payload.showTax ?? true;
+  const showDiscount = settings.show_discount ?? payload.show_discount ?? payload.showDiscount ?? true;
+  const showFooter = settings.show_footer ?? payload.show_footer ?? payload.showFooter ?? true;
+
+  const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
+    ? Number(settings.logo_width_px)
+    : (paperSize === "80mm" ? 200 : 150);
+  const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
+  const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
+  const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 12;
+  const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
+  const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
+  const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
+
+  const showQr = settings.show_qr ?? payload.show_qr ?? payload.showQr ?? false;
+  const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
+  const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
+
+  const storeTitle = (settings.store_name || payload.storeName || "KEBAB'S CHOICE").trim().toUpperCase();
+  const addressText = settings.address || payload.branchAddress || payload.address;
+  const phoneText = settings.phone || payload.phone;
+  const headerMessage = settings.receipt_header || payload.headerMessage || payload.receiptHeader;
+  const footerMessage = settings.receipt_footer || payload.footerMessage || payload.receiptFooter;
+
+  // Preload logo image
+  let logoImg: HTMLImageElement | null = null;
+  if (showLogo) {
+    const rawLogo = settings.logo_url || payload.logoUrl || "/logo-brand.png?v=2";
+    if (rawLogo && typeof rawLogo === "string") {
+      try {
+        const croppedSrc = await cropImageWhitespace(rawLogo, 2);
+        logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = croppedSrc || rawLogo;
+        });
+      } catch {}
+    }
+  }
+
+  // Preload QR image
+  let qrImg: HTMLImageElement | null = null;
+  if (showQr && qrUrl) {
+    try {
+      const qrDataUrl = await generateQrDataUrl(qrUrl, {
+        width: Math.min(320, qrSizePx * 2),
+        margin: 1,
+        errorCorrectionLevel: "M",
+      });
+      qrImg = await new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = qrDataUrl;
+      });
+    } catch {}
+  }
+
+  // Text wrap function for canvas (strict word boundary)
+  const wrapCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
+    const lines: string[] = [];
+    const paragraphs = String(text || "").split(/\r?\n/);
+    for (const para of paragraphs) {
+      const words = para.trim().split(/\s+/).filter(Boolean);
+      if (words.length === 0) continue;
+      let cur = "";
+      for (const w of words) {
+        const cand = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(cand).width <= maxWidth) {
+          cur = cand;
+        } else {
+          if (cur) lines.push(cur);
+          if (ctx.measureText(w).width <= maxWidth) {
+            cur = w;
+          } else {
+            let remaining = w;
+            while (remaining.length > 0) {
+              let cut = remaining.length;
+              while (cut > 1 && ctx.measureText(remaining.slice(0, cut)).width > maxWidth) {
+                cut--;
+              }
+              lines.push(remaining.slice(0, cut));
+              remaining = remaining.slice(cut);
+            }
+            cur = "";
+          }
+        }
+      }
+      if (cur) lines.push(cur);
+    }
+    return lines;
+  };
+
+  // Two-pass layout function
+  const renderLayout = (ctx: CanvasRenderingContext2D, draw: boolean): number => {
+    let y = 14;
+
+    const fontStack = `"Inter", "Roboto", "Segoe UI", Arial, sans-serif`;
+    const monoStack = `"Roboto Mono", "Courier New", monospace`;
+
+    // 1. Logo
+    if (showLogo && logoImg && logoImg.width > 0 && logoImg.height > 0) {
+      const targetW = Math.min(CONTENT_W, logoWidthPx);
+      const targetH = Math.round((logoImg.height / logoImg.width) * targetW);
+      const drawX = Math.round((canvasWidth - targetW) / 2);
+      if (draw) {
+        ctx.drawImage(logoImg, drawX, y, targetW, targetH);
+      }
+      y += targetH + 10;
+    }
+
+    // 2. Store Name
+    if (showBusinessName) {
+      ctx.font = `900 ${storeNamePx}px ${fontStack}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#000000";
+      const wrappedStore = wrapCanvasText(ctx, storeTitle, CONTENT_W);
+      for (const l of wrappedStore) {
+        if (draw) ctx.fillText(l, canvasWidth / 2, y + storeNamePx * 0.85);
+        y += Math.round(storeNamePx * 1.15);
+      }
+      y += 2;
+    }
+
+    // 3. Header info: Cabang, Alamat, Telp, Ucapan Awal
+    ctx.font = `500 ${headerInfoPx}px ${fontStack}`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#000000";
+
+    if (payload.outletName) {
+      const wrapped = wrapCanvasText(ctx, `Cabang: ${payload.outletName}`, CONTENT_W);
+      for (const l of wrapped) {
+        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
+        y += Math.round(headerInfoPx * 1.2);
+      }
+    }
+
+    if (showAddress && addressText) {
+      const wrapped = wrapCanvasText(ctx, addressText, CONTENT_W);
+      for (const l of wrapped) {
+        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
+        y += Math.round(headerInfoPx * 1.2);
+      }
+    }
+
+    if (showPhone && phoneText) {
+      if (draw) ctx.fillText(`Telp: ${phoneText}`, canvasWidth / 2, y + headerInfoPx * 0.85);
+      y += Math.round(headerInfoPx * 1.2);
+    }
+
+    if (headerMessage) {
+      ctx.font = `italic 500 ${headerInfoPx}px ${fontStack}`;
+      const wrapped = wrapCanvasText(ctx, `"${headerMessage}"`, CONTENT_W);
+      for (const l of wrapped) {
+        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
+        y += Math.round(headerInfoPx * 1.2);
+      }
+    }
+
+    // Divider
+    y += 4;
+    if (draw) {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    y += 10;
+
+    // 4. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
+    const metaFontPx = Math.max(10, Math.round(itemTextPx * 0.9));
+    ctx.font = `500 ${metaFontPx}px ${monoStack}`;
+    ctx.fillStyle = "#000000";
+
+    const drawMetaRow = (label: string, value: string, boldValue = false) => {
+      if (draw) {
+        ctx.textAlign = "left";
+        ctx.font = `500 ${metaFontPx}px ${monoStack}`;
+        ctx.fillText(label, PAD, y + metaFontPx * 0.85);
+
+        ctx.textAlign = "right";
+        ctx.font = `${boldValue ? 700 : 500} ${metaFontPx}px ${monoStack}`;
+        ctx.fillText(value, canvasWidth - PAD, y + metaFontPx * 0.85);
+      }
+      y += Math.round(metaFontPx * 1.35);
+    };
+
+    const rawDate = payload.createdAt || payload.date || new Date().toISOString();
+    const dateObj = new Date(rawDate);
+    const isValidDate = !isNaN(dateObj.getTime());
+    const formattedDate = isValidDate
+      ? dateObj.toLocaleString("id-ID", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : String(rawDate);
+
+    drawMetaRow("No:", payload.orderNumber, true);
+    drawMetaRow("Waktu:", formattedDate);
+    const typeLabel = (payload.orderType ? payload.orderType.replace("_", " ") : "DINE IN").toUpperCase();
+    const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
+    drawMetaRow("Tipe:", `${typeLabel}${tableInfo}`, true);
+    drawMetaRow("Kasir:", showCashier && payload.cashierName ? payload.cashierName : "Kasir");
+    drawMetaRow("Metode:", (payload.paymentMethod || "CASH").toUpperCase(), true);
+    drawMetaRow("Pelanggan:", payload.customerName || "-");
+
+    if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
+      y += 4;
+      const qText = [payload.queueNumber, payload.customerQueueName].filter(Boolean).join(" - ");
+      if (draw) {
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(PAD, y, CONTENT_W, 28);
+        ctx.setLineDash([]);
+        ctx.textAlign = "center";
+        ctx.font = `700 ${metaFontPx}px ${monoStack}`;
+        ctx.fillText(`Antrean: ${qText}`, canvasWidth / 2, y + 18);
+      }
+      y += 34;
+    }
+
+    // Divider
+    y += 4;
+    if (draw) {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    y += 10;
+
+    // 5. Items List
+    for (const it of payload.items || []) {
+      const itemQty = it.quantity ?? it.qty ?? 1;
+      const subtotalStr = formatCurrency(it.subtotal);
+      const qtyPriceStr = `  ${itemQty} x ${formatCurrency(it.price)}`;
+
+      // Item Name
+      ctx.font = `700 ${itemTextPx}px ${fontStack}`;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#000000";
+      const wrappedName = wrapCanvasText(ctx, it.name, CONTENT_W);
+      for (const nl of wrappedName) {
+        if (draw) ctx.fillText(nl, PAD, y + itemTextPx * 0.85);
+        y += Math.round(itemTextPx * 1.25);
+      }
+
+      // Variant Name if present
+      if (it.variantName) {
+        const varPx = Math.max(9, itemTextPx - 2);
+        ctx.font = `500 ${varPx}px ${fontStack}`;
+        if (draw) ctx.fillText(`  [${it.variantName}]`, PAD, y + varPx * 0.85);
+        y += Math.round(varPx * 1.2);
+      }
+
+      // Qty x Price (left), Subtotal (right)
+      ctx.font = `500 ${itemTextPx}px ${monoStack}`;
+      if (draw) {
+        ctx.textAlign = "left";
+        ctx.fillText(qtyPriceStr, PAD, y + itemTextPx * 0.85);
+        ctx.textAlign = "right";
+        ctx.font = `700 ${itemTextPx}px ${monoStack}`;
+        ctx.fillText(subtotalStr, canvasWidth - PAD, y + itemTextPx * 0.85);
+      }
+      y += Math.round(itemTextPx * 1.35) + 3;
+    }
+
+    // Divider
+    y += 4;
+    if (draw) {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    y += 10;
+
+    // 6. Totals
+    const totItemPx = Math.max(10, itemTextPx - 1);
+    const discountVal = payload.discount ?? payload.discountAmount;
+    const serviceChargeVal = payload.serviceCharge ?? payload.serviceChargeAmount;
+    const taxVal = payload.tax ?? payload.taxAmount;
+
+    const drawTotalRow = (label: string, valStr: string, isBold = false) => {
+      if (draw) {
+        ctx.textAlign = "left";
+        ctx.font = `${isBold ? 700 : 500} ${totItemPx}px ${monoStack}`;
+        ctx.fillText(label, PAD, y + totItemPx * 0.85);
+        ctx.textAlign = "right";
+        ctx.fillText(valStr, canvasWidth - PAD, y + totItemPx * 0.85);
+      }
+      y += Math.round(totItemPx * 1.3);
+    };
+
+    if (payload.subtotal !== undefined && payload.subtotal > 0 && (discountVal || taxVal || serviceChargeVal)) {
+      drawTotalRow("Subtotal", formatCurrency(payload.subtotal));
+    }
+    if (showDiscount && discountVal && discountVal > 0) {
+      drawTotalRow("Diskon Promosi", `-${formatCurrency(discountVal)}`);
+    }
+    if (serviceChargeVal && serviceChargeVal > 0) {
+      drawTotalRow("Biaya Layanan", formatCurrency(serviceChargeVal));
+    }
+    if (showTax && taxVal && taxVal > 0) {
+      const rateNum = payload.taxRate !== undefined && payload.taxRate > 0 ? payload.taxRate : 10;
+      const taxLabel = payload.taxName ? `${payload.taxName} (${rateNum}%)` : `Pajak Resto PB1 (${rateNum}%)`;
+      drawTotalRow(taxLabel, formatCurrency(taxVal));
+    }
+
+    // Grand Total Row
+    y += 2;
+    if (draw) {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    y += 8;
+
+    if (draw) {
+      ctx.textAlign = "left";
+      ctx.font = `900 ${totalTextPx}px ${monoStack}`;
+      ctx.fillText("TOTAL", PAD, y + totalTextPx * 0.85);
+      ctx.textAlign = "right";
+      ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalTextPx * 0.85);
+    }
+    y += Math.round(totalTextPx * 1.35) + 4;
+
+    if (payload.cashTendered && payload.cashTendered > 0) {
+      drawTotalRow("Tunai Diterima", formatCurrency(payload.cashTendered));
+      const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
+      drawTotalRow("Kembalian", formatCurrency(change), true);
+    }
+
+    // Divider
+    y += 4;
+    if (draw) {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    y += 10;
+
+    // 7. Footer
+    if (showFooter) {
+      ctx.font = `500 ${footerTextPx}px ${fontStack}`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#000000";
+      const footerMsg = footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga";
+      const wrappedFooter = wrapCanvasText(ctx, footerMsg, CONTENT_W);
+      for (const l of wrappedFooter) {
+        if (draw) ctx.fillText(l, canvasWidth / 2, y + footerTextPx * 0.85);
+        y += Math.round(footerTextPx * 1.25);
+      }
+      y += 6;
+    }
+
+    // 8. QR Code
+    if (showQr && qrImg && qrImg.width > 0) {
+      const targetQrW = Math.min(CONTENT_W, qrSizePx);
+      const drawX = Math.round((canvasWidth - targetQrW) / 2);
+      if (draw) {
+        ctx.drawImage(qrImg, drawX, y, targetQrW, targetQrW);
+      }
+      y += targetQrW + 6;
+
+      if (qrLabel) {
+        ctx.font = `700 ${Math.max(9, footerTextPx - 1)}px ${fontStack}`;
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#000000";
+        if (draw) ctx.fillText(qrLabel, canvasWidth / 2, y + 10);
+        y += 18;
+      }
+    }
+
+    y += 20; // safe bottom margin
+    return y;
+  };
+
+  // Measure pass
+  const measureCanvas = document.createElement("canvas");
+  measureCanvas.width = canvasWidth;
+  measureCanvas.height = 100;
+  const measureCtx = measureCanvas.getContext("2d");
+  if (!measureCtx) return encodeEscPosReceipt(payload, settings);
+  const totalHeight = Math.ceil(renderLayout(measureCtx, false));
+
+  // Render pass
+  const renderCanvas = document.createElement("canvas");
+  renderCanvas.width = canvasWidth;
+  renderCanvas.height = totalHeight;
+  const ctx = renderCanvas.getContext("2d");
+  if (!ctx) return encodeEscPosReceipt(payload, settings);
+
+  // Pure white background
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvasWidth, totalHeight);
+
+  // Draw receipt
+  renderLayout(ctx, true);
+
+  // Convert to banded 1-bit monochrome raster
+  return canvasToEscPosBandedRaster(renderCanvas, {
+    openDrawer: payload.openDrawer,
+    autoCut: payload.autoCut,
+  });
 }
 
 /**
@@ -887,22 +1446,25 @@ export function encodeEscPosReceipt(
   }
 
   if (payload.outletName) {
-    appendLine(`Cabang: ${payload.outletName}`);
+    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${payload.outletName}`, maxChars);
+    for (const l of wrappedOutlet) appendLine(l);
   }
   if (showAddress !== false && addressText) {
-    appendLine(addressText);
+    const wrappedAddr = wrapWordBoundaryText(addressText, maxChars);
+    for (const l of wrappedAddr) appendLine(l);
   }
   if (showPhone !== false && phoneText) {
     appendLine(`Telp: ${phoneText}`);
   }
   if (headerMessage) {
-    appendLine(headerMessage);
+    const wrappedHeader = wrapWordBoundaryText(headerMessage, maxChars);
+    for (const l of wrappedHeader) appendLine(l);
   }
 
   // Divider
   appendLine(divider);
 
-  // 3. Order Metadata (Left)
+  // 3. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
   const rawDate = payload.createdAt || payload.date || new Date().toISOString();
   const dateObj = new Date(rawDate);
   const isValidDate = !isNaN(dateObj.getTime());
@@ -910,42 +1472,36 @@ export function encodeEscPosReceipt(
     ? dateObj.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
     : "";
   const dateStr = isValidDate ? dateObj.toLocaleDateString("id-ID") : String(rawDate);
+  const dateTimeStr = [timeStr, dateStr].filter(Boolean).join(" ");
 
   appendBytes(ESC_POS.ALIGN_LEFT);
-  appendLine(
-    padLine(
-      `No: ${payload.orderNumber}`,
-      (payload.paymentMethod || "CASH").toUpperCase(),
-      maxChars,
-    ),
-  );
-  appendLine(padLine(`Waktu: ${timeStr}`, dateStr, maxChars));
+  appendLine(formatTwoColumn("No:", payload.orderNumber, maxChars));
+  appendLine(formatTwoColumn("Waktu:", dateTimeStr, maxChars));
   if (payload.orderType) {
     const formattedType = payload.orderType.replace("_", " ").toUpperCase();
     const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
-    appendLine(`Tipe: ${formattedType}${tableInfo}`);
+    appendLine(formatTwoColumn("Tipe:", `${formattedType}${tableInfo}`, maxChars));
   }
   if (showCashier !== false && payload.cashierName) {
-    appendLine(`Kasir: ${payload.cashierName}`);
+    appendLine(formatTwoColumn("Kasir:", payload.cashierName, maxChars));
+  }
+  appendLine(formatTwoColumn("Metode:", (payload.paymentMethod || "CASH").toUpperCase(), maxChars));
+  if (payload.customerName) {
+    appendLine(formatTwoColumn("Pelanggan:", payload.customerName, maxChars));
   }
   if (showQueue !== false) {
     const qNum = payload.queueNumber;
     const qName = payload.customerQueueName;
     if (qNum && qName) {
-      appendLine(`Antrean: ${qNum} - ${qName}`);
+      appendLine(formatTwoColumn("Antrean:", `${qNum} - ${qName}`, maxChars));
     } else if (qNum) {
-      appendLine(`Antrean: ${qNum}`);
+      appendLine(formatTwoColumn("Antrean:", qNum, maxChars));
     } else if (qName) {
-      appendLine(`Antrean: ${qName}`);
+      appendLine(formatTwoColumn("Antrean:", qName, maxChars));
     }
   }
   if (payload.ojolOrderCode) {
-    appendLine(`Kode Ojol: ${payload.ojolOrderCode}`);
-  }
-  if (payload.customerName && payload.customerName !== payload.customerQueueName) {
-    appendLine(`Pelanggan: ${payload.customerName}`);
-  } else if (payload.customerName && !payload.customerQueueName) {
-    appendLine(`Pelanggan: ${payload.customerName}`);
+    appendLine(formatTwoColumn("Kode Ojol:", payload.ojolOrderCode, maxChars));
   }
 
   // Divider
@@ -962,14 +1518,20 @@ export function encodeEscPosReceipt(
   }
 
   for (const it of payload.items) {
-    appendLine(it.name);
+    const wrappedItemName = wrapWordBoundaryText(it.name, maxChars);
+    for (const l of wrappedItemName) {
+      appendLine(l);
+    }
     if (it.variantName) {
-      appendLine(`  [${it.variantName}]`);
+      const wrappedVar = wrapWordBoundaryText(`  [${it.variantName}]`, maxChars);
+      for (const l of wrappedVar) {
+        appendLine(l);
+      }
     }
     const itemQty = it.quantity ?? it.qty ?? 1;
     const qtyPrice = `  ${itemQty} x ${formatCurrency(it.price)}`;
     const subtotalStr = formatCurrency(it.subtotal);
-    appendLine(padLine(qtyPrice, subtotalStr, maxChars));
+    appendLine(formatTwoColumn(qtyPrice, subtotalStr, maxChars));
   }
 
   if (bodyFontSize === "lg") {
@@ -989,34 +1551,34 @@ export function encodeEscPosReceipt(
     payload.subtotal > 0 &&
     (discountVal || taxVal || serviceChargeVal)
   ) {
-    appendLine(padLine("Subtotal", formatCurrency(payload.subtotal), maxChars));
+    appendLine(formatTwoColumn("Subtotal", formatCurrency(payload.subtotal), maxChars));
   }
   if (showDiscount !== false && discountVal && discountVal > 0) {
-    appendLine(padLine("Diskon Promosi", `-${formatCurrency(discountVal)}`, maxChars));
+    appendLine(formatTwoColumn("Diskon Promosi", `-${formatCurrency(discountVal)}`, maxChars));
   }
   if (serviceChargeVal && serviceChargeVal > 0) {
-    appendLine(padLine("Biaya Layanan", formatCurrency(serviceChargeVal), maxChars));
+    appendLine(formatTwoColumn("Biaya Layanan", formatCurrency(serviceChargeVal), maxChars));
   }
   if (showTax !== false && taxVal && taxVal > 0) {
     const rateNum = payload.taxRate !== undefined && payload.taxRate > 0 ? payload.taxRate : 10;
     const taxLabel = payload.taxName ? `${payload.taxName} (${rateNum}%)` : `Pajak Resto PB1 (${rateNum}%)`;
-    appendLine(padLine(taxLabel, formatCurrency(taxVal), maxChars));
+    appendLine(formatTwoColumn(taxLabel, formatCurrency(taxVal), maxChars));
   }
 
   appendBytes(ESC_POS.BOLD_ON);
   if (bodyFontSize === "lg") {
     appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
   }
-  appendLine(padLine("TOTAL", formatCurrency(payload.total), maxChars));
+  appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));
   if (bodyFontSize === "lg") {
     appendBytes(ESC_POS.TEXT_NORMAL);
   }
   appendBytes(ESC_POS.BOLD_OFF);
 
   if (payload.cashTendered && payload.cashTendered > 0) {
-    appendLine(padLine("Tunai Diterima", formatCurrency(payload.cashTendered), maxChars));
+    appendLine(formatTwoColumn("Tunai Diterima", formatCurrency(payload.cashTendered), maxChars));
     const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
-    appendLine(padLine("Kembalian", formatCurrency(change), maxChars));
+    appendLine(formatTwoColumn("Kembalian", formatCurrency(change), maxChars));
   }
 
   // Divider
@@ -1030,14 +1592,10 @@ export function encodeEscPosReceipt(
       appendBytes(ESC_POS.FONT_A);
     }
     appendBytes(ESC_POS.ALIGN_CENTER);
-    if (footerMessage) {
-      const lines = footerMessage.split("\n");
-      for (const l of lines) {
-        if (l.trim()) appendLine(l.trim());
-      }
-    } else {
-      appendLine("Terima kasih atas kunjungan Anda!");
-      appendLine("Sajian Kebab Pilihan Keluarga");
+    const msg = footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga";
+    const wrappedFooter = wrapWordBoundaryText(msg, maxChars);
+    for (const l of wrappedFooter) {
+      if (l.trim()) appendLine(l.trim());
     }
   }
 
@@ -1571,10 +2129,23 @@ export async function printReceipt(
     }
   }
 
+  // Build receipt buffer: hybrid switch between WYSIWYG raster mode and fast_text ESC/POS
+  const printMode = effectiveSettings.print_mode || "wysiwyg_image";
+  let buffer: Uint8Array;
+  if (printMode === "wysiwyg_image" && isClient()) {
+    try {
+      buffer = await renderThermalReceiptWysiwygRaster(effectivePayload, effectiveSettings as ReceiptSettings);
+    } catch (wysiwygErr) {
+      console.warn("[ThermalPrinter] WYSIWYG raster failed, falling back to fast_text ESC/POS:", wysiwygErr);
+      buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
+    }
+  } else {
+    buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
+  }
+
   // 0. Di dalam .apk Capacitor: cetak langsung lewat BluetoothPrinter.printBase64({ address, base64 })
   //    tanpa RawBT dan tanpa dialog print browser.
   if (isClient() && (window as any).Capacitor?.isNativePlatform?.()) {
-    const buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
     if (activeUsbDevice) {
       await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
       return { success: true, mode: "thermal" };
@@ -1602,7 +2173,6 @@ export async function printReceipt(
   // 1. Try Direct Thermal Printing if connected on Web Browser (Web Bluetooth / Web USB / RawBT)
   if (currentPrinterInfo.status === "connected" || cfg.connectionType === "rawbt") {
     try {
-      const buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
       if (activeBtCharacteristic) {
         await sendToBtCharacteristic(activeBtCharacteristic, buffer);
         return { success: true, mode: "thermal" };

@@ -68,6 +68,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_qr: false,
             qr_url: "",
             qr_label: "",
+            print_mode: "wysiwyg_image",
+            logo_width_px: 150,
+            store_name_px: 20,
+            header_info_px: 12,
+            item_text_px: 12,
+            total_text_px: 16,
+            footer_text_px: 11,
+            qr_size_px: 150,
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
             updated_at: new Date(0).toISOString(),
@@ -189,6 +197,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
             "show_qr",
             "qr_url",
             "qr_label",
+            "print_mode",
+            "logo_width_px",
+            "store_name_px",
+            "header_info_px",
+            "item_text_px",
+            "total_text_px",
+            "footer_text_px",
+            "qr_size_px",
             "show_business_name",
             "show_logo",
             "show_address",
@@ -237,6 +253,16 @@ export const Route = createFileRoute("/api/receipt-settings")({
           merged.show_qr = Boolean(merged.show_qr);
           merged.qr_url = typeof merged.qr_url === "string" ? merged.qr_url : "";
           merged.qr_label = typeof merged.qr_label === "string" ? merged.qr_label : "";
+          merged.print_mode = merged.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image";
+          merged.logo_width_px = Number.isFinite(Number(merged.logo_width_px))
+            ? Number(merged.logo_width_px)
+            : (merged.paper_size === "80mm" ? 200 : 150);
+          merged.store_name_px = Number.isFinite(Number(merged.store_name_px)) ? Number(merged.store_name_px) : 20;
+          merged.header_info_px = Number.isFinite(Number(merged.header_info_px)) ? Number(merged.header_info_px) : 12;
+          merged.item_text_px = Number.isFinite(Number(merged.item_text_px)) ? Number(merged.item_text_px) : 12;
+          merged.total_text_px = Number.isFinite(Number(merged.total_text_px)) ? Number(merged.total_text_px) : 16;
+          merged.footer_text_px = Number.isFinite(Number(merged.footer_text_px)) ? Number(merged.footer_text_px) : 11;
+          merged.qr_size_px = Number.isFinite(Number(merged.qr_size_px)) ? Number(merged.qr_size_px) : 150;
           merged.updated_at = primary?.updated_at || secondary?.updated_at || new Date().toISOString();
 
           console.log("RECEIPT FETCH TABLE:", sourceTable);
@@ -311,6 +337,16 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_qr: Boolean(body.show_qr),
             qr_url: typeof body.qr_url === "string" ? body.qr_url.trim() : "",
             qr_label: typeof body.qr_label === "string" ? body.qr_label.trim() : "",
+            print_mode: body.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+            logo_width_px: Number.isFinite(Number(body.logo_width_px))
+              ? Number(body.logo_width_px)
+              : (body.paper_size === "80mm" ? 200 : 150),
+            store_name_px: Number.isFinite(Number(body.store_name_px)) ? Number(body.store_name_px) : 20,
+            header_info_px: Number.isFinite(Number(body.header_info_px)) ? Number(body.header_info_px) : 12,
+            item_text_px: Number.isFinite(Number(body.item_text_px)) ? Number(body.item_text_px) : 12,
+            total_text_px: Number.isFinite(Number(body.total_text_px)) ? Number(body.total_text_px) : 16,
+            footer_text_px: Number.isFinite(Number(body.footer_text_px)) ? Number(body.footer_text_px) : 11,
+            qr_size_px: Number.isFinite(Number(body.qr_size_px)) ? Number(body.qr_size_px) : 150,
             updated_at: new Date().toISOString(),
           };
 

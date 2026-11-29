@@ -43,6 +43,7 @@ export interface ReceiptSettings {
   total_text_px?: number;
   footer_text_px?: number;
   qr_size_px?: number;
+  feed_lines?: number;
   address?: string;
   phone?: string;
   updated_at?: string;
@@ -83,6 +84,7 @@ export interface ReceiptSettingsInput {
   total_text_px?: number;
   footer_text_px?: number;
   qr_size_px?: number;
+  feed_lines?: number;
   address?: string;
   phone?: string;
 }
@@ -139,6 +141,7 @@ export function getDefaultReceiptSettings(
     total_text_px: 16,
     footer_text_px: 11,
     qr_size_px: 150,
+    feed_lines: 2,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
     updated_at: new Date().toISOString(),
@@ -336,6 +339,9 @@ export function getActiveReceiptSettings(
         total_text_px: Number.isFinite(Number(parsed.total_text_px)) ? Number(parsed.total_text_px) : 16,
         footer_text_px: Number.isFinite(Number(parsed.footer_text_px)) ? Number(parsed.footer_text_px) : 11,
         qr_size_px: Number.isFinite(Number(parsed.qr_size_px)) ? Number(parsed.qr_size_px) : 150,
+        feed_lines: Number.isFinite(Number(parsed.feed_lines))
+          ? Math.max(0, Math.min(6, Math.floor(Number(parsed.feed_lines))))
+          : 2,
       };
     }
   } catch (err) {

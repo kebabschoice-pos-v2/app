@@ -104,6 +104,7 @@ export function ReceiptSettingsPage() {
     total_text_px: 16,
     footer_text_px: 11,
     qr_size_px: 150,
+    feed_lines: 2,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
   });
@@ -165,6 +166,9 @@ export function ReceiptSettingsPage() {
         total_text_px: Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16,
         footer_text_px: Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11,
         qr_size_px: Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150,
+        feed_lines: Number.isFinite(Number((settings as any).feed_lines))
+          ? Math.max(0, Math.min(6, Math.floor(Number((settings as any).feed_lines))))
+          : 2,
         address: settings.address || "",
         phone: settings.phone || "",
       });
@@ -801,6 +805,42 @@ export function ReceiptSettingsPage() {
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {/* Jarak Kertas Bawah (Feed Akhir) */}
+                <div className="rounded-2xl border border-input bg-muted/15 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-foreground/85 flex items-center gap-1.5">
+                      <span>Jarak Kertas Bawah (Feed Akhir)</span>
+                      <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[0.65rem] font-bold text-emerald-600 dark:text-emerald-400">
+                        Hemat Kertas
+                      </span>
+                    </label>
+                    <span className="text-xs font-mono font-bold text-primary">
+                      {form.feed_lines ?? 2} baris {(form.feed_lines ?? 2) === 0 ? "(Paling Rapat / 0 mm)" : (form.feed_lines ?? 2) === 2 ? "(Default Standar)" : ""}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5 rounded-xl border border-input bg-card/80 p-1">
+                    {[0, 1, 2, 3, 4, 5, 6].map((lines) => (
+                      <button
+                        key={lines}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setForm({ ...form, feed_lines: lines })}
+                        className={cn(
+                          "py-1.5 px-1 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
+                          (form.feed_lines ?? 2) === lines
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground hover:bg-muted/40",
+                        )}
+                      >
+                        {lines}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
+                    Mengatur panjang kertas kosong yang keluar setelah footer/QR sebelum disobek atau dipotong (0–6 baris, default 2). Pilih <strong>0</strong> atau <strong>1</strong> baris untuk memangkas sisa kertas kosong dan menghemat pemakaian kertas thermal harian.
+                  </p>
                 </div>
 
                 {/* Nomor Telepon Toko */}

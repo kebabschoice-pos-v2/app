@@ -76,6 +76,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             total_text_px: 16,
             footer_text_px: 11,
             qr_size_px: 150,
+            feed_lines: 2,
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
             updated_at: new Date(0).toISOString(),
@@ -265,6 +266,9 @@ export const Route = createFileRoute("/api/receipt-settings")({
           merged.total_text_px = Number.isFinite(Number(merged.total_text_px)) ? Number(merged.total_text_px) : 16;
           merged.footer_text_px = Number.isFinite(Number(merged.footer_text_px)) ? Number(merged.footer_text_px) : 11;
           merged.qr_size_px = Number.isFinite(Number(merged.qr_size_px)) ? Number(merged.qr_size_px) : 150;
+          merged.feed_lines = Number.isFinite(Number(merged.feed_lines))
+            ? Math.max(0, Math.min(6, Math.floor(Number(merged.feed_lines))))
+            : 2;
           merged.updated_at = primary?.updated_at || secondary?.updated_at || new Date().toISOString();
 
           console.log("RECEIPT FETCH TABLE:", sourceTable);
@@ -350,6 +354,9 @@ export const Route = createFileRoute("/api/receipt-settings")({
             total_text_px: Number.isFinite(Number(body.total_text_px)) ? Number(body.total_text_px) : 16,
             footer_text_px: Number.isFinite(Number(body.footer_text_px)) ? Number(body.footer_text_px) : 11,
             qr_size_px: Number.isFinite(Number(body.qr_size_px)) ? Number(body.qr_size_px) : 150,
+            feed_lines: Number.isFinite(Number(body.feed_lines))
+              ? Math.max(0, Math.min(6, Math.floor(Number(body.feed_lines))))
+              : 2,
             updated_at: new Date().toISOString(),
           };
 
@@ -379,30 +386,39 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .eq("id", existingRow.id);
 
               if (updateErr) {
-                const baseCols = {
-                  store_name: cleanPayload.store_name,
-                  receipt_header: cleanPayload.receipt_header,
-                  receipt_footer: cleanPayload.receipt_footer,
-                  logo_url: cleanPayload.logo_url,
-                  phone: cleanPayload.phone,
-                  address: cleanPayload.address,
-                  show_business_name: cleanPayload.show_business_name,
-                  show_logo: cleanPayload.show_logo,
-                  show_address: cleanPayload.show_address,
-                  show_phone: cleanPayload.show_phone,
-                  show_cashier: cleanPayload.show_cashier,
-                  show_queue: cleanPayload.show_queue,
-                  show_tax: cleanPayload.show_tax,
-                  show_discount: cleanPayload.show_discount,
-                  show_footer: cleanPayload.show_footer,
-                  paper_size: cleanPayload.paper_size,
-                  font_size: cleanPayload.font_size,
-                  updated_at: cleanPayload.updated_at,
-                };
-                await supabaseAdmin
+                console.warn("[api/receipt-settings] Update error, retrying without feed_lines / base fallback:", updateErr);
+                const { feed_lines, ...withoutFeed } = cleanPayload;
+                const { error: retryErr } = await supabaseAdmin
                   .from("receipt_settings" as any)
-                  .update(baseCols)
+                  .update({ ...withoutFeed, outlet_id: targetRowOutletId })
                   .eq("id", existingRow.id);
+
+                if (retryErr) {
+                  const baseCols = {
+                    store_name: cleanPayload.store_name,
+                    receipt_header: cleanPayload.receipt_header,
+                    receipt_footer: cleanPayload.receipt_footer,
+                    logo_url: cleanPayload.logo_url,
+                    phone: cleanPayload.phone,
+                    address: cleanPayload.address,
+                    show_business_name: cleanPayload.show_business_name,
+                    show_logo: cleanPayload.show_logo,
+                    show_address: cleanPayload.show_address,
+                    show_phone: cleanPayload.show_phone,
+                    show_cashier: cleanPayload.show_cashier,
+                    show_queue: cleanPayload.show_queue,
+                    show_tax: cleanPayload.show_tax,
+                    show_discount: cleanPayload.show_discount,
+                    show_footer: cleanPayload.show_footer,
+                    paper_size: cleanPayload.paper_size,
+                    font_size: cleanPayload.font_size,
+                    updated_at: cleanPayload.updated_at,
+                  };
+                  await supabaseAdmin
+                    .from("receipt_settings" as any)
+                    .update(baseCols)
+                    .eq("id", existingRow.id);
+                }
               }
             } else {
               const { error: insertErr } = await supabaseAdmin
@@ -414,29 +430,41 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 });
 
               if (insertErr) {
-                const baseCols = {
-                  business_id: targetBusinessId,
-                  outlet_id: targetRowOutletId,
-                  store_name: cleanPayload.store_name,
-                  receipt_header: cleanPayload.receipt_header,
-                  receipt_footer: cleanPayload.receipt_footer,
-                  logo_url: cleanPayload.logo_url,
-                  phone: cleanPayload.phone,
-                  address: cleanPayload.address,
-                  show_business_name: cleanPayload.show_business_name,
-                  show_logo: cleanPayload.show_logo,
-                  show_address: cleanPayload.show_address,
-                  show_phone: cleanPayload.show_phone,
-                  show_cashier: cleanPayload.show_cashier,
-                  show_queue: cleanPayload.show_queue,
-                  show_tax: cleanPayload.show_tax,
-                  show_discount: cleanPayload.show_discount,
-                  show_footer: cleanPayload.show_footer,
-                  paper_size: cleanPayload.paper_size,
-                  font_size: cleanPayload.font_size,
-                  updated_at: cleanPayload.updated_at,
-                };
-                await supabaseAdmin.from("receipt_settings" as any).insert(baseCols);
+                console.warn("[api/receipt-settings] Insert error, retrying without feed_lines / base fallback:", insertErr);
+                const { feed_lines, ...withoutFeed } = cleanPayload;
+                const { error: retryInsertErr } = await supabaseAdmin
+                  .from("receipt_settings" as any)
+                  .insert({
+                    business_id: targetBusinessId,
+                    outlet_id: targetRowOutletId,
+                    ...withoutFeed,
+                  });
+
+                if (retryInsertErr) {
+                  const baseCols = {
+                    business_id: targetBusinessId,
+                    outlet_id: targetRowOutletId,
+                    store_name: cleanPayload.store_name,
+                    receipt_header: cleanPayload.receipt_header,
+                    receipt_footer: cleanPayload.receipt_footer,
+                    logo_url: cleanPayload.logo_url,
+                    phone: cleanPayload.phone,
+                    address: cleanPayload.address,
+                    show_business_name: cleanPayload.show_business_name,
+                    show_logo: cleanPayload.show_logo,
+                    show_address: cleanPayload.show_address,
+                    show_phone: cleanPayload.show_phone,
+                    show_cashier: cleanPayload.show_cashier,
+                    show_queue: cleanPayload.show_queue,
+                    show_tax: cleanPayload.show_tax,
+                    show_discount: cleanPayload.show_discount,
+                    show_footer: cleanPayload.show_footer,
+                    paper_size: cleanPayload.paper_size,
+                    font_size: cleanPayload.font_size,
+                    updated_at: cleanPayload.updated_at,
+                  };
+                  await supabaseAdmin.from("receipt_settings" as any).insert(baseCols);
+                }
               }
             }
           };
@@ -459,30 +487,39 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .in("business_id", access.businessIds);
 
               if (allBranchErr) {
-                const baseCols = {
-                  store_name: cleanPayload.store_name,
-                  receipt_header: cleanPayload.receipt_header,
-                  receipt_footer: cleanPayload.receipt_footer,
-                  logo_url: cleanPayload.logo_url,
-                  phone: cleanPayload.phone,
-                  address: cleanPayload.address,
-                  show_business_name: cleanPayload.show_business_name,
-                  show_logo: cleanPayload.show_logo,
-                  show_address: cleanPayload.show_address,
-                  show_phone: cleanPayload.show_phone,
-                  show_cashier: cleanPayload.show_cashier,
-                  show_queue: cleanPayload.show_queue,
-                  show_tax: cleanPayload.show_tax,
-                  show_discount: cleanPayload.show_discount,
-                  show_footer: cleanPayload.show_footer,
-                  paper_size: cleanPayload.paper_size,
-                  font_size: cleanPayload.font_size,
-                  updated_at: cleanPayload.updated_at,
-                };
-                await supabaseAdmin
+                console.warn("[api/receipt-settings] Update branches error, retrying without feed_lines / base fallback:", allBranchErr);
+                const { feed_lines, ...withoutFeed } = cleanPayload;
+                const { error: retryBranchErr } = await supabaseAdmin
                   .from("receipt_settings" as any)
-                  .update(baseCols)
+                  .update(withoutFeed)
                   .in("business_id", access.businessIds);
+
+                if (retryBranchErr) {
+                  const baseCols = {
+                    store_name: cleanPayload.store_name,
+                    receipt_header: cleanPayload.receipt_header,
+                    receipt_footer: cleanPayload.receipt_footer,
+                    logo_url: cleanPayload.logo_url,
+                    phone: cleanPayload.phone,
+                    address: cleanPayload.address,
+                    show_business_name: cleanPayload.show_business_name,
+                    show_logo: cleanPayload.show_logo,
+                    show_address: cleanPayload.show_address,
+                    show_phone: cleanPayload.show_phone,
+                    show_cashier: cleanPayload.show_cashier,
+                    show_queue: cleanPayload.show_queue,
+                    show_tax: cleanPayload.show_tax,
+                    show_discount: cleanPayload.show_discount,
+                    show_footer: cleanPayload.show_footer,
+                    paper_size: cleanPayload.paper_size,
+                    font_size: cleanPayload.font_size,
+                    updated_at: cleanPayload.updated_at,
+                  };
+                  await supabaseAdmin
+                    .from("receipt_settings" as any)
+                    .update(baseCols)
+                    .in("business_id", access.businessIds);
+                }
               }
             } catch (err) {
               console.warn("[api/receipt-settings] Failed to update branch rows in receipt_settings:", err);

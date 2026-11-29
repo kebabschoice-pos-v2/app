@@ -135,6 +135,8 @@ export interface ThermalReceiptPayload {
   total_text_px?: number;
   footer_text_px?: number;
   qr_size_px?: number;
+  feed_lines?: number;
+  feedLines?: number;
 }
 
 // Check if running on client browser (SSR-safe guard)
@@ -221,7 +223,11 @@ export const ESC_POS = {
   TEXT_DOUBLE_WIDTH: [0x1d, 0x21, 0x10],
   TEXT_DOUBLE_SIZE: [0x1d, 0x21, 0x11],
   LINE_FEED: [0x0a],
-  FEED_5_LINES: [0x1b, 0x64, 0x05], // ESC d 5 - feed 5 lines before cutting
+  FEED_5_LINES: [0x1b, 0x64, 0x05], // ESC d 5 - legacy reference
+  FEED_LINES: (n: number) => {
+    const lines = Math.max(0, Math.min(6, Math.floor(n)));
+    return lines > 0 ? [0x1b, 0x64, lines] : [];
+  },
   PAPER_CUT_FULL: [0x1d, 0x56, 0x00],
   PAPER_CUT_PARTIAL: [0x1d, 0x56, 0x42, 0x00],
   // Cash Drawer kick pulse: ESC p m t1 t2 (hex: 1B 70 00 19 FA)
@@ -702,7 +708,12 @@ export async function imageToEscPosRasterBytes(
  */
 export function canvasToEscPosBandedRaster(
   canvas: HTMLCanvasElement,
-  options?: { openDrawer?: boolean; autoCut?: boolean; luminanceThreshold?: number },
+  options?: {
+    openDrawer?: boolean;
+    autoCut?: boolean;
+    luminanceThreshold?: number;
+    feedLines?: number;
+  },
 ): Uint8Array {
   const threshold = options?.luminanceThreshold ?? 170;
   const width = canvas.width;
@@ -763,8 +774,14 @@ export function canvasToEscPosBandedRaster(
     chunks.push(bandBuffer);
   }
 
-  // Paper feed: ESC d 5 ([0x1B, 0x64, 0x05]) so receipt advances fully past the tear bar
-  chunks.push(new Uint8Array([0x1b, 0x64, 0x05]));
+  // Dynamic paper feed: ESC d <feed_lines> (default 2 lines, range 0–6)
+  const rawFeed = options?.feedLines !== undefined ? options.feedLines : 2;
+  const feedLines = Number.isFinite(Number(rawFeed))
+    ? Math.max(0, Math.min(6, Math.floor(Number(rawFeed))))
+    : 2;
+  if (feedLines > 0) {
+    chunks.push(new Uint8Array([0x1b, 0x64, feedLines]));
+  }
 
   // Cash drawer kick if requested
   if (options?.openDrawer) {
@@ -855,20 +872,21 @@ export async function renderThermalReceiptWysiwygRaster(
     }
   }
 
-  // Preload QR image
+  // Preload QR image (cukup quiet zone tipis 4px)
   let qrImg: HTMLImageElement | null = null;
   if (showQr && qrUrl) {
     try {
-      const qrDataUrl = await generateQrDataUrl(qrUrl, {
+      const rawQrDataUrl = await generateQrDataUrl(qrUrl, {
         width: Math.min(320, qrSizePx * 2),
         margin: 1,
         errorCorrectionLevel: "M",
       });
+      const croppedQrUrl = await cropImageWhitespace(rawQrDataUrl, 4);
       qrImg = await new Promise<HTMLImageElement | null>((resolve) => {
         const img = new Image();
         img.onload = () => resolve(img);
         img.onerror = () => resolve(null);
-        img.src = qrDataUrl;
+        img.src = croppedQrUrl || rawQrDataUrl;
       });
     } catch {}
   }
@@ -1188,34 +1206,36 @@ export async function renderThermalReceiptWysiwygRaster(
       ctx.font = `500 ${footerTextPx}px ${fontStack}`;
       ctx.textAlign = "center";
       ctx.fillStyle = "#000000";
-      const footerMsg = footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga";
+      const footerMsg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
       const wrappedFooter = wrapCanvasText(ctx, footerMsg, CONTENT_W);
       for (const l of wrappedFooter) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + footerTextPx * 0.85);
         y += Math.round(footerTextPx * 1.25);
       }
-      y += 6;
     }
 
     // 8. QR Code
     if (showQr && qrImg && qrImg.width > 0) {
+      y += 4;
       const targetQrW = Math.min(CONTENT_W, qrSizePx);
       const drawX = Math.round((canvasWidth - targetQrW) / 2);
       if (draw) {
         ctx.drawImage(qrImg, drawX, y, targetQrW, targetQrW);
       }
-      y += targetQrW + 6;
+      y += targetQrW;
 
       if (qrLabel) {
+        y += 4;
         ctx.font = `700 ${Math.max(9, footerTextPx - 1)}px ${fontStack}`;
         ctx.textAlign = "center";
         ctx.fillStyle = "#000000";
-        if (draw) ctx.fillText(qrLabel, canvasWidth / 2, y + 10);
-        y += 18;
+        if (draw) ctx.fillText(qrLabel, canvasWidth / 2, y + 8);
+        y += 12;
       }
     }
 
-    y += 20; // safe bottom margin
+    // Sisakan padding bawah berlebih maks 4–6px
+    y += 4;
     return y;
   };
 
@@ -1241,12 +1261,24 @@ export async function renderThermalReceiptWysiwygRaster(
   // Draw receipt
   renderLayout(ctx, true);
 
+  const rawFeedLines =
+    (settings as any).feed_lines ??
+    (payload as any).feed_lines ??
+    (payload as any).feedLines ??
+    2;
+  const feedLines = Number.isFinite(Number(rawFeedLines))
+    ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
+    : 2;
+
   // Convert to banded 1-bit monochrome raster
   return canvasToEscPosBandedRaster(renderCanvas, {
     openDrawer: payload.openDrawer,
     autoCut: payload.autoCut,
+    feedLines,
   });
 }
+
+export const renderThermalReceiptCanvas = renderThermalReceiptWysiwygRaster;
 
 /**
  * Encode receipt data to ESC/POS binary buffer.
@@ -1601,7 +1633,7 @@ export function encodeEscPosReceipt(
       appendBytes(ESC_POS.FONT_A);
     }
     appendBytes(ESC_POS.ALIGN_CENTER);
-    const msg = footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga";
+    const msg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
     const wrappedFooter = wrapWordBoundaryText(msg, maxChars);
     for (const l of wrappedFooter) {
       if (l.trim()) appendLine(l.trim());
@@ -1615,19 +1647,34 @@ export function encodeEscPosReceipt(
 
   if (showQr && qrUrl.length > 0) {
     appendBytes(ESC_POS.ALIGN_CENTER);
-    appendLine();
     const qrBytes = buildEscPosQrBytes(qrUrl, effectivePaperSize);
     appendBytes(qrBytes);
-    appendLine();
     if (qrLabel) {
+      appendLine();
       appendBytes(ESC_POS.FONT_B);
       appendBytes(ESC_POS.ALIGN_CENTER);
-      appendLine(qrLabel);
+      appendLine(qrLabel.trim());
     }
   }
 
-  // Selalu akhiri struk dengan feed kertas ESC d 5 ([0x1B, 0x64, 0x05]) sebelum cut agar maju penuh melewati pisau sobek
-  appendBytes([0x1b, 0x64, 0x05]);
+  // Hapus semua trailing newline (\n) berlebih setelah footer / gambar QR sebelum perintah feed akhir
+  while (bytes.length > 0 && bytes[bytes.length - 1] === 0x0a && bytes[bytes.length - 2] === 0x0a) {
+    bytes.pop();
+  }
+
+  // Perintah feed akhir dinamis mengikuti setting feed_lines (default 2 baris, rentang 0–6 baris)
+  const rawFeedLines =
+    (settings as any).feed_lines ??
+    (payload as any).feed_lines ??
+    (payload as any).feedLines ??
+    2;
+  const feedLines = Number.isFinite(Number(rawFeedLines))
+    ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
+    : 2;
+
+  if (feedLines > 0) {
+    appendBytes([0x1b, 0x64, feedLines]);
+  }
 
   // 8. Pulse Kick Cash Drawer if requested
   if (payload.openDrawer) {
@@ -2113,6 +2160,9 @@ export async function printReceipt(
     show_qr: effectiveSettings.show_qr ?? payload.show_qr ?? payload.showQr ?? false,
     qr_url: effectiveSettings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "",
     qr_label: effectiveSettings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "",
+    feed_lines: Number.isFinite(Number(effectiveSettings.feed_lines ?? payload.feed_lines ?? payload.feedLines))
+      ? Math.max(0, Math.min(6, Math.floor(Number(effectiveSettings.feed_lines ?? payload.feed_lines ?? payload.feedLines))))
+      : 2,
     autoCut: payload.autoCut ?? cfg.autoCut,
     openDrawer:
       payload.openDrawer ?? (cfg.openCashDrawer && (payload.paymentMethod || "").toLowerCase() === "cash"),
@@ -2265,6 +2315,9 @@ export async function testThermalPrint(
     show_qr: settings.show_qr ?? false,
     qr_url: settings.qr_url || "",
     qr_label: settings.qr_label || "",
+    feed_lines: Number.isFinite(Number(settings.feed_lines))
+      ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))
+      : 2,
     items: [
       {
         name: "Kebab Original",

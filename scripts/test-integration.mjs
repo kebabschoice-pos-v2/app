@@ -5869,6 +5869,77 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
   }
 })();
 
+// --- TEST 126: HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDING TRIM ---
+console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDING TRIM");
+(() => {
+  const name = "Verifies dynamic feed_lines ESC d, trailing newline removal, 4px canvas padding, PGRST204 safe fallback, and 600ms drain";
+  totalTests++;
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+
+    // 1. Migration SQL idempotency
+    const migration = read("supabase/migrations/20261129020000_receipt_settings_feed_lines.sql");
+    assert.ok(
+      migration.includes("ADD COLUMN IF NOT EXISTS feed_lines INTEGER NOT NULL DEFAULT 2;"),
+      "Migration must add column feed_lines with IF NOT EXISTS and DEFAULT 2",
+    );
+
+    // 2. Thermal printer service: dynamic feed, trailing newline trim, 4-6px padding & quiet zone
+    const thermal = read("src/services/thermal-printer.service.ts");
+    assert.ok(
+      thermal.includes("FEED_LINES:") || thermal.includes("0x1b, 0x64, feedLines"),
+      "Thermal printer service must implement dynamic ESC d <feed_lines>",
+    );
+    assert.ok(
+      thermal.includes("bytes.pop();") && thermal.includes("0x0a"),
+      "Must trim duplicate trailing newlines (0x0A) before feed command",
+    );
+    assert.ok(
+      thermal.includes("renderThermalReceiptCanvas"),
+      "Must export renderThermalReceiptCanvas",
+    );
+    assert.ok(
+      thermal.includes("cropImageWhitespace(rawQrDataUrl, 4)"),
+      "Must crop QR raster to 4px thin quiet zone",
+    );
+
+    // 3. Android Bluetooth Classic: 600ms drain before socket close
+    const javaPlugin = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+    assert.ok(
+      javaPlugin.includes("FLUSH_SETTLE_MS = 600L;"),
+      "BluetoothPrinterPlugin must maintain 600ms flush settle drain before socket close",
+    );
+
+    // 4. Receipt settings cache
+    const cache = read("src/lib/receipt-settings-cache.ts");
+    assert.ok(
+      cache.includes("feed_lines?: number;") && cache.includes("feed_lines: 2,"),
+      "receipt-settings-cache must support feed_lines with default 2",
+    );
+
+    // 5. Receipt service & API safe persistence without PGRST204
+    const receiptService = read("src/services/receipt.service.ts");
+    assert.ok(
+      receiptService.includes("withoutFeed") && receiptService.includes("feed_lines"),
+      "receipt.service.ts must have fallback without feed_lines to prevent PGRST204",
+    );
+
+    // 6. ReceiptSettingsPage UI
+    const settingsPage = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+    assert.ok(
+      settingsPage.includes("Jarak Kertas Bawah (Feed Akhir)") &&
+      settingsPage.includes("feed_lines"),
+      "ReceiptSettingsPage must include Jarak Kertas Bawah (Feed Akhir) control",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

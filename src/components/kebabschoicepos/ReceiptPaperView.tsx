@@ -87,6 +87,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
     const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
+    const feedLines = Number.isFinite(Number(settings.feed_lines))
+      ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))
+      : 2;
 
     const showQr = Boolean(settings.show_qr);
     const qrUrl = (settings.qr_url || "").trim();
@@ -188,9 +191,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         ref={ref}
         className={cn(
           "relative mx-auto w-full bg-white font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
-          paperSize === "80mm" ? "max-w-[420px] p-6" : "max-w-[310px] p-4.5",
+          paperSize === "80mm" ? "max-w-[420px] px-6 pt-6" : "max-w-[310px] px-4.5 pt-4.5",
           className,
         )}
+        style={{ paddingBottom: `${Math.max(6, feedLines * 7 + 6)}px` }}
       >
         {/* Paper Size & Dot Matrix Badge */}
         <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1.5 mb-2.5 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">

@@ -107,8 +107,13 @@ export function ReceiptSettingsPage() {
         setUserRole(role);
       }
 
+      const storedBizId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_active_business_id") || undefined
+          : undefined;
+
       const [settings, outletList] = await Promise.all([
-        getReceiptSettings(undefined, targetOutletId || null),
+        getReceiptSettings(storedBizId, targetOutletId || null),
         getOutletList().catch(() => [] as OutletItem[]),
       ]);
 
@@ -263,8 +268,13 @@ export function ReceiptSettingsPage() {
     setSubmitting(true);
     try {
       const effectiveLogo = form.logo_url || businessLogo || null;
+      const storedBizId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_active_business_id") || undefined
+          : undefined;
       await updateReceiptSettings({
         ...form,
+        business_id: storedBizId,
         logo_url: effectiveLogo,
         outlet_id: selectedOutletId || null,
       });

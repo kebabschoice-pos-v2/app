@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { resolveCurrentBusinessIds } from "./outlet.service";
 import {
   type ReceiptSettings,
   type ReceiptSettingsInput,
@@ -9,82 +10,52 @@ import {
 export * from "../lib/receipt-settings-cache.ts";
 
 /**
- * Helper to resolve active business ID from current session
+ * Helper to resolve active business ID and all affiliated business IDs
  */
 async function resolveActiveBusinessId(explicitBusinessId?: string): Promise<{
   id: string;
+  allIds: string[];
   name: string;
   logo: string | null;
   address: string | null;
   phone: string | null;
 }> {
-  if (explicitBusinessId) {
-    const { data: b } = await supabase
-      .from("businesses")
-      .select("id, name, logo, address, phone")
-      .eq("id", explicitBusinessId)
-      .maybeSingle();
+  const { primaryId, allIds } = await resolveCurrentBusinessIds(explicitBusinessId);
 
-    if (b) return { id: b.id, name: b.name, logo: b.logo, address: b.address, phone: b.phone };
-  }
-
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData?.user) {
-    const storedBiz =
-      typeof window !== "undefined"
-        ? localStorage.getItem("kebabschoicepos_active_business_id")
-        : null;
-    if (storedBiz) {
-      const { data: b } = await supabase
-        .from("businesses")
-        .select("id, name, logo, address, phone")
-        .eq("id", storedBiz)
-        .maybeSingle();
-      if (b) return { id: b.id, name: b.name, logo: b.logo, address: b.address, phone: b.phone };
+  let effectivePrimaryId = primaryId;
+  if (typeof window !== "undefined") {
+    const storedBiz = localStorage.getItem("kebabschoicepos_active_business_id");
+    if (storedBiz && allIds.includes(storedBiz)) {
+      effectivePrimaryId = storedBiz;
     }
-    throw new Error("Sesi login tidak aktif. Silakan login kembali.");
   }
 
-  // 1. Check owned businesses
-  const { data: owned } = await supabase
+  const candidateIds = allIds.length > 0 ? allIds : [effectivePrimaryId || "default"];
+
+  const { data: busList } = await supabase
     .from("businesses")
     .select("id, name, logo, address, phone")
-    .eq("owner_id", authData.user.id)
-    .order("created_at", { ascending: true })
-    .limit(1);
+    .in("id", candidateIds)
+    .order("created_at", { ascending: true });
 
-  const firstOwned = owned?.[0];
-  if (firstOwned) {
-    return {
-      id: firstOwned.id,
-      name: firstOwned.name,
-      logo: firstOwned.logo,
-      address: firstOwned.address,
-      phone: firstOwned.phone,
+  const primaryBus =
+    busList?.find((b) => b.id === effectivePrimaryId) ||
+    busList?.[0] || {
+      id: effectivePrimaryId || "default",
+      name: "Kebab's Choice",
+      logo: null,
+      address: null,
+      phone: null,
     };
-  }
 
-  // 2. Check business_members
-  const { data: memberships } = await supabase
-    .from("business_members")
-    .select("business_id")
-    .eq("user_id", authData.user.id)
-    .order("created_at", { ascending: false })
-    .limit(1);
-
-  const firstMember = memberships?.[0];
-  if (firstMember) {
-    const bid = firstMember.business_id;
-    const { data: b } = await supabase
-      .from("businesses")
-      .select("id, name, logo, address, phone")
-      .eq("id", bid)
-      .maybeSingle();
-
-    if (b) return { id: b.id, name: b.name, logo: b.logo, address: b.address, phone: b.phone };
-  }
-
-  throw new Error("Bisnis aktif tidak ditemukan untuk akun ini.");
+  return {
+    id: primaryBus.id,
+    allIds: candidateIds,
+    name: primaryBus.name,
+    logo: primaryBus.logo,
+    address: primaryBus.address,
+    phone: primaryBus.phone,
+  };
 }
 
 /**
@@ -98,6 +69,7 @@ export async function getReceiptSettings(
   try {
     const activeBus = await resolveActiveBusinessId(businessId);
     const targetBusinessId = activeBus.id;
+    const allBizIds = activeBus.allIds;
     const isHqMode =
       !outletId ||
       outletId === "all" ||
@@ -199,20 +171,23 @@ export async function getReceiptSettings(
     }
 
     // Method 2: Direct Client Fallback querying BOTH receipt_settings and outlets.settings.receipt
+    // Always query with .in("business_id", allBizIds) so multi-business / membership setups never miss rows!
     let rsData: any = null;
     try {
       if (targetOutletId) {
         const { data: branchData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .eq("outlet_id", targetOutletId)
+          .order("updated_at", { ascending: false })
+          .limit(1)
           .maybeSingle();
 
         const { data: hqData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .is("outlet_id", null)
           .order("updated_at", { ascending: false })
           .limit(1)
@@ -230,7 +205,7 @@ export async function getReceiptSettings(
         const { data: hqData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .is("outlet_id", null)
           .order("updated_at", { ascending: false })
           .limit(1)
@@ -242,7 +217,7 @@ export async function getReceiptSettings(
         const { data: latestData } = await supabase
           .from("receipt_settings" as any)
           .select("*")
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .order("updated_at", { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -261,7 +236,7 @@ export async function getReceiptSettings(
           .from("outlets")
           .select("id, name, address, phone, settings")
           .eq("id", targetOutletId)
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .maybeSingle();
         if (outletData) {
           outletSettings = (outletData.settings as any)?.receipt || null;
@@ -272,7 +247,7 @@ export async function getReceiptSettings(
         const { data: outlets } = await supabase
           .from("outlets")
           .select("id, name, address, phone, settings")
-          .eq("business_id", targetBusinessId)
+          .in("business_id", allBizIds)
           .order("created_at", { ascending: true })
           .limit(1);
         const firstOutlet = outlets?.[0];
@@ -389,6 +364,7 @@ export async function updateReceiptSettings(
   try {
     const activeBus = await resolveActiveBusinessId(payload.business_id);
     const targetBusinessId = activeBus.id;
+    const allBizIds = activeBus.allIds;
     const rawOutletId = payload.outlet_id;
     const isHqMode =
       !rawOutletId ||
@@ -547,12 +523,12 @@ export async function updateReceiptSettings(
         console.warn("[receipt.service] Failed to persist HQ row:", err);
       }
 
-      // 2. Overwrite all branch rows in receipt_settings for this business
+      // 2. Overwrite all branch rows in receipt_settings across all associated businesses
       try {
         const { error: updateBranchErr } = await supabase
           .from("receipt_settings" as any)
           .update(cleanPayload)
-          .eq("business_id", targetBusinessId);
+          .in("business_id", allBizIds);
 
         if (updateBranchErr) {
           const baseCols = {
@@ -578,18 +554,18 @@ export async function updateReceiptSettings(
           await supabase
             .from("receipt_settings" as any)
             .update(baseCols)
-            .eq("business_id", targetBusinessId);
+            .in("business_id", allBizIds);
         }
       } catch (err) {
         console.warn("[receipt.service] Failed to overwrite branch rows in receipt_settings:", err);
       }
 
-      // 3. Overwrite outlets.settings.receipt on ALL outlets of this business
+      // 3. Overwrite outlets.settings.receipt on ALL outlets across all associated businesses
       try {
         const { data: outlets } = await supabase
           .from("outlets")
           .select("id, settings")
-          .eq("business_id", targetBusinessId);
+          .in("business_id", allBizIds);
 
         if (outlets && outlets.length > 0) {
           for (const o of outlets) {
@@ -611,8 +587,7 @@ export async function updateReceiptSettings(
                 address: cleanPayload.address || existingSettings?.address,
                 phone: cleanPayload.phone || existingSettings?.phone,
               })
-              .eq("id", o.id)
-              .eq("business_id", targetBusinessId);
+              .eq("id", o.id);
           }
         }
       } catch (outletErr) {

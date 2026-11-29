@@ -236,22 +236,17 @@ export function getActiveReceiptSettings(
       raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
     }
 
-    // 2. Check active cache (saved from /receipt-settings)
+    // 2. Check active cache saved from /receipt-settings
     if (!raw) {
       raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
     }
 
-    // 3. Check exact key if not checked yet
-    if (!raw) {
-      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
-    }
-
-    // 4. Fallback to HQ default for this business
+    // 3. Fallback to HQ default for this business
     if (!raw && effectiveOutletId) {
       raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null));
     }
 
-    // 4. Fallback: scan any cached key
+    // 4. Scan any cached key
     if (!raw) {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -262,8 +257,27 @@ export function getActiveReceiptSettings(
       }
     }
 
+    // 5. Explicit fallback to active settings before falling back to DEFAULT_RECEIPT_SETTINGS
+    if (!raw) {
+      raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+    }
+
     if (raw) {
       const parsed = JSON.parse(raw);
+
+      // If the found item has the default header but active cache has a custom header, prefer active cache
+      const activeRaw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+      if (activeRaw) {
+        try {
+          const activeParsed = JSON.parse(activeRaw);
+          if (
+            activeParsed?.receipt_header &&
+            parsed.receipt_header === "Selamat datang di Kebab's Choice! Nikmati sajian kebab autentik kami."
+          ) {
+            Object.assign(parsed, activeParsed);
+          }
+        } catch {}
+      }
       return {
         ...fallback,
         ...parsed,

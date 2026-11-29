@@ -25,6 +25,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
           }
 
           const activeBusinessId = access.businessId;
+          const allBusinessIds = access.businessIds.length > 0 ? access.businessIds : [activeBusinessId];
 
           if (outletId && !(await outletBelongsToBusinesses(outletId, [activeBusinessId]))) {
             return Response.json(
@@ -73,20 +74,23 @@ export const Route = createFileRoute("/api/receipt-settings")({
           };
 
           // 1. Fetch from `receipt_settings` table
+          // Always use .in("business_id", allBusinessIds) so multiple business rows never miss settings!
           let rsData: any = null;
           try {
             if (outletId) {
               const { data: branchData } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .select("*")
-                .eq("business_id", activeBusinessId)
+                .in("business_id", allBusinessIds)
                 .eq("outlet_id", outletId)
+                .order("updated_at", { ascending: false })
+                .limit(1)
                 .maybeSingle();
 
               const { data: hqData } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .select("*")
-                .eq("business_id", activeBusinessId)
+                .in("business_id", allBusinessIds)
                 .is("outlet_id", null)
                 .order("updated_at", { ascending: false })
                 .limit(1)
@@ -104,7 +108,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               const { data: hqData } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .select("*")
-                .eq("business_id", activeBusinessId)
+                .in("business_id", allBusinessIds)
                 .is("outlet_id", null)
                 .order("updated_at", { ascending: false })
                 .limit(1)
@@ -116,7 +120,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               const { data: latestData } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .select("*")
-                .eq("business_id", activeBusinessId)
+                .in("business_id", allBusinessIds)
                 .order("updated_at", { ascending: false })
                 .limit(1)
                 .maybeSingle();
@@ -136,6 +140,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .from("outlets")
                 .select("id, name, address, phone, settings")
                 .eq("id", outletId)
+                .in("business_id", allBusinessIds)
                 .maybeSingle();
               if (outletData) {
                 outletSettings = (outletData.settings as any)?.receipt || null;
@@ -146,7 +151,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               const { data: outlets } = await supabaseAdmin
                 .from("outlets")
                 .select("id, name, address, phone, settings")
-                .eq("business_id", activeBusinessId)
+                .in("business_id", allBusinessIds)
                 .order("created_at", { ascending: true })
                 .limit(1);
               const firstOutlet = outlets?.[0];
@@ -412,7 +417,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               const { error: allBranchErr } = await supabaseAdmin
                 .from("receipt_settings" as any)
                 .update(cleanPayload)
-                .eq("business_id", targetBusinessId);
+                .in("business_id", access.businessIds);
 
               if (allBranchErr) {
                 const baseCols = {
@@ -438,7 +443,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 await supabaseAdmin
                   .from("receipt_settings" as any)
                   .update(baseCols)
-                  .eq("business_id", targetBusinessId);
+                  .in("business_id", access.businessIds);
               }
             } catch (err) {
               console.warn("[api/receipt-settings] Failed to update branch rows in receipt_settings:", err);
@@ -449,7 +454,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               const { data: outlets } = await supabaseAdmin
                 .from("outlets")
                 .select("id, settings")
-                .eq("business_id", targetBusinessId);
+                .in("business_id", access.businessIds);
 
               if (outlets && outlets.length > 0) {
                 for (const o of outlets) {

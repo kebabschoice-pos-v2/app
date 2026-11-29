@@ -59,31 +59,31 @@ export const THEME_COLOR_CONFIG: Record<
 > = {
   orange: {
     label: "Orange (Kebabs)",
-    primary: "oklch(0.689 0.205 37.7)",
+    primary: "hsl(25 95% 53%)",
     hex: "#f97316",
-    ring: "oklch(0.689 0.205 37.7)",
-    shadow: "0 16px 45px -18px oklch(0.689 0.205 37.7 / 72%)",
+    ring: "hsl(25 95% 53%)",
+    shadow: "0 16px 45px -18px hsl(25 95% 53% / 72%)",
   },
   blue: {
     label: "Blue (Sky)",
-    primary: "oklch(0.6 0.2 245)",
+    primary: "hsl(201 96% 39%)",
     hex: "#0284c7",
-    ring: "oklch(0.6 0.2 245)",
-    shadow: "0 16px 45px -18px oklch(0.6 0.2 245 / 72%)",
+    ring: "hsl(201 96% 39%)",
+    shadow: "0 16px 45px -18px hsl(201 96% 39% / 72%)",
   },
   green: {
     label: "Green (Kebab's Choice)",
-    primary: "oklch(0.58 0.175 148)",
+    primary: "hsl(142 76% 36%)",
     hex: "#16a34a",
-    ring: "oklch(0.58 0.175 148)",
-    shadow: "0 16px 45px -18px oklch(0.58 0.175 148 / 72%)",
+    ring: "hsl(142 76% 36%)",
+    shadow: "0 16px 45px -18px hsl(142 76% 36% / 72%)",
   },
   purple: {
     label: "Purple (Royal)",
-    primary: "oklch(0.6 0.22 305)",
+    primary: "hsl(271 81% 56%)",
     hex: "#9333ea",
-    ring: "oklch(0.6 0.22 305)",
-    shadow: "0 16px 45px -18px oklch(0.6 0.22 305 / 72%)",
+    ring: "hsl(271 81% 56%)",
+    shadow: "0 16px 45px -18px hsl(271 81% 56% / 72%)",
   },
 };
 

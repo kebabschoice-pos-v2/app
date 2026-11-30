@@ -432,6 +432,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         show_qr: receiptSettings.show_qr,
         qr_url: receiptSettings.qr_url,
         qr_label: receiptSettings.qr_label,
+        print_mode: receiptSettings.print_mode || "wysiwyg_image",
         orderNumber: selectedOrder.order_number,
         orderType: selectedOrder.order_type || undefined,
         tableNumber: selectedOrder.table_number || undefined,

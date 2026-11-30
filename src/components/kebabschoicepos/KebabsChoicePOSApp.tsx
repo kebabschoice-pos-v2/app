@@ -3997,6 +3997,7 @@ function ReceiptModal({
                     show_qr: receiptSettings.show_qr,
                     qr_url: receiptSettings.qr_url,
                     qr_label: receiptSettings.qr_label,
+                    print_mode: receiptSettings.print_mode || "wysiwyg_image",
                   }, receiptSettings);
                   if (res.mode === "thermal") {
                     toast.success("Struk berhasil dicetak ke printer thermal!");

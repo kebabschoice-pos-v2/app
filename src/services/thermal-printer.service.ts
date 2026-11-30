@@ -127,6 +127,8 @@ export interface ThermalReceiptPayload {
   qrUrl?: string;
   qr_label?: string;
   qrLabel?: string;
+  print_mode?: "wysiwyg_image" | "fast_text";
+  printMode?: "wysiwyg_image" | "fast_text";
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
@@ -486,28 +488,29 @@ function padLine(left: string, right: string, maxLen: number): string {
   return left + spaces + right;
 }
 
-function formatCurrency(num: number): string {
-  return "Rp " + Math.round(num).toLocaleString("id-ID");
+function formatCurrency(num: number | undefined | null): string {
+  const n = Number(num);
+  return "Rp " + (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("id-ID");
 }
 
 /**
- * Get exact pixel dimensions for receipt logo based on paper size and logo_size:
- *   58mm: sm = 112×56px, md = 168×84px, lg = 240×120px
- *   80mm: sm = 144×72px, md = 224×112px, lg = 320×160px
+ * Get exact pixel dimensions for receipt logo based on paper size and logo_size (1:1 aspect ratio):
+ *   58mm: sm = 112×112px, md = 152×152px, lg = 200×200px
+ *   80mm: sm = 144×144px, md = 200×200px, lg = 288×288px
  */
 export function getLogoDimensions(
   paperSize: "58mm" | "80mm" = "58mm",
   logoSize: "sm" | "md" | "lg" = "md",
 ): { width: number; height: number } {
   if (paperSize === "80mm") {
-    if (logoSize === "sm") return { width: 144, height: 72 };
-    if (logoSize === "lg") return { width: 320, height: 160 };
-    return { width: 224, height: 112 };
+    if (logoSize === "sm") return { width: 144, height: 144 };
+    if (logoSize === "lg") return { width: 288, height: 288 };
+    return { width: 200, height: 200 };
   }
   // 58mm
-  if (logoSize === "sm") return { width: 112, height: 56 };
-  if (logoSize === "lg") return { width: 240, height: 120 };
-  return { width: 168, height: 84 };
+  if (logoSize === "sm") return { width: 112, height: 112 };
+  if (logoSize === "lg") return { width: 200, height: 200 };
+  return { width: 152, height: 152 };
 }
 
 /**
@@ -628,17 +631,28 @@ export async function imageToEscPosRasterBytes(
     const hardMaxWidth = is80mm ? 192 : 144;
     const hardMaxHeight = is80mm ? 96 : 72;
 
-    const targetMaxWidth = maxWidthPx > 0 ? maxWidthPx : hardMaxWidth;
-    const targetMaxHeight = maxHeightPx && maxHeightPx > 0 ? maxHeightPx : (is80mm ? 160 : 120);
+    const croppedWidth = loadedImg.naturalWidth || loadedImg.width;
+    const croppedHeight = loadedImg.naturalHeight || loadedImg.height;
 
-    const scale = Math.min(1, targetMaxWidth / loadedImg.width);
-    // Align width to multiple of 8 for 1-bit byte alignment
-    let width = Math.floor((loadedImg.width * scale) / 8) * 8;
-    if (width <= 0) width = 8;
-    if (width > targetMaxWidth) width = Math.floor(targetMaxWidth / 8) * 8;
-    let height = Math.max(1, Math.round((loadedImg.height / loadedImg.width) * width));
-    // Hard-cap height to prevent buffer overflow
-    if (height > targetMaxHeight) height = targetMaxHeight;
+    const targetMaxWidth = maxWidthPx > 0 ? maxWidthPx : hardMaxWidth;
+    const targetMaxHeight = maxHeightPx && maxHeightPx > 0 ? maxHeightPx : undefined;
+
+    // Scale proportionally preserving 1:1 aspect ratio: Math.min(maxW / w, maxH / h)
+    let scale = Math.min(1, targetMaxWidth / croppedWidth);
+    if (targetMaxHeight && targetMaxHeight > 0) {
+      scale = Math.min(scale, targetMaxHeight / croppedHeight);
+    }
+
+    // Align targetWidth to multiple of 8 for ESC/POS 1-bit raster alignment
+    let width = Math.max(8, Math.round((croppedWidth * scale) / 8) * 8);
+    // targetHeight WAJIB dihitung proporsional persis: Math.round(targetWidth * (croppedHeight / croppedWidth))
+    let height = Math.max(1, Math.round(width * (croppedHeight / croppedWidth)));
+
+    // Jika batas targetMaxHeight terlampaui setelah pembulatan kelipatan 8, kecilkan keduanya bersama-sama
+    if (targetMaxHeight && height > targetMaxHeight && width > 8) {
+      width = Math.max(8, width - 8);
+      height = Math.max(1, Math.round(width * (croppedHeight / croppedWidth)));
+    }
 
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -701,6 +715,9 @@ export async function imageToEscPosRasterBytes(
     return null;
   }
 }
+
+export const encodeLogoToEscPos = imageToEscPosRasterBytes;
+export const imageToEscPosRaster = imageToEscPosRasterBytes;
 
 /**
  * Convert an HTML5 Canvas into ESC/POS banded 1-bit monochrome raster commands (GS v 0).
@@ -862,10 +879,31 @@ export async function renderThermalReceiptWysiwygRaster(
       try {
         const croppedSrc = await cropImageWhitespace(rawLogo, 2);
         logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              resolve(null);
+            }
+          }, 3000);
           const img = new Image();
-          img.crossOrigin = "anonymous";
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
+          if (!rawLogo.startsWith("data:") && !rawLogo.startsWith("blob:")) {
+            img.crossOrigin = "anonymous";
+          }
+          img.onload = () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(img);
+            }
+          };
+          img.onerror = () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(null);
+            }
+          };
           img.src = croppedSrc || rawLogo;
         });
       } catch {}
@@ -883,9 +921,28 @@ export async function renderThermalReceiptWysiwygRaster(
       });
       const croppedQrUrl = await cropImageWhitespace(rawQrDataUrl, 4);
       qrImg = await new Promise<HTMLImageElement | null>((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve(null);
+          }
+        }, 3000);
         const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
+        img.onload = () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(img);
+          }
+        };
+        img.onerror = () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(null);
+          }
+        };
         img.src = croppedQrUrl || rawQrDataUrl;
       });
     } catch {}
@@ -1216,7 +1273,8 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // 8. QR Code
     if (showQr && qrImg && qrImg.width > 0) {
-      y += 4;
+      // Jarak napas minimal 14px antara footer dan QR code (pada skala 384px)
+      y += Math.max(14, Math.round(14 * (canvasWidth / 384)));
       const targetQrW = Math.min(CONTENT_W, qrSizePx);
       const drawX = Math.round((canvasWidth - targetQrW) / 2);
       if (draw) {
@@ -1248,15 +1306,16 @@ export async function renderThermalReceiptWysiwygRaster(
   const totalHeight = Math.ceil(renderLayout(measureCtx, false));
 
   // Render pass
+  const finalHeight = Math.max(100, Number.isFinite(totalHeight) ? totalHeight : 100);
   const renderCanvas = document.createElement("canvas");
   renderCanvas.width = canvasWidth;
-  renderCanvas.height = totalHeight;
+  renderCanvas.height = finalHeight;
   const ctx = renderCanvas.getContext("2d");
   if (!ctx) return encodeEscPosReceipt(payload, settings);
 
   // Pure white background
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvasWidth, totalHeight);
+  ctx.fillRect(0, 0, canvasWidth, finalHeight);
 
   // Draw receipt
   renderLayout(ctx, true);
@@ -1479,28 +1538,44 @@ export function encodeEscPosReceipt(
     appendBytes(ESC_POS.BOLD_OFF);
   }
 
-  // Alamat / Telp / Ucapan Awal: FONT_B (sm, teks kecil rapi) atau FONT_A (md)
-  if (headerFontSize === "sm") {
-    appendBytes(ESC_POS.FONT_B);
+  // Alamat / Telp / Ucapan Awal: FONT_B (ESC M 1) saat header_info_px <= 12 atau FONT_A (ESC M 0)
+  const rawHeaderInfoPx =
+    (settings as any).header_info_px ??
+    (payload as any).header_info_px ??
+    (payload as any).headerInfoPx;
+  const headerInfoPx = Number.isFinite(Number(rawHeaderInfoPx))
+    ? Number(rawHeaderInfoPx)
+    : (headerFontSize === "sm" ? 12 : 14);
+
+  const useFontBHeader = headerInfoPx <= 12 || headerFontSize === "sm";
+  const headerWrapChars = useFontBHeader
+    ? (effectivePaperSize === "80mm" ? 64 : 42)
+    : maxChars;
+
+  if (useFontBHeader) {
+    appendBytes(ESC_POS.FONT_B); // 0x1B 0x4D 0x01
   } else {
-    appendBytes(ESC_POS.FONT_A);
+    appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
   }
 
   if (payload.outletName) {
-    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${payload.outletName}`, maxChars);
+    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${payload.outletName}`, headerWrapChars);
     for (const l of wrappedOutlet) appendLine(l);
   }
   if (showAddress !== false && addressText) {
-    const wrappedAddr = wrapWordBoundaryText(addressText, maxChars);
+    const wrappedAddr = wrapWordBoundaryText(addressText, headerWrapChars);
     for (const l of wrappedAddr) appendLine(l);
   }
   if (showPhone !== false && phoneText) {
     appendLine(`Telp: ${phoneText}`);
   }
   if (headerMessage) {
-    const wrappedHeader = wrapWordBoundaryText(headerMessage, maxChars);
+    const wrappedHeader = wrapWordBoundaryText(headerMessage, headerWrapChars);
     for (const l of wrappedHeader) appendLine(l);
   }
+
+  // Kembalikan ke Font A (ESC M 0 = 0x1B 0x4D 0x00) sebelum garis pemisah dan metadata
+  appendBytes(ESC_POS.FONT_A);
 
   // Divider
   appendLine(divider);
@@ -1625,19 +1700,34 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 6. Footer (Center): FONT_B (sm, teks kecil rapi) atau FONT_A (md)
+  // 6. Footer (Center): Font B (ESC M 1 = 0x1B 0x4D 0x01) jika footer_text_px <= 11
   if (showFooter !== false) {
-    if (footerFontSize === "sm") {
-      appendBytes(ESC_POS.FONT_B);
+    const rawFooterTextPx =
+      (settings as any).footer_text_px ??
+      (payload as any).footer_text_px ??
+      (payload as any).footerTextPx;
+    const footerTextPx = Number.isFinite(Number(rawFooterTextPx))
+      ? Number(rawFooterTextPx)
+      : (footerFontSize === "sm" ? 11 : 13);
+
+    const useFontBFooter = footerTextPx <= 11 || footerFontSize === "sm";
+    const footerWrapChars = useFontBFooter
+      ? (effectivePaperSize === "80mm" ? 64 : 42)
+      : maxChars;
+
+    if (useFontBFooter) {
+      appendBytes(ESC_POS.FONT_B); // 0x1B 0x4D 0x01
     } else {
-      appendBytes(ESC_POS.FONT_A);
+      appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
     }
     appendBytes(ESC_POS.ALIGN_CENTER);
     const msg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
-    const wrappedFooter = wrapWordBoundaryText(msg, maxChars);
+    const wrappedFooter = wrapWordBoundaryText(msg, footerWrapChars);
     for (const l of wrappedFooter) {
       if (l.trim()) appendLine(l.trim());
     }
+    // Kembalikan ke ESC M 0 (Font A)
+    appendBytes(ESC_POS.FONT_A);
   }
 
   // 7. Native ESC/POS QR Code (GS ( k Function 165, 167, 169, 180, 181)
@@ -1646,6 +1736,8 @@ export function encodeEscPosReceipt(
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
   if (showQr && qrUrl.length > 0) {
+    // Beri jarak napas 1 baris kosong tepat sebelum mencetak QR code agar tidak menempel footer
+    appendLine();
     appendBytes(ESC_POS.ALIGN_CENTER);
     const qrBytes = buildEscPosQrBytes(qrUrl, effectivePaperSize);
     appendBytes(qrBytes);
@@ -1713,10 +1805,13 @@ export async function encodeEscPosReceiptAsync(
   if (!logoBytes && showLogo !== false && isClient()) {
     try {
       const targetDims = getLogoDimensions(paperSize, logoSize);
+      const logoWidthSetting = Number.isFinite(Number(settings.logo_width_px))
+        ? Number(settings.logo_width_px)
+        : null;
       // Keep reference for test suite: const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, targetDims.width, targetDims.height);
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, logoWidthSetting || targetDims.width);
       }
     } catch (err) {
       console.warn("[ThermalPrinter] Failed to encode logo async:", err);
@@ -2176,12 +2271,15 @@ export async function printReceipt(
       const logoSize = effectiveSettings.logo_size || payload.logo_size || payload.logoSize || "md";
       const dims = getLogoDimensions(effectivePaperSize === "80mm" ? "80mm" : "58mm", logoSize);
       const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
+      const logoWidthSetting = Number.isFinite(Number(effectiveSettings.logo_width_px))
+        ? Number(effectiveSettings.logo_width_px)
+        : null;
       const logoUrl =
         payload.logoUrl ||
         effectiveSettings.logo_url ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, dims.width, dims.height);
+        logoBytes = await imageToEscPosRasterBytes(logoUrl, logoWidthSetting || dims.width);
       }
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);
@@ -2189,11 +2287,16 @@ export async function printReceipt(
   }
 
   // Build receipt buffer: hybrid switch between WYSIWYG raster mode and fast_text ESC/POS
-  const printMode = effectiveSettings.print_mode || "wysiwyg_image";
+  const printMode =
+    customSettings?.print_mode ||
+    effectiveSettings.print_mode ||
+    payload.print_mode ||
+    (payload as any).printMode ||
+    "wysiwyg_image";
   let buffer: Uint8Array;
   if (printMode === "wysiwyg_image" && isClient()) {
     try {
-      buffer = await renderThermalReceiptWysiwygRaster(effectivePayload, effectiveSettings as ReceiptSettings);
+      buffer = await renderThermalReceiptCanvas(effectivePayload, effectiveSettings as ReceiptSettings);
     } catch (wysiwygErr) {
       console.warn("[ThermalPrinter] WYSIWYG raster failed, falling back to fast_text ESC/POS:", wysiwygErr);
       buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);

@@ -446,7 +446,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
         {/* 6. Real QR Code (Only if show_qr && qr_url is set) */}
         {showQr && qrUrl.length > 0 && (
-          <div className="mt-3 flex flex-col items-center justify-center space-y-1">
+          <div className="mt-[14px] flex flex-col items-center justify-center space-y-1">
             {qrDataUrl ? (
               <img
                 src={qrDataUrl}

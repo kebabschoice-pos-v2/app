@@ -241,8 +241,8 @@ function layoutReceipt(
   // ---- 0. Logo (Sized per logo_size: sm / md / lg or custom logo_width_px) ----
   const customLogoW = settings.logo_width_px ? Math.round(settings.logo_width_px * 1.35) : null;
   if (showLogo && logoImg) {
-    const maxLogoH = logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68;
     const maxLogoW = customLogoW || (logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.70 : CONTENT_W * 0.52);
+    const maxLogoH = customLogoW || (logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68);
     const scale = Math.min(
       1,
       maxLogoH / (logoImg.naturalHeight || 65),

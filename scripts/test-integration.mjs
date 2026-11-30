@@ -5940,6 +5940,128 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
   }
 })();
 
+// --- TEST 127: Thermal Printer 3 Fixes: Logo 1:1, QR Spacing, Font B Header/Footer & WYSIWYG Routing ---
+console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, FONT B IN FAST_TEXT & WYSIWYG ROUTING");
+
+(() => {
+  const name = "Verifies logo 1:1 aspect ratio, QR breathing space, Font B fast_text header/footer, and WYSIWYG print routing";
+  totalTests++;
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    const thermal = read("src/services/thermal-printer.service.ts");
+    const paperView = read("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+    const posApp = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    const posReceipt = read("src/pages/pos/PosReceiptPage.tsx");
+
+    // 1. Logo Aspect Ratio 1:1 & ESC/POS Raster GS v 0
+    assert.strictEqual(typeof thermalPrinterMod.imageToEscPosRasterBytes, "function");
+    assert.strictEqual(typeof thermalPrinterMod.encodeLogoToEscPos, "function");
+    assert.strictEqual(typeof thermalPrinterMod.imageToEscPosRaster, "function");
+
+    assert.ok(
+      thermal.includes("Math.round(width * (croppedHeight / croppedWidth))"),
+      "imageToEscPosRasterBytes must calculate targetHeight strictly proportional",
+    );
+    assert.ok(
+      thermal.includes("targetMaxHeight / croppedHeight"),
+      "imageToEscPosRasterBytes must scale width and height together when maxHeight exists",
+    );
+    assert.ok(
+      thermal.includes("[0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH]"),
+      "Logo raster header must use GS v 0 m=0x00 (normal mode, 1:1 square)",
+    );
+
+    // 2. Jarak Napas antara Footer & QR Code
+    assert.ok(
+      paperView.includes("mt-[14px]") && paperView.includes("Real QR Code"),
+      "ReceiptPaperView must use mt-[14px] breathing space between footer and QR code",
+    );
+    assert.ok(
+      thermal.includes("Math.max(14, Math.round(14 * (canvasWidth / 384)))"),
+      "WYSIWYG raster canvas must maintain minimum 14px breathing space before QR code",
+    );
+
+    // 3. Fast_text ESC/POS: Blank line before QR code
+    const payloadWithQr = {
+      orderNumber: "TEST-QR-GAP",
+      storeName: "KEBABS CHOICE",
+      outletName: "Outlet Pahlawan",
+      address: "Jl. Pahlawan No. 12",
+      phone: "08123456789",
+      footerMessage: "Terima kasih, Sobat Choice :)",
+      paymentMethod: "CASH",
+      total: 25000,
+      show_footer: true,
+      show_qr: true,
+      qr_url: "https://kebabschoice.com/order/TEST-QR-GAP",
+      items: [{ name: "Kebab", price: 25000, subtotal: 25000, quantity: 1 }],
+    };
+    const escPosWithQrBytes = thermalPrinterMod.encodeEscPosReceipt(payloadWithQr, {
+      show_footer: true,
+      show_qr: true,
+      qr_url: "https://kebabschoice.com/order/TEST-QR-GAP",
+      feed_lines: 2,
+    });
+    const qrBytesBuffer = Buffer.from(escPosWithQrBytes);
+    // GS ( k command sequence: 0x1D 0x28 0x6B
+    const qrHeaderIndex = qrBytesBuffer.indexOf(Buffer.from([0x1d, 0x28, 0x6b]));
+    assert.ok(qrHeaderIndex > 0, "ESC/POS must include GS ( k QR code command");
+    // Before QR command sequence, there should be ALIGN_CENTER (0x1B 0x61 0x01) preceded by 0x0A (blank line)
+    const beforeQrSlice = qrBytesBuffer.subarray(Math.max(0, qrHeaderIndex - 10), qrHeaderIndex);
+    assert.ok(
+      beforeQrSlice.includes(0x0a),
+      "Must send 1 blank line (0x0A) right before QR code in fast_text",
+    );
+
+    // 4. Font B (ESC M 1) for Header Info (<=12px) and Footer (<=11px) in fast_text
+    const escPosFontBTest = thermalPrinterMod.encodeEscPosReceipt(payloadWithQr, {
+      header_info_px: 12,
+      footer_text_px: 11,
+      paper_size: "58mm",
+    });
+    const fontBBuffer = Buffer.from(escPosFontBTest);
+    const fontBSeq = Buffer.from([0x1b, 0x4d, 0x01]);
+    const fontASeq = Buffer.from([0x1b, 0x4d, 0x00]);
+
+    assert.ok(fontBBuffer.includes(fontBSeq), "ESC/POS must emit Font B (ESC M 1) when header_info_px <= 12");
+    assert.ok(fontBBuffer.includes(fontASeq), "ESC/POS must restore Font A (ESC M 0) before metadata / divider");
+
+    // Check wrap characters logic in source
+    assert.ok(
+      thermal.includes("useFontBHeader") &&
+      thermal.includes("effectivePaperSize === \"80mm\" ? 64 : 42") &&
+      thermal.includes("appendBytes(ESC_POS.FONT_A);"),
+      "encodeEscPosReceipt must wrap Font B header info with 42/64 chars and restore Font A",
+    );
+    assert.ok(
+      thermal.includes("useFontBFooter") &&
+      thermal.includes("footerTextPx <= 11"),
+      "encodeEscPosReceipt must use Font B for footer when footer_text_px <= 11",
+    );
+
+    // 5. WYSIWYG Print Routing in POS
+    assert.ok(
+      thermal.includes("printMode === \"wysiwyg_image\"") &&
+      thermal.includes("renderThermalReceiptCanvas"),
+      "printReceipt must route wysiwyg_image to renderThermalReceiptCanvas",
+    );
+    assert.ok(
+      posApp.includes("print_mode: receiptSettings.print_mode || \"wysiwyg_image\""),
+      "KebabsChoicePOSApp printReceipt call must pass active print_mode",
+    );
+    assert.ok(
+      posReceipt.includes("print_mode: receiptSettings.print_mode || \"wysiwyg_image\""),
+      "PosReceiptPage printReceipt call must pass active print_mode",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

@@ -43,6 +43,11 @@ jobs:
         run: npm ci
 
       - name: Build web app
+        env:
+          VITE_SUPABASE_URL: "https://adnsqnzbtvqycpqizlso.supabase.co"
+          VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+          VITE_SUPABASE_ANON_KEY: "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+          SUPABASE_URL: "https://adnsqnzbtvqycpqizlso.supabase.co"
         run: npm run build
 
       - name: Sync Capacitor Android

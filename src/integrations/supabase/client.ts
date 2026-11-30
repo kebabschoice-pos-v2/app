@@ -29,16 +29,21 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
+const FALLBACK_SUPABASE_URL = "https://adnsqnzbtvqycpqizlso.supabase.co";
+const FALLBACK_SUPABASE_KEY = "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq";
+
 function getSupabaseConfig() {
   const SUPABASE_URL =
     (typeof import.meta !== "undefined" && import.meta.env?.["VITE_SUPABASE_URL"]) ||
     (typeof process !== "undefined" ? process.env?.["VITE_SUPABASE_URL"] : undefined) ||
-    (typeof process !== "undefined" ? process.env?.["SUPABASE_URL"] : undefined);
+    (typeof process !== "undefined" ? process.env?.["SUPABASE_URL"] : undefined) ||
+    FALLBACK_SUPABASE_URL;
   const SUPABASE_PUBLISHABLE_KEY =
     (typeof import.meta !== "undefined" && import.meta.env?.["VITE_SUPABASE_PUBLISHABLE_KEY"]) ||
     (typeof import.meta !== "undefined" && import.meta.env?.["VITE_SUPABASE_ANON_KEY"]) ||
     (typeof process !== "undefined" ? process.env?.["VITE_SUPABASE_PUBLISHABLE_KEY"] : undefined) ||
-    (typeof process !== "undefined" ? process.env?.["VITE_SUPABASE_ANON_KEY"] : undefined);
+    (typeof process !== "undefined" ? process.env?.["VITE_SUPABASE_ANON_KEY"] : undefined) ||
+    FALLBACK_SUPABASE_KEY;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     throw new Error(

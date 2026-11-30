@@ -183,6 +183,21 @@ export default defineConfig({
   },
   vite: {
     base: "/",
+    define: {
+      "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(
+        process.env.VITE_SUPABASE_URL || "https://adnsqnzbtvqycpqizlso.supabase.co"
+      ),
+      "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+      ),
+      "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+        "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+      ),
+    },
     build: {
       target: "es2020",
       cssTarget: "chrome87",

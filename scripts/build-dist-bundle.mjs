@@ -124,56 +124,89 @@ async function main() {
     console.log(`[build-dist-bundle] Memverifikasi model wajah (${modelFiles.length} file di dist/models/):`, modelFiles);
   }
 
-  // 3. Render HTML entry point dari SSR Nitro server
-  let rootHtml = "";
-  if (fs.existsSync(outputServer)) {
-    try {
-      const serverModule = await import(`file://${outputServer}`);
-      const fetchHandler = serverModule.default?.fetch || serverModule.fetch;
-      if (typeof fetchHandler === "function") {
-        const response = await fetchHandler(new Request("http://localhost/"), {});
-        if (response.ok) {
-          rootHtml = await response.text();
-          console.log(`[build-dist-bundle] Berhasil meng-generate root HTML (${rootHtml.length} bytes)`);
-        }
-      }
-    } catch (err) {
-      console.warn("[build-dist-bundle] Peringatan saat SSR render:", err);
-    }
+  // 3. Bangun HTML clean client-side SPA entry point
+  // Menghilangkan ketergantungan pada server SSR Nitro saat runtime Android WebView
+  const assetsDir = path.join(distDir, "assets");
+  let cssFile = "";
+  let jsFile = "";
+  let preloadLinks = [];
+
+  if (fs.existsSync(assetsDir)) {
+    const files = fs.readdirSync(assetsDir);
+    cssFile = files.find((f) => f.startsWith("styles-") && f.endsWith(".css")) || "";
+    jsFile = files.find((f) => f.startsWith("index-") && f.endsWith(".js")) || "";
+
+    const keyChunks = files.filter(
+      (f) =>
+        f.endsWith(".js") &&
+        (f.startsWith("index-") ||
+          f.startsWith("rolldown-") ||
+          f.startsWith("jsx-runtime-") ||
+          f.startsWith("react-dom-") ||
+          f.startsWith("matchContext-") ||
+          f.startsWith("client-") ||
+          f.startsWith("routes-"))
+    );
+    preloadLinks = keyChunks.map(
+      (chunk) => `<link rel="modulepreload" href="/assets/${chunk}" fetchPriority="low" />`
+    );
   }
 
-  // Fallback minimal jika SSR render gagal
-  if (!rootHtml) {
-    console.warn("[build-dist-bundle] Menggunakan template fallback index.html...");
-    // Cari styles & index js di dist/assets
-    const assetsDir = path.join(distDir, "assets");
-    let cssFile = "";
-    let jsFile = "";
-    if (fs.existsSync(assetsDir)) {
-      const files = fs.readdirSync(assetsDir);
-      cssFile = files.find((f) => f.startsWith("styles-") && f.endsWith(".css")) || "";
-      jsFile = files.find((f) => f.startsWith("index-") && f.endsWith(".js")) || "";
-    }
-    rootHtml = `<!DOCTYPE html>
+  const rootHtml = `<!DOCTYPE html>
 <html lang="id" dir="ltr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>KebabsChoice POS 2026</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="googlebot" content="noindex, nofollow" />
+  <meta name="description" content="AI-powered POS dan business operating system untuk bisnis modern multi-cabang." />
+  <meta name="author" content="KebabsChoicePOS" />
+  <meta name="theme-color" content="#1b4324" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="KebabsChoice" />
+  <meta name="application-name" content="KebabsChoice POS" />
+  <title>KebabsChoicePOS 2026</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Thai:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
   ${cssFile ? `<link rel="stylesheet" href="/assets/${cssFile}" />` : ""}
+  ${preloadLinks.join("\n  ")}
+  <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon" />
+  <link rel="icon" href="/favicon-64.png?v=2" sizes="64x64" type="image/png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
+  <link rel="manifest" href="/manifest.json" />
+  <script>
+    (function(){try{var s=localStorage.getItem("kebabschoicepos_ui_scale");var m={"80":"12.8px","85":"13.6px","90":"14.4px","100":"16px"};var coarse=window.matchMedia&&window.matchMedia("(pointer: coarse)").matches;var k=(s&&m[s])?s:(window.innerWidth<=1280||coarse?"85":"100");document.documentElement.style.fontSize=m[k];document.documentElement.dataset.uiScale=k;}catch(e){}})();
+  </script>
+  <script>
+    (self.$R=self.$R||{})["tsr"]=[];
+    self.$_TSR={
+      h(){this.hydrated=true;this.c();},
+      e(){this.streamEnded=true;this.c();},
+      c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},
+      p(e){this.initialized?e():this.buffer.push(e)},
+      buffer:[]
+    };
+    $_TSR.router={
+      manifest:{routes:{__root__:{preloads:[],scripts:[]}}},
+      matches:[{i:"__root__#",u:Date.now(),s:"success",ssr:false}]
+    };
+    $_TSR.e();
+  </script>
 </head>
 <body>
-  <div id="root"></div>
   ${jsFile ? `<script type="module" src="/assets/${jsFile}"></script>` : ""}
 </body>
 </html>`;
-  }
 
   // Tulis ke dist/index.html
   fs.writeFileSync(path.join(distDir, "index.html"), rootHtml, "utf8");
 
   // Buat route fallback subfolder agar direct link /pos dan /login/pos langsung terbaca
-  const subroutes = ["pos", "login/pos", "auth", "login/hq"];
+  const subroutes = ["pos", "login/pos", "auth", "login/hq", "register", "verification-success"];
   for (const sub of subroutes) {
     const targetDir = path.join(distDir, sub);
     fs.mkdirSync(targetDir, { recursive: true });

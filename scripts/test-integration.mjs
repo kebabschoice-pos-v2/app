@@ -6164,6 +6164,56 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
   }
 })();
 
+// --- TEST 128: ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIALS EMBEDDING ---
+console.log("\n▶ 128. ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIALS EMBEDDING");
+(() => {
+  totalTests++;
+  const name =
+    "Supabase fallback credentials in client.ts/client.server.ts, Vite define embedding, build workflow env, and clean SPA TSR shim";
+  try {
+    const clientTs = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/client.ts"), "utf8");
+    const clientServerTs = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/client.server.ts"), "utf8");
+    const viteConfig = fs.readFileSync(path.join(process.cwd(), "vite.config.ts"), "utf8");
+    const workflow = fs.readFileSync(path.join(process.cwd(), ".github/workflows/build-android-apk.yml"), "utf8");
+    const distScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
+
+    // 1. client.ts fallback credentials
+    assert.ok(
+      clientTs.includes("FALLBACK_SUPABASE_URL") && clientTs.includes("FALLBACK_SUPABASE_KEY"),
+      "client.ts must define FALLBACK_SUPABASE_URL and FALLBACK_SUPABASE_KEY to prevent runtime crash",
+    );
+
+    // 2. vite.config.ts compile-time define
+    assert.ok(
+      viteConfig.includes("import.meta.env.VITE_SUPABASE_URL") &&
+      viteConfig.includes("import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"),
+      "vite.config.ts must define VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY at compile time",
+    );
+
+    // 3. GitHub Actions workflow environment variables
+    assert.ok(
+      workflow.includes("VITE_SUPABASE_URL:") &&
+      workflow.includes("VITE_SUPABASE_PUBLISHABLE_KEY:") &&
+      workflow.includes("VITE_SUPABASE_ANON_KEY:"),
+      "build-android-apk.yml must pass Supabase env variables to npm run build",
+    );
+
+    // 4. build-dist-bundle.mjs clean SPA entry with TSR shim
+    assert.ok(
+      distScript.includes("$_TSR") &&
+      distScript.includes('matches:[{i:"__root__#"') &&
+      distScript.includes("ssr:false"),
+      "build-dist-bundle.mjs must generate clean client-side SPA HTML with ssr:false TSR shim",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

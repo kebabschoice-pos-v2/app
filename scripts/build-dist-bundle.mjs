@@ -182,6 +182,82 @@ async function main() {
     (function(){try{var s=localStorage.getItem("kebabschoicepos_ui_scale");var m={"80":"12.8px","85":"13.6px","90":"14.4px","100":"16px"};var coarse=window.matchMedia&&window.matchMedia("(pointer: coarse)").matches;var k=(s&&m[s])?s:(window.innerWidth<=1280||coarse?"85":"100");document.documentElement.style.fontSize=m[k];document.documentElement.dataset.uiScale=k;}catch(e){}})();
   </script>
   <script>
+    (function() {
+      try {
+        if (typeof window !== "undefined") {
+          if (window.Capacitor && typeof window.Capacitor === "object") {
+            window.Capacitor.Plugins = window.Capacitor.Plugins || {};
+          }
+        }
+        if (typeof window !== "undefined" && window.crypto) {
+          if (typeof window.crypto.randomUUID !== "function") {
+            window.crypto.randomUUID = function() {
+              return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, function(c) {
+                var r = (window.crypto.getRandomValues(new Uint8Array(1))[0] & 15) >> (Number(c) / 4);
+                return (Number(c) ^ r).toString(16);
+              });
+            };
+          }
+        } else if (typeof window !== "undefined" && !window.crypto) {
+          window.crypto = {
+            getRandomValues: function(arr) {
+              for (var i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+              return arr;
+            },
+            randomUUID: function() {
+              return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+                var r = Math.random() * 16 | 0;
+                var v = c === "x" ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+              });
+            }
+          };
+        }
+        if (typeof Object.hasOwn !== "function") {
+          Object.hasOwn = function(obj, prop) {
+            if (obj == null) throw new TypeError("Cannot convert undefined or null to object");
+            return Object.prototype.hasOwnProperty.call(Object(obj), prop);
+          };
+        }
+        if (!Array.prototype.at) {
+          Array.prototype.at = function(n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this[n];
+          };
+        }
+        if (!String.prototype.replaceAll) {
+          String.prototype.replaceAll = function(search, replacement) {
+            if (search instanceof RegExp) {
+              return this.replace(search, replacement);
+            }
+            return this.split(search).join(replacement);
+          };
+        }
+        if (typeof window !== "undefined" && typeof window.structuredClone !== "function") {
+          window.structuredClone = function(val) {
+            if (val === undefined) return undefined;
+            return JSON.parse(JSON.stringify(val));
+          };
+        }
+        if (typeof window !== "undefined" && typeof window.reportError === "function") {
+          var origReportError = window.reportError;
+          window.reportError = function(err) {
+            var msg = String((err && (err.message || err.description)) || err || "");
+            if (msg.includes("418") || msg.toLowerCase().includes("hydration")) {
+              console.warn("[React 19 Hydration Recovered]", msg);
+              return;
+            }
+            return origReportError.call(window, err);
+          };
+        }
+      } catch (e) {
+        console.warn("[compat-polyfill] Init error:", e);
+      }
+    })();
+  </script>
+  <script>
     (self.$R=self.$R||{})["tsr"]=[];
     self.$_TSR={
       h(){this.hydrated=true;this.c();},

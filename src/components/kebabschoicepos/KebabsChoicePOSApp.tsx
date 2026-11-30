@@ -164,6 +164,7 @@ import {
   queueOfflineTransaction,
   syncPendingTransactions,
   cacheOutletCatalog,
+  getCachedOutletCatalog,
   type NetworkSyncStatus,
   type OfflineTransaction,
 } from "@/services/offline-sync.service";
@@ -625,6 +626,22 @@ async function seedWorkspace(businessId: string) {
 }
 
 async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snapshot> {
+  // Offline-first fast path: jika offline, langsung kembalikan snapshot offline dari localStorage/IndexedDB
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const swr = readSwrSnapshot();
+    if (swr.hasCache && swr.snapshot.businessId) {
+      if (!swr.snapshot.products || swr.snapshot.products.length === 0) {
+        try {
+          const cachedCat = await getCachedOutletCatalog(swr.snapshot.assignedOutletId || "all");
+          if (cachedCat?.products && cachedCat.products.length > 0) {
+            swr.snapshot.products = cachedCat.products;
+          }
+        } catch {}
+      }
+      return swr.snapshot;
+    }
+  }
+
   // Fast path: Utamakan session lokal instan tanpa menunggu network round-trip berulang
   try {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -7646,16 +7663,19 @@ function PosPage({
             </span>
           ) : (
             <span
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[11px] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0"
-              title="Mode Offline Aktif"
+              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[11px] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 border border-rose-500/20"
+              title="Mode Offline Aktif — Transaksi kasir tetap berjalan normal & tersimpan otomatis"
             >
-              <span className="w-2 h-2 rounded-full bg-rose-500 inline-block shrink-0" />
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500" />
+              </span>
               <span>
                 {networkStatus.pendingCount > 0
                   ? language === "en"
                     ? `Offline (${networkStatus.pendingCount} queued)`
                     : `Offline (${networkStatus.pendingCount} antrean)`
-                  : "Offline"}
+                  : "Mode Offline"}
               </span>
             </span>
           )}
@@ -13693,8 +13713,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   async function refresh() {
     try {
+      const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
       const authUser = await resolveAuthenticatedUser();
       if (!authUser) {
+        if (isCurrentlyOffline) {
+          console.warn("[refresh] Offline: mempertahankan snapshot cache & tetap di POS");
+          return;
+        }
         clearSwrSnapshot();
         await navigate({ to: "/auth", replace: true });
         return;
@@ -13711,11 +13736,39 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           : userEmail.split("@")[0]) || "User";
       const nextProfile: UserProfile = { email: userEmail, displayName: nameFromMetadata };
       setProfile(nextProfile);
+
+      // Fast-path offline: gunakan cache lokal dan hindari network request yang gagal/stuck
+      if (isCurrentlyOffline) {
+        const swr = readSwrSnapshot();
+        if (swr.hasCache && swr.snapshot.businessId) {
+          if (!swr.snapshot.products || swr.snapshot.products.length === 0) {
+            try {
+              const cachedCat = await getCachedOutletCatalog(swr.snapshot.assignedOutletId || "all");
+              if (cachedCat?.products?.length) {
+                swr.snapshot.products = cachedCat.products;
+              }
+            } catch {}
+          }
+          setSnapshot(swr.snapshot);
+          return;
+        }
+      }
+
       const nextSnapshot = await loadSnapshot(authUser.id, nextProfile);
       const committedProfile = { ...nextProfile };
       setProfile(committedProfile);
       setSnapshot(nextSnapshot);
       writeSwrSnapshot(authUser.id, nextSnapshot, committedProfile);
+
+      // Simpan katalog outlet ke IndexedDB untuk backup offline
+      const targetOutletId = nextSnapshot.assignedOutletId || nextSnapshot.outlets?.[0]?.id || "all";
+      if (nextSnapshot.products?.length) {
+        void cacheOutletCatalog(targetOutletId, {
+          businessId: nextSnapshot.businessId,
+          products: nextSnapshot.products,
+        }).catch(() => {});
+      }
+
       if (typeof window !== "undefined" && nextSnapshot?.businessId) {
         window.dispatchEvent(
           new CustomEvent("app:snapshot-ready", {
@@ -13728,7 +13781,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       }
     } catch (err) {
       console.warn("[refresh] Error loading snapshot:", err);
-      setSnapshot((prev) => (prev?.businessId ? prev : emptySnapshot));
+      const swr = readSwrSnapshot();
+      setSnapshot((prev) => {
+        if (prev?.businessId && (prev.products?.length || prev.outlets?.length)) return prev;
+        if (swr.hasCache && swr.snapshot.businessId) return swr.snapshot;
+        return prev || emptySnapshot;
+      });
     } finally {
       setIsSnapshotLoading(false);
     }
@@ -13749,6 +13807,34 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       i18n.off("languageChanged", handleLangChange);
     };
   }, [i18n]);
+
+  // Auto-sync antrean transaksi offline & refresh sesi secara otomatis saat internet kembali
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handleBackOnline = async () => {
+      console.log("[POS] Internet kembali online: sinkronisasi antrean & refresh data otomatis...");
+      try {
+        const syncResult = await syncPendingTransactions();
+        if (syncResult && syncResult.success > 0) {
+          toast.success("Transaksi Offline Berhasil Disinkronkan", {
+            description: `${syncResult.success} transaksi dari antrean offline berhasil disimpan ke server.`,
+          });
+        }
+      } catch (syncErr) {
+        console.warn("[POS] Gagal auto-sync antrean transaksi saat online:", syncErr);
+      }
+
+      try {
+        await refresh();
+      } catch (refreshErr) {
+        console.warn("[POS] Gagal auto-refresh sesi saat online:", refreshErr);
+      }
+    };
+
+    window.addEventListener("online", handleBackOnline);
+    return () => window.removeEventListener("online", handleBackOnline);
+  }, []);
 
   // Window event listeners for immediate cross-module sync
   useEffect(() => {

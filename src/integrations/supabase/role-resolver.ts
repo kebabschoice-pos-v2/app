@@ -1,5 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
-import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
+import {
+  resolveAuthenticatedUser,
+  getOfflineSavedUser,
+  hasSavedCashierSession,
+} from "@/integrations/supabase/auth-guard";
 import {
   DEFAULT_MANAGER_PERMISSIONS,
   getCachedManagerPermissions,
@@ -455,9 +459,24 @@ export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<s
       new URLSearchParams(window.location.search).get("logged_out") === "1";
     if (isLoggedOutParam) return null;
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const user = sessionData?.session?.user;
-    if (!user || !user.id) return null;
+    // Jika sedang offline dan ada sesi kasir tersimpan di tablet, langsung masuk ke /pos
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (hasSavedCashierSession()) {
+        return "/pos";
+      }
+    }
+
+    const { data: sessionData } = await supabase.auth
+      .getSession()
+      .catch(() => ({ data: { session: null } }));
+    let user = sessionData?.session?.user;
+    if (!user) {
+      user = getOfflineSavedUser() ?? undefined;
+    }
+    if (!user || !user.id) {
+      if (hasSavedCashierSession()) return "/pos";
+      return null;
+    }
 
     let role: AppRole = null;
     try {

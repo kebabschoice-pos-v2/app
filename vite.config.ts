@@ -182,6 +182,7 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    base: "/",
     build: {
       target: "es2020",
       cssTarget: "chrome87",

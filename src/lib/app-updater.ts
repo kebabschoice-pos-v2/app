@@ -398,6 +398,20 @@ export async function checkForAppUpdate(options?: {
 
   const runCheck = async (): Promise<AppUpdateState> => {
     const installed = await getInstalledApkVersion();
+    const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+
+    if (isOffline && !force) {
+      return emitUpdateState({
+        checked: true,
+        checking: false,
+        isNative: true,
+        installedVersion: installed.versionName,
+        installedVersionCode: installed.versionCode,
+        hasUpdate: false,
+        error: null,
+      });
+    }
+
     emitUpdateState({
       checking: true,
       isNative: true,
@@ -405,6 +419,18 @@ export async function checkForAppUpdate(options?: {
       installedVersionCode: installed.versionCode,
       error: null,
     });
+
+    if (isOffline && force) {
+      return emitUpdateState({
+        checked: true,
+        checking: false,
+        isNative: true,
+        installedVersion: installed.versionName,
+        installedVersionCode: installed.versionCode,
+        hasUpdate: false,
+        error: "Perangkat sedang offline. Sambungkan ke internet untuk memeriksa update.",
+      });
+    }
 
     const fetcher = options?.fetchImpl ?? (typeof fetch === "function" ? fetch : null);
     if (!fetcher) {

@@ -7,6 +7,7 @@
     "dev": "vite dev",
     "prebuild": "node scripts/generate-web-version.mjs",
     "build": "vite build",
+    "postbuild": "node scripts/build-dist-bundle.mjs",
     "build:dev": "vite build --mode development",
     "build:vercel": "node scripts/build-vercel.mjs",
     "preview": "vite preview",

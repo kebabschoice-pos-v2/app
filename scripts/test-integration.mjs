@@ -6062,6 +6062,108 @@ console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, FONT B IN F
   }
 })();
 
+// --- TEST 127: TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT, ANTI-LOGOUT & SESSION GUARD ---
+console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOUT SESSION GUARD");
+(() => {
+  totalTests++;
+  const name =
+    "Capacitor bundled offline (webDir: dist, no server.url), native platform root redirect (/ -> /pos or /login/pos), offline anti-logout guard, and dist/models face-api offline embed";
+  try {
+    const capConfig = fs.readFileSync(path.join(process.cwd(), "capacitor.config.ts"), "utf8");
+    const viteConfig = fs.readFileSync(path.join(process.cwd(), "vite.config.ts"), "utf8");
+    const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
+    const authGuard = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"), "utf8");
+    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
+    const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+    const distScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
+    const workflow = fs.readFileSync(path.join(process.cwd(), ".github/workflows/build-android-apk.yml"), "utf8");
+
+    // 1. capacitor.config.ts verification
+    assert.ok(
+      capConfig.includes('webDir: "dist"') || capConfig.includes("webDir: 'dist'"),
+      "capacitor.config.ts must set webDir to 'dist'",
+    );
+    assert.ok(
+      !capConfig.includes("url: \"https://kebabschoice.vercel.app") &&
+      !capConfig.includes("url: 'https://kebabschoice.vercel.app"),
+      "capacitor.config.ts must remove remote server.url to enable bundled offline mode",
+    );
+    assert.ok(
+      capConfig.includes('androidScheme: "https"') || capConfig.includes("androidScheme: 'https'"),
+      "capacitor.config.ts must set androidScheme: 'https'",
+    );
+    assert.ok(
+      capConfig.includes('hostname: "localhost"') || capConfig.includes("hostname: 'localhost'"),
+      "capacitor.config.ts must set hostname: 'localhost'",
+    );
+
+    // 2. vite.config.ts base path compatibility
+    assert.ok(
+      viteConfig.includes('base: "/"') || viteConfig.includes("base: '/'"),
+      "vite.config.ts must configure base: '/' for Capacitor local bundle",
+    );
+
+    // 3. Native platform root routing guard (/ -> /pos or /login/pos)
+    assert.ok(
+      indexRoute.includes("isNativePlatform()") &&
+      indexRoute.includes("hasSavedCashierSession()") &&
+      indexRoute.includes('redirect({ to: "/pos" })') &&
+      indexRoute.includes('redirect({ to: "/login/pos" })'),
+      "src/routes/index.tsx must redirect native APK to /pos with saved session or /login/pos without",
+    );
+
+    // 4. auth-guard.ts offline session persistence & anti-logout
+    assert.ok(
+      authGuard.includes("export function hasSavedCashierSession") &&
+      authGuard.includes("export function getOfflineSavedUser"),
+      "auth-guard.ts must export hasSavedCashierSession and getOfflineSavedUser",
+    );
+    assert.ok(
+      authGuard.includes("savedOfflineUser") || authGuard.includes("offlineUser"),
+      "auth-guard.ts resolveAuthenticatedUser must fallback to saved user when offline without forcing logout",
+    );
+
+    // 5. role-resolver.ts offline session bypass for login screen
+    assert.ok(
+      roleResolver.includes("hasSavedCashierSession") &&
+      roleResolver.includes('return "/pos"'),
+      "role-resolver.ts checkActiveLoginRedirect must redirect to /pos when offline with saved cashier session",
+    );
+
+    // 6. KebabsChoicePOSApp offline resilience & auto-sync
+    assert.ok(
+      posApp.includes("isCurrentlyOffline") &&
+      posApp.includes("readSwrSnapshot") &&
+      posApp.includes("syncPendingTransactions"),
+      "KebabsChoicePOSApp must retain offline snapshot in refresh() and auto-sync transactions on 'online' event",
+    );
+    assert.ok(
+      posApp.includes("Mode Offline"),
+      "KebabsChoicePOSApp must display prominent Mode Offline badge in toolbar",
+    );
+
+    // 7. build-dist-bundle.mjs & workflow verification
+    assert.ok(
+      distScript.includes("dist/models") &&
+      distScript.includes("index.html") &&
+      distScript.includes("dist"),
+      "build-dist-bundle.mjs must bundle index.html, assets, and face-api models into dist/",
+    );
+    assert.ok(
+      workflow.includes("npm run build") &&
+      workflow.includes("npx cap sync android") &&
+      workflow.includes("assembleRelease"),
+      "build-android-apk.yml workflow must build web app, sync capacitor android, and assemble release APK",
+    );
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

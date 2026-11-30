@@ -5,9 +5,14 @@ on:
     branches:
       - main
     paths:
+      - "src/**"
+      - "public/**"
       - "android/**"
       - "capacitor.config.ts"
-      - "capacitor-www/**"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/**"
       - ".github/workflows/build-android-apk.yml"
   workflow_dispatch:
 

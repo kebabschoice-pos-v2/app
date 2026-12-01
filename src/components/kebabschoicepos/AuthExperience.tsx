@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { resolveEffectiveSession } from "@/integrations/supabase/auth-guard";
 import {
   checkActiveLoginRedirect,
   getDefaultManagerHQRoute,
@@ -29,7 +30,12 @@ export function AuthExperience({ loginType }: Props) {
 
   useEffect(() => {
     let isMounted = true;
-    checkActiveLoginRedirect(loginType)
+    const checkPromise =
+      loginType === "pos"
+        ? resolveEffectiveSession().then((eff) => (eff?.user?.id ? "/pos" : null))
+        : checkActiveLoginRedirect(loginType);
+
+    checkPromise
       .then((targetRoute) => {
         if (!isMounted) return;
         if (targetRoute) {

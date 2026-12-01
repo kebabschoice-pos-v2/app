@@ -106,9 +106,12 @@ async function main() {
 
   console.log("[build-dist-bundle] Menyiapkan bundle offline statis di dist/...");
 
-  if (!fs.existsSync(distDir)) {
-    fs.mkdirSync(distDir, { recursive: true });
+  // Bersihkan dist/ lama terlebih dahulu agar chunk JS/CSS hash lama tidak menumpuk
+  // dan index.html SELALU menunjuk ke entry bundle hasil build terbaru!
+  if (fs.existsSync(distDir)) {
+    fs.rmSync(distDir, { recursive: true, force: true });
   }
+  fs.mkdirSync(distDir, { recursive: true });
 
   // 1. Salin seluruh aset statis dari .output/public ke dist/
   if (fs.existsSync(outputPublic)) {

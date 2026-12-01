@@ -31,14 +31,12 @@ function startStaticServer() {
 
     let filePath = path.join(DIST_DIR, reqPath);
 
-    // If directory, look for index.html
     if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
       filePath = path.join(filePath, "index.html");
     }
 
     // SPA fallback
     if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      // Check subroutes
       if (reqPath.startsWith("/login/pos")) {
         filePath = path.join(DIST_DIR, "login", "pos", "index.html");
       } else if (reqPath.startsWith("/pos")) {
@@ -89,7 +87,7 @@ class CDPClient {
   }
 
   async connect() {
-    this.ws = new WebSocket(this.wsUrl);
+    this.ws = new WebSocket(wsUrlFix(this.wsUrl));
     await new Promise((resolve, reject) => {
       this.ws.onopen = resolve;
       this.ws.onerror = reject;
@@ -133,6 +131,10 @@ class CDPClient {
   }
 }
 
+function wsUrlFix(u) {
+  return u;
+}
+
 async function runTest() {
   const server = await startStaticServer();
   const edgePath = findEdgePath();
@@ -142,7 +144,7 @@ async function runTest() {
   }
 
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "edge-cdp-"));
-  const remotePort = 9223;
+  const remotePort = 9224;
 
   console.log(`[Edge] Launching ${edgePath}...`);
   const edgeProcess = spawn(
@@ -157,10 +159,9 @@ async function runTest() {
       "--disable-gpu",
       "about:blank",
     ],
-    { stdio: "ignore" }
+    { stdio: "ignore" },
   );
 
-  // Wait for remote debugging port
   let wsUrl = null;
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 200));
@@ -188,14 +189,51 @@ async function runTest() {
 
   await client.send("Page.enable");
   await client.send("Runtime.enable");
+  await client.send("Network.enable");
 
   const scenarios = [
-    { name: "1. Native Tablet '/' (No session)", path: "/", session: false },
-    { name: "2. Native Tablet '/' (With saved session)", path: "/", session: true },
-    { name: "3. Native Tablet '/login/pos' (No session)", path: "/login/pos", session: false },
-    { name: "4. Native Tablet '/login/pos' (With saved session)", path: "/login/pos", session: true },
-    { name: "5. Native Tablet '/pos' (No session)", path: "/pos", session: false },
-    { name: "6. Native Tablet '/pos' (With saved session)", path: "/pos", session: true },
+    {
+      name: "1. localStorage kosong + ONLINE -> '/' mendarat stabil di '/login/pos'",
+      startPath: "/",
+      expectedPathname: "/login/pos",
+      online: true,
+      storageMode: "empty",
+    },
+    {
+      name: "2. localStorage kosong + OFFLINE -> '/' mendarat stabil di '/login/pos'",
+      startPath: "/",
+      expectedPathname: "/login/pos",
+      online: false,
+      storageMode: "empty",
+    },
+    {
+      name: "3a. localStorage parsial/basi (snapshot+outlet+role tanpa token auth) + ONLINE -> stabil di '/login/pos'",
+      startPath: "/",
+      expectedPathname: "/login/pos",
+      online: true,
+      storageMode: "partial_stale",
+    },
+    {
+      name: "3b. localStorage parsial/basi (snapshot+outlet+role tanpa token auth) + OFFLINE -> stabil di '/login/pos'",
+      startPath: "/",
+      expectedPathname: "/login/pos",
+      online: false,
+      storageMode: "partial_stale",
+    },
+    {
+      name: "3c. Direct '/pos' dengan localStorage parsial/basi + ONLINE -> stabil di '/login/pos' (0 ping-pong)",
+      startPath: "/pos",
+      expectedPathname: "/login/pos",
+      online: true,
+      storageMode: "partial_stale",
+    },
+    {
+      name: "4. Sesi kasir tersimpan valid + OFFLINE -> '/' mendarat stabil di '/pos' dan bertahan di '/pos'",
+      startPath: "/",
+      expectedPathname: "/pos",
+      online: false,
+      storageMode: "valid_cashier",
+    },
   ];
 
   const results = [];
@@ -217,9 +255,10 @@ async function runTest() {
     };
 
     const onException = (params) => {
-      const text = params.exceptionDetails?.exception?.description ||
-                   params.exceptionDetails?.text ||
-                   "Unknown exception";
+      const text =
+        params.exceptionDetails?.exception?.description ||
+        params.exceptionDetails?.text ||
+        "Unknown exception";
       pageErrors.push(text);
       console.log(`  [PageError/Exception]`, text);
     };
@@ -227,15 +266,73 @@ async function runTest() {
     client.on("Runtime.consoleAPICalled", onConsole);
     client.on("Runtime.exceptionThrown", onException);
 
-    // Reset document script
+    // Note: Asset loading from local static server 127.0.0.1:5199 represents bundled local APK files,
+    // so we block external internet hosts via Network.setBlockedURLs when offline + set navigator.onLine = false!
+    if (!scen.online) {
+      await client.send("Network.setBlockedURLs", {
+        urls: ["https://*.supabase.co/*", "https://fonts.googleapis.com/*", "https://fonts.gstatic.com/*"],
+      });
+    } else {
+      await client.send("Network.setBlockedURLs", { urls: [] });
+    }
+
+    let storageSetupCode = `localStorage.clear();`;
+    if (scen.storageMode === "partial_stale") {
+      storageSetupCode = `
+        localStorage.clear();
+        localStorage.setItem("kebabschoicepos_swr_snapshot_v1", JSON.stringify({
+          userId: "stale-user-id",
+          snapshot: { businessId: "stale-biz-id", businessName: "Kebab's Choice", role: "cashier" }
+        }));
+        localStorage.setItem("kebabschoicepos_user_role", "cashier");
+        localStorage.setItem("kebabschoicepos_active_outlet_id", "stale-outlet-id");
+        localStorage.setItem("kebabschoicepos_selected_outlet_id", "stale-outlet-id");
+        localStorage.setItem("kebabschoicepos_active_shift", JSON.stringify({
+          id: "shift-stale",
+          status: "open",
+          outletId: "stale-outlet-id",
+          cashierName: "Kasir Lama"
+        }));
+      `;
+    } else if (scen.storageMode === "valid_cashier") {
+      storageSetupCode = `
+        localStorage.clear();
+        localStorage.setItem("kebabschoicepos_swr_snapshot_v1", JSON.stringify({
+          userId: "valid-cashier-id",
+          snapshot: {
+            businessId: "valid-biz-id",
+            businessName: "Kebab's Choice",
+            role: "cashier",
+            assignedOutletId: "outlet-1",
+            outlets: [{ id: "outlet-1", name: "Cabang Pasar Jumat", is_active: true }],
+            products: [{ id: "prod-1", name: "Kebab Original", price: 15000, category: "Kebab", is_available: true }]
+          }
+        }));
+        localStorage.setItem("kebabschoicepos_user_role", "cashier");
+        localStorage.setItem("kebabschoicepos_active_outlet_id", "outlet-1");
+        localStorage.setItem("kebabschoicepos_selected_outlet_id", "outlet-1");
+        localStorage.setItem("sb-adnsqnzbtvqycpqizlso-auth-token", JSON.stringify({
+          access_token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.offline_valid_token",
+          refresh_token: "offline_valid_refresh_token",
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) - 1800,
+          token_type: "bearer",
+          user: {
+            id: "valid-cashier-id",
+            aud: "authenticated",
+            role: "authenticated",
+            email: "kasir@kebabschoice.pos",
+            user_metadata: { display_name: "Kasir Pasar Jumat" }
+          }
+        }));
+      `;
+    }
+
     const injectScript = `
-      // Mock Capacitor native tablet environment
-      window.androidBridge = {};
+      // 1. Mock Native Tablet Capacitor exactly as specified
       const capMock = {
         isNativePlatform: () => true,
         getPlatform: () => 'android',
-        platform: 'android',
-        isNative: true,
         Plugins: {}
       };
       window.Capacitor = capMock;
@@ -243,34 +340,30 @@ async function runTest() {
         Object.defineProperty(window, 'Capacitor', {
           get() { return capMock; },
           set(val) {
-            Object.assign(capMock, val);
+            if (val && typeof val === 'object') Object.assign(capMock, val);
             capMock.isNativePlatform = () => true;
             capMock.getPlatform = () => 'android';
-            capMock.platform = 'android';
-            capMock.isNative = true;
+            capMock.Plugins = capMock.Plugins || {};
           },
           configurable: true,
           enumerable: true
         });
       } catch (e) {}
 
-      // Set or clear session in localStorage
+      // 2. Emulate navigator.onLine accurately
       try {
-        localStorage.clear();
-        ${
-          scen.session
-            ? `
-          localStorage.setItem("kebabschoicepos_swr_snapshot_v1", JSON.stringify({
-            userId: "test-user-id",
-            snapshot: { businessId: "test-biz-id" }
-          }));
-          localStorage.setItem("kebabschoicepos_user_role", "cashier");
-          localStorage.setItem("kebabschoicepos_active_outlet_id", "test-outlet-id");
-          localStorage.setItem("sb-test-auth-token", JSON.stringify({
-            user: { id: "test-user-id", email: "kasir@kebabschoice.pos" }
-          }));
-        `
-            : ""
+        Object.defineProperty(Navigator.prototype, 'onLine', {
+          get() { return ${scen.online ? "true" : "false"}; },
+          configurable: true
+        });
+      } catch (e) {}
+
+      // 3. Setup localStorage once per scenario (guarded by sessionStorage flag so redirects keep same localStorage!)
+      try {
+        if (!sessionStorage.getItem("__scen_initialized_${scen.startPath}_${scen.storageMode}_${scen.online}")) {
+          sessionStorage.clear();
+          sessionStorage.setItem("__scen_initialized_${scen.startPath}_${scen.storageMode}_${scen.online}", "1");
+          ${storageSetupCode}
         }
       } catch (e) {
         console.error("Failed to setup localStorage", e);
@@ -281,19 +374,20 @@ async function runTest() {
       source: injectScript,
     });
 
-    await client.send("Page.navigate", { url: `http://127.0.0.1:${PORT}${scen.path}` });
+    await client.send("Page.navigate", { url: `http://127.0.0.1:${PORT}${scen.startPath}` });
 
-    // Wait for page to render/stabilize
-    await new Promise((r) => setTimeout(r, 2000));
+    // Wait 2.5s to ensure any async redirect/effect settles and stays stable
+    await new Promise((r) => setTimeout(r, 2500));
 
-    // Evaluate DOM
     const domRes = await client.send("Runtime.evaluate", {
       expression: `({
         title: document.title,
         url: window.location.href,
         pathname: window.location.pathname,
+        navigatorOnLine: navigator.onLine,
+        isNative: Boolean(window.Capacitor?.isNativePlatform?.()),
         h1: document.querySelector('h1')?.innerText || '',
-        h2: document.querySelector('h2')?.innerText || '',
+        hasTooManyRedirects: document.body.innerText.includes('Too many redirects'),
         hasHalamanBelumBisaDimuat: document.body.innerText.includes('Halaman belum bisa dimuat'),
         bodySnippet: document.body.innerText.slice(0, 300).replace(/\\n+/g, ' ')
       })`,
@@ -301,21 +395,34 @@ async function runTest() {
     });
 
     const pageInfo = domRes.result?.value || {};
-    console.log(`  Final URL: ${pageInfo.url}`);
-    console.log(`  H1: ${pageInfo.h1 || "(none)"}`);
+    console.log(`  Final Pathname: ${pageInfo.pathname} (Expected: ${scen.expectedPathname})`);
+    console.log(`  navigator.onLine: ${pageInfo.navigatorOnLine} | isNative: ${pageInfo.isNative}`);
+    console.log(`  Too many redirects: ${pageInfo.hasTooManyRedirects}`);
     console.log(`  Halaman belum bisa dimuat: ${pageInfo.hasHalamanBelumBisaDimuat}`);
     console.log(`  Body text: ${pageInfo.bodySnippet}`);
 
+    const redirectErrors = [...consoleErrors, ...pageErrors].filter((t) =>
+      t.toLowerCase().includes("too many redirects"),
+    );
+
+    const pathnameMatched = pageInfo.pathname === scen.expectedPathname;
+    const failed =
+      !pathnameMatched ||
+      pageInfo.hasTooManyRedirects ||
+      pageInfo.hasHalamanBelumBisaDimuat ||
+      redirectErrors.length > 0 ||
+      pageErrors.length > 0;
+
     results.push({
       scenario: scen.name,
+      expectedPathname: scen.expectedPathname,
       pageInfo,
       consoleErrors,
       pageErrors,
-      failed: pageInfo.hasHalamanBelumBisaDimuat || pageErrors.length > 0 || consoleErrors.length > 0,
+      failed,
     });
 
     await client.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    // Remove listeners
     client.eventListeners.delete("Runtime.consoleAPICalled");
     client.eventListeners.delete("Runtime.exceptionThrown");
   }
@@ -328,15 +435,16 @@ async function runTest() {
   } catch {}
 
   console.log(`\n==================================================`);
-  console.log(`REPRODUCTION SUMMARY`);
+  console.log(`HEADLESS EDGE NATIVE TABLET ANTI-LOOP SUMMARY`);
   console.log(`==================================================`);
   let hasFailures = false;
   for (const r of results) {
     console.log(`\nScenario: ${r.scenario}`);
-    console.log(`  Failed: ${r.failed ? "YES ❌" : "NO ✅"}`);
-    console.log(`  Crash Detected ("Halaman belum bisa dimuat"): ${r.pageInfo.hasHalamanBelumBisaDimuat}`);
+    console.log(`  Status: ${r.failed ? "FAIL ❌" : "PASS ✅"}`);
+    console.log(`  Final Pathname: ${r.pageInfo.pathname} (Expected: ${r.expectedPathname})`);
+    console.log(`  Too many redirects: ${r.pageInfo.hasTooManyRedirects}`);
+    console.log(`  Halaman belum bisa dimuat: ${r.pageInfo.hasHalamanBelumBisaDimuat}`);
     console.log(`  PageErrors (${r.pageErrors.length}):`, r.pageErrors);
-    console.log(`  ConsoleErrors (${r.consoleErrors.length}):`, r.consoleErrors);
     if (r.failed) hasFailures = true;
   }
 

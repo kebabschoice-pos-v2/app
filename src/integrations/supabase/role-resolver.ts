@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
+  resolveEffectiveSession,
   resolveAuthenticatedUser,
-  getOfflineSavedUser,
   hasSavedCashierSession,
 } from "@/integrations/supabase/auth-guard";
 import {
@@ -448,54 +448,57 @@ export async function checkHQRouteAccess(routeKey: HQRouteKey): Promise<{
 }
 
 /**
- * Auto-redirect guard for /login/pos, /login/hq, and /auth when active Supabase session exists.
- * Prevents re-login prompt on tablet POS APK unless explicitly logged out (?logged_out=1).
+ * Auto-redirect guard for /login/pos, /login/hq, and /auth using Single Source of Truth (`resolveEffectiveSession`).
+ * Guarantees zero redirect loops between `/`, `/login/pos`, `/auth`, and `/pos`.
  */
 export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<string | null> {
   if (typeof window === "undefined") return null;
 
   try {
+    const effective = await resolveEffectiveSession();
+    if (!effective?.user?.id) {
+      // Sesi tidak valid / kosong / hanya snapshot basi -> IZINKAN tetap di halaman login (return null)
+      return null;
+    }
+
+    // Aturan ketat Single Source of Truth untuk /login/pos:
+    // Jika resolveEffectiveSession() valid, SELALU arahkan ke /pos
+    if (loginType === "pos") {
+      return "/pos";
+    }
+
     const isLoggedOutParam =
       new URLSearchParams(window.location.search).get("logged_out") === "1";
     if (isLoggedOutParam) return null;
 
-    // Jika sedang offline dan ada sesi kasir tersimpan di tablet, langsung masuk ke /pos
+    // Jika sedang offline dengan sesi lokal valid (hasSavedCashierSession), langsung masuk ke /pos
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       if (hasSavedCashierSession()) {
         return "/pos";
       }
-    }
-
-    const { data: sessionData } = await supabase.auth
-      .getSession()
-      .catch(() => ({ data: { session: null } }));
-    let user = sessionData?.session?.user;
-    if (!user) {
-      user = getOfflineSavedUser() ?? undefined;
-    }
-    if (!user || !user.id) {
-      if (hasSavedCashierSession()) return "/pos";
       return null;
     }
 
+    const user = effective.user;
     let role: AppRole = null;
     try {
       role = await getUserRole(user.id);
     } catch {
-      role = "staff";
+      role = null;
+    }
+    if (!role) {
+      const activeBusinessId = localStorage.getItem("kebabschoicepos_active_business_id") || "";
+      role = readSwrRole(user.id, activeBusinessId);
     }
 
     const normalizedRole = (role || "").toLowerCase();
-    const effectiveLoginType =
-      loginType ??
-      (["cashier", "staff", "pos"].includes(normalizedRole) ? "pos" : "hq");
 
-    // Jika role adalah cashier / staff / pos (atau dibuka lewat /login/pos): arahkan ke /pos
-    if (effectiveLoginType === "pos" || STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
+    // Jika role adalah cashier / staff / pos: arahkan ke /pos
+    if (STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
       return "/pos";
     }
 
-    // Jika role adalah owner / manager dan dibuka lewat /login/hq: arahkan ke /dashboard
+    // Jika role adalah owner / admin / manager: arahkan ke HQ route yang sesuai
     if (HQ_ROLES.includes(normalizedRole)) {
       if (normalizedRole === "manager") {
         try {
@@ -508,7 +511,9 @@ export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<s
       return "/dashboard";
     }
 
-    return "/pos";
+    // Jika role tidak ditemukan di DB (akun belum terhubung bisnis), jangan lempar ke /dashboard
+    // agar tidak dipantulkan kembali oleh checkHQRouteAccess -> tetap di halaman login jika /login/hq atau /auth
+    return isPOSRole(normalizedRole) ? "/pos" : null;
   } catch (err) {
     console.warn("[checkActiveLoginRedirect] Error checking active session:", err);
     return null;

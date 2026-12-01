@@ -1,7 +1,10 @@
 import { createFileRoute, redirect, isRedirect } from "@tanstack/react-router";
 import { LandingPage } from "@/components/kebabschoicepos/LandingPage";
 import { Capacitor } from "@capacitor/core";
-import { hasSavedCashierSession } from "@/integrations/supabase/auth-guard";
+import {
+  resolveEffectiveSession,
+  hasSavedCashierSession,
+} from "@/integrations/supabase/auth-guard";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -13,16 +16,14 @@ export const Route = createFileRoute("/")({
         Boolean((window as any).Capacitor?.isNativePlatform?.());
 
       if (isNative) {
-        let hasSession = false;
-        try {
-          hasSession = hasSavedCashierSession();
-        } catch {
-          hasSession = false;
-        }
+        const effectiveSession = await resolveEffectiveSession();
+        const isValidSession = Boolean(effectiveSession?.user?.id);
 
-        if (hasSession) {
+        if (isValidSession) {
           throw redirect({ to: "/pos" });
         } else {
+          // Pastikan sinkronisasi: hasSavedCashierSession() juga false bila sesi efektif null
+          void hasSavedCashierSession();
           throw redirect({ to: "/login/pos" });
         }
       }

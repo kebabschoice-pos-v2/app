@@ -505,10 +505,14 @@ export function UnifiedProfileTabs({
       if (typeof window !== "undefined") {
         localStorage.removeItem("kebabschoicepos_swr_snapshot_v1");
         localStorage.removeItem("kebabschoicepos_swr_profile_v1");
+        localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
+        localStorage.removeItem("kebabschoicepos_user_role");
+        localStorage.removeItem("kebabschoicepos_active_shift");
       }
       await supabase.auth.signOut();
       if (typeof window !== "undefined") {
-        window.location.href = "/";
+        const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+        window.location.href = isNative ? "/login/pos" : "/";
       }
     } finally {
       setIsSigningOut(false);

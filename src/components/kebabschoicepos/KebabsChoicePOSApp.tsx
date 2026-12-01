@@ -116,7 +116,10 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
-import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
+import {
+  resolveAuthenticatedUser,
+  clearAuthSessionCache,
+} from "@/integrations/supabase/auth-guard";
 import {
   canManagerAccessHQRoute,
   getDefaultManagerHQRoute,
@@ -626,20 +629,30 @@ async function seedWorkspace(businessId: string) {
 }
 
 async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snapshot> {
-  // Offline-first fast path: jika offline, langsung kembalikan snapshot offline dari localStorage/IndexedDB
+  // Offline-first fast path: jika offline, langsung kembalikan snapshot offline dari localStorage/IndexedDB tanpa network query
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     const swr = readSwrSnapshot();
-    if (swr.hasCache && swr.snapshot.businessId) {
-      if (!swr.snapshot.products || swr.snapshot.products.length === 0) {
-        try {
-          const cachedCat = await getCachedOutletCatalog(swr.snapshot.assignedOutletId || "all");
-          if (cachedCat?.products && cachedCat.products.length > 0) {
-            swr.snapshot.products = cachedCat.products;
-          }
-        } catch {}
-      }
-      return swr.snapshot;
+    const fallbackOutletId =
+      swr.snapshot.assignedOutletId ||
+      (typeof localStorage !== "undefined"
+        ? localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+          localStorage.getItem("kebabschoicepos_selected_outlet_id")
+        : null) ||
+      "all";
+    if (!swr.snapshot.products || swr.snapshot.products.length === 0) {
+      try {
+        const cachedCat = await getCachedOutletCatalog(fallbackOutletId);
+        if (cachedCat?.products && cachedCat.products.length > 0) {
+          swr.snapshot.products = cachedCat.products;
+        }
+      } catch {}
     }
+    const savedRole =
+      typeof localStorage !== "undefined" ? localStorage.getItem("kebabschoicepos_user_role") : null;
+    if (savedRole && (!swr.snapshot.role || swr.snapshot.role === "owner")) {
+      swr.snapshot.role = savedRole;
+    }
+    return swr.snapshot;
   }
 
   // Fast path: Utamakan session lokal instan tanpa menunggu network round-trip berulang
@@ -13721,7 +13734,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           return;
         }
         clearSwrSnapshot();
-        await navigate({ to: "/auth", replace: true });
+        await navigate({ to: isPosMode ? "/login/pos" : "/auth", replace: true });
         return;
       }
 
@@ -13997,9 +14010,18 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   async function handleSignOut() {
     clearSwrSnapshot();
+    clearAuthSessionCache();
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
+        localStorage.removeItem("kebabschoicepos_user_role");
+        localStorage.removeItem("kebabschoicepos_active_shift");
+      } catch {}
+    }
     await supabase.auth.signOut();
-    await navigate({ to: "/", replace: true });
-    window.location.href = "/";
+    const targetAfterLogout = isNativeApkEnvironment() ? "/login/pos" : "/";
+    await navigate({ to: targetAfterLogout as any, replace: true });
+    window.location.href = targetAfterLogout;
   }
 
   const content = useMemo(() => {

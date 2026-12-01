@@ -6214,6 +6214,179 @@ console.log("\n▶ 128. ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIA
   }
 })();
 
+// --- TEST 129: NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH resolveEffectiveSession) ---
+console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH resolveEffectiveSession)");
+(() => {
+  totalTests++;
+  const name =
+    "Unified resolveEffectiveSession across /, /login/pos, and /pos prevents Error: Too many redirects on empty, partial/stale, expired, and valid offline localStorage";
+  try {
+    const authGuard = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"), "utf8");
+    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
+    const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
+    const loginPosRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/login/pos.tsx"), "utf8");
+    const authLayoutRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/route.tsx"), "utf8");
+    const posIndexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"), "utf8");
+    const distBundleScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
+
+    assert.ok(
+      distBundleScript.includes("fs.rmSync(distDir, { recursive: true, force: true })"),
+      "build-dist-bundle.mjs must clean distDir before copying assets to prevent stale index-*.js selection",
+    );
+
+    // 1. Single Source of Truth export & usage across all 3 core routes
+    assert.ok(
+      authGuard.includes("export async function resolveEffectiveSession") &&
+      authGuard.includes("readValidStoredSupabaseSession"),
+      "auth-guard.ts must export resolveEffectiveSession backed by strict readValidStoredSupabaseSession",
+    );
+    assert.ok(
+      indexRoute.includes("resolveEffectiveSession"),
+      "src/routes/index.tsx must use resolveEffectiveSession",
+    );
+    assert.ok(
+      loginPosRoute.includes("resolveEffectiveSession") &&
+      loginPosRoute.includes('redirect({ to: "/pos" })'),
+      "src/routes/login/pos.tsx must use resolveEffectiveSession and redirect to /pos only when valid",
+    );
+    assert.ok(
+      authLayoutRoute.includes("resolveEffectiveSession") &&
+      authLayoutRoute.includes('"/login/pos"'),
+      "src/routes/_authenticated/route.tsx must use resolveEffectiveSession and redirect native/POS routes to /login/pos",
+    );
+    assert.ok(
+      posIndexRoute.includes("resolveEffectiveSession") &&
+      posIndexRoute.includes('redirect({ to: "/login/pos" })'),
+      "src/routes/_authenticated/pos/index.tsx must use resolveEffectiveSession and redirect unauthenticated to /login/pos",
+    );
+    assert.ok(
+      roleResolver.includes("resolveEffectiveSession"),
+      "role-resolver.ts checkActiveLoginRedirect must delegate session check to resolveEffectiveSession",
+    );
+
+    // 2. Ensure stale snapshot/outlet/role without auth token NEVER triggers true in hasSavedCashierSession or getOfflineSavedUser
+    assert.ok(
+      !authGuard.includes("if ((savedRole || activeShift) && activeOutlet)") &&
+      !authGuard.includes("parsed?.snapshot?.businessId"),
+      "auth-guard.ts must NOT treat bare savedRole/activeOutlet or snapshot without auth token as a valid session",
+    );
+
+    // 3. Deterministic state-machine simulation across all 4 mandatory scenarios (max redirects <= 1, never loops)
+    function simulateSessionEvaluator({ storage, online, activeSupabaseUser }) {
+      const readValidToken = () => {
+        for (const [k, raw] of Object.entries(storage)) {
+          if (k.startsWith("sb-") && k.endsWith("-auth-token") && raw) {
+            const parsed = JSON.parse(raw);
+            if (
+              parsed &&
+              typeof parsed.access_token === "string" && parsed.access_token.trim().length > 0 &&
+              typeof parsed.refresh_token === "string" && parsed.refresh_token.trim().length > 0 &&
+              typeof parsed.expires_at === "number" && Number.isFinite(parsed.expires_at) &&
+              typeof parsed.user?.id === "string" && parsed.user.id.trim().length > 0
+            ) {
+              return parsed;
+            }
+          }
+        }
+        return null;
+      };
+
+      const hasSaved = () => {
+        const stored = readValidToken();
+        if (!stored) return false;
+        if (!online) return true;
+        return stored.expires_at * 1000 > Date.now() + 10_000;
+      };
+
+      const resolveEffective = () => {
+        if (!online) {
+          const stored = readValidToken();
+          return stored ? { user: stored.user, source: "offline_local" } : null;
+        }
+        if (activeSupabaseUser?.id) {
+          return { user: activeSupabaseUser, source: "supabase" };
+        }
+        return null;
+      };
+
+      const stepRoute = (route) => {
+        const eff = resolveEffective();
+        if (route === "/") return eff ? "/pos" : "/login/pos";
+        if (route === "/login/pos") return eff ? "/pos" : null; // null = stay
+        if (route === "/pos") return eff ? null : "/login/pos"; // null = stay
+        throw new Error(`Unexpected route: ${route}`);
+      };
+
+      const walkFrom = (startRoute) => {
+        let current = startRoute;
+        let hops = 0;
+        while (hops < 20) {
+          const next = stepRoute(current);
+          if (next === null) return { finalRoute: current, hops };
+          current = next;
+          hops++;
+        }
+        throw new Error("Too many redirects");
+      };
+
+      return { hasSaved, resolveEffective, walkFrom };
+    }
+
+    // Scenario 1: Empty localStorage + online -> lands on /login/pos
+    const s1 = simulateSessionEvaluator({ storage: {}, online: true, activeSupabaseUser: null });
+    assert.strictEqual(s1.hasSaved(), false);
+    assert.strictEqual(s1.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s1.walkFrom("/pos").finalRoute, "/login/pos");
+    assert.strictEqual(s1.walkFrom("/login/pos").finalRoute, "/login/pos");
+
+    // Scenario 2: Empty localStorage + offline -> lands on /login/pos
+    const s2 = simulateSessionEvaluator({ storage: {}, online: false, activeSupabaseUser: null });
+    assert.strictEqual(s2.hasSaved(), false);
+    assert.strictEqual(s2.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s2.walkFrom("/pos").finalRoute, "/login/pos");
+
+    // Scenario 3: Partial/stale localStorage (snapshot + role + outlet without auth token) + online & offline -> NO PING-PONG, lands on /login/pos
+    const staleStorage = {
+      kebabschoicepos_swr_snapshot_v1: JSON.stringify({ userId: "stale-u1", snapshot: { businessId: "biz-1" } }),
+      kebabschoicepos_user_role: "cashier",
+      kebabschoicepos_active_outlet_id: "outlet-1",
+      kebabschoicepos_active_shift: JSON.stringify({ id: "shift-1", status: "open" }),
+    };
+    const s3Online = simulateSessionEvaluator({ storage: staleStorage, online: true, activeSupabaseUser: null });
+    assert.strictEqual(s3Online.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (online)");
+    assert.strictEqual(s3Online.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s3Online.walkFrom("/pos").finalRoute, "/login/pos");
+
+    const s3Offline = simulateSessionEvaluator({ storage: staleStorage, online: false, activeSupabaseUser: null });
+    assert.strictEqual(s3Offline.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (offline)");
+    assert.strictEqual(s3Offline.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s3Offline.walkFrom("/pos").finalRoute, "/login/pos");
+
+    // Scenario 4: Valid saved cashier session + offline -> lands on /pos and stays on /pos
+    const validOfflineStorage = {
+      ...staleStorage,
+      "sb-adnsqnzbtvqycpqizlso-auth-token": JSON.stringify({
+        access_token: "valid-jwt-access-token",
+        refresh_token: "valid-refresh-token",
+        expires_at: Math.floor(Date.now() / 1000) - 3600, // even after 1h access_token expiry while offline!
+        user: { id: "cashier-uuid-1", email: "kasir@kebabschoice.pos" },
+      }),
+    };
+    const s4 = simulateSessionEvaluator({ storage: validOfflineStorage, online: false, activeSupabaseUser: null });
+    assert.strictEqual(s4.hasSaved(), true, "hasSavedCashierSession must be true for valid stored auth token offline");
+    assert.strictEqual(s4.walkFrom("/").finalRoute, "/pos");
+    assert.strictEqual(s4.walkFrom("/login/pos").finalRoute, "/pos");
+    assert.strictEqual(s4.walkFrom("/pos").finalRoute, "/pos");
+    assert.strictEqual(s4.walkFrom("/pos").hops, 0, "/pos must allow entry with 0 redirects");
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

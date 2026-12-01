@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "@/lib/i18n";
 import {
   Wallet,
@@ -19,6 +19,7 @@ import {
   EyeOff,
   ShieldCheck,
   ChevronDown,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,8 +27,21 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { resolveEffectiveSession } from "@/integrations/supabase/auth-guard";
 import { cacheOutletCatalog, isOnline } from "@/services/offline-sync.service";
-import { getOutletList, resolveActiveStaffOutlet } from "@/services/outlet.service";
+import {
+  getOutletList,
+  resolveActiveStaffOutlet,
+  resolveCurrentBusinessIds,
+} from "@/services/outlet.service";
+import { resolveActivePosOutletName } from "@/lib/receipt-settings-cache";
+import {
+  readInitialShiftContext,
+  resolveShiftContextOnDemand,
+  type InitialShiftContext,
+} from "@/lib/pos-shift-context";
+
+export { readInitialShiftContext, resolveShiftContextOnDemand, type InitialShiftContext };
 import { getTodayOutletRoster, getStaffShifts, type StaffShift } from "@/services/hr.service";
 import { getStaffList, isOwnerAccount, isOutletDeviceAccount, type StaffItem } from "@/services/staff.service";
 import { formatRupiahInput, parseNumberFromDots } from "@/lib/input-formatters";
@@ -72,6 +86,136 @@ function isValidUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
 }
 
+/**
+ * On-demand async resolver for `business_id` + active `outlet_id` / `outletName`.
+ * Invoked automatically if user taps "Buka Shift" while initial async queries are still loading.
+ */
+export async function resolveShiftBusinessAndOutlet(params?: {
+  snapshot?: any;
+  currentBusinessId?: string | null;
+  currentOutletId?: string | null;
+  currentOutletName?: string | null;
+  customResolver?: () => Promise<{
+    businessId?: string | null;
+    outletId?: string | null;
+    outletName?: string | null;
+    userId?: string | null;
+  }>;
+}): Promise<{
+  businessId: string | null;
+  outletId: string | null;
+  outletName: string;
+  userId: string | null;
+}> {
+  const syncCtx = readInitialShiftContext(params?.snapshot);
+  let resolvedBid: string | null = isValidUuid(params?.currentBusinessId)
+    ? params!.currentBusinessId!
+    : syncCtx.businessId;
+  let resolvedOid: string | null = isValidUuid(params?.currentOutletId)
+    ? params!.currentOutletId!
+    : syncCtx.outletId;
+  let resolvedOname: string =
+    resolveActivePosOutletName(params?.currentOutletName, resolvedOid) ||
+    syncCtx.outletName ||
+    "Outlet Utama";
+  let resolvedUid: string | null = null;
+
+  if (params?.customResolver) {
+    const customRes = await params.customResolver();
+    if (isValidUuid(customRes?.businessId)) resolvedBid = customRes.businessId!;
+    if (customRes?.outletId) resolvedOid = customRes.outletId;
+    if (customRes?.outletName) resolvedOname = customRes.outletName;
+    if (customRes?.userId) resolvedUid = customRes.userId;
+    return {
+      businessId: resolvedBid,
+      outletId: resolvedOid,
+      outletName: resolvedOname,
+      userId: resolvedUid,
+    };
+  }
+
+  try {
+    const effSession = await resolveEffectiveSession().catch(() => null);
+    let authUser: any = effSession?.user || null;
+    if (!authUser) {
+      const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+      authUser = data?.user || null;
+    }
+    if (authUser?.id) {
+      resolvedUid = authUser.id;
+    }
+
+    if (!resolvedOid || resolvedOid === "default" || resolvedOid === "all") {
+      try {
+        const staffOut = await resolveActiveStaffOutlet(authUser?.id);
+        if (staffOut?.outletId && staffOut.outletId !== "default" && staffOut.outletId !== "all") {
+          resolvedOid = staffOut.outletId;
+        }
+        if (staffOut?.outletName && staffOut.outletName !== "Outlet Utama") {
+          resolvedOname = staffOut.outletName;
+        }
+      } catch {}
+    }
+
+    if (resolvedOid && isValidUuid(resolvedOid)) {
+      try {
+        const { data: outRow } = await supabase
+          .from("outlets")
+          .select("id, name, business_id")
+          .eq("id", resolvedOid)
+          .maybeSingle();
+        if (outRow?.name) {
+          resolvedOname = outRow.name;
+        }
+        if (isValidUuid(outRow?.business_id)) {
+          resolvedBid = outRow.business_id;
+        }
+      } catch {}
+    }
+
+    if (!resolvedBid) {
+      try {
+        const { primaryId } = await resolveCurrentBusinessIds(undefined, resolvedOid);
+        if (isValidUuid(primaryId)) {
+          resolvedBid = primaryId;
+        }
+      } catch {}
+    }
+
+    if (typeof window !== "undefined") {
+      if (isValidUuid(resolvedBid)) {
+        try {
+          localStorage.setItem("kebabschoicepos_active_business_id", resolvedBid);
+        } catch {}
+      }
+      if (isValidUuid(resolvedOid)) {
+        try {
+          localStorage.setItem("kebabschoicepos_active_outlet_id", resolvedOid);
+          localStorage.setItem("kebabschoicepos_selected_outlet_id", resolvedOid);
+          localStorage.setItem(
+            "kebabschoicepos_active_outlet",
+            JSON.stringify({
+              id: resolvedOid,
+              name: resolvedOname,
+              outlet_name: resolvedOname,
+              business_id: resolvedBid,
+            }),
+          );
+        } catch {}
+      }
+    }
+  } catch (err) {
+    console.warn("[PosShift] resolveShiftBusinessAndOutlet warning:", err);
+  }
+
+  return {
+    businessId: resolvedBid,
+    outletId: resolvedOid,
+    outletName: resolvedOname,
+    userId: resolvedUid,
+  };
+}
+
 function getShiftStorageKey(outletId?: string | null) {
   return outletId && outletId !== "all" && outletId !== "default"
     ? `kebabschoicepos_active_shift_${outletId}`
@@ -99,31 +243,47 @@ function formatRupiah(amount: number) {
   }).format(amount);
 }
 
-export function PosShiftCashPage() {
+export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   const { t } = useTranslation();
+  const initialCtx = useMemo(() => readInitialShiftContext(snapshot), []);
   const [activeShift, setActiveShift] = useState<PosShift | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [shiftHistory, setShiftHistory] = useState<PosShift[]>([]);
 
-  // DB Identifiers
+  // DB Identifiers — initialized synchronously from SWR snapshot / matchedOutletAccount / localStorage
   const [userId, setUserId] = useState<string | null>(null);
-  const [businessId, setBusinessId] = useState<string | null>(null);
-  const [outletId, setOutletId] = useState<string | null>(null);
+  const [businessId, setBusinessId] = useState<string | null>(() => initialCtx.businessId);
+  const [outletId, setOutletId] = useState<string | null>(() => initialCtx.outletId);
+  const [isOpeningShift, setIsOpeningShift] = useState(false);
+  const isOpeningShiftRef = useRef(false);
+  const shiftInitPromiseRef = useRef<Promise<{
+    businessId: string | null;
+    outletId: string | null;
+    outletName: string;
+    userId: string | null;
+  }> | null>(null);
 
   // Opening shift modal/form states
   const [cashierName, setCashierName] = useState("Kasir");
-  const [outletName, setOutletName] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem("kebabschoicepos_active_outlet");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed?.name) return String(parsed.name);
-        }
-      } catch {}
+  const [outletName, setOutletName] = useState(() => initialCtx.outletName || "Outlet Utama");
+
+  // Keep businessId / outlet in sync if parent SWR snapshot finishes hydrating after mount
+  useEffect(() => {
+    const hydrated = readInitialShiftContext(snapshot);
+    if (hydrated.businessId && !businessId) {
+      setBusinessId(hydrated.businessId);
     }
-    return "Outlet Utama";
-  });
+    if (hydrated.outletId && (!outletId || outletId === "default")) {
+      setOutletId(hydrated.outletId);
+    }
+    if (
+      hydrated.outletName &&
+      hydrated.outletName !== "Outlet Utama" &&
+      (!outletName || outletName === "Outlet Utama")
+    ) {
+      setOutletName(hydrated.outletName);
+    }
+  }, [snapshot?.businessId, snapshot?.assignedOutletId, snapshot?.outlets]);
   const [startingCashInput, setStartingCashInput] = useState("200.000");
   const [teamMembersInput, setTeamMembersInput] = useState("");
   const [todayRoster, setTodayRoster] = useState<{
@@ -285,16 +445,29 @@ export function PosShiftCashPage() {
     }
 
     // 2. Fetch authenticated user, business, and strict active outlet resolution
-    supabase.auth.getUser().then(async ({ data }) => {
-      if (data.user) {
-        setUserId(data.user.id);
-        const emailName = data.user.email?.split("@")[0] || "Kasir";
+    const initTask = (async () => {
+      const effSession = await resolveEffectiveSession().catch(() => null);
+      let activeUser: any = effSession?.user || null;
+      if (!activeUser) {
+        const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+        activeUser = data?.user || null;
+      }
+
+      const fallbackCtx = readInitialShiftContext(snapshot);
+      let finalBid: string | null = fallbackCtx.businessId;
+      let finalOid: string | null = fallbackCtx.outletId || "default";
+      let finalOname: string = fallbackCtx.outletName || "Outlet Utama";
+      let finalUid: string | null = activeUser?.id || null;
+
+      if (activeUser) {
+        setUserId(activeUser.id);
+        const emailName = activeUser.email?.split("@")[0] || "Kasir";
 
         // Fetch Profile
         const { data: prof } = await supabase
           .from("profiles")
           .select("display_name")
-          .eq("user_id", data.user.id)
+          .eq("user_id", activeUser.id)
           .maybeSingle();
 
         const resolvedCashier =
@@ -305,12 +478,12 @@ export function PosShiftCashPage() {
           supabase
             .from("businesses")
             .select("id")
-            .eq("owner_id", data.user.id)
+            .eq("owner_id", activeUser.id)
             .order("created_at", { ascending: true }),
           supabase
             .from("business_members")
             .select("business_id, role")
-            .eq("user_id", data.user.id),
+            .eq("user_id", activeUser.id),
         ]);
         const isCurrentUserOwner =
           (Array.isArray(ownedBusList) && ownedBusList.length > 0) ||
@@ -333,12 +506,23 @@ export function PosShiftCashPage() {
           typeof window !== "undefined"
             ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
             : "";
-        let resolvedBid = (savedBid && bizIds.includes(savedBid) ? savedBid : bizIds[0]) || undefined;
+        let resolvedBid: string | undefined =
+          (savedBid && (bizIds.length === 0 || bizIds.includes(savedBid))
+            ? savedBid
+            : bizIds[0]) ||
+          fallbackCtx.businessId ||
+          undefined;
 
         // Resolve Active Outlet using strict isolation + Owner localStorage active branch override
-        const resolvedStaffOutlet = await resolveActiveStaffOutlet(data.user.id);
-        let resolvedOid = resolvedStaffOutlet.outletId || "default";
-        let resolvedOname = resolvedStaffOutlet.outletName || "Outlet Utama";
+        const resolvedStaffOutlet = await resolveActiveStaffOutlet(activeUser.id);
+        let resolvedOid =
+          resolvedStaffOutlet.outletId && resolvedStaffOutlet.outletId !== "default"
+            ? resolvedStaffOutlet.outletId
+            : fallbackCtx.outletId || "default";
+        let resolvedOname =
+          resolvedStaffOutlet.outletName && resolvedStaffOutlet.outletName !== "Outlet Utama"
+            ? resolvedStaffOutlet.outletName
+            : fallbackCtx.outletName || "Outlet Utama";
 
         // Load outlet map for resolving historical outlet names reliably
         const allUserOutlets = await getOutletList().catch(() => []);
@@ -346,6 +530,9 @@ export function PosShiftCashPage() {
         for (const o of allUserOutlets) {
           if (o?.id && (o.name || o.outlet_name)) {
             oMap[o.id] = o.name || o.outlet_name;
+          }
+          if (!resolvedBid && o?.id === resolvedOid && isValidUuid(o.business_id)) {
+            resolvedBid = o.business_id;
           }
         }
         setOutletNameMap(oMap);
@@ -371,9 +558,28 @@ export function PosShiftCashPage() {
           } catch {}
         }
 
-        if (resolvedBid) setBusinessId(resolvedBid);
+        if (!resolvedBid) {
+          try {
+            const { primaryId } = await resolveCurrentBusinessIds(undefined, resolvedOid);
+            if (isValidUuid(primaryId)) {
+              resolvedBid = primaryId;
+            }
+          } catch {}
+        }
+
+        if (resolvedBid) {
+          setBusinessId(resolvedBid);
+          finalBid = resolvedBid;
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem("kebabschoicepos_active_business_id", resolvedBid);
+            } catch {}
+          }
+        }
         setOutletId(resolvedOid);
         setOutletName(resolvedOname);
+        finalOid = resolvedOid;
+        finalOname = resolvedOname;
 
         // Load today's staff roster from HR service (strictly excluding Owner)
         getTodayOutletRoster(resolvedOid).then((roster) => {
@@ -696,7 +902,17 @@ export function PosShiftCashPage() {
           }
         }
       }
-    });
+
+      return {
+        businessId: finalBid,
+        outletId: finalOid,
+        outletName: finalOname,
+        userId: finalUid,
+      };
+    })();
+
+    shiftInitPromiseRef.current = initTask;
+    initTask.catch(() => null);
   }, [outletReloadTick]);
 
   // Live order sales during active shift (Cash vs Non-cash like QRIS/Transfer)
@@ -827,59 +1043,86 @@ export function PosShiftCashPage() {
 
   // Handle Open Shift (DB Persistence + LocalStorage)
   const handleOpenShift = async () => {
+    if (isOpeningShiftRef.current) return;
     const startCash = parseNumberFromDots(startingCashInput);
     if (startCash < 0) {
       toast.error("Modal awal tidak valid");
       return;
     }
 
-    if (!businessId) {
-      toast.error("Bisnis belum terdeteksi. Muat ulang halaman lalu coba lagi.");
-      return;
-    }
+    isOpeningShiftRef.current = true;
+    setIsOpeningShift(true);
 
-    const localShiftId = `shift-${Date.now()}`;
-    let createdShiftId = localShiftId;
-    let persistedToDatabase = false;
-    const teamMembers = teamMembersInput.trim() || undefined;
-    const startTimeIso = new Date().toISOString();
-    const safeOutletUuid = isValidUuid(outletId) ? outletId : null;
-    const safeUserUuid = isValidUuid(userId) ? userId : null;
+    try {
+      let resolvedBusinessId = businessId;
+      let resolvedOutletId = outletId;
+      let resolvedOutletName = outletName;
+      let resolvedUserId = userId;
 
-    if (isOnline()) {
-      try {
-        let { data: inserted, error: insertErr } = await supabase
-          .from("pos_shifts" as any)
-          .insert({
-            business_id: businessId,
-            outlet_id: safeOutletUuid,
-            cashier_id: safeUserUuid,
-            cashier_name: cashierName,
-            team_members: teamMembers,
-            outlet_name: outletName,
-            opening_cash: startCash,
-            start_time: startTimeIso,
-            status: "open",
-            cash_sales: 0,
-            total_cash_in: 0,
-            total_cash_out: 0,
-            expected_ending_cash: startCash,
-            notes: teamMembers ? `Kru: ${teamMembers}` : null,
-          })
-          .select("id")
-          .maybeSingle();
+      // Jika businessId belum terisi saat tombol diketuk (mis. jaringan/async belum selesai),
+      // otomatis tunggu inisialisasi aktif & jalankan resolver outlet + business_id terlebih dahulu!
+      if (!isValidUuid(resolvedBusinessId)) {
+        if (shiftInitPromiseRef.current) {
+          try {
+            const initRes = await shiftInitPromiseRef.current;
+            if (isValidUuid(initRes?.businessId)) resolvedBusinessId = initRes.businessId;
+            if (initRes?.outletId && initRes.outletId !== "default") {
+              resolvedOutletId = initRes.outletId;
+            }
+            if (initRes?.outletName && initRes.outletName !== "Outlet Utama") {
+              resolvedOutletName = initRes.outletName;
+            }
+            if (initRes?.userId) resolvedUserId = initRes.userId;
+          } catch {}
+        }
 
-        // Fallback to core columns in 20260930000000_pos_shifts_and_cash_movements.sql if team_members column is absent
-        if (insertErr) {
-          console.warn("[pos_shifts] Retrying open shift insert without optional columns:", insertErr.message);
-          const retryRes = await supabase
+        if (!isValidUuid(resolvedBusinessId)) {
+          const onDemand = await resolveShiftBusinessAndOutlet({
+            snapshot,
+            currentBusinessId: resolvedBusinessId,
+            currentOutletId: resolvedOutletId,
+            currentOutletName: resolvedOutletName,
+          });
+          if (isValidUuid(onDemand.businessId)) resolvedBusinessId = onDemand.businessId;
+          if (onDemand.outletId && onDemand.outletId !== "default") {
+            resolvedOutletId = onDemand.outletId;
+          }
+          if (onDemand.outletName && onDemand.outletName !== "Outlet Utama") {
+            resolvedOutletName = onDemand.outletName;
+          }
+          if (onDemand.userId) resolvedUserId = onDemand.userId;
+        }
+
+        if (isValidUuid(resolvedBusinessId)) setBusinessId(resolvedBusinessId);
+        if (resolvedOutletId) setOutletId(resolvedOutletId);
+        if (resolvedOutletName) setOutletName(resolvedOutletName);
+        if (resolvedUserId) setUserId(resolvedUserId);
+      }
+
+      if (!resolvedBusinessId) {
+        toast.error("Bisnis belum terdeteksi. Muat ulang halaman lalu coba lagi.");
+        return;
+      }
+
+      const localShiftId = `shift-${Date.now()}`;
+      let createdShiftId = localShiftId;
+      let persistedToDatabase = false;
+      const teamMembers = teamMembersInput.trim() || undefined;
+      const startTimeIso = new Date().toISOString();
+      const safeOutletUuid = isValidUuid(resolvedOutletId) ? resolvedOutletId : null;
+      const safeUserUuid = isValidUuid(resolvedUserId) ? resolvedUserId : null;
+
+      if (isOnline()) {
+        try {
+          let { data: inserted, error: insertErr } = await supabase
             .from("pos_shifts" as any)
             .insert({
-              business_id: businessId,
+              business_id: resolvedBusinessId,
               outlet_id: safeOutletUuid,
               cashier_id: safeUserUuid,
               cashier_name: cashierName,
-              outlet_name: outletName,
+              team_members: teamMembers,
+              outlet_name: resolvedOutletName,
               opening_cash: startCash,
               start_time: startTimeIso,
               status: "open",
@@ -891,102 +1134,129 @@ export function PosShiftCashPage() {
             })
             .select("id")
             .maybeSingle();
-          inserted = retryRes.data;
-          insertErr = retryRes.error;
-        }
 
-        // Second fallback for schemas using starting_cash & user_id
-        if (insertErr) {
-          console.warn("[pos_shifts] Retrying open shift insert with starting_cash/user_id schema:", insertErr.message);
-          const retryRes2 = await supabase
-            .from("pos_shifts" as any)
-            .insert({
-              business_id: businessId,
-              outlet_id: safeOutletUuid,
-              user_id: safeUserUuid,
-              cashier_name: cashierName,
-              outlet_name: outletName,
-              starting_cash: startCash,
-              start_time: startTimeIso,
-              status: "open",
-              cash_sales: 0,
-              total_cash_in: 0,
-              total_cash_out: 0,
-              expected_ending_cash: startCash,
-              notes: teamMembers ? `Kru: ${teamMembers}` : null,
-            })
-            .select("id")
-            .maybeSingle();
-          inserted = retryRes2.data;
-          insertErr = retryRes2.error;
-        }
+          // Fallback to core columns in 20260930000000_pos_shifts_and_cash_movements.sql if team_members column is absent
+          if (insertErr) {
+            console.warn("[pos_shifts] Retrying open shift insert without optional columns:", insertErr.message);
+            const retryRes = await supabase
+              .from("pos_shifts" as any)
+              .insert({
+                business_id: resolvedBusinessId,
+                outlet_id: safeOutletUuid,
+                cashier_id: safeUserUuid,
+                cashier_name: cashierName,
+                outlet_name: resolvedOutletName,
+                opening_cash: startCash,
+                start_time: startTimeIso,
+                status: "open",
+                cash_sales: 0,
+                total_cash_in: 0,
+                total_cash_out: 0,
+                expected_ending_cash: startCash,
+                notes: teamMembers ? `Kru: ${teamMembers}` : null,
+              })
+              .select("id")
+              .maybeSingle();
+            inserted = retryRes.data;
+            insertErr = retryRes.error;
+          }
 
-        if (insertErr || !(inserted as any)?.id) {
-          console.error("[pos_shifts] Gagal menyimpan buka shift ke database:", insertErr);
-          toast.error("Gagal membuka shift di database", {
-            description: insertErr?.message || "Shift tidak dapat disimpan ke server. Periksa koneksi/izin lalu coba lagi.",
-          });
-          return;
-        }
+          // Second fallback for schemas using starting_cash & user_id
+          if (insertErr) {
+            console.warn("[pos_shifts] Retrying open shift insert with starting_cash/user_id schema:", insertErr.message);
+            const retryRes2 = await supabase
+              .from("pos_shifts" as any)
+              .insert({
+                business_id: resolvedBusinessId,
+                outlet_id: safeOutletUuid,
+                user_id: safeUserUuid,
+                cashier_name: cashierName,
+                outlet_name: resolvedOutletName,
+                starting_cash: startCash,
+                start_time: startTimeIso,
+                status: "open",
+                cash_sales: 0,
+                total_cash_in: 0,
+                total_cash_out: 0,
+                expected_ending_cash: startCash,
+                notes: teamMembers ? `Kru: ${teamMembers}` : null,
+              })
+              .select("id")
+              .maybeSingle();
+            inserted = retryRes2.data;
+            insertErr = retryRes2.error;
+          }
 
-        createdShiftId = (inserted as any).id;
-        persistedToDatabase = true;
-      } catch (err: any) {
-        if (isOnline()) {
-          toast.error("Gagal membuka shift di database", {
-            description: err?.message || "Terjadi kesalahan saat menyimpan shift ke server.",
-          });
-          return;
+          if (insertErr || !(inserted as any)?.id) {
+            console.error("[pos_shifts] Gagal menyimpan buka shift ke database:", insertErr);
+            toast.error("Gagal membuka shift di database", {
+              description: insertErr?.message || "Shift tidak dapat disimpan ke server. Periksa koneksi/izin lalu coba lagi.",
+            });
+            return;
+          }
+
+          createdShiftId = (inserted as any).id;
+          persistedToDatabase = true;
+        } catch (err: any) {
+          if (isOnline()) {
+            toast.error("Gagal membuka shift di database", {
+              description: err?.message || "Terjadi kesalahan saat menyimpan shift ke server.",
+            });
+            return;
+          }
+          console.warn("[pos_shifts] Offline fallback for open shift:", err);
         }
-        console.warn("[pos_shifts] Offline fallback for open shift:", err);
       }
-    }
 
-    const newShift: PosShift = {
-      id: createdShiftId,
-      cashierName,
-      cashierId: userId || undefined,
-      teamMembers,
-      outletName,
-      outletId: outletId || undefined,
-      startingCash: startCash,
-      startTime: startTimeIso,
-      status: "open",
-      cashSales: 0,
-      totalCashIn: 0,
-      totalCashOut: 0,
-      expectedEndingCash: startCash,
-      notes: teamMembers ? `Kru: ${teamMembers}` : undefined,
-    };
+      const newShift: PosShift = {
+        id: createdShiftId,
+        cashierName,
+        cashierId: resolvedUserId || undefined,
+        teamMembers,
+        outletName: resolvedOutletName,
+        outletId: resolvedOutletId || undefined,
+        startingCash: startCash,
+        startTime: startTimeIso,
+        status: "open",
+        cashSales: 0,
+        totalCashIn: 0,
+        totalCashOut: 0,
+        expectedEndingCash: startCash,
+        notes: teamMembers ? `Kru: ${teamMembers}` : undefined,
+      };
 
-    setActiveShift(newShift);
-    localStorage.setItem(getShiftStorageKey(outletId), JSON.stringify(newShift));
-    localStorage.setItem(STORAGE_ACTIVE_SHIFT, JSON.stringify(newShift));
-    localStorage.setItem("kebabschoicepos_active_cashier_name", cashierName);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("pos:cashier-changed", { detail: { cashierName } }));
-      window.dispatchEvent(new CustomEvent("pos:shift-updated"));
-    }
-
-    // Cache catalog outlet (menu, kategori, varian) ke IndexedDB saat buka shift (scoped by business_id)
-    try {
-      let catalogQuery = supabase.from("products").select("*");
-      if (businessId) {
-        catalogQuery = catalogQuery.eq("business_id", businessId);
+      setActiveShift(newShift);
+      localStorage.setItem(getShiftStorageKey(resolvedOutletId), JSON.stringify(newShift));
+      localStorage.setItem(STORAGE_ACTIVE_SHIFT, JSON.stringify(newShift));
+      localStorage.setItem("kebabschoicepos_active_cashier_name", cashierName);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("pos:cashier-changed", { detail: { cashierName } }));
+        window.dispatchEvent(new CustomEvent("pos:shift-updated"));
       }
-      catalogQuery.then(({ data: prods }) => {
-        cacheOutletCatalog(outletId || "all", {
-          businessId,
-          products: prods || [],
-        }).catch(() => {});
+
+      // Cache catalog outlet (menu, kategori, varian) ke IndexedDB saat buka shift (scoped by business_id)
+      try {
+        let catalogQuery = supabase.from("products").select("*");
+        if (resolvedBusinessId) {
+          catalogQuery = catalogQuery.eq("business_id", resolvedBusinessId);
+        }
+        catalogQuery.then(({ data: prods }) => {
+          cacheOutletCatalog(resolvedOutletId || "all", {
+            businessId: resolvedBusinessId,
+            products: prods || [],
+          }).catch(() => {});
+        });
+      } catch {}
+
+      toast.success(`Shift kasir dibuka untuk ${cashierName}`, {
+        description: persistedToDatabase
+          ? `Modal Kas Awal: ${formatRupiah(startCash)} (Tersimpan ke Database & Lokal)`
+          : `Modal Kas Awal: ${formatRupiah(startCash)} (Mode Offline — Tersimpan Lokal)`,
       });
-    } catch {}
-
-    toast.success(`Shift kasir dibuka untuk ${cashierName}`, {
-      description: persistedToDatabase
-        ? `Modal Kas Awal: ${formatRupiah(startCash)} (Tersimpan ke Database & Lokal)`
-        : `Modal Kas Awal: ${formatRupiah(startCash)} (Mode Offline — Tersimpan Lokal)`,
-    });
+    } finally {
+      isOpeningShiftRef.current = false;
+      setIsOpeningShift(false);
+    }
   };
 
   // Handle Add Cash Movement (Cash In / Cash Out)
@@ -1534,9 +1804,17 @@ export function PosShiftCashPage() {
 
             <Button
               onClick={handleOpenShift}
-              className="w-full h-11 rounded-xl font-black text-sm shadow-brand active:scale-95 transition-transform duration-100"
+              disabled={isOpeningShift}
+              className="w-full h-11 rounded-xl font-black text-sm shadow-brand gap-2 active:scale-95 transition-transform duration-100"
             >
-              {t("shift.open_shift_btn", "Buka Shift Sekarang")}
+              {isOpeningShift ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Membuka Shift...</span>
+                </>
+              ) : (
+                t("shift.open_shift_btn", "Buka Shift Sekarang")
+              )}
             </Button>
           </div>
         </div>

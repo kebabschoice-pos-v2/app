@@ -19,6 +19,7 @@ import {
   Bluetooth,
   Usb,
   Send,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,8 @@ import {
   kickCashDrawer,
   getSavedPrinterConfig,
   subscribePrinterStatus,
+  subscribePrintMutex,
+  isPrintMutexLocked,
   connectBluetoothPrinter,
   connectUsbPrinter,
   disconnectPrinter,
@@ -42,6 +45,7 @@ import {
 import {
   getActiveReceiptSettings,
   loadActiveReceiptSettings,
+  resolveActivePosOutletName,
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "@/services/receipt.service";
@@ -97,6 +101,18 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
   const [receiptSettings, setReceiptSettings] = useState<ReceiptSettings>(() =>
     getActiveReceiptSettings(),
   );
+  const [activeOutletName, setActiveOutletName] = useState<string>(
+    () => resolveActivePosOutletName() || "",
+  );
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
+  const isPrintingRef = useRef(false);
+  const isPrintBusy = isPrinting || isMutexLocked;
+
+  useEffect(() => {
+    const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
+    return () => unsubMutex();
+  }, []);
 
   useEffect(() => {
     const bizId = snapshot?.businessId || businessProfile?.id;
@@ -124,6 +140,11 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         const { data: authData } = await supabase.auth.getUser();
         const userRole = authData?.user ? await getUserRole(authData.user.id) : null;
         const staffOutlet = await resolveActiveStaffOutlet(authData?.user?.id);
+        const resolvedStaffBranchName =
+          resolveActivePosOutletName(staffOutlet?.outletName, staffOutlet?.outletId) || "";
+        if (resolvedStaffBranchName) {
+          setActiveOutletName(resolvedStaffBranchName);
+        }
 
         let parentBusinessId = snapshot?.businessId || "";
         if (
@@ -230,7 +251,11 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
               channel: ord.channel,
               customer_id: ord.customer_id,
               outlet_id: ord.outlet_id,
-              outlet_name: outInfo ? outInfo.name : "Outlet Utama",
+              outlet_name:
+                outInfo?.name ||
+                resolveActivePosOutletName(ord.outlet_name, ord.outlet_id) ||
+                resolvedStaffBranchName ||
+                "",
               outlet_address: outInfo?.address,
               cashier_name: "Kasir POS",
               customer_name: ord.customer_name || (ord.customer_id ? custMap[ord.customer_id] : "Pelanggan Umum"),
@@ -270,7 +295,10 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 channel: so.channel,
                 customer_id: so.customer_id,
                 outlet_id: so.outlet_id,
-                outlet_name: "Outlet Utama",
+                outlet_name:
+                  resolveActivePosOutletName(so.outlet_name, so.outlet_id) ||
+                  resolvedStaffBranchName ||
+                  "",
                 cashier_name: "Kasir POS",
                 customer_name: so.customer_name || "Pelanggan Umum",
                 cashReceived: so.cashReceived,
@@ -314,7 +342,10 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                   channel: ro.channel,
                   customer_id: ro.customer_id,
                   outlet_id: ro.outlet_id,
-                  outlet_name: ro.outlet_name || "Outlet Utama",
+                  outlet_name:
+                    resolveActivePosOutletName(ro.outlet_name, ro.outlet_id) ||
+                    resolvedStaffBranchName ||
+                    "",
                   outlet_address: ro.outlet_address,
                   cashier_name: ro.cashier_name || "Kasir POS",
                   customer_name: ro.customer_name || "Pelanggan Umum",
@@ -399,8 +430,9 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     }).format(val);
 
   const handlePrint = async () => {
-    if (!selectedOrder) return;
-    toast.info("Mengirim data ke printer struk thermal...");
+    if (!selectedOrder || isPrintingRef.current || isPrintMutexLocked()) return;
+    isPrintingRef.current = true;
+    setIsPrinting(true);
     try {
       const printerConfig = getSavedPrinterConfig();
       const headerTitle =
@@ -430,11 +462,16 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
           ? rawLogo.trim()
           : "/logo-brand.png?v=2";
 
+      const effectiveOutletName =
+        resolveActivePosOutletName(selectedOrder.outlet_name, selectedOrder.outlet_id) ||
+        activeOutletName ||
+        undefined;
+
       const result = await printReceipt({
         businessId: receiptSettings.business_id,
         outletId: receiptSettings.outlet_id || selectedOrder.outlet_id || undefined,
         storeName: receiptSettings.store_name || headerTitle,
-        outletName: selectedOrder.outlet_name || "Outlet Utama",
+        outletName: effectiveOutletName,
         branchAddress: receiptSettings.address || branchAddress,
         address: receiptSettings.address || branchAddress,
         phone: receiptSettings.phone || storePhone,
@@ -499,6 +536,9 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
       } else {
         window.print();
       }
+    } finally {
+      isPrintingRef.current = false;
+      setIsPrinting(false);
     }
   };
 
@@ -594,11 +634,15 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
 
           <Button
             onClick={handlePrint}
-            disabled={!selectedOrder}
+            disabled={!selectedOrder || isPrintBusy}
             className="rounded-2xl gap-2 font-bold shadow-brand h-11 px-5"
           >
-            <Printer className="size-4" />
-            Cetak Struk Ini
+            {isPrintBusy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Printer className="size-4" />
+            )}
+            {isPrintBusy ? "Mencetak..." : "Cetak Struk Ini"}
           </Button>
           <Button
             type="button"
@@ -622,10 +666,14 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 receiptSettings.receipt_footer ||
                 printerConfig.footerMessage ||
                 "Terima kasih atas kunjungan Anda!";
+              const effectiveWaOutletName =
+                resolveActivePosOutletName(selectedOrder.outlet_name, selectedOrder.outlet_id) ||
+                activeOutletName ||
+                "";
 
               const res = await shareReceiptImage({
                 storeName: headerTitle,
-                outletName: selectedOrder.outlet_name || "Outlet Utama",
+                outletName: effectiveWaOutletName,
                 branchAddress,
                 address: branchAddress,
                 phone: storePhone,
@@ -784,11 +832,16 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!selectedOrder || isPrintBusy}
                   className="rounded-xl h-8 text-xs font-bold gap-1"
                   onClick={handlePrint}
                 >
-                  <Printer className="size-3" />
-                  Print
+                  {isPrintBusy ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <Printer className="size-3" />
+                  )}
+                  {isPrintBusy ? "Mencetak..." : "Print"}
                 </Button>
               </div>
             </div>
@@ -843,7 +896,11 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                         customerQueueName: selectedOrder.customer_name || selectedOrder.channel || null,
                         queueNumber: null,
                         ojolOrderCode: null,
-                        outletName: selectedOrder.outlet_name,
+                        outletName:
+                          resolveActivePosOutletName(
+                            selectedOrder.outlet_name,
+                            selectedOrder.outlet_id,
+                          ) || activeOutletName,
                         items: (selectedOrder.items || []).map((it) => ({
                           name: it.name,
                           variantName: it.variant_name || null,

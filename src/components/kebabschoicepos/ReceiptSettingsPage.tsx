@@ -1603,6 +1603,9 @@ export function ReceiptSettingsPage() {
                   paymentMethod: "QRIS",
                   customerName: "Pelanggan Setia",
                   queueNumber: "A-12",
+                  outletName: selectedOutletId
+                    ? outlets.find((o) => o.id === selectedOutletId)?.name
+                    : undefined,
                   items: previewItems.map((it) => ({
                     name: it.name,
                     quantity: it.qty,

@@ -8,6 +8,7 @@
 import { registerPlugin } from "@capacitor/core";
 import {
   getActiveReceiptSettings,
+  resolveActivePosOutletName,
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
@@ -397,7 +398,7 @@ export function getSavedPrinterConfig(): {
     return {
       paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
       openCashDrawer: true,
-      autoCut: true,
+      autoCut: false,
       autoPrint: false,
       auto_print_receipt: false,
       storeName: activeReceipt?.store_name,
@@ -416,7 +417,7 @@ export function getSavedPrinterConfig(): {
         connectionType: parsed.connectionType || "bluetooth",
         paperSize: effectivePaperSize,
         openCashDrawer: parsed.openCashDrawer !== false,
-        autoCut: parsed.autoCut !== false,
+        autoCut: false,
         storeName:
           parsed.storeName || parsed.printerName || activeReceipt?.store_name || "Kebab's Choice",
         branchAddress: parsed.branchAddress || activeReceipt?.address || "",
@@ -432,7 +433,7 @@ export function getSavedPrinterConfig(): {
   return {
     paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
     openCashDrawer: true,
-    autoCut: true,
+    autoCut: false,
     autoPrint: resolvedAutoPrint,
     auto_print_receipt: resolvedAutoPrint,
     storeName: activeReceipt?.store_name || "Kebab's Choice",
@@ -779,6 +780,28 @@ export async function imageToEscPosRasterBytes(
     const imgData = ctx.getImageData(0, 0, width, height);
     const data = imgData.data;
 
+    // Trim trailing white rows at bottom of raster (keep max 2px after last dark pixel)
+    let lastDarkY = -1;
+    for (let y = height - 1; y >= 0; y--) {
+      let rowHasDark = false;
+      for (let x = 0; x < width; x++) {
+        const pixelIdx = (y * width + x) * 4;
+        const r = data[pixelIdx] ?? 255;
+        const g = data[pixelIdx + 1] ?? 255;
+        const b = data[pixelIdx + 2] ?? 255;
+        const a = data[pixelIdx + 3] ?? 255;
+        if (a >= 128 && 0.299 * r + 0.587 * g + 0.114 * b < 180) {
+          rowHasDark = true;
+          break;
+        }
+      }
+      if (rowHasDark) {
+        lastDarkY = y;
+        break;
+      }
+    }
+    height = lastDarkY >= 0 ? Math.min(height, lastDarkY + 1 + 2) : 1;
+
     const widthBytes = width / 8;
     const bitmapLen = widthBytes * height;
     const xL = widthBytes & 0xff;
@@ -853,14 +876,36 @@ export function canvasToEscPosBandedRaster(
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
 
+  // Auto-crop all trailing white pixel rows at bottom of bitmap (keep max 2px after last dark pixel)
+  let lastDarkRow = -1;
+  for (let y = height - 1; y >= 0; y--) {
+    let rowHasDark = false;
+    for (let x = 0; x < width; x++) {
+      const pixelIdx = (y * width + x) * 4;
+      const r = data[pixelIdx] ?? 255;
+      const g = data[pixelIdx + 1] ?? 255;
+      const b = data[pixelIdx + 2] ?? 255;
+      const a = data[pixelIdx + 3] ?? 255;
+      if (a > 64 && 0.299 * r + 0.587 * g + 0.114 * b < threshold) {
+        rowHasDark = true;
+        break;
+      }
+    }
+    if (rowHasDark) {
+      lastDarkRow = y;
+      break;
+    }
+  }
+  const trimmedHeight = lastDarkRow >= 0 ? Math.min(height, lastDarkRow + 1 + 2) : 1;
+
   const BAND_HEIGHT = 64;
   const chunks: Uint8Array[] = [];
 
   // Initialize printer
   chunks.push(new Uint8Array(ESC_POS.INIT));
 
-  for (let startY = 0; startY < height; startY += BAND_HEIGHT) {
-    const currentBandHeight = Math.min(BAND_HEIGHT, height - startY);
+  for (let startY = 0; startY < trimmedHeight; startY += BAND_HEIGHT) {
+    const currentBandHeight = Math.min(BAND_HEIGHT, trimmedHeight - startY);
     const bandBitmapLen = widthBytes * currentBandHeight;
     const xL = widthBytes & 0xff;
     const xH = (widthBytes >> 8) & 0xff;
@@ -902,7 +947,8 @@ export function canvasToEscPosBandedRaster(
     chunks.push(bandBuffer);
   }
 
-  // Dynamic paper feed: ESC d <feed_lines> (default 2 lines, range 0–6)
+  // Dynamic paper feed: ESC d <feed_lines> (range 0–6).
+  // When feed_lines === 0, send ZERO feed/cut bytes after the final raster band.
   const rawFeed = options?.feedLines !== undefined ? options.feedLines : 2;
   const feedLines = Number.isFinite(Number(rawFeed))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeed))))
@@ -911,14 +957,9 @@ export function canvasToEscPosBandedRaster(
     chunks.push(new Uint8Array([0x1b, 0x64, feedLines]));
   }
 
-  // Cash drawer kick if requested
+  // Cash drawer kick if requested (pulse pin, not paper feed)
   if (options?.openDrawer) {
     chunks.push(new Uint8Array(ESC_POS.CASH_DRAWER_KICK_PIN2));
-  }
-
-  // Auto-cut if requested
-  if (options?.autoCut) {
-    chunks.push(new Uint8Array(ESC_POS.PAPER_CUT_PARTIAL));
   }
 
   // Merge all chunks
@@ -1130,8 +1171,12 @@ export async function renderThermalReceiptWysiwygRaster(
     ctx.textAlign = "center";
     ctx.fillStyle = "#000000";
 
-    if (payload.outletName) {
-      const wrapped = wrapCanvasText(ctx, `Cabang: ${payload.outletName}`, CONTENT_W);
+    const effectiveOutletName = resolveActivePosOutletName(
+      payload.outletName,
+      payload.outletId,
+    );
+    if (effectiveOutletName) {
+      const wrapped = wrapCanvasText(ctx, `Cabang: ${effectiveOutletName}`, CONTENT_W);
       for (const l of wrapped) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
         y += Math.round(headerInfoPx * 1.2);
@@ -1210,7 +1255,9 @@ export async function renderThermalReceiptWysiwygRaster(
     const typeLabel = (payload.orderType ? payload.orderType.replace("_", " ") : "DINE IN").toUpperCase();
     const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
     drawMetaRow("Tipe:", `${typeLabel}${tableInfo}`, true);
-    drawMetaRow("Kasir:", showCashier && payload.cashierName ? payload.cashierName : "Kasir");
+    if (showCashier !== false) {
+      drawMetaRow("Kasir:", payload.cashierName || "Kasir");
+    }
     drawMetaRow("Metode:", (payload.paymentMethod || "CASH").toUpperCase(), true);
     drawMetaRow("Pelanggan:", payload.customerName || "-");
 
@@ -1403,8 +1450,8 @@ export async function renderThermalReceiptWysiwygRaster(
       }
     }
 
-    // Sisakan padding bawah berlebih maks 4–6px
-    y += 4;
+    // Sisakan padding bawah maks 2px (akan dipangkas otomatis oleh canvasToEscPosBandedRaster maks 2px dari piksel hitam terakhir)
+    y += 2;
     return y;
   };
 
@@ -1417,7 +1464,7 @@ export async function renderThermalReceiptWysiwygRaster(
   const totalHeight = Math.ceil(renderLayout(measureCtx, false));
 
   // Render pass
-  const finalHeight = Math.max(100, Number.isFinite(totalHeight) ? totalHeight : 100);
+  const finalHeight = Math.max(24, Number.isFinite(totalHeight) ? totalHeight : 100);
   const renderCanvas = document.createElement("canvas");
   renderCanvas.width = canvasWidth;
   renderCanvas.height = finalHeight;
@@ -1669,8 +1716,12 @@ export function encodeEscPosReceipt(
     appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
   }
 
-  if (payload.outletName) {
-    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${payload.outletName}`, headerWrapChars);
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId,
+  );
+  if (effectiveOutletName) {
+    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${effectiveOutletName}`, headerWrapChars);
     for (const l of wrappedOutlet) appendLine(l);
   }
   if (showAddress !== false && addressText) {
@@ -1837,8 +1888,6 @@ export function encodeEscPosReceipt(
     for (const l of wrappedFooter) {
       if (l.trim()) appendLine(l.trim());
     }
-    // Kembalikan ke ESC M 0 (Font A)
-    appendBytes(ESC_POS.FONT_A);
   }
 
   // 7. Native ESC/POS QR Code (GS ( k Function 165, 167, 169, 180, 181)
@@ -1846,26 +1895,38 @@ export function encodeEscPosReceipt(
   const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
+  let endedWithQrSymbol = false;
   if (showQr && qrUrl.length > 0) {
-    // Beri jarak napas 1 baris kosong tepat sebelum mencetak QR code agar tidak menempel footer
-    appendLine();
-    appendBytes(ESC_POS.ALIGN_CENTER);
     const qrBytes = buildEscPosQrBytes(qrUrl, effectivePaperSize);
-    appendBytes(qrBytes);
-    if (qrLabel) {
+    if (qrBytes.length > 0) {
+      // Beri jarak napas 1 baris kosong tepat sebelum mencetak QR code agar tidak menempel footer
       appendLine();
-      appendBytes(ESC_POS.FONT_B);
       appendBytes(ESC_POS.ALIGN_CENTER);
-      appendLine(qrLabel.trim());
+      appendBytes(qrBytes);
+      endedWithQrSymbol = true;
+      if (qrLabel) {
+        appendLine();
+        appendBytes(ESC_POS.FONT_B);
+        appendBytes(ESC_POS.ALIGN_CENTER);
+        appendLine(qrLabel.trim());
+        endedWithQrSymbol = false;
+      }
     }
   }
 
-  // Hapus semua trailing newline (\n) berlebih setelah footer / gambar QR sebelum perintah feed akhir
-  while (bytes.length > 0 && bytes[bytes.length - 1] === 0x0a && bytes[bytes.length - 2] === 0x0a) {
-    bytes.pop();
+  // Hapus semua trailing newline (\n / 0x0A) tersembunyi setelah konten terakhir (footer / QR)
+  if (endedWithQrSymbol) {
+    while (bytes.length > 0 && bytes[bytes.length - 1] === 0x0a) {
+      bytes.pop();
+    }
+  } else {
+    while (bytes.length > 0 && bytes[bytes.length - 1] === 0x0a) {
+      bytes.pop();
+    }
   }
 
-  // Perintah feed akhir dinamis mengikuti setting feed_lines (default 2 baris, rentang 0–6 baris)
+  // Perintah feed akhir dinamis mengikuti setting feed_lines (default 2 baris, rentang 0–6 baris).
+  // Saat feed_lines === 0, benar-benar 0 byte feed tambahan (tanpa 0x0A, ESC J, ESC d, atau GS V).
   const rawFeedLines =
     (settings as any).feed_lines ??
     (payload as any).feed_lines ??
@@ -1879,14 +1940,9 @@ export function encodeEscPosReceipt(
     appendBytes([0x1b, 0x64, feedLines]);
   }
 
-  // 8. Pulse Kick Cash Drawer if requested
+  // 8. Pulse Kick Cash Drawer if requested (pulse pin laci, bukan feed kertas)
   if (payload.openDrawer) {
     appendBytes(ESC_POS.CASH_DRAWER_KICK_PIN2);
-  }
-
-  // 9. Auto-cut paper if requested
-  if (payload.autoCut !== false) {
-    appendBytes(ESC_POS.PAPER_CUT_PARTIAL);
   }
 
   return new Uint8Array(bytes);
@@ -2306,9 +2362,30 @@ export function isThermalPrinterConnected(): boolean {
 // Global Print Mutex: serializes all hardware print / drawer operations so ESC/POS bytes never collide
 let globalPrintMutexPromise: Promise<void> = Promise.resolve();
 let globalPrintMutexActive = false;
+let globalPrintMutexQueueDepth = 0;
+const printMutexListeners = new Set<(locked: boolean) => void>();
+
+function notifyPrintMutexListeners() {
+  const locked = globalPrintMutexActive;
+  printMutexListeners.forEach((fn) => {
+    try {
+      fn(locked);
+    } catch {}
+  });
+}
 
 export function isPrintMutexLocked(): boolean {
   return globalPrintMutexActive;
+}
+
+export function subscribePrintMutex(listener: (locked: boolean) => void): () => void {
+  printMutexListeners.add(listener);
+  try {
+    listener(globalPrintMutexActive);
+  } catch {}
+  return () => {
+    printMutexListeners.delete(listener);
+  };
 }
 
 export async function withGlobalPrintMutex<T>(operation: () => Promise<T>): Promise<T> {
@@ -2318,12 +2395,21 @@ export async function withGlobalPrintMutex<T>(operation: () => Promise<T>): Prom
     releaseMutex = resolve;
   });
 
+  globalPrintMutexQueueDepth += 1;
+  if (!globalPrintMutexActive) {
+    globalPrintMutexActive = true;
+    notifyPrintMutexListeners();
+  }
+
   await previousLock;
-  globalPrintMutexActive = true;
   try {
     return await operation();
   } finally {
-    globalPrintMutexActive = false;
+    globalPrintMutexQueueDepth = Math.max(0, globalPrintMutexQueueDepth - 1);
+    if (globalPrintMutexQueueDepth === 0) {
+      globalPrintMutexActive = false;
+      notifyPrintMutexListeners();
+    }
     releaseMutex();
   }
 }
@@ -2417,32 +2503,25 @@ async function printReceiptInternal(
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
 
-  // Saat online di POS, sinkronkan receipt_settings terbaru dari Supabase terlebih dahulu
-  // (dengan batas timeout cepat 2.5 detik agar cetak tidak tertahan bila koneksi lambat)
-  let freshOnlineSettings: Partial<ReceiptSettings> | null = null;
-  if (isClient() && typeof navigator !== "undefined" && navigator.onLine !== false) {
-    try {
-      const { loadActiveReceiptSettings } = await import("./receipt.service.ts");
-      freshOnlineSettings = await Promise.race([
-        loadActiveReceiptSettings(payload.businessId, payload.outletId || null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-      ]);
-    } catch {
-      freshOnlineSettings = null;
-    }
-  }
-
+  // Baca receipt_settings secara instan dari cache lokal (< 1ms, tanpa memblokir cetak ke Bluetooth)
   const activeSettings = isClient()
-    ? getActiveReceiptSettings(
-        freshOnlineSettings?.business_id || payload.businessId,
-        freshOnlineSettings?.outlet_id ?? payload.outletId,
-      )
+    ? getActiveReceiptSettings(payload.businessId, payload.outletId)
     : ({} as any);
+
+  // Sinkronisasi receipt_settings terbaru dari Supabase berjalan di latar belakang (fire-and-forget)
+  // untuk transaksi berikutnya sehingga eksekusi printReceipt() langsung instan (< 100ms)
+  if (isClient() && typeof navigator !== "undefined" && navigator.onLine !== false) {
+    void import("./receipt.service.ts")
+      .then(({ loadActiveReceiptSettings }) =>
+        loadActiveReceiptSettings(payload.businessId, payload.outletId || null),
+      )
+      .then((freshOnlineSettings) => freshOnlineSettings)
+      .catch(() => null);
+  }
 
   const effectiveSettings: Partial<ReceiptSettings> = {
     ...activeSettings,
     ...(customSettings || {}),
-    ...(freshOnlineSettings || {}),
   };
 
   const effectivePaperSize =
@@ -2452,8 +2531,14 @@ async function printReceiptInternal(
     cfg.paperSize ||
     "58mm";
 
+  const resolvedOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId || effectiveSettings.outlet_id || null,
+  );
+
   const effectivePayload: ThermalReceiptPayload = {
     ...payload,
+    outletName: resolvedOutletName,
     storeName: effectiveSettings.store_name || payload.storeName,
     address: effectiveSettings.address || payload.branchAddress || payload.address,
     branchAddress: effectiveSettings.address || payload.branchAddress || payload.address,

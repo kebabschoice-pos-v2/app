@@ -431,10 +431,23 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     font_size: cleanPayload.font_size,
                     updated_at: cleanPayload.updated_at,
                   };
-                  await supabaseAdmin
+                  const { error: baseErr } = await supabaseAdmin
                     .from("receipt_settings" as any)
                     .update(baseCols)
                     .eq("id", existingRow.id);
+                  if (baseErr) {
+                    await supabaseAdmin
+                      .from("receipt_settings" as any)
+                      .update({
+                        store_name: cleanPayload.store_name,
+                        receipt_header: cleanPayload.receipt_header,
+                        receipt_footer: cleanPayload.receipt_footer,
+                        logo_url: cleanPayload.logo_url,
+                        paper_size: cleanPayload.paper_size,
+                        updated_at: cleanPayload.updated_at,
+                      })
+                      .eq("id", existingRow.id);
+                  }
                 }
               }
             } else {
@@ -480,7 +493,21 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     font_size: cleanPayload.font_size,
                     updated_at: cleanPayload.updated_at,
                   };
-                  await supabaseAdmin.from("receipt_settings" as any).insert(baseCols);
+                  const { error: baseInsErr } = await supabaseAdmin
+                    .from("receipt_settings" as any)
+                    .insert(baseCols);
+                  if (baseInsErr) {
+                    await supabaseAdmin.from("receipt_settings" as any).insert({
+                      business_id: targetBusinessId,
+                      outlet_id: targetRowOutletId,
+                      store_name: cleanPayload.store_name,
+                      receipt_header: cleanPayload.receipt_header,
+                      receipt_footer: cleanPayload.receipt_footer,
+                      logo_url: cleanPayload.logo_url,
+                      paper_size: cleanPayload.paper_size,
+                      updated_at: cleanPayload.updated_at,
+                    });
+                  }
                 }
               }
             }

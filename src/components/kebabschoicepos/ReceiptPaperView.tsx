@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import type { ReceiptSettings } from "@/lib/receipt-settings-cache";
+import { resolveActivePosOutletName, type ReceiptSettings } from "@/lib/receipt-settings-cache";
 import { generateQrDataUrl } from "@/lib/qr-tools";
 import { cropImageWhitespace } from "@/lib/receipt-image-crop";
 
@@ -194,7 +194,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           paperSize === "80mm" ? "max-w-[420px] px-6 pt-6" : "max-w-[310px] px-4.5 pt-4.5",
           className,
         )}
-        style={{ paddingBottom: `${Math.max(6, feedLines * 7 + 6)}px` }}
+        style={{ paddingBottom: `${feedLines === 0 ? 4 : feedLines * 7 + 6}px` }}
       >
         {/* Paper Size & Dot Matrix Badge */}
         <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1.5 mb-2.5 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">
@@ -230,14 +230,20 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             </h3>
           )}
 
-          {data.outletName && (
-            <p
-              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-              className="leading-tight text-zinc-700"
-            >
-              Cabang: {data.outletName}
-            </p>
-          )}
+          {(() => {
+            const effectiveOutletName = resolveActivePosOutletName(
+              data.outletName,
+              settings.outlet_id || null,
+            );
+            return effectiveOutletName ? (
+              <p
+                style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+                className="leading-tight text-zinc-700"
+              >
+                Cabang: {effectiveOutletName}
+              </p>
+            ) : null;
+          })()}
 
           {showAddress && addressText && (
             <p
@@ -287,12 +293,14 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               {data.tableNumber ? ` (Meja ${data.tableNumber})` : ""}
             </span>
           </div>
-          <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">Kasir:</span>
-            <span className="truncate text-right text-zinc-900">
-              {showCashier && data.cashierName ? data.cashierName : "Kasir"}
-            </span>
-          </div>
+          {showCashier && (
+            <div className="flex justify-between items-center gap-2 overflow-hidden">
+              <span className="shrink-0 text-zinc-600">Kasir:</span>
+              <span className="truncate text-right text-zinc-900">
+                {data.cashierName || "Kasir"}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between items-center gap-2 overflow-hidden">
             <span className="shrink-0 text-zinc-600">Metode:</span>
             <span className="truncate text-right font-bold text-zinc-950 uppercase">

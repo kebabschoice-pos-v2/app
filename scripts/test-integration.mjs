@@ -6800,6 +6800,330 @@ await (async () => {
   }
 })();
 
+// --- TEST 132: 5 Field Tablet POS Bug Fixes (Instant Print <100ms, Active Outlet Name, show_cashier Toggle, Bottom Trim, Buka Shift Business Resolver) ---
+console.log("\n▶ 132. 5 FIELD TABLET POS BUG FIXES (INSTANT PRINT, ACTIVE OUTLET, SHOW_CASHIER, 0-BYTE BOTTOM TRIM & BUKA SHIFT RESOLVER)");
+await (async () => {
+  totalTests++;
+  const name =
+    "Verifies <100ms non-blocking print & Mencetak... button lock, active outlet without Flagship fallback, full show_cashier row omission + SQL migration, 2px bottom raster crop + 0 feed bytes on feed_lines=0, and Buka Shift businessId hydration/resolver";
+  const prevWin = globalThis.window;
+  const prevNav = globalThis.navigator;
+  const prevStorage = globalThis.localStorage;
+  try {
+    const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    const thermalSrc = read("src/services/thermal-printer.service.ts");
+    const posAppSrc = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    const posReceiptSrc = read("src/pages/pos/PosReceiptPage.tsx");
+    const paperViewSrc = read("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+    const receiptImgSrc = read("src/lib/receipt-image.ts");
+    const shiftCashSrc = read("src/pages/pos/PosShiftCashPage.tsx");
+    const showCashierMigPath = path.join(
+      process.cwd(),
+      "supabase/migrations/20261202000000_receipt_settings_show_cashier.sql",
+    );
+
+    const mem = new Map();
+    const mockStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() {
+        return mem.size;
+      },
+      key: (i) => Array.from(mem.keys())[i] ?? null,
+    };
+    globalThis.localStorage = mockStorage;
+    globalThis.navigator = { userAgent: "NodeTest", onLine: true };
+
+    let nativeBtSentBuffers = [];
+    globalThis.window = {
+      localStorage: mockStorage,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CustomEvent: class {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          BluetoothPrinter: {
+            ensureBluetoothEnabled: async () => ({ enabled: true }),
+            listPairedPrinters: async () => ({
+              devices: [{ name: "RPP02N", address: "AA:BB:CC:DD:EE:FF" }],
+            }),
+            printBase64: async ({ base64 }) => {
+              nativeBtSentBuffers.push(Buffer.from(base64, "base64"));
+              return { ok: true };
+            },
+          },
+        },
+      },
+    };
+
+    const tpMod = await import("../src/services/thermal-printer.service.ts");
+    const rsCacheMod = await import("../src/lib/receipt-settings-cache.ts");
+    const waMod = await import("../src/lib/whatsapp-receipt.ts");
+
+    // ------------------------------------------------------------------
+    // 1. INSTANT PRINT (< 100ms, non-blocking cache read) & BUTTON LOCK
+    // ------------------------------------------------------------------
+    assert.ok(
+      !thermalSrc.includes("freshOnlineSettings = await Promise.race"),
+      "printReceipt must NOT block Bluetooth transmission awaiting Supabase Promise.race",
+    );
+    assert.ok(
+      posAppSrc.includes('"Mencetak..."') &&
+        posReceiptSrc.includes('"Mencetak..."') &&
+        posAppSrc.includes("subscribePrintMutex") &&
+        posReceiptSrc.includes("subscribePrintMutex"),
+      "All Cetak / Cetak Struk buttons must immediately lock disabled and show 'Mencetak...' until print mutex finishes",
+    );
+
+    tpMod.selectPairedBluetoothPrinter({ name: "RPP02N", address: "AA:BB:CC:DD:EE:FF" });
+    rsCacheMod.cacheReceiptSettingsLocally("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", {
+      store_name: "Kebab's Choice Official",
+      print_mode: "fast_text",
+      show_cashier: false,
+      feed_lines: 0,
+    });
+
+    const mutexStates = [];
+    const unsubMutex = tpMod.subscribePrintMutex((locked) => mutexStates.push(locked));
+    const t0 = performance.now();
+    const printRes = await tpMod.printReceipt({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      storeName: "Kebab's Choice Official",
+      outletName: "KebabsChoice Flagship", // legacy fallback should be replaced by active outlet!
+      orderNumber: "KC-FAST-001",
+      cashierName: "Siti Kasir",
+      paymentMethod: "CASH",
+      items: [{ name: "Kebab Beef", quantity: 1, price: 20000, subtotal: 20000 }],
+      total: 20000,
+      print_mode: "fast_text",
+      feed_lines: 0,
+    });
+    const elapsedMs = performance.now() - t0;
+    unsubMutex();
+
+    assert.strictEqual(printRes.success, true);
+    assert.strictEqual(printRes.mode, "thermal");
+    assert.ok(elapsedMs < 100, `printReceipt must dispatch in < 100ms from local cache (took ${elapsedMs.toFixed(1)}ms)`);
+    assert.ok(mutexStates.includes(true) && tpMod.isPrintMutexLocked() === false, "Global print mutex must lock immediately and unlock on completion");
+
+    // ------------------------------------------------------------------
+    // 2. ZERO "CABANG: FLAGSHIP" FALLBACK — ALWAYS USE ACTIVE OUTLET
+    // ------------------------------------------------------------------
+    assert.ok(!/flagship/i.test(posAppSrc), "KebabsChoicePOSApp.tsx must contain zero 'Flagship' fallback strings");
+    assert.ok(!/flagship/i.test(posReceiptSrc), "PosReceiptPage.tsx must contain zero 'Flagship' fallback strings");
+    assert.ok(!/flagship/i.test(paperViewSrc), "ReceiptPaperView.tsx must contain zero 'Flagship' fallback strings");
+    assert.ok(!/flagship/i.test(receiptImgSrc), "receipt-image.ts must contain zero 'Flagship' fallback strings");
+
+    mockStorage.setItem("kebabschoicepos_active_outlet_id", "22222222-2222-2222-2222-222222222222");
+    mockStorage.setItem(
+      "kebabschoicepos_active_outlet",
+      JSON.stringify({
+        id: "22222222-2222-2222-2222-222222222222",
+        name: "kebab pasar jumat",
+        business_id: "11111111-1111-1111-1111-111111111111",
+      }),
+    );
+    mockStorage.setItem(
+      "kebabschoicepos_swr_snapshot_v1",
+      JSON.stringify({
+        userId: "u-pos-1",
+        snapshot: {
+          businessId: "11111111-1111-1111-1111-111111111111",
+          assignedOutletId: "22222222-2222-2222-2222-222222222222",
+          outlets: [
+            { id: "99999999-9999-9999-9999-999999999999", name: "Cabang Lain Salah", business_id: "11111111-1111-1111-1111-111111111111" },
+            { id: "22222222-2222-2222-2222-222222222222", name: "kebab pasar jumat", business_id: "11111111-1111-1111-1111-111111111111" },
+          ],
+        },
+      }),
+    );
+
+    assert.strictEqual(
+      rsCacheMod.resolveActivePosOutletName("KebabsChoice Flagship", "22222222-2222-2222-2222-222222222222"),
+      "kebab pasar jumat",
+      "resolveActivePosOutletName must replace legacy 'KebabsChoice Flagship' with active outlet 'kebab pasar jumat'",
+    );
+    assert.strictEqual(
+      rsCacheMod.resolveActivePosOutletName(undefined, undefined),
+      "kebab pasar jumat",
+      "resolveActivePosOutletName must never pick outlets[0] ('Cabang Lain Salah')",
+    );
+
+    // ------------------------------------------------------------------
+    // 3. SHOW_CASHIER === FALSE COMPLETELY OMITS "Kasir:" ROW + SQL MIGRATION
+    // ------------------------------------------------------------------
+    assert.ok(fs.existsSync(showCashierMigPath), "Migration 20261202000000_receipt_settings_show_cashier.sql must exist");
+    const showCashierSql = fs.readFileSync(showCashierMigPath, "utf8");
+    assert.ok(
+      showCashierSql.includes("ADD COLUMN IF NOT EXISTS show_cashier BOOLEAN DEFAULT true"),
+      "Migration must contain idempotent ADD COLUMN IF NOT EXISTS show_cashier BOOLEAN DEFAULT true",
+    );
+    assert.ok(
+      paperViewSrc.includes("{showCashier && (") &&
+        !paperViewSrc.includes('showCashier && data.cashierName ? data.cashierName : "Kasir"'),
+      "ReceiptPaperView.tsx must omit the entire Kasir: row when show_cashier === false",
+    );
+    assert.ok(
+      thermalSrc.includes('if (showCashier !== false) {\n      drawMetaRow("Kasir:"'),
+      "renderThermalReceiptCanvas (wysiwyg_image) must omit the entire Kasir: row when show_cashier === false",
+    );
+
+    const escHiddenCashier = tpMod.encodeEscPosReceipt(
+      {
+        businessId: "11111111-1111-1111-1111-111111111111",
+        outletId: "22222222-2222-2222-2222-222222222222",
+        storeName: "Kebab's Choice",
+        outletName: "KebabsChoice Flagship",
+        orderNumber: "KC-CASHIER-OFF",
+        cashierName: "Rina Kasir",
+        paymentMethod: "CASH",
+        items: [{ name: "Kebab Original", quantity: 1, price: 15000, subtotal: 15000 }],
+        total: 15000,
+        feed_lines: 0,
+      },
+      { show_cashier: false, feed_lines: 0 },
+    );
+    const escHiddenStr = Buffer.from(escHiddenCashier).toString("utf8");
+    assert.ok(escHiddenStr.includes("Cabang: kebab pasar jumat"), "Thermal ESC/POS must print active outlet 'kebab pasar jumat'");
+    assert.ok(!escHiddenStr.includes("Flagship"), "Thermal ESC/POS must never print 'Flagship'");
+    assert.ok(!escHiddenStr.includes("Kasir:"), "encodeEscPosReceipt must omit 'Kasir:' completely when show_cashier === false");
+
+    const waHiddenStr = waMod.buildWhatsAppReceiptText({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      outletName: "KebabsChoice Flagship",
+      orderNumber: "KC-CASHIER-OFF",
+      cashierName: "Rina Kasir",
+      paymentMethod: "CASH",
+      showCashier: false,
+      items: [{ name: "Kebab Original", quantity: 1, price: 15000, subtotal: 15000 }],
+      total: 15000,
+    });
+    assert.ok(waHiddenStr.includes("Cabang: kebab pasar jumat") && !waHiddenStr.includes("Kasir:"));
+
+    // ------------------------------------------------------------------
+    // 4. BOTTOM PAPER TRIM: 0 FEED BYTES ON feed_lines === 0 & MAX 2PX RASTER CROP
+    // ------------------------------------------------------------------
+    // 4a. fast_text ending with Footer + feed_lines === 0 -> 0 trailing 0x0A, 0 ESC J, 0 ESC d, 0 GS V
+    const lastByteFooter = escHiddenCashier[escHiddenCashier.length - 1];
+    assert.notStrictEqual(lastByteFooter, 0x0a, "fast_text with feed_lines=0 must NOT end with trailing 0x0A");
+    const tailFooter = Buffer.from(escHiddenCashier.slice(-6));
+    assert.ok(!tailFooter.includes(Buffer.from([0x1b, 0x64])), "Must NOT contain ESC d when feed_lines=0");
+    assert.ok(!tailFooter.includes(Buffer.from([0x1b, 0x4a])), "Must NOT contain ESC J when feed_lines=0");
+    assert.ok(!tailFooter.includes(Buffer.from([0x1d, 0x56])), "Must NOT contain hidden GS V paper cut");
+
+    // 4b. fast_text ending with QR + feed_lines === 0 -> ends at exact QR print command (0x31 0x51 0x30)
+    const escQrZeroFeed = tpMod.encodeEscPosReceipt(
+      {
+        storeName: "Kebab's Choice",
+        orderNumber: "KC-QR-0",
+        paymentMethod: "CASH",
+        items: [{ name: "Kebab", quantity: 1, price: 15000, subtotal: 15000 }],
+        total: 15000,
+      },
+      { show_qr: true, qr_url: "https://kebabschoice.id", qr_label: "", feed_lines: 0 },
+    );
+    assert.deepStrictEqual(
+      Array.from(escQrZeroFeed.slice(-3)),
+      [0x31, 0x51, 0x30],
+      "fast_text ending with QR and feed_lines=0 must end at exact GS ( k Function 181 bytes with 0 trailing bytes",
+    );
+
+    // 4c. wysiwyg_image canvasToEscPosBandedRaster: 384x200 canvas with last black pixel at y=49 -> cropped to 52px (max 2px bottom) & 0 feed bytes
+    const mockWidth = 384;
+    const mockHeight = 200;
+    const rgba = new Uint8Array(mockWidth * mockHeight * 4).fill(255); // pure white opaque
+    // Place black pixel at y = 49, x = 10
+    const blackIdx = (49 * mockWidth + 10) * 4;
+    rgba[blackIdx] = 0;
+    rgba[blackIdx + 1] = 0;
+    rgba[blackIdx + 2] = 0;
+    rgba[blackIdx + 3] = 255;
+
+    const mockCanvas = {
+      width: mockWidth,
+      height: mockHeight,
+      getContext: () => ({
+        getImageData: () => ({ data: rgba }),
+      }),
+    };
+    const rasterZeroFeed = tpMod.canvasToEscPosBandedRaster(mockCanvas, {
+      feedLines: 0,
+      autoCut: true, // even if legacy autoCut=true was passed, hidden GS V must NOT be emitted
+    });
+    // Expected structure: ESC @ (2 bytes) + 1 band header GS v 0 0 xL xH yL yH (8 bytes, yL=52, yH=0) + 48*52 bitmap bytes (2496 bytes) = 2506 bytes, 0 extra bytes!
+    const expectedCroppedHeight = 52; // lastDarkRow (49) + 1 + 2px = 52px (148 blank white rows cropped!)
+    const expectedLen = 2 + 8 + (mockWidth / 8) * expectedCroppedHeight;
+    assert.strictEqual(rasterZeroFeed[0], 0x1b);
+    assert.strictEqual(rasterZeroFeed[1], 0x40);
+    assert.strictEqual(rasterZeroFeed[2], 0x1d);
+    assert.strictEqual(rasterZeroFeed[3], 0x76);
+    assert.strictEqual(rasterZeroFeed[8], expectedCroppedHeight, "Banded raster yL must equal cropped height (lastBlackY + 1 + 2px = 52)");
+    assert.strictEqual(rasterZeroFeed.length, expectedLen, "When feedLines=0, 0 extra feed/cut bytes may follow the cropped raster bitmap");
+
+    // ------------------------------------------------------------------
+    // 5. FIX "Bisnis belum terdeteksi" ON BUKA SHIFT (SYNC INIT + ON-DEMAND RESOLVER)
+    // ------------------------------------------------------------------
+    assert.ok(
+      shiftCashSrc.includes("readInitialShiftContext") &&
+        shiftCashSrc.includes("resolveShiftBusinessAndOutlet") &&
+        shiftCashSrc.includes("shiftInitPromiseRef.current") &&
+        posAppSrc.includes("<PosShiftCashPage snapshot={snapshot} />"),
+      "PosShiftCashPage must hydrate businessId synchronously on render 1 and await on-demand resolver in handleOpenShift",
+    );
+
+    const shiftCtxMod = await import("../src/lib/pos-shift-context.ts");
+    const syncHydrated = shiftCtxMod.readInitialShiftContext();
+    assert.strictEqual(
+      syncHydrated.businessId,
+      "11111111-1111-1111-1111-111111111111",
+      "readInitialShiftContext must synchronously hydrate businessId from active outlet / SWR snapshot",
+    );
+    assert.strictEqual(
+      syncHydrated.outletName,
+      "kebab pasar jumat",
+      "readInitialShiftContext must synchronously hydrate active outletName 'kebab pasar jumat'",
+    );
+
+    // Simulate empty initial storage where Buka Shift awaits async resolver on demand
+    mockStorage.clear();
+    const resolvedOnDemand = await shiftCtxMod.resolveShiftContextOnDemand({
+      currentBusinessId: null,
+      remoteResolver: async () => ({
+        businessId: "33333333-3333-3333-3333-333333333333",
+        outletId: "44444444-4444-4444-4444-444444444444",
+        outletName: "kebab pasar jumat",
+        userId: "55555555-5555-5555-5555-555555555555",
+      }),
+    });
+    assert.strictEqual(resolvedOnDemand.businessId, "33333333-3333-3333-3333-333333333333");
+    assert.strictEqual(resolvedOnDemand.outletName, "kebab pasar jumat");
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevNav === undefined) delete globalThis.navigator;
+    else globalThis.navigator = prevNav;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

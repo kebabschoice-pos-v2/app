@@ -96,6 +96,112 @@ export interface ReceiptSettingsInput {
 export const RECEIPT_SETTINGS_CACHE_PREFIX = "kebabschoicepos_receipt_settings_";
 export const RECEIPT_SETTINGS_UPDATED_EVENT = "receipt-settings:updated";
 
+const LEGACY_FLAGSHIP_FALLBACK_NAMES = new Set([
+  "flagship",
+  "kebabschoice flagship",
+  "kebabschoicepos flagship",
+  "kebabschoicepos flagship cafe",
+]);
+
+export function isLegacyFlagshipFallback(name?: string | null): boolean {
+  if (!name || typeof name !== "string") return false;
+  return LEGACY_FLAGSHIP_FALLBACK_NAMES.has(name.trim().toLowerCase());
+}
+
+/**
+ * Resolves the active logged-in POS outlet name without EVER falling back to
+ * "Flagship" / "KebabsChoice Flagship" or an unrelated `outlets[0]`.
+ */
+export function resolveActivePosOutletName(
+  explicitOutletName?: string | null,
+  explicitOutletId?: string | null,
+): string | undefined {
+  const cleanedExplicit =
+    typeof explicitOutletName === "string" ? explicitOutletName.trim() : "";
+  const hasUsableExplicit =
+    Boolean(cleanedExplicit) &&
+    !isLegacyFlagshipFallback(cleanedExplicit) &&
+    cleanedExplicit.toLowerCase() !== "outlet utama";
+
+  if (hasUsableExplicit) {
+    return cleanedExplicit;
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      const targetOutletId =
+        (explicitOutletId &&
+        explicitOutletId !== "all" &&
+        explicitOutletId !== "default"
+          ? String(explicitOutletId).trim()
+          : "") ||
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+        "";
+
+      // 1. Direct active outlet object saved at POS login / branch switch
+      const rawActiveOutlet = localStorage.getItem("kebabschoicepos_active_outlet");
+      if (rawActiveOutlet) {
+        const parsedOutlet = JSON.parse(rawActiveOutlet);
+        const candName = String(
+          parsedOutlet?.name || parsedOutlet?.outlet_name || "",
+        ).trim();
+        if (
+          candName &&
+          !isLegacyFlagshipFallback(candName) &&
+          (!targetOutletId || !parsedOutlet?.id || parsedOutlet.id === targetOutletId)
+        ) {
+          return candName;
+        }
+      }
+
+      // 2. SWR snapshot matched strictly by targetOutletId or assignedOutletId (never outlets[0]!)
+      const rawSwr = localStorage.getItem("kebabschoicepos_swr_snapshot_v1");
+      if (rawSwr) {
+        const parsedSwr = JSON.parse(rawSwr);
+        const snap = parsedSwr?.snapshot;
+        const outlets: any[] = Array.isArray(snap?.outlets) ? snap.outlets : [];
+        const matchId = targetOutletId || snap?.assignedOutletId || "";
+        if (matchId && matchId !== "all" && matchId !== "default") {
+          const matched = outlets.find((o) => o && o.id === matchId);
+          const matchedName = String(matched?.name || matched?.outlet_name || "").trim();
+          if (matchedName && !isLegacyFlagshipFallback(matchedName)) {
+            return matchedName;
+          }
+        }
+      }
+
+      // 3. Active shift outletName for this branch
+      const shiftKeys = [
+        targetOutletId ? `kebabschoicepos_active_shift_${targetOutletId}` : "",
+        "kebabschoicepos_active_shift",
+      ].filter(Boolean);
+      for (const sk of shiftKeys) {
+        const rawShift = localStorage.getItem(sk);
+        if (!rawShift) continue;
+        const parsedShift = JSON.parse(rawShift);
+        const shiftOutName = String(parsedShift?.outletName || "").trim();
+        if (
+          shiftOutName &&
+          !isLegacyFlagshipFallback(shiftOutName) &&
+          shiftOutName.toLowerCase() !== "outlet utama" &&
+          (!targetOutletId || !parsedShift?.outletId || parsedShift.outletId === targetOutletId)
+        ) {
+          return shiftOutName;
+        }
+      }
+    } catch {
+      // ignore storage read errors
+    }
+  }
+
+  if (cleanedExplicit && !isLegacyFlagshipFallback(cleanedExplicit)) {
+    return cleanedExplicit;
+  }
+
+  return undefined;
+}
+
 export function getReceiptSettingsCacheKey(
   businessId?: string | null,
   outletId?: string | null,
@@ -189,12 +295,16 @@ export function cacheReceiptSettingsLocally(
     finalSettings = {
       ...base,
       ...(maybeSettings || {}),
+      show_cashier: (maybeSettings?.show_cashier ?? base.show_cashier) !== false,
       business_id: bizId,
       outlet_id: outId,
       updated_at: new Date().toISOString(),
     };
   } else {
-    finalSettings = settingsOrBizId;
+    finalSettings = {
+      ...settingsOrBizId,
+      show_cashier: settingsOrBizId.show_cashier !== false,
+    };
   }
 
   if (typeof window === "undefined") return finalSettings;
@@ -279,10 +389,29 @@ export function getActiveReceiptSettings(
     const effectiveOutletId =
       outletId || localStorage.getItem("kebabschoicepos_active_outlet_id") || null;
 
-    // 1. If a specific outlet is requested, check the exact (businessId, outletId) key first
+    // 1. If a specific outlet is requested, check the exact (businessId, outletId) key first,
+    //    and compare updated_at with HQ default key (businessId, null) so newer HQ saves always win
     let raw: string | null = null;
     if (effectiveOutletId) {
-      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
+      const branchRaw = localStorage.getItem(
+        getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId),
+      );
+      const hqRaw =
+        effectiveBizId && effectiveBizId !== "default"
+          ? localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null)) ||
+            localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, "default"))
+          : null;
+      if (branchRaw && hqRaw) {
+        try {
+          const bTs = new Date(JSON.parse(branchRaw)?.updated_at || 0).getTime() || 0;
+          const hTs = new Date(JSON.parse(hqRaw)?.updated_at || 0).getTime() || 0;
+          raw = hTs > bTs ? hqRaw : branchRaw;
+        } catch {
+          raw = branchRaw;
+        }
+      } else {
+        raw = branchRaw || hqRaw;
+      }
     }
 
     // 2. Fallback to HQ default for this parent business_id

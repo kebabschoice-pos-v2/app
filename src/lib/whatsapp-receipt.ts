@@ -1,4 +1,7 @@
-import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
+import {
+  getActiveReceiptSettings,
+  resolveActivePosOutletName,
+} from "./receipt-settings-cache.ts";
 
 export interface WhatsAppReceiptItem {
   name: string;
@@ -81,7 +84,7 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
   const showAddress = payload.showAddress ?? settings.show_address ?? true;
   const showPhone = payload.showPhone ?? settings.show_phone ?? true;
-  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
+  const showCashier = (payload.showCashier ?? (payload as any).show_cashier ?? settings.show_cashier) !== false;
   const showQueue = payload.showQueue ?? settings.show_queue ?? true;
   const showTax = payload.showTax ?? settings.show_tax ?? true;
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
@@ -119,7 +122,13 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
     lines.push(`*${storeTitle.toUpperCase()}*`);
   }
 
-  lines.push(`Cabang: ${payload.outletName || "Outlet"}`);
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId || null,
+  );
+  if (effectiveOutletName) {
+    lines.push(`Cabang: ${effectiveOutletName}`);
+  }
 
   if (showAddress !== false && addressText) {
     lines.push(addressText);

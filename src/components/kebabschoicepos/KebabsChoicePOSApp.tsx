@@ -143,6 +143,8 @@ import {
   autoPrintReceiptForOrder,
   getAutoPrintReceipt,
   isThermalPrinterConnected,
+  isPrintMutexLocked,
+  subscribePrintMutex,
   printReceipt,
   kickCashDrawer,
   getSavedPrinterConfig,
@@ -158,6 +160,7 @@ import {
   getActiveReceiptSettings,
   loadActiveReceiptSettings,
   cacheReceiptSettingsLocally,
+  resolveActivePosOutletName,
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "@/services/receipt.service";
@@ -785,7 +788,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         .from("businesses")
         .insert({
           owner_id: userId,
-          name: "KebabsChoicePOS Flagship Cafe",
+          name: "KebabsChoicePOS",
           category: "restaurant",
           city: "Jakarta",
         })
@@ -825,6 +828,19 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     if (matchedOutletAccount?.id) {
       localStorage.setItem("kebabschoicepos_active_outlet_id", matchedOutletAccount.id);
       localStorage.setItem("kebabschoicepos_selected_outlet_id", matchedOutletAccount.id);
+      try {
+        localStorage.setItem(
+          "kebabschoicepos_active_outlet",
+          JSON.stringify({
+            id: matchedOutletAccount.id,
+            name: matchedOutletAccount.name,
+            outlet_name: matchedOutletAccount.name,
+            business_id: matchedOutletAccount.business_id || business.id,
+            address: matchedOutletAccount.address || "",
+            phone: matchedOutletAccount.phone || "",
+          }),
+        );
+      } catch {}
     }
   }
 
@@ -3748,11 +3764,13 @@ function buildThermalPayloadFromReceiptData(
       ? rawLogo.trim()
       : "/logo-brand.png?v=2";
 
+  const resolvedOutletName = resolveActivePosOutletName(data.outletName, effectiveOutId);
+
   const payload: ThermalReceiptPayload = {
     businessId: receiptSettings.business_id,
     outletId: receiptSettings.outlet_id || effectiveOutId || undefined,
     storeName: headerStoreName,
-    outletName: data.outletName,
+    outletName: resolvedOutletName,
     branchAddress: receiptSettings.address || branchAddress,
     address: receiptSettings.address || branchAddress,
     phone: receiptSettings.phone || storePhone,
@@ -3836,6 +3854,15 @@ function ReceiptModal({
 }) {
   const { t } = useTranslation();
   const [waPhoneInput, setWaPhoneInput] = useState(data?.customerPhone || "");
+  const [isPrintingReceipt, setIsPrintingReceipt] = useState(false);
+  const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
+  const isPrintingRef = useRef(false);
+  const isPrintBusy = isPrintingReceipt || isMutexLocked;
+
+  useEffect(() => {
+    const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
+    return () => unsubMutex();
+  }, []);
 
   const effectiveBizId = businessId || (data as any)?.businessId;
   const effectiveOutId =
@@ -3995,7 +4022,7 @@ function ReceiptModal({
               customerQueueName: data.customerQueueName,
               queueNumber: (data as any).queueNumber || null,
               ojolOrderCode: data.ojolOrderCode,
-              outletName: data.outletName,
+              outletName: resolveActivePosOutletName(data.outletName, effectiveOutId),
               items: data.items.map((it) => ({
                 name: it.name,
                 variantName: (it as any).variantName || null,
@@ -4072,7 +4099,7 @@ function ReceiptModal({
                 const res = await shareReceiptImage(
                   {
                     storeName: headerStoreName,
-                    outletName: data.outletName,
+                    outletName: resolveActivePosOutletName(data.outletName, effectiveOutId) || "",
                     branchAddress,
                     address: branchAddress,
                     phone: storePhone,
@@ -4131,14 +4158,18 @@ function ReceiptModal({
             </Button>
             <Button
               type="button"
+              disabled={isPrintBusy}
               className="flex-1 rounded-xl text-xs font-bold gap-1.5 shadow-brand bg-primary hover:bg-primary/90 text-primary-foreground"
               onClick={async () => {
+                if (isPrintingRef.current || isPrintMutexLocked()) return;
+                isPrintingRef.current = true;
+                setIsPrintingReceipt(true);
                 try {
                   const res = await printReceipt({
                     businessId: receiptSettings.business_id,
-                    outletId: receiptSettings.outlet_id || undefined,
+                    outletId: receiptSettings.outlet_id || effectiveOutId || undefined,
                     storeName: headerStoreName,
-                    outletName: data.outletName,
+                    outletName: resolveActivePosOutletName(data.outletName, effectiveOutId),
                     branchAddress: receiptSettings.address || branchAddress,
                     address: receiptSettings.address || branchAddress,
                     phone: receiptSettings.phone || storePhone,
@@ -4210,11 +4241,18 @@ function ReceiptModal({
                   } else {
                     window.print();
                   }
+                } finally {
+                  isPrintingRef.current = false;
+                  setIsPrintingReceipt(false);
                 }
               }}
             >
-              <Printer className="size-3.5" />
-              <span>{t("common.print", "Cetak")}</span>
+              {isPrintBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Printer className="size-3.5" />
+              )}
+              <span>{isPrintBusy ? "Mencetak..." : t("common.print", "Cetak")}</span>
             </Button>
           </div>
         </div>
@@ -4907,7 +4945,7 @@ function PosPage({
     [snapshot.outlets],
   );
   // prettier-ignore
-  const assignedOutlet = activeOutlets.find((o) => o.id === snapshot.assignedOutletId) || activeOutlets[0];
+  const assignedOutlet = activeOutlets.find((o) => o.id === snapshot.assignedOutletId) || (isOwner ? activeOutlets[0] : undefined);
 
   const getInitialOutletId = () => {
     if (typeof window !== "undefined") {
@@ -4948,10 +4986,16 @@ function PosPage({
     return () => window.removeEventListener("outlet:changed", handleOutletChange);
   }, [selectedOutletId]);
 
-  // If cashier or staff, strictly lock to their assigned outlet (business_members.outlet_id)
+  // If cashier or staff, strictly lock to their assigned outlet (never overwrite with another branch's outlets[0])
   useEffect(() => {
     if (!isOwner) {
-      const lockedId = snapshot.assignedOutletId || activeOutlets[0]?.id || "all";
+      const storedPosOutletId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+            localStorage.getItem("kebabschoicepos_active_outlet_id")
+          : null;
+      // prettier-ignore
+      const lockedId = snapshot.assignedOutletId || (storedPosOutletId && storedPosOutletId !== "all" ? storedPosOutletId : null) || (activeOutlets.length === 1 ? activeOutlets[0]?.id : null) || selectedOutletId || "all";
       if (selectedOutletId !== lockedId) {
         setSelectedOutletId(lockedId);
       }
@@ -6565,11 +6609,15 @@ function PosPage({
     }
 
     const resolvedQrisOrderId = order?.id || `qris-${orderNumber}`;
+    const resolvedQrisOutletName =
+      chosenOutlet?.name ||
+      resolveActivePosOutletName(activeShift?.outletName, chosenOutletId) ||
+      "";
     const receiptData: ReceiptData = {
       orderId: resolvedQrisOrderId,
       autoPrintEligible: true,
       orderNumber,
-      outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
+      outletName: resolvedQrisOutletName,
       outletId: chosenOutletId,
       businessId: snapshot.businessId,
       cashierName: effectiveCashierName,
@@ -6956,7 +7004,13 @@ function PosPage({
     const chosenOutletId =
       selectedOutletId && selectedOutletId !== "all"
         ? selectedOutletId
-        : (activeOutlets[0]?.id || snapshot.assignedOutletId || null);
+        : snapshot.assignedOutletId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+              localStorage.getItem("kebabschoicepos_active_outlet_id")
+            : null) ||
+          (isOwner ? activeOutlets[0]?.id : null) ||
+          null;
 
     if (!chosenOutletId) {
       toast.error("Pilih Cabang Outlet terlebih dahulu sebelum melakukan transaksi kasir.");
@@ -7514,11 +7568,15 @@ function PosPage({
     }
 
     const localOrderId = order?.id || idempotencyKey || `ord-${Date.now()}`;
+    const resolvedCheckoutOutletName =
+      chosenOutlet?.name ||
+      resolveActivePosOutletName(activeShift?.outletName, chosenOutletId) ||
+      "";
     const receiptData: ReceiptData = {
       orderId: localOrderId,
       autoPrintEligible: true,
       orderNumber,
-      outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
+      outletName: resolvedCheckoutOutletName,
       outletId: chosenOutletId,
       businessId: snapshot.businessId,
       cashierName: effectiveCashierName,
@@ -10720,6 +10778,12 @@ function OrdersPage({
     (snapshot.outlets || []).filter((o) => !isOutletDeletedOrArchived(o)),
   );
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
+  const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
+
+  useEffect(() => {
+    const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
+    return () => unsubMutex();
+  }, []);
 
   const syncActiveOutletsFromDb = async () => {
     try {
@@ -11096,8 +11160,7 @@ function OrdersPage({
     const resolvedOutletId = ord.outlet_id || meta?.outlet_id || null;
     const outletName =
       (resolvedOutletId && outletNameById[resolvedOutletId]) ||
-      meta?.outlet_name ||
-      ord.outlet_name ||
+      resolveActivePosOutletName(meta?.outlet_name || ord.outlet_name, resolvedOutletId) ||
       "Outlet Utama";
     const staffName = meta?.staff_name || ord.cashier_name || ord.staff_name || "Kasir";
     const notesStr = String(ord.notes || meta?.notes || "");
@@ -11508,11 +11571,28 @@ function OrdersPage({
       }
     }
 
+    const activeSettings = getActiveReceiptSettings(
+      (order as any).business_id || snapshot.businessId,
+      displayMeta.resolvedOutletId,
+    );
     void shareReceiptImage(
       {
-        storeName: headerStoreName,
-        outletName: displayMeta.outletName,
-        branchAddress: printerCfg.branchAddress,
+        storeName: activeSettings.store_name || headerStoreName,
+        outletName:
+          resolveActivePosOutletName(displayMeta.outletName, displayMeta.resolvedOutletId) || "",
+        branchAddress: activeSettings.address || printerCfg.branchAddress,
+        phone: activeSettings.phone,
+        logoUrl: activeSettings.logo_url,
+        receiptHeader: activeSettings.receipt_header,
+        showLogo: activeSettings.show_logo,
+        showBusinessName: activeSettings.show_business_name,
+        showAddress: activeSettings.show_address,
+        showPhone: activeSettings.show_phone,
+        showCashier: activeSettings.show_cashier,
+        showQueue: activeSettings.show_queue,
+        showTax: activeSettings.show_tax,
+        showDiscount: activeSettings.show_discount,
+        showFooter: activeSettings.show_footer,
         orderNumber: order.order_number,
         orderType: (order as any).order_type || order.channel || undefined,
         tableNumber: (order as any).table_number || undefined,
@@ -12486,15 +12566,21 @@ function OrdersPage({
                         type="button"
                         variant="outline"
                         size="sm"
+                        disabled={isMutexLocked}
                         className="h-8 rounded-xl text-xs font-bold gap-1.5 border-border bg-background hover:bg-secondary cursor-pointer"
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          if (isPrintMutexLocked()) return;
                           void handleOpenOrderReceipt(order);
                         }}
                       >
-                        <Printer className="size-3.5" />
-                        {t("pos.print_receipt", "Cetak Struk")}
+                        {isMutexLocked ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Printer className="size-3.5" />
+                        )}
+                        {isMutexLocked ? "Mencetak..." : t("pos.print_receipt", "Cetak Struk")}
                       </Button>
                       <Button
                         type="button"
@@ -12825,11 +12911,17 @@ function OrdersPage({
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
+                        disabled={isMutexLocked}
                         className="rounded-xl font-bold text-xs gap-1.5"
                         onClick={() => {
+                          if (isPrintMutexLocked()) return;
                           setReceiptModalData({
                             orderNumber: selectedDetailOrder.order_number,
-                            outletName: detailOutletName,
+                            outletName:
+                              resolveActivePosOutletName(
+                                detailOutletName,
+                                selectedDetailOrder.outlet_id,
+                              ) || "",
                             outletId: selectedDetailOrder.outlet_id,
                             businessId: (selectedDetailOrder as any).business_id || snapshot.businessId,
                             cashierName: detailStaffName,
@@ -12854,8 +12946,12 @@ function OrdersPage({
                           setSelectedDetailOrder(null);
                         }}
                       >
-                        <Printer className="size-3.5" />
-                        Cetak Struk
+                        {isMutexLocked ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Printer className="size-3.5" />
+                        )}
+                        {isMutexLocked ? "Mencetak..." : "Cetak Struk"}
                       </Button>
                       <Button
                         type="button"
@@ -14398,7 +14494,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return <PosReceiptPage snapshot={snapshot} />;
     }
     if (page === "pos-shift-cash") {
-      return <PosShiftCashPage />;
+      return <PosShiftCashPage snapshot={snapshot} />;
     }
     if (page === "pos-inventory") {
       return <PosInventoryPage />;

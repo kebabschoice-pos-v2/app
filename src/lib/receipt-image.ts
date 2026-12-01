@@ -8,7 +8,10 @@ import {
   openWhatsAppReceipt,
   type WhatsAppReceiptPayload,
 } from "@/lib/whatsapp-receipt";
-import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
+import {
+  getActiveReceiptSettings,
+  resolveActivePosOutletName,
+} from "./receipt-settings-cache.ts";
 import { generateQrDataUrl } from "./qr-tools";
 import { cropImageWhitespace } from "./receipt-image-crop.ts";
 
@@ -158,7 +161,7 @@ function layoutReceipt(
   const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
   const showAddress = payload.showAddress ?? settings.show_address ?? true;
   const showPhone = payload.showPhone ?? settings.show_phone ?? true;
-  const showCashier = payload.showCashier ?? settings.show_cashier ?? true;
+  const showCashier = (payload.showCashier ?? (payload as any).show_cashier ?? settings.show_cashier) !== false;
   const showQueue = payload.showQueue ?? settings.show_queue ?? true;
   const showTax = payload.showTax ?? settings.show_tax ?? true;
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
@@ -266,7 +269,11 @@ function layoutReceipt(
   const headerFontPx = settings.header_info_px
     ? Math.round(settings.header_info_px * 1.35)
     : (headerFontSize === "md" ? 20 : 16);
-  if (payload.outletName) centered(`Cabang: ${payload.outletName}`, headerFontPx, 600, INK);
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId || settings.outlet_id || null,
+  );
+  if (effectiveOutletName) centered(`Cabang: ${effectiveOutletName}`, headerFontPx, 600, INK);
   if (showAddress !== false && addressText) centered(addressText, headerFontPx, 400, MUTED);
   if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, headerFontPx, 400, MUTED);
   if (headerText) centered(`"${headerText}"`, headerFontPx, 500, MUTED, 8);

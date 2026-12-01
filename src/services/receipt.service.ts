@@ -742,10 +742,23 @@ export async function updateReceiptSettings(
               font_size: cleanPayload.font_size,
               updated_at: cleanPayload.updated_at,
             };
-            await supabase
+            const { error: baseErr } = await supabase
               .from("receipt_settings" as any)
               .update(baseCols)
               .eq("id", existingRow.id);
+            if (baseErr) {
+              await supabase
+                .from("receipt_settings" as any)
+                .update({
+                  store_name: cleanPayload.store_name,
+                  receipt_header: cleanPayload.receipt_header,
+                  receipt_footer: cleanPayload.receipt_footer,
+                  logo_url: cleanPayload.logo_url,
+                  paper_size: cleanPayload.paper_size,
+                  updated_at: cleanPayload.updated_at,
+                })
+                .eq("id", existingRow.id);
+            }
           }
         }
       } else {
@@ -791,7 +804,21 @@ export async function updateReceiptSettings(
               font_size: cleanPayload.font_size,
               updated_at: cleanPayload.updated_at,
             };
-            await supabase.from("receipt_settings" as any).insert(baseCols);
+            const { error: baseInsErr } = await supabase
+              .from("receipt_settings" as any)
+              .insert(baseCols);
+            if (baseInsErr) {
+              await supabase.from("receipt_settings" as any).insert({
+                business_id: targetBusinessId,
+                outlet_id: targetRowOutletId,
+                store_name: cleanPayload.store_name,
+                receipt_header: cleanPayload.receipt_header,
+                receipt_footer: cleanPayload.receipt_footer,
+                logo_url: cleanPayload.logo_url,
+                paper_size: cleanPayload.paper_size,
+                updated_at: cleanPayload.updated_at,
+              });
+            }
           }
         }
       }

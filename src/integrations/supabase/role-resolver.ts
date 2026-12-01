@@ -3,6 +3,7 @@ import {
   resolveEffectiveSession,
   resolveAuthenticatedUser,
   hasSavedCashierSession,
+  isLoginVerificationInProgress,
 } from "@/integrations/supabase/auth-guard";
 import {
   DEFAULT_MANAGER_PERMISSIONS,
@@ -270,8 +271,9 @@ export function resolveAccessLevel(role: string | null | undefined, loginType: L
     if (STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
       return {
         allowed: false,
-        targetRoute: "/pos",
-        errorMessage: "Akun ini hanya memiliki akses POS",
+        targetRoute: "/login/pos",
+        errorMessage:
+          "Akun ini hanya memiliki akses POS. Silakan masuk melalui halaman Login POS.",
       };
     }
 
@@ -279,16 +281,17 @@ export function resolveAccessLevel(role: string | null | undefined, loginType: L
   }
 
   // loginType === "pos"
-  if (POS_ROLES.includes(normalizedRole)) {
-    return { allowed: true, targetRoute: "/pos" };
-  }
-
   if (OWNER_ADMIN_ROLES.includes(normalizedRole)) {
     return {
       allowed: false,
-      targetRoute: "/dashboard",
-      errorMessage: "Akun ini memiliki akses HQ",
+      targetRoute: "/login/hq",
+      errorMessage:
+        "Akun ini terdaftar sebagai Owner HQ. Silakan masuk melalui halaman Login HQ.",
     };
+  }
+
+  if (POS_ROLES.includes(normalizedRole)) {
+    return { allowed: true, targetRoute: "/pos" };
   }
 
   return { allowed: false, targetRoute: "", errorMessage: "Akses tidak sesuai" };
@@ -454,17 +457,14 @@ export async function checkHQRouteAccess(routeKey: HQRouteKey): Promise<{
 export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<string | null> {
   if (typeof window === "undefined") return null;
 
+  // Jangan auto-redirect saat proses submit login sedang memvalidasi role akun
+  if (isLoginVerificationInProgress()) return null;
+
   try {
     const effective = await resolveEffectiveSession();
     if (!effective?.user?.id) {
       // Sesi tidak valid / kosong / hanya snapshot basi -> IZINKAN tetap di halaman login (return null)
       return null;
-    }
-
-    // Aturan ketat Single Source of Truth untuk /login/pos:
-    // Jika resolveEffectiveSession() valid, SELALU arahkan ke /pos
-    if (loginType === "pos") {
-      return "/pos";
     }
 
     const isLoggedOutParam =
@@ -488,14 +488,27 @@ export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<s
     }
     if (!role) {
       const activeBusinessId = localStorage.getItem("kebabschoicepos_active_business_id") || "";
-      role = readSwrRole(user.id, activeBusinessId);
+      role =
+        readSwrRole(user.id, activeBusinessId) ||
+        (localStorage.getItem("kebabschoicepos_user_role") as AppRole);
     }
 
     const normalizedRole = (role || "").toLowerCase();
 
-    // Jika role adalah cashier / staff / pos: arahkan ke /pos
-    if (STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
+    // Jika dibuka di /login/pos:
+    if (loginType === "pos") {
+      // Jika sesi aktif milik Owner/Admin HQ, arahkan ke /dashboard (bukan lewat login POS)
+      if (OWNER_ADMIN_ROLES.includes(normalizedRole)) {
+        const hqCheck = await checkHQRouteAccess("dashboard");
+        return hqCheck.allowed ? "/dashboard" : "/pos";
+      }
       return "/pos";
+    }
+
+    // Jika dibuka di /login/hq atau /auth tetapi akun adalah terminal POS / kasir cabang:
+    // tidak boleh masuk ke HQ -> arahkan ke /login/pos (atau /pos bila sesi POS aktif)
+    if (STRICT_POS_ONLY_ROLES.includes(normalizedRole)) {
+      return loginType === "hq" ? "/login/pos" : "/pos";
     }
 
     // Jika role adalah owner / admin / manager: arahkan ke HQ route yang sesuai
@@ -512,7 +525,7 @@ export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<s
     }
 
     // Jika role tidak ditemukan di DB (akun belum terhubung bisnis), jangan lempar ke /dashboard
-    // agar tidak dipantulkan kembali oleh checkHQRouteAccess -> tetap di halaman login jika /login/hq atau /auth
+    // agar tidak dipantulkan kembali oleh checkHQRouteAccess -> tetap di halaman login
     return isPOSRole(normalizedRole) ? "/pos" : null;
   } catch (err) {
     console.warn("[checkActiveLoginRedirect] Error checking active session:", err);

@@ -11,7 +11,10 @@ import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { hasSavedCashierSession } from "@/integrations/supabase/auth-guard";
+import {
+  hasSavedCashierSession,
+  isLoginVerificationInProgress,
+} from "@/integrations/supabase/auth-guard";
 import { I18nextProvider } from "react-i18next";
 import i18n from "@/i18n/config";
 import appCss from "../styles.css?url";
@@ -195,6 +198,9 @@ function RootComponent() {
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") {
+        return;
+      }
+      if (isLoginVerificationInProgress()) {
         return;
       }
       if (

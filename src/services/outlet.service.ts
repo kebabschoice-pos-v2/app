@@ -67,6 +67,7 @@ export async function getActiveOutlets(businessId?: string): Promise<OutletItem[
  */
 export async function resolveCurrentBusinessIds(
   explicitId?: string,
+  explicitOutletId?: string | null,
 ): Promise<{ primaryId: string; allIds: string[] }> {
   const idSet = new Set<string>();
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,8 +78,33 @@ export async function resolveCurrentBusinessIds(
   let primaryId = explicitId && uuidRe.test(explicitId) ? explicitId : "";
 
   try {
+    // Jika outlet_id cabang diberikan (atau tersimpan di POS), utamakan business_id induk dari baris outlets tersebut
+    const candidateOutletId =
+      explicitOutletId && uuidRe.test(explicitOutletId)
+        ? explicitOutletId
+        : typeof window !== "undefined"
+          ? [
+              localStorage.getItem("kebabschoicepos_selected_outlet_id"),
+              localStorage.getItem("kebabschoicepos_active_outlet_id"),
+            ].find((v) => v && uuidRe.test(v)) || null
+          : null;
+
+    let outletParentBizId = "";
+    if (candidateOutletId) {
+      const { data: outRow } = await supabase
+        .from("outlets")
+        .select("id, business_id")
+        .eq("id", candidateOutletId)
+        .maybeSingle();
+      if (outRow?.business_id && uuidRe.test(outRow.business_id)) {
+        outletParentBizId = outRow.business_id;
+        idSet.add(outletParentBizId);
+      }
+    }
+
     const authUser = await resolveAuthenticatedUser();
     if (authUser) {
+      const userEmailLower = authUser.email?.trim().toLowerCase() || "";
       const [{ data: ownedBusinesses }, { data: memberBusinesses }] = await Promise.all([
         supabase
           .from("businesses")
@@ -99,15 +125,65 @@ export async function resolveCurrentBusinessIds(
         if (m?.business_id) idSet.add(m.business_id);
       }
 
+      // Cek juga akun terminal POS cabang (outlets.settings.outlet_login_email / outlet_login_account) & staff_profiles
+      if ((ownedBusinesses?.length || 0) === 0) {
+        try {
+          const { data: staffRows } = await (supabase
+            .from("staff_profiles" as any)
+            .select("business_id, outlet_id")
+            .eq("user_id", authUser.id)
+            .limit(5) as any);
+          for (const sr of staffRows || []) {
+            if (sr?.business_id && uuidRe.test(sr.business_id)) {
+              idSet.add(sr.business_id);
+              if (!outletParentBizId) outletParentBizId = sr.business_id;
+            }
+          }
+        } catch {}
+
+        try {
+          const { data: allOutlets } = await supabase
+            .from("outlets")
+            .select("id, business_id, settings")
+            .limit(100);
+          for (const o of allOutlets || []) {
+            const s = (o as any)?.settings;
+            if (!s || typeof s !== "object") continue;
+            const matchedByEmail =
+              userEmailLower &&
+              ((s.outlet_login_email &&
+                String(s.outlet_login_email).trim().toLowerCase() === userEmailLower) ||
+                (s.outlet_login_account?.email &&
+                  String(s.outlet_login_account.email).trim().toLowerCase() === userEmailLower));
+            const matchedByUid =
+              s.outlet_login_account?.user_id === authUser.id ||
+              s.manager_user_id === authUser.id ||
+              (Array.isArray(s.assigned_staff_ids) && s.assigned_staff_ids.includes(authUser.id));
+
+            if ((matchedByEmail || matchedByUid) && o.business_id && uuidRe.test(o.business_id)) {
+              idSet.add(o.business_id);
+              outletParentBizId = o.business_id;
+              break;
+            }
+          }
+        } catch {}
+      }
+
       const savedBizId =
         typeof window !== "undefined"
           ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
           : "";
       if (!primaryId) {
-        if (savedBizId && idSet.has(savedBizId)) {
+        if (outletParentBizId && (ownedBusinesses?.length || 0) === 0) {
+          primaryId = outletParentBizId;
+        } else if (savedBizId && idSet.has(savedBizId)) {
           primaryId = savedBizId;
         } else {
-          primaryId = ownedBusinesses?.[0]?.id || memberBusinesses?.[0]?.business_id || "";
+          primaryId =
+            ownedBusinesses?.[0]?.id ||
+            memberBusinesses?.[0]?.business_id ||
+            outletParentBizId ||
+            "";
         }
       }
     } else if (!primaryId) {

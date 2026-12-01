@@ -16,7 +16,21 @@ interface StoredSupabaseSession {
 let cachedAuthUser: User | null = null;
 let cachedAt = 0;
 let listenerRegistered = false;
+let loginVerificationInProgress = false;
 const AUTH_CACHE_TTL_MS = 30_000;
+
+/**
+ * Menandai bahwa proses verifikasi kredensial + role sedang berlangsung di formulir login,
+ * agar listener `SIGNED_IN` atau `beforeLoad` tidak langsung memindahkan halaman sebelum
+ * pengecekan role selesai (mencegah akun Owner lolos ke `/pos` saat submit di `/login/pos`).
+ */
+export function setLoginVerificationInProgress(active: boolean): void {
+  loginVerificationInProgress = active;
+}
+
+export function isLoginVerificationInProgress(): boolean {
+  return loginVerificationInProgress;
+}
 
 function isOfflineRuntime(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;

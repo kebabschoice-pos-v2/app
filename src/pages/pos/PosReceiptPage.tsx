@@ -120,18 +120,48 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     async function loadData() {
       setIsLoading(true);
       try {
-        // 1. Fetch business details
-        const { data: bus } = await supabase
-          .from("businesses")
-          .select("id, name, logo, address, phone, city")
-          .limit(1)
-          .maybeSingle();
-        if (bus) setBusinessProfile(bus);
-
-        // 2. Resolve active outlet for staff & filter sales orders
+        // 1. Resolve active outlet for POS / staff first so we read the parent business_id of that branch!
         const { data: authData } = await supabase.auth.getUser();
         const userRole = authData?.user ? await getUserRole(authData.user.id) : null;
         const staffOutlet = await resolveActiveStaffOutlet(authData?.user?.id);
+
+        let parentBusinessId = snapshot?.businessId || "";
+        if (
+          staffOutlet?.outletId &&
+          staffOutlet.outletId !== "default" &&
+          staffOutlet.outletId !== "all"
+        ) {
+          const { data: outRow } = await supabase
+            .from("outlets")
+            .select("id, business_id")
+            .eq("id", staffOutlet.outletId)
+            .maybeSingle();
+          if (outRow?.business_id) {
+            parentBusinessId = outRow.business_id;
+          }
+        }
+
+        // 2. Fetch business details scoped to parentBusinessId when known
+        let busQuery = supabase
+          .from("businesses")
+          .select("id, name, logo, address, phone, city");
+        if (parentBusinessId) {
+          busQuery = busQuery.eq("id", parentBusinessId) as any;
+        }
+        const { data: bus } = await busQuery.limit(1).maybeSingle();
+        if (bus) setBusinessProfile(bus);
+
+        if (typeof navigator === "undefined" || navigator.onLine !== false) {
+          const syncOutId =
+            staffOutlet?.outletId &&
+            staffOutlet.outletId !== "default" &&
+            staffOutlet.outletId !== "all"
+              ? staffOutlet.outletId
+              : undefined;
+          loadActiveReceiptSettings(parentBusinessId || bus?.id || undefined, syncOutId)
+            .then((fresh) => setReceiptSettings(fresh))
+            .catch(() => {});
+        }
 
         let orderQuery = supabase
           .from("sales_orders")

@@ -193,38 +193,39 @@ async function runTest() {
 
   const scenarios = [
     {
-      name: "1. localStorage kosong + ONLINE -> '/' mendarat stabil di '/login/pos'",
+      name: "1. localStorage kosong + ONLINE -> '/' menampilkan pilihan portal POS/HQ (tidak mental)",
       startPath: "/",
-      expectedPathname: "/login/pos",
+      expectedPathname: "/",
       online: true,
       storageMode: "empty",
     },
     {
-      name: "2. localStorage kosong + OFFLINE -> '/' mendarat stabil di '/login/pos'",
+      name: "2. localStorage kosong + OFFLINE -> '/' menampilkan pilihan portal POS/HQ (tidak mental)",
       startPath: "/",
-      expectedPathname: "/login/pos",
+      expectedPathname: "/",
       online: false,
       storageMode: "empty",
     },
     {
-      name: "3a. localStorage parsial/basi (snapshot+outlet+role tanpa token auth) + ONLINE -> stabil di '/login/pos'",
-      startPath: "/",
-      expectedPathname: "/login/pos",
+      name: "3a. '/login/pos' klik tombol Kembali -> kembali stabil ke '/' tanpa mental lagi ke '/login/pos'",
+      startPath: "/login/pos",
+      clickBackToRoot: true,
+      expectedPathname: "/",
       online: true,
-      storageMode: "partial_stale",
+      storageMode: "empty",
     },
     {
-      name: "3b. localStorage parsial/basi (snapshot+outlet+role tanpa token auth) + OFFLINE -> stabil di '/login/pos'",
-      startPath: "/",
-      expectedPathname: "/login/pos",
-      online: false,
-      storageMode: "partial_stale",
-    },
-    {
-      name: "3c. Direct '/pos' dengan localStorage parsial/basi + ONLINE -> stabil di '/login/pos' (0 ping-pong)",
+      name: "3b. Direct '/pos' dengan localStorage parsial/basi + ONLINE -> stabil di '/login/pos' (0 ping-pong)",
       startPath: "/pos",
       expectedPathname: "/login/pos",
       online: true,
+      storageMode: "partial_stale",
+    },
+    {
+      name: "3c. Direct '/pos' dengan localStorage parsial/basi + OFFLINE -> stabil di '/login/pos' (0 ping-pong)",
+      startPath: "/pos",
+      expectedPathname: "/login/pos",
+      online: false,
       storageMode: "partial_stale",
     },
     {
@@ -376,8 +377,18 @@ async function runTest() {
 
     await client.send("Page.navigate", { url: `http://127.0.0.1:${PORT}${scen.startPath}` });
 
-    // Wait 2.5s to ensure any async redirect/effect settles and stays stable
-    await new Promise((r) => setTimeout(r, 2500));
+    // Wait for page to render
+    await new Promise((r) => setTimeout(r, 2000));
+
+    if (scen.clickBackToRoot) {
+      await client.send("Runtime.evaluate", {
+        expression: `(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('Kembali'));
+          if (btn) btn.click();
+        })()`,
+      });
+      await new Promise((r) => setTimeout(r, 1200));
+    }
 
     const domRes = await client.send("Runtime.evaluate", {
       expression: `({

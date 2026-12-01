@@ -2212,13 +2212,33 @@ export async function printReceipt(
   customSettings?: Partial<ReceiptSettings>,
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
+
+  // Saat online di POS, sinkronkan receipt_settings terbaru dari Supabase terlebih dahulu
+  // (dengan batas timeout cepat 2.5 detik agar cetak tidak tertahan bila koneksi lambat)
+  let freshOnlineSettings: Partial<ReceiptSettings> | null = null;
+  if (isClient() && typeof navigator !== "undefined" && navigator.onLine !== false) {
+    try {
+      const { loadActiveReceiptSettings } = await import("./receipt.service.ts");
+      freshOnlineSettings = await Promise.race([
+        loadActiveReceiptSettings(payload.businessId, payload.outletId || null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+    } catch {
+      freshOnlineSettings = null;
+    }
+  }
+
   const activeSettings = isClient()
-    ? getActiveReceiptSettings(payload.businessId, payload.outletId)
+    ? getActiveReceiptSettings(
+        freshOnlineSettings?.business_id || payload.businessId,
+        freshOnlineSettings?.outlet_id ?? payload.outletId,
+      )
     : ({} as any);
 
   const effectiveSettings: Partial<ReceiptSettings> = {
     ...activeSettings,
     ...(customSettings || {}),
+    ...(freshOnlineSettings || {}),
   };
 
   const effectivePaperSize =
@@ -2275,8 +2295,8 @@ export async function printReceipt(
         ? Number(effectiveSettings.logo_width_px)
         : null;
       const logoUrl =
-        payload.logoUrl ||
         effectiveSettings.logo_url ||
+        payload.logoUrl ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
         logoBytes = await imageToEscPosRasterBytes(logoUrl, logoWidthSetting || dims.width);

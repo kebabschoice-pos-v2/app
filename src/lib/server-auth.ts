@@ -82,6 +82,7 @@ export async function authenticateRequest(
 export async function resolveUserBusinessIds(
   userId: string,
   requestedBusinessId?: string | null,
+  userEmail?: string | null,
 ): Promise<{ primaryId: string; allIds: string[] }> {
   const { data: owned } = await supabaseAdmin
     .from("businesses")
@@ -98,7 +99,43 @@ export async function resolveUserBusinessIds(
 
   const memberIds = (members || []).map((m) => m.business_id).filter(Boolean);
 
-  const allIds = Array.from(new Set([...ownedIds, ...memberIds]));
+  const posLinkedIds: string[] = [];
+  try {
+    const { data: staffRows } = await (supabaseAdmin
+      .from("staff_profiles" as any)
+      .select("business_id")
+      .eq("user_id", userId) as any);
+    for (const sr of staffRows || []) {
+      if (sr?.business_id) posLinkedIds.push(sr.business_id);
+    }
+  } catch {}
+
+  try {
+    const emailLower = (userEmail || "").trim().toLowerCase();
+    const { data: outlets } = await supabaseAdmin
+      .from("outlets")
+      .select("id, business_id, settings")
+      .limit(100);
+    for (const o of outlets || []) {
+      const s = (o as any)?.settings;
+      if (!s || typeof s !== "object") continue;
+      const matchedByEmail =
+        emailLower &&
+        ((s.outlet_login_email &&
+          String(s.outlet_login_email).trim().toLowerCase() === emailLower) ||
+          (s.outlet_login_account?.email &&
+            String(s.outlet_login_account.email).trim().toLowerCase() === emailLower));
+      const matchedByUid =
+        s.outlet_login_account?.user_id === userId ||
+        s.manager_user_id === userId ||
+        (Array.isArray(s.assigned_staff_ids) && s.assigned_staff_ids.includes(userId));
+      if ((matchedByEmail || matchedByUid) && o.business_id) {
+        posLinkedIds.push(o.business_id);
+      }
+    }
+  } catch {}
+
+  const allIds = Array.from(new Set([...ownedIds, ...memberIds, ...posLinkedIds]));
 
   const primaryId =
     requestedBusinessId && allIds.includes(requestedBusinessId)
@@ -122,6 +159,7 @@ export async function requireBusinessAccess(
   const { primaryId, allIds } = await resolveUserBusinessIds(
     auth.user.id,
     requestedBusinessId || null,
+    auth.user.email,
   );
 
   if (requestedBusinessId) {

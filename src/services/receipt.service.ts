@@ -11,9 +11,136 @@ import {
 export * from "../lib/receipt-settings-cache.ts";
 
 /**
+ * Resolves the POS branch outlet row and its authoritative parent `business_id` from `outlets`
+ * so POS branch / terminal accounts (e.g. outlet_login_email) NEVER fall back to an empty
+ * or unrelated personal business_id.
+ */
+export async function resolvePosOutletReceiptContext(
+  explicitBusinessId?: string,
+  explicitOutletId?: string | null,
+): Promise<{
+  parentBusinessId?: string;
+  resolvedOutletId: string | null;
+  outletRow: any | null;
+}> {
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const rawOut = explicitOutletId ? String(explicitOutletId).trim() : "";
+  const isExplicitHqMode =
+    explicitOutletId === null ||
+    rawOut === "all" ||
+    rawOut === "hq" ||
+    rawOut.toLowerCase() === "null";
+
+  let resolvedOutletId: string | null =
+    !isExplicitHqMode && rawOut && rawOut !== "default" ? rawOut : null;
+  let outletRow: any | null = null;
+  let parentBusinessId: string | undefined =
+    explicitBusinessId && uuidRe.test(explicitBusinessId) ? explicitBusinessId : undefined;
+
+  try {
+    // 1. Jika outlet_id cabang spesifik diberikan, ambil langsung baris outlets dan business_id induknya
+    if (resolvedOutletId && uuidRe.test(resolvedOutletId)) {
+      const { data: directOutlet } = await supabase
+        .from("outlets")
+        .select("id, name, business_id, address, phone, settings")
+        .eq("id", resolvedOutletId)
+        .maybeSingle();
+
+      if (directOutlet) {
+        outletRow = directOutlet;
+        if (directOutlet.business_id && uuidRe.test(directOutlet.business_id)) {
+          parentBusinessId = directOutlet.business_id;
+        }
+      }
+    }
+
+    // 2. Jika belum ada outletRow dan bukan mode editor HQ eksplisit (explicitOutletId === undefined),
+    //    periksa apakah pemanggil adalah akun terminal POS cabang / kasir
+    if (!outletRow && explicitOutletId === undefined) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const user = sessionData?.session?.user;
+      if (user?.id) {
+        const emailLower = (user.email || "").trim().toLowerCase();
+        const { data: ownedCheck } = await supabase
+          .from("businesses")
+          .select("id")
+          .eq("owner_id", user.id)
+          .limit(1);
+
+        const isOwner = Boolean(ownedCheck && ownedCheck.length > 0);
+        if (!isOwner) {
+          const storedOutId =
+            typeof window !== "undefined"
+              ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+                localStorage.getItem("kebabschoicepos_active_outlet_id")
+              : null;
+
+          if (storedOutId && uuidRe.test(storedOutId)) {
+            const { data: storedOutlet } = await supabase
+              .from("outlets")
+              .select("id, name, business_id, address, phone, settings")
+              .eq("id", storedOutId)
+              .maybeSingle();
+            if (storedOutlet) {
+              outletRow = storedOutlet;
+              resolvedOutletId = storedOutlet.id;
+              if (storedOutlet.business_id && uuidRe.test(storedOutlet.business_id)) {
+                parentBusinessId = storedOutlet.business_id;
+              }
+            }
+          }
+
+          if (!outletRow) {
+            const { data: allOutlets } = await supabase
+              .from("outlets")
+              .select("id, name, business_id, address, phone, settings")
+              .limit(100);
+            const matched = (allOutlets || []).find((o: any) => {
+              const s = o?.settings;
+              if (!s || typeof s !== "object") return false;
+              if (
+                emailLower &&
+                ((s.outlet_login_email &&
+                  String(s.outlet_login_email).trim().toLowerCase() === emailLower) ||
+                  (s.outlet_login_account?.email &&
+                    String(s.outlet_login_account.email).trim().toLowerCase() === emailLower))
+              ) {
+                return true;
+              }
+              if (
+                s.outlet_login_account?.user_id === user.id ||
+                s.manager_user_id === user.id ||
+                (Array.isArray(s.assigned_staff_ids) && s.assigned_staff_ids.includes(user.id))
+              ) {
+                return true;
+              }
+              return false;
+            });
+            if (matched) {
+              outletRow = matched;
+              resolvedOutletId = matched.id;
+              if (matched.business_id && uuidRe.test(matched.business_id)) {
+                parentBusinessId = matched.business_id;
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[receipt.service] resolvePosOutletReceiptContext warning:", err);
+  }
+
+  return { parentBusinessId, resolvedOutletId, outletRow };
+}
+
+/**
  * Helper to resolve active business ID and all affiliated business IDs
  */
-async function resolveActiveBusinessId(explicitBusinessId?: string): Promise<{
+async function resolveActiveBusinessId(
+  explicitBusinessId?: string,
+  explicitOutletId?: string | null,
+): Promise<{
   id: string;
   allIds: string[];
   name: string;
@@ -21,7 +148,7 @@ async function resolveActiveBusinessId(explicitBusinessId?: string): Promise<{
   address: string | null;
   phone: string | null;
 }> {
-  const { primaryId, allIds } = await resolveCurrentBusinessIds(explicitBusinessId);
+  const { primaryId, allIds } = await resolveCurrentBusinessIds(explicitBusinessId, explicitOutletId);
 
   let effectivePrimaryId = primaryId;
   if (typeof window !== "undefined") {
@@ -68,16 +195,27 @@ export async function getReceiptSettings(
   outletId?: string | null,
 ): Promise<ReceiptSettings> {
   try {
-    const activeBus = await resolveActiveBusinessId(businessId);
-    const targetBusinessId = activeBus.id;
-    const allBizIds = activeBus.allIds;
+    // Pastikan akun POS cabang mengambil business_id induk dari baris outlets milik cabang tersebut
+    const posCtx = await resolvePosOutletReceiptContext(businessId, outletId);
+    const effectiveInputOutletId =
+      outletId !== undefined ? outletId : posCtx.resolvedOutletId;
+    const activeBus = await resolveActiveBusinessId(
+      posCtx.parentBusinessId || businessId,
+      effectiveInputOutletId,
+    );
+    const targetBusinessId = posCtx.parentBusinessId || activeBus.id;
+    const allBizIds = Array.from(
+      new Set([targetBusinessId, ...activeBus.allIds].filter((id) => id && id !== "default")),
+    );
+    if (allBizIds.length === 0) allBizIds.push(targetBusinessId || "default");
+
     const isHqMode =
-      !outletId ||
-      outletId === "all" ||
-      outletId === "hq" ||
-      String(outletId).trim() === "" ||
-      String(outletId).trim().toLowerCase() === "null";
-    const targetOutletId = isHqMode ? null : String(outletId).trim();
+      !effectiveInputOutletId ||
+      effectiveInputOutletId === "all" ||
+      effectiveInputOutletId === "hq" ||
+      String(effectiveInputOutletId).trim() === "" ||
+      String(effectiveInputOutletId).trim().toLowerCase() === "null";
+    const targetOutletId = isHqMode ? null : String(effectiveInputOutletId).trim();
 
     // Default template fallback values
     const defaultSettings: ReceiptSettings = {
@@ -111,7 +249,8 @@ export async function getReceiptSettings(
       logo_width_px: 150,
       store_name_px: 20,
       header_info_px: 12,
-      item_text_px: 12,
+      meta_text_px: 11,
+      item_text_px: 13,
       total_text_px: 16,
       footer_text_px: 11,
       qr_size_px: 150,
@@ -121,76 +260,85 @@ export async function getReceiptSettings(
       updated_at: new Date(0).toISOString(),
     };
 
-    // Method 1: Fetch via authenticated server API route
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
+    // Method 1: Fetch via authenticated server API route (hanya bila bukan bundled localhost Capacitor)
+    const isCapacitorLocal =
+      typeof window !== "undefined" &&
+      Boolean((window as any).Capacitor?.isNativePlatform?.());
 
-      const url = `/api/receipt-settings?businessId=${encodeURIComponent(targetBusinessId)}${
-        targetOutletId ? `&outletId=${encodeURIComponent(targetOutletId)}` : ""
-      }`;
+    if (!isCapacitorLocal) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
 
-      const res = await fetch(url, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+        const url = `/api/receipt-settings?businessId=${encodeURIComponent(targetBusinessId)}${
+          targetOutletId ? `&outletId=${encodeURIComponent(targetOutletId)}` : ""
+        }`;
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          const merged: ReceiptSettings = {
-            ...defaultSettings,
-            ...json.data,
-            business_name: activeBus.name || defaultSettings.business_name,
-            store_name: json.data.store_name?.trim() || activeBus.name || defaultSettings.store_name,
-            show_business_name: json.data.show_business_name !== false,
-            show_logo: json.data.show_logo !== false,
-            show_address: json.data.show_address !== false,
-            show_phone: json.data.show_phone !== false,
-            show_cashier: json.data.show_cashier !== false,
-            show_queue: json.data.show_queue !== false,
-            show_tax: json.data.show_tax !== false,
-            show_discount: json.data.show_discount !== false,
-            show_footer: json.data.show_footer !== false,
-            paper_size: json.data.paper_size === "80mm" ? "80mm" : "58mm",
-            font_size: ["sm", "md", "lg"].includes(json.data.font_size) ? json.data.font_size : "md",
-            logo_size: ["sm", "md", "lg"].includes(json.data.logo_size) ? json.data.logo_size : "md",
-            header_font_size: ["sm", "md"].includes(json.data.header_font_size)
-              ? json.data.header_font_size
-              : "sm",
-            body_font_size: ["sm", "md", "lg"].includes(json.data.body_font_size)
-              ? json.data.body_font_size
-              : (json.data.font_size || "md"),
-            footer_font_size: ["sm", "md"].includes(json.data.footer_font_size)
-              ? json.data.footer_font_size
-              : "sm",
-            store_name_size: ["md", "lg"].includes(json.data.store_name_size)
-              ? json.data.store_name_size
-              : "lg",
-            show_qr: Boolean(json.data.show_qr),
-            qr_url: typeof json.data.qr_url === "string" ? json.data.qr_url : "",
-            qr_label: typeof json.data.qr_label === "string" ? json.data.qr_label : "",
-            print_mode: json.data.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
-            logo_width_px: Number.isFinite(Number(json.data.logo_width_px))
-              ? Number(json.data.logo_width_px)
-              : (json.data.paper_size === "80mm" ? 200 : 150),
-            store_name_px: Number.isFinite(Number(json.data.store_name_px)) ? Number(json.data.store_name_px) : 20,
-            header_info_px: Number.isFinite(Number(json.data.header_info_px)) ? Number(json.data.header_info_px) : 12,
-            item_text_px: Number.isFinite(Number(json.data.item_text_px)) ? Number(json.data.item_text_px) : 12,
-            total_text_px: Number.isFinite(Number(json.data.total_text_px)) ? Number(json.data.total_text_px) : 16,
-            footer_text_px: Number.isFinite(Number(json.data.footer_text_px)) ? Number(json.data.footer_text_px) : 11,
-            qr_size_px: Number.isFinite(Number(json.data.qr_size_px)) ? Number(json.data.qr_size_px) : 150,
-            feed_lines: Number.isFinite(Number(json.data.feed_lines))
-              ? Math.max(0, Math.min(6, Math.floor(Number(json.data.feed_lines))))
-              : 2,
-          };
-          console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
-          console.log("DATABASE RESPONSE:", merged);
-          cacheReceiptSettingsLocally(merged);
-          return merged;
+        const res = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data) {
+            const merged: ReceiptSettings = {
+              ...defaultSettings,
+              ...json.data,
+              business_id: targetBusinessId,
+              outlet_id: targetOutletId,
+              business_name: activeBus.name || defaultSettings.business_name,
+              store_name: json.data.store_name?.trim() || activeBus.name || defaultSettings.store_name,
+              show_business_name: json.data.show_business_name !== false,
+              show_logo: json.data.show_logo !== false,
+              show_address: json.data.show_address !== false,
+              show_phone: json.data.show_phone !== false,
+              show_cashier: json.data.show_cashier !== false,
+              show_queue: json.data.show_queue !== false,
+              show_tax: json.data.show_tax !== false,
+              show_discount: json.data.show_discount !== false,
+              show_footer: json.data.show_footer !== false,
+              paper_size: json.data.paper_size === "80mm" ? "80mm" : "58mm",
+              font_size: ["sm", "md", "lg"].includes(json.data.font_size) ? json.data.font_size : "md",
+              logo_size: ["sm", "md", "lg"].includes(json.data.logo_size) ? json.data.logo_size : "md",
+              header_font_size: ["sm", "md"].includes(json.data.header_font_size)
+                ? json.data.header_font_size
+                : "sm",
+              body_font_size: ["sm", "md", "lg"].includes(json.data.body_font_size)
+                ? json.data.body_font_size
+                : (json.data.font_size || "md"),
+              footer_font_size: ["sm", "md"].includes(json.data.footer_font_size)
+                ? json.data.footer_font_size
+                : "sm",
+              store_name_size: ["md", "lg"].includes(json.data.store_name_size)
+                ? json.data.store_name_size
+                : "lg",
+              show_qr: Boolean(json.data.show_qr),
+              qr_url: typeof json.data.qr_url === "string" ? json.data.qr_url : "",
+              qr_label: typeof json.data.qr_label === "string" ? json.data.qr_label : "",
+              print_mode: json.data.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+              logo_width_px: Number.isFinite(Number(json.data.logo_width_px))
+                ? Number(json.data.logo_width_px)
+                : (json.data.paper_size === "80mm" ? 200 : 150),
+              store_name_px: Number.isFinite(Number(json.data.store_name_px)) ? Number(json.data.store_name_px) : 20,
+              header_info_px: Number.isFinite(Number(json.data.header_info_px)) ? Number(json.data.header_info_px) : 12,
+              meta_text_px: Number.isFinite(Number(json.data.meta_text_px)) ? Number(json.data.meta_text_px) : 11,
+              item_text_px: Number.isFinite(Number(json.data.item_text_px)) ? Number(json.data.item_text_px) : 13,
+              total_text_px: Number.isFinite(Number(json.data.total_text_px)) ? Number(json.data.total_text_px) : 16,
+              footer_text_px: Number.isFinite(Number(json.data.footer_text_px)) ? Number(json.data.footer_text_px) : 11,
+              qr_size_px: Number.isFinite(Number(json.data.qr_size_px)) ? Number(json.data.qr_size_px) : 150,
+              feed_lines: Number.isFinite(Number(json.data.feed_lines))
+                ? Math.max(0, Math.min(6, Math.floor(Number(json.data.feed_lines))))
+                : 2,
+            };
+            console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
+            console.log("DATABASE RESPONSE:", merged);
+            cacheReceiptSettingsLocally(merged);
+            return merged;
+          }
         }
+      } catch (apiErr) {
+        console.warn("[receipt.service] API fetch route fallback to client query:", apiErr);
       }
-    } catch (apiErr) {
-      console.warn("[receipt.service] API fetch route fallback to client query:", apiErr);
     }
 
     // Method 2: Direct Client Fallback querying BOTH receipt_settings and outlets.settings.receipt
@@ -250,38 +398,52 @@ export async function getReceiptSettings(
       // ignore
     }
 
-    let outletSettings: any = null;
-    let outletAddress = activeBus.address || null;
-    let outletPhone = activeBus.phone || null;
+    let outletSettings: any = posCtx.outletRow ? (posCtx.outletRow.settings as any)?.receipt || null : null;
+    let outletAddress = posCtx.outletRow?.address || activeBus.address || null;
+    let outletPhone = posCtx.outletRow?.phone || activeBus.phone || null;
     try {
-      if (targetOutletId) {
+      if (!outletSettings && targetOutletId) {
         const { data: outletData } = await supabase
           .from("outlets")
           .select("id, name, address, phone, settings")
           .eq("id", targetOutletId)
-          .in("business_id", allBizIds)
           .maybeSingle();
         if (outletData) {
           outletSettings = (outletData.settings as any)?.receipt || null;
           if (outletData.address) outletAddress = outletData.address;
           if (outletData.phone) outletPhone = outletData.phone;
         }
-      } else {
+      } else if (!outletSettings && !targetOutletId) {
         const { data: outlets } = await supabase
           .from("outlets")
           .select("id, name, address, phone, settings")
           .in("business_id", allBizIds)
-          .order("created_at", { ascending: true })
-          .limit(1);
-        const firstOutlet = outlets?.[0];
-        if (firstOutlet) {
-          outletSettings = (firstOutlet.settings as any)?.receipt || null;
-          if (firstOutlet.address) outletAddress = firstOutlet.address;
-          if (firstOutlet.phone) outletPhone = firstOutlet.phone;
+          .order("updated_at", { ascending: false })
+          .limit(10);
+        const withReceipt = (outlets || []).find((o: any) => Boolean((o?.settings as any)?.receipt));
+        const chosenOutlet = withReceipt || outlets?.[0];
+        if (chosenOutlet) {
+          outletSettings = (chosenOutlet.settings as any)?.receipt || null;
+          if (chosenOutlet.address) outletAddress = chosenOutlet.address;
+          if (chosenOutlet.phone) outletPhone = chosenOutlet.phone;
         }
       }
     } catch {
       // ignore
+    }
+
+    // Jika sedang offline / gagal baca DB sehingga baik rsData maupun outletSettings kosong,
+    // pertahankan cache non-default yang sudah ada di localStorage (jangan timpa dengan default basi!)
+    if (!rsData && !outletSettings && typeof window !== "undefined") {
+      const existingCached = getActiveReceiptSettings(targetBusinessId, targetOutletId);
+      if (
+        existingCached &&
+        existingCached.updated_at &&
+        new Date(existingCached.updated_at).getTime() > 0 &&
+        (existingCached.business_id === targetBusinessId || existingCached.logo_url || existingCached.show_qr)
+      ) {
+        return existingCached;
+      }
     }
 
     const rsTime = rsData?.updated_at ? new Date(rsData.updated_at).getTime() : 0;
@@ -385,6 +547,12 @@ export async function getReceiptSettings(
     console.log("RECEIPT FETCH TABLE:", sourceTable);
     console.log("DATABASE RESPONSE:", merged);
     cacheReceiptSettingsLocally(merged);
+    if (targetOutletId) {
+      // Simpan juga di key HQ bisnis induk bila belum ada agar fallback bisnis selalu sinkron
+      try {
+        cacheReceiptSettingsLocally({ ...merged, outlet_id: targetOutletId });
+      } catch {}
+    }
     return merged;
   } catch (err) {
     console.error("[receipt.service] getReceiptSettings error:", err);

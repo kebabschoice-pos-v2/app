@@ -508,6 +508,7 @@ export function UnifiedProfileTabs({
         localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
         localStorage.removeItem("kebabschoicepos_user_role");
         localStorage.removeItem("kebabschoicepos_active_shift");
+        localStorage.removeItem("kebabschoicepos_receipt_settings_active");
       }
       await supabase.auth.signOut();
       if (typeof window !== "undefined") {

@@ -1,23 +1,43 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { Loader2, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Loader2, ArrowLeft, Eye, EyeOff, Shield, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { resolveEffectiveSession } from "@/integrations/supabase/auth-guard";
+import {
+  resolveEffectiveSession,
+  clearAuthSessionCache,
+  setLoginVerificationInProgress,
+} from "@/integrations/supabase/auth-guard";
 import {
   checkActiveLoginRedirect,
   getDefaultManagerHQRoute,
   getUserRole,
+  isOwnerOrAdminRole,
+  isStrictPOSOnlyRole,
   resolveAccessLevel,
   type LoginType,
 } from "@/integrations/supabase/role-resolver";
 import { getManagerPermissions } from "@/services/manager-permissions.service";
 
 type Props = { loginType?: LoginType };
+
+async function performCleanPortalSignOut() {
+  clearAuthSessionCache();
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem("kebabschoicepos_swr_snapshot_v1");
+      localStorage.removeItem("kebabschoicepos_swr_profile_v1");
+      localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
+      localStorage.removeItem("kebabschoicepos_user_role");
+      localStorage.removeItem("kebabschoicepos_active_shift");
+    } catch {}
+  }
+  await supabase.auth.signOut().catch(() => {});
+}
 
 export function AuthExperience({ loginType }: Props) {
   const navigate = useNavigate();
@@ -27,12 +47,16 @@ export function AuthExperience({ loginType }: Props) {
   const [loading, setLoading] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [message, setMessage] = useState("");
+  const [showGoToHqButton, setShowGoToHqButton] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     const checkPromise =
       loginType === "pos"
-        ? resolveEffectiveSession().then((eff) => (eff?.user?.id ? "/pos" : null))
+        ? resolveEffectiveSession().then(async (eff) => {
+            if (!eff?.user?.id) return null;
+            return (await checkActiveLoginRedirect("pos")) || "/pos";
+          })
         : checkActiveLoginRedirect(loginType);
 
     checkPromise
@@ -57,7 +81,9 @@ export function AuthExperience({ loginType }: Props) {
   async function handleEmailSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+    setShowGoToHqButton(false);
     setLoading(true);
+    setLoginVerificationInProgress(true);
     try {
       const trimmedEmail = email.trim();
       if (!trimmedEmail || !password) throw new Error("Email dan password wajib diisi");
@@ -69,17 +95,52 @@ export function AuthExperience({ loginType }: Props) {
       const currentUser = verifiedUserData.user;
 
       if (!currentUser?.email_confirmed_at) {
-        await supabase.auth.signOut();
+        await performCleanPortalSignOut();
         throw new Error("Email belum diverifikasi. Silakan cek email Anda.");
       }
 
       const userId = currentUser.id;
-      if (!userId) throw new Error("Gagal mendapatkan user session");
+      if (!userId) {
+        await performCleanPortalSignOut();
+        throw new Error("Gagal mendapatkan user session");
+      }
 
       const role = await getUserRole(userId);
       const effectiveLoginType = loginType ?? "hq";
+
+      // 1. PEMISAHAN PORTAL KETAT: Tolak akun OWNER / ADMIN di halaman /login/pos
+      if (effectiveLoginType === "pos" && isOwnerOrAdminRole(role)) {
+        await performCleanPortalSignOut();
+        const ownerPortalMsg =
+          "Akun ini terdaftar sebagai Owner HQ. Silakan masuk melalui halaman Login HQ.";
+        setMessage(ownerPortalMsg);
+        setShowGoToHqButton(true);
+        toast.error(ownerPortalMsg);
+        return;
+      }
+
+      // 2. PEMISAHAN PORTAL KETAT: Tolak akun terminal POS / kasir cabang di halaman /login/hq atau /auth
+      if (effectiveLoginType === "hq" && isStrictPOSOnlyRole(role)) {
+        await performCleanPortalSignOut();
+        const posPortalMsg =
+          "Akun ini hanya memiliki akses POS. Silakan masuk melalui halaman Login POS.";
+        toast.error(posPortalMsg);
+        setLoginVerificationInProgress(false);
+        await navigate({ to: "/login/pos", replace: true });
+        return;
+      }
+
       const resolved = resolveAccessLevel(role, effectiveLoginType);
-      if (!resolved.allowed) throw new Error(resolved.errorMessage ?? "Akses tidak sesuai");
+      if (!resolved.allowed) {
+        await performCleanPortalSignOut();
+        throw new Error(resolved.errorMessage ?? "Akses tidak sesuai");
+      }
+
+      if (typeof window !== "undefined" && role) {
+        try {
+          localStorage.setItem("kebabschoicepos_user_role", role);
+        } catch {}
+      }
 
       let targetRoute = resolved.targetRoute;
       if (effectiveLoginType === "hq" && role === "manager") {
@@ -87,12 +148,14 @@ export function AuthExperience({ loginType }: Props) {
         targetRoute = getDefaultManagerHQRoute(perms);
       }
 
-      await navigate({ to: targetRoute, replace: true });
+      setLoginVerificationInProgress(false);
+      await navigate({ to: targetRoute as any, replace: true });
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Login gagal";
       setMessage(msg);
       toast.error(msg);
     } finally {
+      setLoginVerificationInProgress(false);
       setLoading(false);
     }
   }
@@ -157,7 +220,11 @@ export function AuthExperience({ loginType }: Props) {
               <h1 className="text-2xl font-bold">
                 {loginType === "pos" ? "Masuk POS" : "Masuk HQ"}
               </h1>
-              <p className="text-sm text-muted-foreground">Login sesuai tipe akses.</p>
+              <p className="text-sm text-muted-foreground">
+                {loginType === "pos"
+                  ? "Khusus akun terminal kasir / cabang operasional."
+                  : "Khusus akun Owner & Manager kantor pusat."}
+              </p>
             </div>
           </div>
         </div>
@@ -190,7 +257,18 @@ export function AuthExperience({ loginType }: Props) {
             </button>
           </div>
         </div>
-        {message ? <p className="text-sm text-destructive">{message}</p> : null}
+        {message ? <p className="text-sm font-medium text-destructive">{message}</p> : null}
+        {showGoToHqButton ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full gap-2 font-bold border-primary/50 text-primary hover:bg-primary/10"
+            onClick={() => navigate({ to: "/login/hq" })}
+          >
+            <Shield className="h-4 w-4" />
+            Ke Login HQ
+          </Button>
+        ) : null}
         {message.includes("Email belum diverifikasi") ? (
           <Button
             type="button"
@@ -205,6 +283,26 @@ export function AuthExperience({ loginType }: Props) {
           {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
           Masuk
         </Button>
+
+        <div className="pt-3 border-t border-border/60 text-center">
+          {loginType === "pos" ? (
+            <Link
+              to="/login/hq"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span>Masuk sebagai Owner HQ</span>
+            </Link>
+          ) : (
+            <Link
+              to="/login/pos"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>Masuk sebagai Kasir POS</span>
+            </Link>
+          )}
+        </div>
       </form>
     </div>
   );

@@ -805,7 +805,12 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     typeof window !== "undefined"
       ? localStorage.getItem("kebabschoicepos_active_business_id")
       : null;
-  const business = userBusinesses.find((b) => b.id === savedBizId) || userBusinesses[0];
+  const business =
+    (matchedOutletAccount?.business_id
+      ? userBusinesses.find((b) => b.id === matchedOutletAccount.business_id)
+      : null) ||
+    userBusinesses.find((b) => b.id === savedBizId) ||
+    userBusinesses[0];
 
   if (!business) {
     return emptySnapshot;
@@ -813,6 +818,10 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
 
   if (typeof window !== "undefined") {
     localStorage.setItem("kebabschoicepos_active_business_id", business.id);
+    if (matchedOutletAccount?.id) {
+      localStorage.setItem("kebabschoicepos_active_outlet_id", matchedOutletAccount.id);
+      localStorage.setItem("kebabschoicepos_selected_outlet_id", matchedOutletAccount.id);
+    }
   }
 
   const { data: membership } = await supabase
@@ -830,10 +839,12 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     .maybeSingle();
 
   const preferredActiveOutletId =
-    typeof window !== "undefined"
+    matchedOutletAccount?.id ||
+    (staffProfile as any)?.outlet_id ||
+    (typeof window !== "undefined"
       ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
         localStorage.getItem("kebabschoicepos_active_outlet_id")
-      : null;
+      : null);
   const targetReceiptOutletId =
     preferredActiveOutletId &&
     preferredActiveOutletId !== "all" &&
@@ -13536,6 +13547,29 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     "pos-attendance-shifts",
   ].includes(page);
 
+  // Saat online di POS (saat boot /pos atau pergantian outlet), selalu sinkronkan receipt_settings terbaru dari HQ Supabase
+  useEffect(() => {
+    if (!isPosMode || typeof window === "undefined") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+    const targetOutId =
+      snapshot.assignedOutletId ||
+      localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+      localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+      undefined;
+    const targetBizId =
+      snapshot.businessId ||
+      localStorage.getItem("kebabschoicepos_active_business_id") ||
+      undefined;
+
+    void loadActiveReceiptSettings(
+      targetBizId,
+      targetOutId && targetOutId !== "all" && targetOutId !== "default" ? targetOutId : undefined,
+    ).catch((err) => {
+      console.warn("[POS Boot] Receipt settings background sync warning:", err);
+    });
+  }, [isPosMode, snapshot.businessId, snapshot.assignedOutletId]);
+
   const getResolvedCashierName = (): string => {
     if (typeof window !== "undefined") {
       try {
@@ -14016,6 +14050,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
         localStorage.removeItem("kebabschoicepos_user_role");
         localStorage.removeItem("kebabschoicepos_active_shift");
+        localStorage.removeItem("kebabschoicepos_receipt_settings_active");
       } catch {}
     }
     await supabase.auth.signOut();

@@ -6103,13 +6103,12 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
       "vite.config.ts must configure base: '/' for Capacitor local bundle",
     );
 
-    // 3. Native platform root routing guard (/ -> /pos or /login/pos)
+    // 3. Native platform root routing guard (/ -> /pos or /dashboard when logged in, stays on / portal selector when logged out)
     assert.ok(
       indexRoute.includes("isNativePlatform()") &&
-      indexRoute.includes("hasSavedCashierSession()") &&
-      indexRoute.includes('redirect({ to: "/pos" })') &&
-      indexRoute.includes('redirect({ to: "/login/pos" })'),
-      "src/routes/index.tsx must redirect native APK to /pos with saved session or /login/pos without",
+      indexRoute.includes("resolveEffectiveSession()") &&
+      indexRoute.includes('"/pos"'),
+      "src/routes/index.tsx must redirect native APK with active session via resolveEffectiveSession while leaving / accessible when logged out",
     );
 
     // 4. auth-guard.ts offline session persistence & anti-logout
@@ -6246,8 +6245,8 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
     );
     assert.ok(
       loginPosRoute.includes("resolveEffectiveSession") &&
-      loginPosRoute.includes('redirect({ to: "/pos" })'),
-      "src/routes/login/pos.tsx must use resolveEffectiveSession and redirect to /pos only when valid",
+      loginPosRoute.includes('"/pos"'),
+      "src/routes/login/pos.tsx must use resolveEffectiveSession and redirect active POS session to /pos",
     );
     assert.ok(
       authLayoutRoute.includes("resolveEffectiveSession") &&
@@ -6311,9 +6310,9 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
 
       const stepRoute = (route) => {
         const eff = resolveEffective();
-        if (route === "/") return eff ? "/pos" : "/login/pos";
-        if (route === "/login/pos") return eff ? "/pos" : null; // null = stay
-        if (route === "/pos") return eff ? null : "/login/pos"; // null = stay
+        if (route === "/") return eff ? "/pos" : null; // null = stay on portal choice /
+        if (route === "/login/pos") return eff ? "/pos" : null; // null = stay on /login/pos
+        if (route === "/pos") return eff ? null : "/login/pos"; // null = stay on /pos
         throw new Error(`Unexpected route: ${route}`);
       };
 
@@ -6332,20 +6331,20 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
       return { hasSaved, resolveEffective, walkFrom };
     }
 
-    // Scenario 1: Empty localStorage + online -> lands on /login/pos
+    // Scenario 1: Empty localStorage + online -> / stays at / (portal choice), /pos lands on /login/pos
     const s1 = simulateSessionEvaluator({ storage: {}, online: true, activeSupabaseUser: null });
     assert.strictEqual(s1.hasSaved(), false);
-    assert.strictEqual(s1.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s1.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s1.walkFrom("/pos").finalRoute, "/login/pos");
     assert.strictEqual(s1.walkFrom("/login/pos").finalRoute, "/login/pos");
 
-    // Scenario 2: Empty localStorage + offline -> lands on /login/pos
+    // Scenario 2: Empty localStorage + offline -> / stays at /, /pos lands on /login/pos
     const s2 = simulateSessionEvaluator({ storage: {}, online: false, activeSupabaseUser: null });
     assert.strictEqual(s2.hasSaved(), false);
-    assert.strictEqual(s2.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s2.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s2.walkFrom("/pos").finalRoute, "/login/pos");
 
-    // Scenario 3: Partial/stale localStorage (snapshot + role + outlet without auth token) + online & offline -> NO PING-PONG, lands on /login/pos
+    // Scenario 3: Partial/stale localStorage (snapshot + role + outlet without auth token) + online & offline -> NO PING-PONG
     const staleStorage = {
       kebabschoicepos_swr_snapshot_v1: JSON.stringify({ userId: "stale-u1", snapshot: { businessId: "biz-1" } }),
       kebabschoicepos_user_role: "cashier",
@@ -6354,12 +6353,12 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
     };
     const s3Online = simulateSessionEvaluator({ storage: staleStorage, online: true, activeSupabaseUser: null });
     assert.strictEqual(s3Online.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (online)");
-    assert.strictEqual(s3Online.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s3Online.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s3Online.walkFrom("/pos").finalRoute, "/login/pos");
 
     const s3Offline = simulateSessionEvaluator({ storage: staleStorage, online: false, activeSupabaseUser: null });
     assert.strictEqual(s3Offline.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (offline)");
-    assert.strictEqual(s3Offline.walkFrom("/").finalRoute, "/login/pos");
+    assert.strictEqual(s3Offline.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s3Offline.walkFrom("/pos").finalRoute, "/login/pos");
 
     // Scenario 4: Valid saved cashier session + offline -> lands on /pos and stays on /pos
@@ -6378,6 +6377,161 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
     assert.strictEqual(s4.walkFrom("/login/pos").finalRoute, "/pos");
     assert.strictEqual(s4.walkFrom("/pos").finalRoute, "/pos");
     assert.strictEqual(s4.walkFrom("/pos").hops, 0, "/pos must allow entry with 0 redirects");
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  }
+})();
+
+// --- TEST 130: NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/POS & POS CABANG RECEIPT_SETTINGS SYNC ---
+console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/POS & POS CABANG RECEIPT_SETTINGS SYNC");
+(() => {
+  totalTests++;
+  const name =
+    "Native / renders portal choice when unauthenticated, /login/pos rejects OWNER with signOut & Ke Login HQ button, and POS branch resolves parent outlet.business_id + RLS SQL migration";
+  try {
+    const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
+    const authExp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/AuthExperience.tsx"), "utf8");
+    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
+    const receiptService = fs.readFileSync(path.join(process.cwd(), "src/services/receipt.service.ts"), "utf8");
+    const outletService = fs.readFileSync(path.join(process.cwd(), "src/services/outlet.service.ts"), "utf8");
+    const serverAuth = fs.readFileSync(path.join(process.cwd(), "src/lib/server-auth.ts"), "utf8");
+    const thermalService = fs.readFileSync(path.join(process.cwd(), "src/services/thermal-printer.service.ts"), "utf8");
+    const rlsMigrationPath = path.join(
+      process.cwd(),
+      "supabase/migrations/20261201000000_receipt_settings_pos_read_rls.sql",
+    );
+
+    // 1. Native / tanpa sesi TIDAK memaksa redirect ke /login/pos (agar tombol Kembali kembali ke pilihan portal)
+    assert.ok(
+      !indexRoute.includes('throw redirect({ to: "/login/pos" })'),
+      "src/routes/index.tsx must NOT force redirect unauthenticated native users to /login/pos",
+    );
+    assert.ok(
+      indexRoute.includes("resolveEffectiveSession()") &&
+      indexRoute.includes("checkActiveLoginRedirect()"),
+      "src/routes/index.tsx must redirect authenticated native sessions by role (POS -> /pos, Owner -> /dashboard)",
+    );
+    assert.ok(
+      authExp.includes('navigate({ to: "/" })') &&
+      authExp.includes("Masuk sebagai Owner HQ") &&
+      authExp.includes('to="/login/hq"'),
+      "AuthExperience.tsx must provide working Kembali button to / and 'Masuk sebagai Owner HQ' shortcut link",
+    );
+
+    // 2. Akun OWNER ditolak saat login di /login/pos & akun POS diarahkan ke /login/pos dari /login/hq
+    const expectedOwnerError =
+      "Akun ini terdaftar sebagai Owner HQ. Silakan masuk melalui halaman Login HQ.";
+    assert.ok(
+      authExp.includes(expectedOwnerError) &&
+      authExp.includes("performCleanPortalSignOut") &&
+      authExp.includes("Ke Login HQ") &&
+      authExp.includes("setLoginVerificationInProgress"),
+      "AuthExperience.tsx must reject OWNER on /login/pos, signOut cleanly, and render 'Ke Login HQ' button",
+    );
+    assert.ok(
+      roleResolver.includes(expectedOwnerError) &&
+      roleResolver.includes('targetRoute: "/login/hq"') &&
+      roleResolver.includes('targetRoute: "/login/pos"'),
+      "role-resolver.ts resolveAccessLevel must strictly separate HQ vs POS portals",
+    );
+    assert.ok(
+      authExp.includes("isStrictPOSOnlyRole(role)") &&
+      authExp.includes('navigate({ to: "/login/pos", replace: true })'),
+      "AuthExperience.tsx must block POS terminal accounts on /login/hq and redirect them to /login/pos",
+    );
+
+    // Simulate resolveAccessLevel logic directly
+    const simResolveAccess = (role, loginType) => {
+      const r = (role || "").toLowerCase();
+      if (loginType === "pos") {
+        if (["owner", "admin"].includes(r)) {
+          return { allowed: false, targetRoute: "/login/hq", errorMessage: expectedOwnerError };
+        }
+        if (["cashier", "staff", "pos", "manager"].includes(r)) {
+          return { allowed: true, targetRoute: "/pos" };
+        }
+        return { allowed: false, targetRoute: "", errorMessage: "Akses tidak sesuai" };
+      }
+      if (["owner", "admin", "manager"].includes(r)) {
+        return { allowed: true, targetRoute: "/dashboard" };
+      }
+      if (["cashier", "staff", "pos"].includes(r)) {
+        return { allowed: false, targetRoute: "/login/pos", errorMessage: "Akun ini hanya memiliki akses POS. Silakan masuk melalui halaman Login POS." };
+      }
+      return { allowed: false, targetRoute: "", errorMessage: "Akses tidak sesuai" };
+    };
+    assert.strictEqual(simResolveAccess("owner", "pos").allowed, false, "Owner must be blocked on /login/pos");
+    assert.strictEqual(simResolveAccess("owner", "pos").targetRoute, "/login/hq");
+    assert.strictEqual(simResolveAccess("cashier", "pos").allowed, true, "Cashier must be allowed on /login/pos");
+    assert.strictEqual(simResolveAccess("cashier", "hq").allowed, false, "Cashier must be blocked on /login/hq");
+    assert.strictEqual(simResolveAccess("cashier", "hq").targetRoute, "/login/pos");
+
+    // 3. Resolusi receipt_settings untuk akun POS mengambil business_id induk dari outlet cabang + sync sebelum print + RLS SQL
+    assert.ok(
+      receiptService.includes("export async function resolvePosOutletReceiptContext") &&
+      receiptService.includes("directOutlet.business_id") &&
+      receiptService.includes("outlet_login_email") &&
+      receiptService.includes("outlet_login_account"),
+      "receipt.service.ts must resolve parent business_id from the POS branch's outlets row",
+    );
+    assert.ok(
+      outletService.includes("outletParentBizId") &&
+      outletService.includes("outlet_login_email") &&
+      serverAuth.includes("outlet_login_email"),
+      "outlet.service.ts and server-auth.ts must include parent business_id for POS outlet login accounts",
+    );
+    assert.ok(
+      thermalService.includes("loadActiveReceiptSettings") &&
+      thermalService.includes("freshOnlineSettings"),
+      "thermal-printer.service.ts printReceipt must synchronize latest receipt_settings from Supabase when online",
+    );
+
+    // Simulation: POS terminal account (no owned business, linked via outlet_login_email to HQ business)
+    const outletsTable = [
+      { id: "out-test-old", business_id: "biz-old", settings: {} },
+      {
+        id: "out-pasar-jumat",
+        business_id: "biz-hq-utama",
+        settings: { outlet_login_email: "kebabs.choicepasar@gmail.com" },
+      },
+    ];
+    const receiptSettingsTable = [
+      {
+        id: "rs-hq",
+        business_id: "biz-hq-utama",
+        outlet_id: null,
+        store_name: "Kebab's Choice Official",
+        paper_size: "58mm",
+        show_qr: true,
+        feed_lines: 1,
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+    ];
+    const matchedBranch = outletsTable.find(
+      (o) => o.settings?.outlet_login_email === "kebabs.choicepasar@gmail.com",
+    );
+    assert.strictEqual(matchedBranch.business_id, "biz-hq-utama", "POS terminal must resolve parent HQ business_id");
+    const resolvedRs =
+      receiptSettingsTable.find((r) => r.outlet_id === matchedBranch.id) ||
+      receiptSettingsTable.find((r) => r.business_id === matchedBranch.business_id && r.outlet_id === null);
+    assert.strictEqual(resolvedRs.store_name, "Kebab's Choice Official");
+    assert.strictEqual(resolvedRs.show_qr, true);
+    assert.strictEqual(resolvedRs.feed_lines, 1);
+
+    // Verify SQL RLS migration exists and is idempotent
+    assert.ok(fs.existsSync(rlsMigrationPath), "RLS migration 20261201000000_receipt_settings_pos_read_rls.sql must exist");
+    const rlsSql = fs.readFileSync(rlsMigrationPath, "utf8");
+    assert.ok(
+      rlsSql.includes("can_user_read_receipt_settings") &&
+      rlsSql.includes("outlet_login_email") &&
+      rlsSql.includes("outlet_login_account") &&
+      rlsSql.includes("POS and Business members can select receipt settings"),
+      "RLS SQL migration must grant SELECT on receipt_settings to Owner, business_members, staff_profiles, and POS outlet accounts",
+    );
 
     console.log(`  ✅ [PASS] ${name}`);
     passedTests++;

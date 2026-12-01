@@ -261,29 +261,50 @@ export function getActiveReceiptSettings(
     const effectiveOutletId =
       outletId || localStorage.getItem("kebabschoicepos_active_outlet_id") || null;
 
-    // 1. If a specific outlet is requested, check the exact key first
+    // 1. If a specific outlet is requested, check the exact (businessId, outletId) key first
     let raw: string | null = null;
     if (effectiveOutletId) {
       raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId));
     }
 
-    // 2. Check active cache saved from /receipt-settings
+    // 2. Fallback to HQ default for this parent business_id
+    if (!raw && effectiveBizId && effectiveBizId !== "default") {
+      raw =
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null)) ||
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, "default"));
+    }
+
+    // 3. Check active cache saved from /receipt-settings or POS sync (matching business_id)
     if (!raw) {
-      raw = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+      const candidateActive = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+      if (candidateActive) {
+        try {
+          const parsedActive = JSON.parse(candidateActive);
+          if (
+            effectiveBizId === "default" ||
+            !parsedActive?.business_id ||
+            parsedActive.business_id === effectiveBizId
+          ) {
+            raw = candidateActive;
+          }
+        } catch {}
+      }
     }
 
-    // 3. Fallback to HQ default for this business
-    if (!raw && effectiveOutletId) {
-      raw = localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null));
-    }
-
-    // 4. Scan any cached key
+    // 4. Scan any cached key matching effectiveBizId (or any cached key if effectiveBizId is "default")
     if (!raw) {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(RECEIPT_SETTINGS_CACHE_PREFIX)) {
-          raw = localStorage.getItem(k);
-          if (raw) break;
+        if (k && k.startsWith(RECEIPT_SETTINGS_CACHE_PREFIX) && k !== "kebabschoicepos_receipt_settings_active") {
+          const candidate = localStorage.getItem(k);
+          if (!candidate) continue;
+          try {
+            const parsedCand = JSON.parse(candidate);
+            if (effectiveBizId === "default" || parsedCand?.business_id === effectiveBizId) {
+              raw = candidate;
+              break;
+            }
+          } catch {}
         }
       }
     }

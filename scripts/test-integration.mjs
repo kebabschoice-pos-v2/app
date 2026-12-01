@@ -6541,6 +6541,265 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
   }
 })();
 
+// --- TEST 131: Auto-Print Receipt After Paid Checkout (Toggle Sync, Anti-Double-Print per orderId & Global Print Mutex) ---
+console.log("\n▶ 131. AUTO-PRINT RECEIPT AFTER PAID CHECKOUT (DEDUPLICATION PER ORDER_ID & GLOBAL PRINT MUTEX)");
+await (async () => {
+  totalTests++;
+  const name =
+    "auto_print_receipt defaults to false, syncs across /pos/profile & /receipt-settings, serializes via global print mutex, and guarantees 1 orderId never auto-prints twice";
+  const prevWin = globalThis.window;
+  const prevNav = globalThis.navigator;
+  const prevStorage = globalThis.localStorage;
+  try {
+    const posAppSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+      "utf8",
+    );
+    const profileTabsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"),
+      "utf8",
+    );
+    const receiptSettingsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/ReceiptSettingsPage.tsx"),
+      "utf8",
+    );
+    const printerSettingsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/settings/PrinterSettingsPage.tsx"),
+      "utf8",
+    );
+
+    // 1. Verify UI toggle & wiring across /pos/profile, /receipt-settings, /printer-settings, and POS checkout
+    assert.ok(
+      profileTabsSrc.includes("Cetak Struk Otomatis setelah Bayar") &&
+        profileTabsSrc.includes("setAutoPrintReceipt") &&
+        profileTabsSrc.includes("subscribeAutoPrintReceipt"),
+      "UnifiedProfileTabs (/pos/profile) must expose 'Cetak Struk Otomatis setelah Bayar' toggle saved instantly to localStorage",
+    );
+    assert.ok(
+      receiptSettingsSrc.includes("Cetak Struk Otomatis setelah Bayar") &&
+        receiptSettingsSrc.includes("auto_print_receipt") &&
+        receiptSettingsSrc.includes("setAutoPrintReceipt") &&
+        printerSettingsSrc.includes("Cetak Struk Otomatis setelah Bayar"),
+      "ReceiptSettingsPage (/receipt-settings) and PrinterSettingsPage (/printer-settings) must sync auto_print_receipt",
+    );
+    assert.ok(
+      posAppSrc.includes("lastAutoPrintedOrderId") &&
+        posAppSrc.includes("triggerAutoPrintAfterCheckout") &&
+        posAppSrc.includes("autoPrintReceiptForOrder") &&
+        posAppSrc.includes("Printer belum terhubung, silakan cetak manual"),
+      "KebabsChoicePOSApp.tsx must wire lastAutoPrintedOrderId tracker, autoPrintReceiptForOrder, and subtle disconnected toast",
+    );
+
+    // 2. Runtime verification: default false + localStorage toggle + event broadcast
+    const mem = new Map();
+    const mockStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() {
+        return mem.size;
+      },
+      key: (i) => Array.from(mem.keys())[i] ?? null,
+    };
+    const dispatchedEvents = [];
+    globalThis.localStorage = mockStorage;
+    globalThis.navigator = { userAgent: "NodeTest", onLine: false };
+    globalThis.window = {
+      localStorage: mockStorage,
+      dispatchEvent: (evt) => {
+        dispatchedEvents.push(evt);
+        return true;
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CustomEvent: class {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+    };
+
+    const tpMod = await import("../src/services/thermal-printer.service.ts");
+    const rsCacheMod = await import("../src/lib/receipt-settings-cache.ts");
+    tpMod.resetAutoPrintedOrdersForTesting();
+
+    // Default MUST be false when unset
+    assert.strictEqual(
+      tpMod.getAutoPrintReceipt(),
+      false,
+      "auto_print_receipt must default to false before user enables it",
+    );
+    assert.strictEqual(
+      rsCacheMod.getDefaultReceiptSettings().auto_print_receipt,
+      false,
+      "Default ReceiptSettings auto_print_receipt must be false",
+    );
+
+    const samplePayload = {
+      storeName: "Kebab's Choice",
+      orderNumber: "KC-AUTO-001",
+      paymentMethod: "CASH",
+      items: [{ name: "Kebab Beef", quantity: 1, price: 25000, subtotal: 25000 }],
+      total: 25000,
+    };
+
+    // When disabled (false), autoPrintReceiptForOrder must skip cleanly
+    let printExecutions = 0;
+    const disabledRes = await tpMod.autoPrintReceiptForOrder({
+      orderId: "ord-disabled-001",
+      orderNumber: "KC-AUTO-000",
+      payload: samplePayload,
+      isPrinterConnected: () => true,
+      printFn: async () => {
+        printExecutions++;
+        return { success: true, mode: "thermal" };
+      },
+    });
+    assert.strictEqual(disabledRes.printed, false);
+    assert.strictEqual(disabledRes.reason, "disabled");
+    assert.strictEqual(printExecutions, 0, "Must never print when auto_print_receipt is false");
+
+    // Enable auto_print_receipt in localStorage
+    tpMod.setAutoPrintReceipt(true);
+    assert.strictEqual(tpMod.getAutoPrintReceipt(), true);
+    assert.strictEqual(mockStorage.getItem("auto_print_receipt"), "true");
+    assert.ok(
+      dispatchedEvents.some((e) => e?.type === tpMod.AUTO_PRINT_RECEIPT_UPDATED_EVENT && e?.detail?.enabled === true),
+      "setAutoPrintReceipt(true) must broadcast update event",
+    );
+
+    // 3. Deduplication per orderId across concurrent calls, re-renders, and modal re-opens
+    const sessionRefSet = new Set();
+    let activeInFlightPrints = 0;
+    let maxConcurrentPrints = 0;
+    const printedOrdersLog = [];
+
+    const simulatedSlowPrintFn = async (p) => {
+      activeInFlightPrints++;
+      maxConcurrentPrints = Math.max(maxConcurrentPrints, activeInFlightPrints);
+      await new Promise((r) => setTimeout(r, 25));
+      printedOrdersLog.push(p.orderNumber);
+      printExecutions++;
+      activeInFlightPrints--;
+      return { success: true, mode: "thermal" };
+    };
+
+    // Fire 4 concurrent auto-print triggers for the SAME orderId ("ord-tunai-101")
+    const concurrentSameOrder = await Promise.all([
+      tpMod.autoPrintReceiptForOrder({
+        orderId: "ord-tunai-101",
+        orderNumber: "KC-AUTO-101",
+        payload: { ...samplePayload, orderNumber: "KC-AUTO-101" },
+        isPrinterConnected: () => true,
+        trackerSet: sessionRefSet,
+        printFn: simulatedSlowPrintFn,
+      }),
+      tpMod.autoPrintReceiptForOrder({
+        orderId: "ord-tunai-101",
+        orderNumber: "KC-AUTO-101",
+        payload: { ...samplePayload, orderNumber: "KC-AUTO-101" },
+        isPrinterConnected: () => true,
+        trackerSet: sessionRefSet,
+        printFn: simulatedSlowPrintFn,
+      }),
+      tpMod.autoPrintReceiptForOrder({
+        orderId: "ord-tunai-101",
+        orderNumber: "KC-AUTO-101",
+        payload: { ...samplePayload, orderNumber: "KC-AUTO-101" },
+        isPrinterConnected: () => true,
+        trackerSet: sessionRefSet,
+        printFn: simulatedSlowPrintFn,
+      }),
+    ]);
+
+    assert.strictEqual(
+      concurrentSameOrder.filter((r) => r.printed).length,
+      1,
+      "Exactly 1 concurrent call for ord-tunai-101 may print",
+    );
+    assert.strictEqual(
+      concurrentSameOrder.filter((r) => r.reason === "already_printed").length,
+      2,
+      "Duplicate concurrent calls for ord-tunai-101 must be rejected with already_printed",
+    );
+    assert.strictEqual(printExecutions, 1);
+    assert.strictEqual(tpMod.getLastAutoPrintedOrderId(), "ord-tunai-101");
+    assert.strictEqual(tpMod.hasOrderAutoPrinted("ord-tunai-101"), true);
+
+    // Re-open modal / re-render later with the same orderId or same orderNumber -> STILL must not print again
+    const reopenModalRes = await tpMod.autoPrintReceiptForOrder({
+      orderId: "ord-tunai-101",
+      orderNumber: "KC-AUTO-101",
+      payload: { ...samplePayload, orderNumber: "KC-AUTO-101" },
+      isPrinterConnected: () => true,
+      trackerSet: sessionRefSet,
+      printFn: simulatedSlowPrintFn,
+    });
+    assert.strictEqual(reopenModalRes.printed, false);
+    assert.strictEqual(reopenModalRes.reason, "already_printed");
+    assert.strictEqual(printExecutions, 1, "Reopening receipt modal must NOT re-trigger auto-print");
+
+    // 4. Global Print Mutex: 2 distinct orders (QRIS Manual & QRIS Shopee Auto-Lunas) serialize strictly 1-by-1
+    const [qrisManualRes, qrisShopeeRes] = await Promise.all([
+      tpMod.autoPrintReceiptForOrder({
+        orderId: "ord-qris-manual-202",
+        orderNumber: "KC-AUTO-202",
+        payload: { ...samplePayload, orderNumber: "KC-AUTO-202", paymentMethod: "QRIS" },
+        isPrinterConnected: () => true,
+        trackerSet: sessionRefSet,
+        printFn: simulatedSlowPrintFn,
+      }),
+      tpMod.autoPrintReceiptForOrder({
+        orderId: "ord-qris-shopee-203",
+        orderNumber: "KC-AUTO-203",
+        payload: { ...samplePayload, orderNumber: "KC-AUTO-203", paymentMethod: "QRIS" },
+        isPrinterConnected: () => true,
+        trackerSet: sessionRefSet,
+        printFn: simulatedSlowPrintFn,
+      }),
+    ]);
+    assert.strictEqual(qrisManualRes.printed, true);
+    assert.strictEqual(qrisShopeeRes.printed, true);
+    assert.strictEqual(printExecutions, 3);
+    assert.strictEqual(
+      maxConcurrentPrints,
+      1,
+      "Global print mutex must serialize concurrent print jobs so maxConcurrentPrints never exceeds 1",
+    );
+    assert.deepStrictEqual(printedOrdersLog, ["KC-AUTO-101", "KC-AUTO-202", "KC-AUTO-203"]);
+
+    // 5. Disconnected printer when auto-print is ON: must NOT throw or block checkout, returns printer_disconnected
+    const disconnectedRes = await tpMod.autoPrintReceiptForOrder({
+      orderId: "ord-disconnected-304",
+      orderNumber: "KC-AUTO-304",
+      payload: { ...samplePayload, orderNumber: "KC-AUTO-304" },
+      isPrinterConnected: () => false,
+      trackerSet: sessionRefSet,
+      printFn: simulatedSlowPrintFn,
+    });
+    assert.strictEqual(disconnectedRes.printed, false);
+    assert.strictEqual(disconnectedRes.reason, "printer_disconnected");
+    assert.strictEqual(printExecutions, 3, "Disconnected printer must not invoke printFn");
+
+    tpMod.resetAutoPrintedOrdersForTesting();
+
+    console.log(`  ✅ [PASS] ${name}`);
+    passedTests++;
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevNav === undefined) delete globalThis.navigator;
+    else globalThis.navigator = prevNav;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

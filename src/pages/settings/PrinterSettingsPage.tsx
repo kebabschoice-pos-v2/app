@@ -24,6 +24,9 @@ import {
   discoverPairedBluetoothPrinters,
   selectPairedBluetoothPrinter,
   isNativeCapacitorPlatform,
+  getAutoPrintReceipt,
+  setAutoPrintReceipt,
+  subscribeAutoPrintReceipt,
   subscribePrinterStatus,
   kickCashDrawer,
   testThermalPrint,
@@ -45,7 +48,7 @@ export function PrinterSettingsPage() {
   const [footerMessage, setFooterMessage] = useState(
     "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga",
   );
-  const [autoPrint, setAutoPrint] = useState(true);
+  const [autoPrint, setAutoPrint] = useState<boolean>(() => getAutoPrintReceipt());
   const [autoCut, setAutoCut] = useState(true);
   const [openCashDrawer, setOpenCashDrawer] = useState(true);
   const [copies, setCopies] = useState(1);
@@ -74,7 +77,11 @@ export function PrinterSettingsPage() {
           if (parsed.storeName) setStoreName(parsed.storeName);
           if (parsed.branchAddress !== undefined) setBranchAddress(parsed.branchAddress);
           if (parsed.footerMessage !== undefined) setFooterMessage(parsed.footerMessage);
-          if (typeof parsed.autoPrint === "boolean") setAutoPrint(parsed.autoPrint);
+          if (typeof parsed.auto_print_receipt === "boolean") {
+            setAutoPrint(parsed.auto_print_receipt);
+          } else {
+            setAutoPrint(getAutoPrintReceipt());
+          }
           if (typeof parsed.autoCut === "boolean") setAutoCut(parsed.autoCut);
           if (typeof parsed.openCashDrawer === "boolean") setOpenCashDrawer(parsed.openCashDrawer);
           if (parsed.copies) setCopies(parsed.copies);
@@ -93,7 +100,12 @@ export function PrinterSettingsPage() {
               if (prConf.storeName) setStoreName(prConf.storeName);
               if (prConf.branchAddress !== undefined) setBranchAddress(prConf.branchAddress);
               if (prConf.footerMessage !== undefined) setFooterMessage(prConf.footerMessage);
-              if (typeof prConf.autoPrint === "boolean") setAutoPrint(prConf.autoPrint);
+              if (
+                localStorage.getItem("auto_print_receipt") === null &&
+                typeof prConf.auto_print_receipt === "boolean"
+              ) {
+                setAutoPrint(prConf.auto_print_receipt);
+              }
               if (typeof prConf.autoCut === "boolean") setAutoCut(prConf.autoCut);
               if (typeof prConf.openCashDrawer === "boolean") setOpenCashDrawer(prConf.openCashDrawer);
               if (prConf.copies) setCopies(prConf.copies);
@@ -116,8 +128,14 @@ export function PrinterSettingsPage() {
         }
       }
     });
+    const unsubAutoPrint = subscribeAutoPrintReceipt((enabled) => {
+      setAutoPrint(enabled);
+    });
 
-    return () => unsub();
+    return () => {
+      unsub();
+      unsubAutoPrint();
+    };
   }, []);
 
   const handleSave = async () => {
@@ -137,11 +155,13 @@ export function PrinterSettingsPage() {
       branchAddress,
       footerMessage,
       autoPrint,
+      auto_print_receipt: autoPrint,
       autoCut,
       openCashDrawer,
       copies,
     };
     localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(data));
+    setAutoPrintReceipt(autoPrint);
 
     try {
       const { data: allOutlets } = await supabase.from("outlets").select("id, settings");
@@ -653,15 +673,20 @@ export function PrinterSettingsPage() {
 
             <label className="flex items-center justify-between cursor-pointer p-2 rounded-xl hover:bg-secondary/40">
               <div>
-                <p className="text-sm font-bold">Auto-Print Struk saat Checkout</p>
+                <p className="text-sm font-bold">Cetak Struk Otomatis setelah Bayar</p>
                 <p className="text-xs text-muted-foreground">
-                  Langsung kirim perintah cetak ke printer thermal setelah transaksi kasir berhasil.
+                  Langsung kirim perintah cetak ke printer thermal saat pembayaran Tunai atau QRIS
+                  berhasil lunas.
                 </p>
               </div>
               <input
                 type="checkbox"
                 checked={autoPrint}
-                onChange={(e) => setAutoPrint(e.target.checked)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoPrint(next);
+                  setAutoPrintReceipt(next);
+                }}
                 className="size-4 accent-primary rounded"
               />
             </label>

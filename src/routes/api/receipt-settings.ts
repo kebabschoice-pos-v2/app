@@ -78,6 +78,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
             footer_text_px: 11,
             qr_size_px: 150,
             feed_lines: 2,
+            auto_print_receipt: false,
+            auto_print: false,
             address: bus?.address || "Jl. Kebabs Raya No. 1, Jakarta",
             phone: bus?.phone || "0859-1066-60608",
             updated_at: new Date(0).toISOString(),
@@ -209,6 +211,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
             "footer_text_px",
             "qr_size_px",
             "feed_lines",
+            "auto_print_receipt",
+            "auto_print",
             "show_business_name",
             "show_logo",
             "show_address",
@@ -271,6 +275,11 @@ export const Route = createFileRoute("/api/receipt-settings")({
           merged.feed_lines = Number.isFinite(Number(merged.feed_lines))
             ? Math.max(0, Math.min(6, Math.floor(Number(merged.feed_lines))))
             : 2;
+          const resolvedMergedAutoPrint = Boolean(
+            merged.auto_print_receipt ?? merged.auto_print ?? false,
+          );
+          merged.auto_print_receipt = resolvedMergedAutoPrint;
+          merged.auto_print = resolvedMergedAutoPrint;
           merged.updated_at = primary?.updated_at || secondary?.updated_at || new Date().toISOString();
 
           console.log("RECEIPT FETCH TABLE:", sourceTable);
@@ -361,8 +370,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
               : 2,
             updated_at: new Date().toISOString(),
           };
+          const resolvedAutoPrint = Boolean(body.auto_print_receipt ?? body.auto_print ?? false);
+          const cleanJsonPayload = {
+            ...cleanPayload,
+            auto_print_receipt: resolvedAutoPrint,
+            auto_print: resolvedAutoPrint,
+          };
 
-          console.log("RECEIPT SAVE PAYLOAD:", cleanPayload);
+          console.log("RECEIPT SAVE PAYLOAD:", cleanJsonPayload);
 
           let savedToTable = false;
 
@@ -542,13 +557,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     .update({
                       settings: {
                         ...existingSettings,
-                        receipt: cleanPayload,
+                        receipt: cleanJsonPayload,
                         printer_settings: {
                           ...(existingSettings.printer_settings || {}),
                           storeName: cleanPayload.store_name,
                           branchAddress: cleanPayload.address || "",
                           footerMessage: cleanPayload.receipt_footer,
                           paperSize: cleanPayload.paper_size || "58mm",
+                          auto_print_receipt: resolvedAutoPrint,
+                          autoPrint: resolvedAutoPrint,
                         },
                       },
                       address: cleanPayload.address || existingSettings.address,
@@ -582,13 +599,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 .update({
                   settings: {
                     ...existingSettings,
-                    receipt: cleanPayload,
+                    receipt: cleanJsonPayload,
                     printer_settings: {
                       ...(existingSettings.printer_settings || {}),
                       storeName: cleanPayload.store_name,
                       branchAddress: cleanPayload.address || "",
                       footerMessage: cleanPayload.receipt_footer,
                       paperSize: cleanPayload.paper_size || "58mm",
+                      auto_print_receipt: resolvedAutoPrint,
+                      autoPrint: resolvedAutoPrint,
                     },
                   },
                   address: cleanPayload.address || existingSettings.address,
@@ -600,13 +619,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
             }
           }
 
-          console.log("DATABASE RESPONSE: SUCCESS", cleanPayload);
+          console.log("DATABASE RESPONSE: SUCCESS", cleanJsonPayload);
 
           return Response.json({
             success: true,
             savedToTable,
             data: {
-              ...cleanPayload,
+              ...cleanJsonPayload,
               business_id: targetBusinessId,
               outlet_id: targetOutletId,
             },

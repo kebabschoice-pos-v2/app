@@ -255,6 +255,8 @@ export async function getReceiptSettings(
       footer_text_px: 11,
       qr_size_px: 150,
       feed_lines: 2,
+      auto_print_receipt: false,
+      auto_print: false,
       address: activeBus.address || "Jl. Kebabs Raya No. 1, Jakarta",
       phone: activeBus.phone || "0859-1066-60608",
       updated_at: new Date(0).toISOString(),
@@ -329,6 +331,10 @@ export async function getReceiptSettings(
               feed_lines: Number.isFinite(Number(json.data.feed_lines))
                 ? Math.max(0, Math.min(6, Math.floor(Number(json.data.feed_lines))))
                 : 2,
+              auto_print_receipt: Boolean(
+                json.data.auto_print_receipt ?? json.data.auto_print ?? false,
+              ),
+              auto_print: Boolean(json.data.auto_print_receipt ?? json.data.auto_print ?? false),
             };
             console.log("RECEIPT FETCH TABLE:", json.sourceTable || "receipt_settings");
             console.log("DATABASE RESPONSE:", merged);
@@ -541,6 +547,22 @@ export async function getReceiptSettings(
       feed_lines: Number.isFinite(Number(primary?.feed_lines ?? secondary?.feed_lines))
         ? Math.max(0, Math.min(6, Math.floor(Number(primary?.feed_lines ?? secondary?.feed_lines))))
         : 2,
+      auto_print_receipt: Boolean(
+        primary?.auto_print_receipt ??
+          secondary?.auto_print_receipt ??
+          primary?.auto_print ??
+          secondary?.auto_print ??
+          (posCtx.outletRow?.settings as any)?.printer_settings?.auto_print_receipt ??
+          false,
+      ),
+      auto_print: Boolean(
+        primary?.auto_print_receipt ??
+          secondary?.auto_print_receipt ??
+          primary?.auto_print ??
+          secondary?.auto_print ??
+          (posCtx.outletRow?.settings as any)?.printer_settings?.auto_print_receipt ??
+          false,
+      ),
       updated_at: primary?.updated_at || secondary?.updated_at || new Date().toISOString(),
     };
 
@@ -635,8 +657,14 @@ export async function updateReceiptSettings(
         : 2,
       updated_at: new Date().toISOString(),
     };
+    const resolvedAutoPrint = Boolean(payload.auto_print_receipt ?? payload.auto_print ?? false);
+    const cleanJsonPayload = {
+      ...cleanPayload,
+      auto_print_receipt: resolvedAutoPrint,
+      auto_print: resolvedAutoPrint,
+    };
 
-    console.log("RECEIPT SAVE PAYLOAD:", cleanPayload);
+    console.log("RECEIPT SAVE PAYLOAD:", cleanJsonPayload);
 
     // Method 1: Save via authenticated server API route
     try {
@@ -653,7 +681,7 @@ export async function updateReceiptSettings(
           body: JSON.stringify({
             business_id: targetBusinessId,
             outlet_id: targetOutletId,
-            ...cleanPayload,
+            ...cleanJsonPayload,
           }),
         });
         if (!res.ok) {
@@ -833,24 +861,26 @@ export async function updateReceiptSettings(
         if (outlets && outlets.length > 0) {
           for (const o of outlets) {
             const existingSettings = (o.settings as any) || {};
-            await supabase
-              .from("outlets")
-              .update({
-                settings: {
-                  ...existingSettings,
-                  receipt: cleanPayload,
-                  printer_settings: {
-                    ...(existingSettings?.printer_settings || {}),
-                    storeName: cleanPayload.store_name,
-                    branchAddress: cleanPayload.address || "",
-                    footerMessage: cleanPayload.receipt_footer,
-                    paperSize: cleanPayload.paper_size || "58mm",
+              await supabase
+                .from("outlets")
+                .update({
+                  settings: {
+                    ...existingSettings,
+                    receipt: cleanJsonPayload,
+                    printer_settings: {
+                      ...(existingSettings?.printer_settings || {}),
+                      storeName: cleanPayload.store_name,
+                      branchAddress: cleanPayload.address || "",
+                      footerMessage: cleanPayload.receipt_footer,
+                      paperSize: cleanPayload.paper_size || "58mm",
+                      auto_print_receipt: resolvedAutoPrint,
+                      autoPrint: resolvedAutoPrint,
+                    },
                   },
-                },
-                address: cleanPayload.address || existingSettings?.address,
-                phone: cleanPayload.phone || existingSettings?.phone,
-              })
-              .eq("id", o.id);
+                  address: cleanPayload.address || existingSettings?.address,
+                  phone: cleanPayload.phone || existingSettings?.phone,
+                })
+                .eq("id", o.id);
           }
         }
       } catch (outletErr) {
@@ -878,13 +908,15 @@ export async function updateReceiptSettings(
           .update({
             settings: {
               ...existingSettings,
-              receipt: cleanPayload,
+              receipt: cleanJsonPayload,
               printer_settings: {
                 ...(existingSettings?.printer_settings || {}),
                 storeName: cleanPayload.store_name,
                 branchAddress: cleanPayload.address || "",
                 footerMessage: cleanPayload.receipt_footer,
                 paperSize: cleanPayload.paper_size || "58mm",
+                auto_print_receipt: resolvedAutoPrint,
+                autoPrint: resolvedAutoPrint,
               },
             },
             address: cleanPayload.address || existingSettings?.address,
@@ -897,10 +929,10 @@ export async function updateReceiptSettings(
       }
     }
 
-    console.log("DATABASE RESPONSE:", "SUCCESS", cleanPayload);
+    console.log("DATABASE RESPONSE:", "SUCCESS", cleanJsonPayload);
 
     const saved: ReceiptSettings = {
-      ...cleanPayload,
+      ...cleanJsonPayload,
       print_mode: cleanPayload.print_mode as ReceiptPrintMode,
       paper_size: cleanPayload.paper_size as "58mm" | "80mm",
       business_id: targetBusinessId,

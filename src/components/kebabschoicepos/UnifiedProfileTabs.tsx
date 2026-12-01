@@ -45,9 +45,12 @@ import {
   connectUsbPrinter,
   disconnectPrinter,
   discoverPairedBluetoothPrinters,
+  getAutoPrintReceipt,
   isNativeCapacitorPlatform,
   kickCashDrawer,
   selectPairedBluetoothPrinter,
+  setAutoPrintReceipt,
+  subscribeAutoPrintReceipt,
   subscribePrinterStatus,
   testThermalPrint,
   type ConnectedPrinterInfo,
@@ -142,6 +145,9 @@ export function UnifiedProfileTabs({
     }
     return "58mm";
   });
+  const [autoPrintReceipt, setAutoPrintReceiptState] = useState<boolean>(() =>
+    getAutoPrintReceipt(),
+  );
   const [printerInfo, setPrinterInfo] = useState<ConnectedPrinterInfo>({
     type: "none",
     name: "Belum Terhubung",
@@ -283,6 +289,9 @@ export function UnifiedProfileTabs({
     const unsubPrinter = subscribePrinterStatus((info) => {
       setPrinterInfo(info);
     });
+    const unsubAutoPrint = subscribeAutoPrintReceipt((enabled) => {
+      setAutoPrintReceiptState(enabled);
+    });
 
     const syncScale = (e: Event) => {
       const d = (e as CustomEvent<UiScale>).detail;
@@ -331,6 +340,7 @@ export function UnifiedProfileTabs({
 
     return () => {
       unsubPrinter();
+      unsubAutoPrint();
       unsubAppUpdate();
       unsubLiveNotif();
       window.removeEventListener("ui-scale-changed", syncScale);
@@ -387,6 +397,21 @@ export function UnifiedProfileTabs({
 
   const normalizedRole = String(role || "cashier").toLowerCase();
   const isSupervisorOrOwner = ["owner", "admin", "hq", "manager"].includes(normalizedRole);
+
+  const handleToggleAutoPrintReceipt = (checked: boolean) => {
+    playPosSound("option");
+    const saved = setAutoPrintReceipt(checked);
+    setAutoPrintReceiptState(saved);
+    toast.success(
+      saved
+        ? language === "en"
+          ? "Auto-Print Receipt after payment enabled"
+          : "Cetak Struk Otomatis setelah Bayar diaktifkan"
+        : language === "en"
+          ? "Auto-Print Receipt after payment disabled"
+          : "Cetak Struk Otomatis setelah Bayar dimatikan",
+    );
+  };
 
   const handleSavePaperSize = (nextSize: "58mm" | "80mm") => {
     setPaperSize(nextSize);
@@ -548,7 +573,7 @@ export function UnifiedProfileTabs({
         "profile.menu_printer_sub",
         "Bluetooth, RawBT Android, USB, 58mm/80mm, Test Print, Buka Laci",
       ),
-      badge: paperSize,
+      badge: autoPrintReceipt ? `${paperSize} • Auto` : paperSize,
     },
     {
       id: "theme",
@@ -1071,6 +1096,27 @@ export function UnifiedProfileTabs({
                 </div>
               </div>
 
+              {/* Cetak Struk Otomatis setelah Bayar (Per Tablet) */}
+              <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Printer className="size-4 text-primary shrink-0" />
+                    <h2 className="text-sm font-black text-foreground">
+                      Cetak Struk Otomatis setelah Bayar
+                    </h2>
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Langsung cetak struk ke printer Bluetooth/USB saat pembayaran Tunai atau QRIS
+                    lunas tanpa perlu mengetuk tombol Cetak (tersimpan instan di tablet ini).
+                  </p>
+                </div>
+                <Switch
+                  checked={autoPrintReceipt}
+                  aria-label="Cetak Struk Otomatis setelah Bayar"
+                  onCheckedChange={handleToggleAutoPrintReceipt}
+                />
+              </div>
+
               {/* Auto-Lunas QRIS (Shopee Partner) — Khusus di dalam .apk Android */}
               {isNativeApk && (
                 <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
@@ -1411,6 +1457,24 @@ export function UnifiedProfileTabs({
                   )}
                 </div>
               )}
+
+              {/* Sakelar Cetak Struk Otomatis setelah Bayar */}
+              <div className="rounded-xl border border-border/80 bg-muted/20 p-3.5 flex items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-foreground">
+                    Cetak Struk Otomatis setelah Bayar
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Otomatis mencetak struk saat transaksi Tunai, QRIS Manual, atau QRIS Auto-Lunas
+                    Shopee Partner berhasil lunas ketika printer terhubung.
+                  </p>
+                </div>
+                <Switch
+                  checked={autoPrintReceipt}
+                  aria-label="Cetak Struk Otomatis setelah Bayar"
+                  onCheckedChange={handleToggleAutoPrintReceipt}
+                />
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/60">
                 <div className="flex items-center gap-2">

@@ -140,6 +140,9 @@ import { StaffManagement } from "@/components/kebabschoicepos/StaffManagement";
 import { BusinessProfilePage } from "@/components/kebabschoicepos/BusinessProfilePage";
 import { getStaffList, type StaffItem } from "@/services/staff.service";
 import {
+  autoPrintReceiptForOrder,
+  getAutoPrintReceipt,
+  isThermalPrinterConnected,
   printReceipt,
   kickCashDrawer,
   getSavedPrinterConfig,
@@ -149,6 +152,7 @@ import {
   disconnectPrinter,
   testThermalPrint,
   type ConnectedPrinterInfo,
+  type ThermalReceiptPayload,
 } from "@/services/thermal-printer.service";
 import {
   getActiveReceiptSettings,
@@ -3666,6 +3670,8 @@ function DashboardPage({
 }
 
 interface ReceiptData {
+  orderId?: string;
+  autoPrintEligible?: boolean;
   orderNumber: string;
   outletName: string;
   outletId?: string | null;
@@ -3697,12 +3703,126 @@ interface ReceiptData {
   changeAmount?: number;
 }
 
+function buildThermalPayloadFromReceiptData(
+  data: ReceiptData,
+  settingsOverride?: ReceiptSettings,
+  fallbackBusinessLogoOverride?: string | null,
+): { payload: ThermalReceiptPayload; receiptSettings: ReceiptSettings } {
+  const effectiveBizId = data.businessId || undefined;
+  const effectiveOutId =
+    data.outletId && data.outletId !== "all" ? data.outletId : null;
+  const receiptSettings =
+    settingsOverride || getActiveReceiptSettings(effectiveBizId, effectiveOutId);
+  const printerCfg = getSavedPrinterConfig();
+
+  const headerStoreName =
+    receiptSettings.store_name?.trim() ||
+    printerCfg.storeName ||
+    "Kebab's Choice";
+  const branchAddress = receiptSettings.address || printerCfg.branchAddress;
+  const storePhone = receiptSettings.phone || (printerCfg as any).phone;
+  const footerText =
+    receiptSettings.receipt_footer ||
+    printerCfg.footerMessage ||
+    "Terima kasih atas kunjungan Anda!";
+
+  let fallbackBusinessLogo = fallbackBusinessLogoOverride || (data as any)?.businessLogo || null;
+  if (!fallbackBusinessLogo && typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem("kebabschoicepos_business_identity");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.logo) fallbackBusinessLogo = parsed.logo;
+      }
+    } catch {}
+  }
+
+  const rawLogo = receiptSettings.logo_url || fallbackBusinessLogo;
+  const activeLogo =
+    rawLogo &&
+    typeof rawLogo === "string" &&
+    rawLogo.trim() &&
+    rawLogo.trim() !== "null" &&
+    rawLogo.trim() !== "undefined" &&
+    !rawLogo.trim().startsWith("[object")
+      ? rawLogo.trim()
+      : "/logo-brand.png?v=2";
+
+  const payload: ThermalReceiptPayload = {
+    businessId: receiptSettings.business_id,
+    outletId: receiptSettings.outlet_id || effectiveOutId || undefined,
+    storeName: headerStoreName,
+    outletName: data.outletName,
+    branchAddress: receiptSettings.address || branchAddress,
+    address: receiptSettings.address || branchAddress,
+    phone: receiptSettings.phone || storePhone,
+    logoUrl: activeLogo,
+    headerMessage: receiptSettings.receipt_header,
+    receiptHeader: receiptSettings.receipt_header,
+    footerMessage: receiptSettings.receipt_footer || footerText,
+    receiptFooter: receiptSettings.receipt_footer || footerText,
+    orderNumber: data.orderNumber,
+    cashierName: data.cashierName,
+    customerName: data.customerName,
+    customerQueueName: data.customerQueueName,
+    ojolOrderCode: data.ojolOrderCode,
+    orderType: data.orderType,
+    tableNumber: data.tableNumber,
+    createdAt: data.createdAt,
+    date: new Date(data.createdAt).toLocaleString("id-ID"),
+    items: data.items.map((it) => ({
+      name: it.name,
+      quantity: it.quantity,
+      qty: it.quantity,
+      price: it.price,
+      subtotal: it.subtotal,
+    })),
+    subtotal: data.subtotal,
+    discount: data.discountAmount,
+    serviceCharge: data.serviceChargeAmount,
+    tax: data.taxAmount,
+    taxName: data.taxName,
+    taxRate: data.taxRate,
+    taxMode: data.taxMode,
+    total: data.total,
+    paymentMethod: data.paymentMethod,
+    cashTendered: data.cashReceived ?? data.total,
+    change:
+      data.changeAmount ??
+      Math.max(0, (data.cashReceived ?? data.total) - data.total),
+    paperSize: receiptSettings.paper_size,
+    fontSize: receiptSettings.font_size,
+    showLogo: receiptSettings.show_logo,
+    showBusinessName: receiptSettings.show_business_name,
+    showAddress: receiptSettings.show_address,
+    showPhone: receiptSettings.show_phone,
+    showCashier: receiptSettings.show_cashier,
+    showQueue: receiptSettings.show_queue,
+    showTax: receiptSettings.show_tax,
+    showDiscount: receiptSettings.show_discount,
+    showFooter: receiptSettings.show_footer,
+    logo_size: receiptSettings.logo_size,
+    header_font_size: receiptSettings.header_font_size,
+    body_font_size: receiptSettings.body_font_size,
+    footer_font_size: receiptSettings.footer_font_size,
+    store_name_size: receiptSettings.store_name_size,
+    show_qr: receiptSettings.show_qr,
+    qr_url: receiptSettings.qr_url,
+    qr_label: receiptSettings.qr_label,
+    print_mode: receiptSettings.print_mode || "wysiwyg_image",
+  };
+
+  return { payload, receiptSettings };
+}
+
 function ReceiptModal({
   data,
   businessId,
   selectedOutletId,
   businessName,
   businessLogo,
+  enableAutoPrint,
+  autoPrintTrackerSet,
   onClose,
 }: {
   data: ReceiptData | null;
@@ -3710,6 +3830,8 @@ function ReceiptModal({
   selectedOutletId?: string | null;
   businessName?: string;
   businessLogo?: string;
+  enableAutoPrint?: boolean;
+  autoPrintTrackerSet?: Set<string>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -3758,6 +3880,41 @@ function ReceiptModal({
   useEffect(() => {
     setWaPhoneInput(data?.customerPhone || "");
   }, [data?.orderNumber, data?.customerPhone]);
+
+  // Safeguard auto-print hook inside ReceiptModal: deduplicated via lastAutoPrintedOrderId Set + global print mutex
+  useEffect(() => {
+    if (!enableAutoPrint || !data || !data.autoPrintEligible) return;
+    if (!getAutoPrintReceipt()) return;
+    const targetOrderId = data.orderId || data.orderNumber;
+    if (!targetOrderId) return;
+
+    const { payload, receiptSettings: effectiveSettings } = buildThermalPayloadFromReceiptData(
+      {
+        ...data,
+        businessId: effectiveBizId || data.businessId,
+        outletId: effectiveOutId || data.outletId,
+      },
+      undefined,
+      businessLogo || null,
+    );
+
+    void autoPrintReceiptForOrder({
+      orderId: targetOrderId,
+      orderNumber: data.orderNumber,
+      payload,
+      customSettings: effectiveSettings,
+      trackerSet: autoPrintTrackerSet,
+    }).then((res) => {
+      if (res.printed && res.mode === "thermal") {
+        toast.success("Struk otomatis dicetak ke printer thermal!");
+      } else if (
+        !res.printed &&
+        (res.reason === "printer_disconnected" || res.reason === "print_error")
+      ) {
+        toast.info("Printer belum terhubung, silakan cetak manual");
+      }
+    });
+  }, [enableAutoPrint, data?.orderId, data?.orderNumber, data?.autoPrintEligible]);
 
   if (!data) return null;
   const printerCfg = getSavedPrinterConfig();
@@ -5169,6 +5326,37 @@ function PosPage({
   const [cart, setCart] = useState<CartItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "qris" | "ewallet" | "card">("cash");
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
+  // Session-scoped anti-double-print tracker per orderId
+  const lastAutoPrintedOrderId = useRef<Set<string>>(new Set());
+
+  const triggerAutoPrintAfterCheckout = (orderId: string, receiptPayload: ReceiptData) => {
+    if (!getAutoPrintReceipt()) return;
+    const cleanOrderId = String(orderId || receiptPayload.orderId || receiptPayload.orderNumber || "").trim();
+    if (!cleanOrderId) return;
+
+    const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
+      receiptPayload,
+      undefined,
+      snapshot.logo || null,
+    );
+
+    void autoPrintReceiptForOrder({
+      orderId: cleanOrderId,
+      orderNumber: receiptPayload.orderNumber,
+      payload,
+      customSettings: receiptSettings,
+      trackerSet: lastAutoPrintedOrderId.current,
+    }).then((res) => {
+      if (res.printed && res.mode === "thermal") {
+        toast.success("Struk otomatis dicetak ke printer thermal!");
+      } else if (
+        !res.printed &&
+        (res.reason === "printer_disconnected" || res.reason === "print_error")
+      ) {
+        toast.info("Printer belum terhubung, silakan cetak manual");
+      }
+    });
+  };
   const [lastReceiptNotice, setLastReceiptNotice] = useState<ReceiptData | null>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -6376,7 +6564,10 @@ function PosPage({
       }
     }
 
+    const resolvedQrisOrderId = order?.id || `qris-${orderNumber}`;
     const receiptData: ReceiptData = {
+      orderId: resolvedQrisOrderId,
+      autoPrintEligible: true,
       orderNumber,
       outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
       outletId: chosenOutletId,
@@ -6406,12 +6597,15 @@ function PosPage({
     };
 
     try {
-      localStorage.setItem("kebabschoicepos_last_receipt", JSON.stringify(receiptData));
+      localStorage.setItem(
+        "kebabschoicepos_last_receipt",
+        JSON.stringify({ ...receiptData, autoPrintEligible: false }),
+      );
     } catch {}
 
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const newSalesOrder: SalesOrder & Record<string, any> = {
-      id: order?.id || `qris-${Date.now()}`,
+      id: resolvedQrisOrderId,
       order_number: orderNumber,
       total: safeQrisTotal,
       payment_method: "qris",
@@ -6457,7 +6651,10 @@ function PosPage({
     setQrisPendingOrder(null);
     setQrisStatus("PENDING");
     setCompletedReceipt(receiptData);
-    setLastReceiptNotice(receiptData);
+    setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
+
+    // Auto-print struk otomatis setelah QRIS lunas (Manual maupun Auto-Lunas Shopee Partner)
+    triggerAutoPrintAfterCheckout(resolvedQrisOrderId, receiptData);
 
     playPosSound("success");
     setCart([]);
@@ -7316,7 +7513,10 @@ function PosPage({
       }
     }
 
+    const localOrderId = order?.id || idempotencyKey || `ord-${Date.now()}`;
     const receiptData: ReceiptData = {
+      orderId: localOrderId,
+      autoPrintEligible: true,
       orderNumber,
       outletName: chosenOutlet ? chosenOutlet.name : "KebabsChoice Flagship",
       outletId: chosenOutletId,
@@ -7352,11 +7552,13 @@ function PosPage({
       changeAmount,
     };
     try {
-      localStorage.setItem("kebabschoicepos_last_receipt", JSON.stringify(receiptData));
+      localStorage.setItem(
+        "kebabschoicepos_last_receipt",
+        JSON.stringify({ ...receiptData, autoPrintEligible: false }),
+      );
     } catch {}
 
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
-    const localOrderId = order?.id || idempotencyKey || `ord-${Date.now()}`;
     const newSalesOrder: SalesOrder & Record<string, any> = {
       id: localOrderId,
       order_number: orderNumber,
@@ -7404,10 +7606,16 @@ function PosPage({
 
     // SEGERA tampilkan struk & kosongkan keranjang (< 0.5 detik ala POS profesional)
     setCompletedReceipt(receiptData);
-    setLastReceiptNotice(receiptData);
+    setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
 
-    // Otomatis kick cash drawer jika pembayaran tunai (ESC p 0)
-    if (paymentMethod.toLowerCase() === "cash") {
+    // Auto-print struk otomatis setelah pembayaran Tunai / Non-QRIS lunas
+    triggerAutoPrintAfterCheckout(localOrderId, receiptData);
+
+    // Otomatis kick cash drawer jika pembayaran tunai & tidak sedang auto-print (karena auto-print sudah menyertakan ESC p 0)
+    if (
+      paymentMethod.toLowerCase() === "cash" &&
+      !(getAutoPrintReceipt() && isThermalPrinterConnected())
+    ) {
       kickCashDrawer().catch(() => {});
     }
 
@@ -9816,6 +10024,8 @@ function PosPage({
         businessId={snapshot.businessId}
         selectedOutletId={selectedOutletId !== "all" ? selectedOutletId : (completedReceipt as any)?.outletId || null}
         businessLogo={snapshot.logo || undefined}
+        enableAutoPrint
+        autoPrintTrackerSet={lastAutoPrintedOrderId.current}
         onClose={() => setCompletedReceipt(null)}
       />
     </div>

@@ -8,6 +8,7 @@
 import { registerPlugin } from "@capacitor/core";
 import {
   getActiveReceiptSettings,
+  RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
@@ -197,6 +198,111 @@ export function getNativeBluetoothPrinterPlugin(): BluetoothPrinterPluginInterfa
 }
 
 export const NATIVE_BT_PRINTER_STORAGE_KEY = "kebabschoicepos_native_bt_printer";
+export const AUTO_PRINT_RECEIPT_STORAGE_KEY = "auto_print_receipt";
+export const AUTO_PRINT_RECEIPT_UPDATED_EVENT = "pos:auto-print-receipt-changed";
+
+/**
+ * Resolve `auto_print_receipt` preference (default `false` so printer never surprises before connected).
+ * Prioritizes per-tablet `localStorage` (`auto_print_receipt`), then `kebabschoicepos_printer_settings`,
+ * then synced `ReceiptSettings` (`auto_print_receipt` / `auto_print`).
+ */
+export function getAutoPrintReceipt(): boolean {
+  if (!isClient()) return false;
+  try {
+    const directVal = localStorage.getItem(AUTO_PRINT_RECEIPT_STORAGE_KEY);
+    if (directVal === "true") return true;
+    if (directVal === "false") return false;
+
+    const rawPrinter = localStorage.getItem("kebabschoicepos_printer_settings");
+    if (rawPrinter) {
+      const parsed = JSON.parse(rawPrinter);
+      if (typeof parsed?.auto_print_receipt === "boolean") {
+        return parsed.auto_print_receipt;
+      }
+    }
+
+    const activeReceipt = getActiveReceiptSettings();
+    if (typeof activeReceipt?.auto_print_receipt === "boolean") {
+      return activeReceipt.auto_print_receipt;
+    }
+    if (typeof activeReceipt?.auto_print === "boolean") {
+      return activeReceipt.auto_print;
+    }
+  } catch {}
+  return false;
+}
+
+/**
+ * Save `auto_print_receipt` instantly in `localStorage` per tablet & broadcast change event
+ * so `/pos/profile`, `/receipt-settings`, `/printer-settings`, and POS checkout stay 100% synced.
+ */
+export function setAutoPrintReceipt(enabled: boolean): boolean {
+  const nextVal = Boolean(enabled);
+  if (!isClient()) return nextVal;
+  try {
+    localStorage.setItem(AUTO_PRINT_RECEIPT_STORAGE_KEY, nextVal ? "true" : "false");
+
+    const rawPrinter = localStorage.getItem("kebabschoicepos_printer_settings");
+    const parsedPrinter = rawPrinter ? JSON.parse(rawPrinter) : {};
+    localStorage.setItem(
+      "kebabschoicepos_printer_settings",
+      JSON.stringify({
+        ...parsedPrinter,
+        auto_print_receipt: nextVal,
+        autoPrint: nextVal,
+      }),
+    );
+
+    const rawActiveReceipt = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+    if (rawActiveReceipt) {
+      try {
+        const parsedActive = JSON.parse(rawActiveReceipt);
+        localStorage.setItem(
+          "kebabschoicepos_receipt_settings_active",
+          JSON.stringify({
+            ...parsedActive,
+            auto_print_receipt: nextVal,
+            auto_print: nextVal,
+          }),
+        );
+      } catch {}
+    }
+
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(
+        new CustomEvent(AUTO_PRINT_RECEIPT_UPDATED_EVENT, {
+          detail: { enabled: nextVal },
+        }),
+      );
+    }
+  } catch (err) {
+    console.warn("[ThermalPrinter] Failed to save auto_print_receipt:", err);
+  }
+  return nextVal;
+}
+
+/**
+ * Subscribe to `auto_print_receipt` updates across components/tabs
+ */
+export function subscribeAutoPrintReceipt(callback: (enabled: boolean) => void): () => void {
+  if (!isClient() || typeof window.addEventListener !== "function") {
+    return () => {};
+  }
+  const sync = () => {
+    try {
+      callback(getAutoPrintReceipt());
+    } catch {}
+  };
+  sync();
+  window.addEventListener(AUTO_PRINT_RECEIPT_UPDATED_EVENT, sync);
+  window.addEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, sync);
+  window.addEventListener("storage", sync);
+  return () => {
+    window.removeEventListener(AUTO_PRINT_RECEIPT_UPDATED_EVENT, sync);
+    window.removeEventListener(RECEIPT_SETTINGS_UPDATED_EVENT, sync);
+    window.removeEventListener("storage", sync);
+  };
+}
 
 // Check Web Bluetooth API or Native Capacitor Bluetooth SPP support
 export function isBluetoothSupported(): boolean {
@@ -284,6 +390,7 @@ export function getSavedPrinterConfig(): {
   branchAddress?: string;
   footerMessage?: string;
   autoPrint?: boolean;
+  auto_print_receipt?: boolean;
 } {
   const activeReceipt = isClient() ? getActiveReceiptSettings() : ({} as any);
   if (!isClient()) {
@@ -291,12 +398,14 @@ export function getSavedPrinterConfig(): {
       paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
       openCashDrawer: true,
       autoCut: true,
-      autoPrint: true,
+      autoPrint: false,
+      auto_print_receipt: false,
       storeName: activeReceipt?.store_name,
       branchAddress: activeReceipt?.address,
       footerMessage: activeReceipt?.receipt_footer,
     };
   }
+  const resolvedAutoPrint = getAutoPrintReceipt();
   try {
     const raw = localStorage.getItem("kebabschoicepos_printer_settings");
     if (raw) {
@@ -315,7 +424,8 @@ export function getSavedPrinterConfig(): {
           parsed.footerMessage ||
           activeReceipt?.receipt_footer ||
           "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga",
-        autoPrint: parsed.autoPrint !== false,
+        autoPrint: resolvedAutoPrint,
+        auto_print_receipt: resolvedAutoPrint,
       };
     }
   } catch {}
@@ -323,7 +433,8 @@ export function getSavedPrinterConfig(): {
     paperSize: activeReceipt?.paper_size === "80mm" ? "80mm" : "58mm",
     openCashDrawer: true,
     autoCut: true,
-    autoPrint: true,
+    autoPrint: resolvedAutoPrint,
+    auto_print_receipt: resolvedAutoPrint,
     storeName: activeReceipt?.store_name || "Kebab's Choice",
     branchAddress: activeReceipt?.address || "",
     footerMessage: activeReceipt?.receipt_footer || "Terima kasih atas kunjungan Anda!",
@@ -2170,36 +2281,120 @@ export async function disconnectPrinter(): Promise<void> {
 }
 
 /**
+ * Check whether a Bluetooth / USB / RawBT thermal printer is actively connected
+ * (used by `auto_print_receipt` so it never triggers `window.print()` when disconnected).
+ */
+export function isThermalPrinterConnected(): boolean {
+  if (!isClient()) return false;
+  hydrateNativeBluetoothPrinterIfSaved();
+  if (activeUsbDevice) return true;
+  if (isNativeCapacitorPlatform() && activeNativeBtPrinter?.address) return true;
+  if (currentPrinterInfo.status === "connected") {
+    if (currentPrinterInfo.type === "bluetooth" && (activeBtCharacteristic || activeNativeBtPrinter?.address)) {
+      return true;
+    }
+    if (currentPrinterInfo.type === "usb" && activeUsbDevice) {
+      return true;
+    }
+    if (currentPrinterInfo.type === "rawbt") {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Global Print Mutex: serializes all hardware print / drawer operations so ESC/POS bytes never collide
+let globalPrintMutexPromise: Promise<void> = Promise.resolve();
+let globalPrintMutexActive = false;
+
+export function isPrintMutexLocked(): boolean {
+  return globalPrintMutexActive;
+}
+
+export async function withGlobalPrintMutex<T>(operation: () => Promise<T>): Promise<T> {
+  let releaseMutex!: () => void;
+  const previousLock = globalPrintMutexPromise;
+  globalPrintMutexPromise = new Promise<void>((resolve) => {
+    releaseMutex = resolve;
+  });
+
+  await previousLock;
+  globalPrintMutexActive = true;
+  try {
+    return await operation();
+  } finally {
+    globalPrintMutexActive = false;
+    releaseMutex();
+  }
+}
+
+// Session-scoped anti-double-print tracker for `auto_print_receipt`
+const autoPrintedOrderIds = new Set<string>();
+let lastAutoPrintedOrderId: string | null = null;
+
+export function hasOrderAutoPrinted(orderId?: string | null): boolean {
+  const key = String(orderId || "").trim();
+  if (!key) return false;
+  return autoPrintedOrderIds.has(key);
+}
+
+export function getLastAutoPrintedOrderId(): string | null {
+  return lastAutoPrintedOrderId;
+}
+
+export function resetAutoPrintedOrdersForTesting(): void {
+  autoPrintedOrderIds.clear();
+  lastAutoPrintedOrderId = null;
+}
+
+export type AutoPrintSkipReason =
+  | "disabled"
+  | "missing_order_id"
+  | "already_printed"
+  | "printer_disconnected"
+  | "print_error";
+
+export interface AutoPrintOrderResult {
+  printed: boolean;
+  orderId: string;
+  reason?: AutoPrintSkipReason;
+  mode?: "thermal" | "browser";
+  error?: string;
+}
+
+/**
  * Send Cash Drawer Pulse Kick (hex: 1B 70 00 19 FA)
  */
 export async function kickCashDrawer(): Promise<boolean> {
-  const kickBytes = new Uint8Array(ESC_POS.CASH_DRAWER_KICK_PIN2);
-  try {
-    if (isClient() && (window as any).Capacitor?.isNativePlatform?.()) {
-      const saved = hydrateNativeBluetoothPrinterIfSaved();
-      if (saved?.address) {
-        return await sendToNativeBluetoothPrinter(kickBytes, saved.address);
+  return withGlobalPrintMutex(async () => {
+    const kickBytes = new Uint8Array(ESC_POS.CASH_DRAWER_KICK_PIN2);
+    try {
+      if (isClient() && (window as any).Capacitor?.isNativePlatform?.()) {
+        const saved = hydrateNativeBluetoothPrinterIfSaved();
+        if (saved?.address) {
+          return await sendToNativeBluetoothPrinter(kickBytes, saved.address);
+        }
       }
+      if (currentPrinterInfo.status === "connected" && activeBtCharacteristic) {
+        await sendToBtCharacteristic(activeBtCharacteristic, kickBytes);
+        return true;
+      }
+      if (currentPrinterInfo.status === "connected" && activeUsbDevice) {
+        await activeUsbDevice.transferOut(activeUsbEndpoint, kickBytes);
+        return true;
+      }
+      if (
+        (currentPrinterInfo.status === "connected" && currentPrinterInfo.type === "rawbt") ||
+        getSavedPrinterConfig().connectionType === "rawbt"
+      ) {
+        return sendToRawBT(kickBytes);
+      }
+      return false;
+    } catch (err) {
+      console.warn("[ThermalPrinter] Cash drawer kick error:", err);
+      return false;
     }
-    if (currentPrinterInfo.status === "connected" && activeBtCharacteristic) {
-      await sendToBtCharacteristic(activeBtCharacteristic, kickBytes);
-      return true;
-    }
-    if (currentPrinterInfo.status === "connected" && activeUsbDevice) {
-      await activeUsbDevice.transferOut(activeUsbEndpoint, kickBytes);
-      return true;
-    }
-    if (
-      (currentPrinterInfo.status === "connected" && currentPrinterInfo.type === "rawbt") ||
-      getSavedPrinterConfig().connectionType === "rawbt"
-    ) {
-      return sendToRawBT(kickBytes);
-    }
-    return false;
-  } catch (err) {
-    console.warn("[ThermalPrinter] Cash drawer kick error:", err);
-    return false;
-  }
+  });
 }
 
 /**
@@ -2210,6 +2405,15 @@ export async function kickCashDrawer(): Promise<boolean> {
 export async function printReceipt(
   payload: ThermalReceiptPayload,
   customSettings?: Partial<ReceiptSettings>,
+  options?: { skipBrowserFallback?: boolean },
+): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
+  return withGlobalPrintMutex(() => printReceiptInternal(payload, customSettings, options));
+}
+
+async function printReceiptInternal(
+  payload: ThermalReceiptPayload,
+  customSettings?: Partial<ReceiptSettings>,
+  options?: { skipBrowserFallback?: boolean },
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
 
@@ -2369,8 +2573,15 @@ export async function printReceipt(
         }
       }
     } catch (err) {
+      if (options?.skipBrowserFallback) {
+        throw err;
+      }
       console.warn("[ThermalPrinter] Direct print failed, falling back to browser print:", err);
     }
+  }
+
+  if (options?.skipBrowserFallback) {
+    return { success: false, mode: "browser" };
   }
 
   // 2. Fallback to Browser Print (hanya di browser biasa)
@@ -2380,6 +2591,106 @@ export async function printReceipt(
   }
 
   return { success: false, mode: "browser" };
+}
+
+/**
+ * Auto-print receipt after a paid checkout (Cash, Manual QRIS, or Shopee Partner Auto-Lunas QRIS).
+ * Guarantees AT-MOST-ONCE execution per `orderId` (and `orderNumber`) across re-renders, modal re-opens,
+ * and concurrent async calls via synchronous session Set/Ref lock + `withGlobalPrintMutex`.
+ */
+export async function autoPrintReceiptForOrder(params: {
+  orderId: string;
+  orderNumber?: string;
+  payload: ThermalReceiptPayload;
+  customSettings?: Partial<ReceiptSettings>;
+  autoPrintEnabled?: boolean;
+  isPrinterConnected?: () => boolean;
+  trackerSet?: Set<string>;
+  printFn?: (
+    payload: ThermalReceiptPayload,
+    customSettings?: Partial<ReceiptSettings>,
+  ) => Promise<{ success: boolean; mode: "thermal" | "browser" }>;
+}): Promise<AutoPrintOrderResult> {
+  const cleanOrderId = String(
+    params.orderId || params.orderNumber || params.payload?.orderNumber || "",
+  ).trim();
+  const cleanOrderNumber = String(
+    params.orderNumber || params.payload?.orderNumber || "",
+  ).trim();
+
+  const enabled = params.autoPrintEnabled ?? getAutoPrintReceipt();
+  if (!enabled) {
+    return { printed: false, orderId: cleanOrderId, reason: "disabled" };
+  }
+
+  if (!cleanOrderId) {
+    return { printed: false, orderId: "", reason: "missing_order_id" };
+  }
+
+  // Synchronous anti-double-print check BEFORE any await
+  const alreadyInModuleSet =
+    autoPrintedOrderIds.has(cleanOrderId) ||
+    (Boolean(cleanOrderNumber) && autoPrintedOrderIds.has(cleanOrderNumber));
+  const alreadyInCallerSet =
+    Boolean(params.trackerSet?.has(cleanOrderId)) ||
+    (Boolean(cleanOrderNumber) && Boolean(params.trackerSet?.has(cleanOrderNumber)));
+
+  if (alreadyInModuleSet || alreadyInCallerSet) {
+    return { printed: false, orderId: cleanOrderId, reason: "already_printed" };
+  }
+
+  // Lock orderId & orderNumber immediately in both trackers so concurrent calls / re-renders cannot double-print
+  autoPrintedOrderIds.add(cleanOrderId);
+  if (cleanOrderNumber) autoPrintedOrderIds.add(cleanOrderNumber);
+  if (params.trackerSet) {
+    params.trackerSet.add(cleanOrderId);
+    if (cleanOrderNumber) params.trackerSet.add(cleanOrderNumber);
+  }
+  lastAutoPrintedOrderId = cleanOrderId;
+
+  const connected = params.isPrinterConnected
+    ? params.isPrinterConnected()
+    : isThermalPrinterConnected();
+
+  if (!connected) {
+    return {
+      printed: false,
+      orderId: cleanOrderId,
+      reason: "printer_disconnected",
+    };
+  }
+
+  try {
+    const res = params.printFn
+      ? await withGlobalPrintMutex(() =>
+          params.printFn!(params.payload, params.customSettings),
+        )
+      : await printReceipt(params.payload, params.customSettings, {
+          skipBrowserFallback: true,
+        });
+
+    if (!res?.success) {
+      return {
+        printed: false,
+        orderId: cleanOrderId,
+        reason: "printer_disconnected",
+      };
+    }
+
+    return {
+      printed: true,
+      orderId: cleanOrderId,
+      mode: res.mode,
+    };
+  } catch (err: any) {
+    console.warn("[ThermalPrinter] autoPrintReceiptForOrder warning:", err);
+    return {
+      printed: false,
+      orderId: cleanOrderId,
+      reason: "print_error",
+      error: err?.message || String(err || ""),
+    };
+  }
 }
 
 /**

@@ -44,6 +44,8 @@ export interface ReceiptSettings {
   footer_text_px?: number;
   qr_size_px?: number;
   feed_lines?: number;
+  auto_print_receipt?: boolean;
+  auto_print?: boolean;
   address?: string;
   phone?: string;
   updated_at?: string;
@@ -85,6 +87,8 @@ export interface ReceiptSettingsInput {
   footer_text_px?: number;
   qr_size_px?: number;
   feed_lines?: number;
+  auto_print_receipt?: boolean;
+  auto_print?: boolean;
   address?: string;
   phone?: string;
 }
@@ -142,6 +146,8 @@ export function getDefaultReceiptSettings(
     footer_text_px: 11,
     qr_size_px: 150,
     feed_lines: 2,
+    auto_print_receipt: false,
+    auto_print: false,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
     updated_at: new Date().toISOString(),
@@ -218,15 +224,27 @@ export function cacheReceiptSettingsLocally(
     }
 
     // Overwrite printer settings in localStorage so storeName and footer match immediately
+    // Preserve per-tablet auto_print_receipt local override if explicitly set on this device
     try {
       const rawPrinter = localStorage.getItem("kebabschoicepos_printer_settings");
       const existingPrinter = rawPrinter ? JSON.parse(rawPrinter) : {};
+      const localTabletAutoPrint = localStorage.getItem("auto_print_receipt");
+      const resolvedAutoPrint =
+        localTabletAutoPrint === "true"
+          ? true
+          : localTabletAutoPrint === "false"
+            ? false
+            : typeof existingPrinter.auto_print_receipt === "boolean"
+              ? existingPrinter.auto_print_receipt
+              : Boolean(finalSettings.auto_print_receipt ?? finalSettings.auto_print ?? false);
       const updatedPrinter = {
         ...existingPrinter,
         storeName: finalSettings.store_name,
         branchAddress: finalSettings.address || "",
         footerMessage: finalSettings.receipt_footer,
         paperSize: finalSettings.paper_size === "80mm" ? "80mm" : "58mm",
+        auto_print_receipt: resolvedAutoPrint,
+        autoPrint: resolvedAutoPrint,
       };
       localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(updatedPrinter));
     } catch (printErr) {
@@ -363,6 +381,8 @@ export function getActiveReceiptSettings(
         feed_lines: Number.isFinite(Number(parsed.feed_lines))
           ? Math.max(0, Math.min(6, Math.floor(Number(parsed.feed_lines))))
           : 2,
+        auto_print_receipt: Boolean(parsed.auto_print_receipt ?? parsed.auto_print ?? false),
+        auto_print: Boolean(parsed.auto_print_receipt ?? parsed.auto_print ?? false),
       };
     }
   } catch (err) {

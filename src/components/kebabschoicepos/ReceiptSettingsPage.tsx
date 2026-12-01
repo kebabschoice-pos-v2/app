@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
   getReceiptSettings,
@@ -43,6 +44,9 @@ import {
   connectBluetoothPrinter,
   connectUsbPrinter,
   disconnectPrinter,
+  getAutoPrintReceipt,
+  setAutoPrintReceipt,
+  subscribeAutoPrintReceipt,
   subscribePrinterStatus,
   kickCashDrawer,
   testThermalPrint,
@@ -105,6 +109,8 @@ export function ReceiptSettingsPage() {
     footer_text_px: 11,
     qr_size_px: 150,
     feed_lines: 2,
+    auto_print_receipt: false,
+    auto_print: false,
     address: "Jl. Kebabs Raya No. 1, Jakarta",
     phone: "0859-1066-60608",
   });
@@ -169,6 +175,14 @@ export function ReceiptSettingsPage() {
         feed_lines: Number.isFinite(Number((settings as any).feed_lines))
           ? Math.max(0, Math.min(6, Math.floor(Number((settings as any).feed_lines))))
           : 2,
+        auto_print_receipt:
+          typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
+            ? getAutoPrintReceipt()
+            : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
+        auto_print:
+          typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
+            ? getAutoPrintReceipt()
+            : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
         address: settings.address || "",
         phone: settings.phone || "",
       });
@@ -207,7 +221,17 @@ export function ReceiptSettingsPage() {
     const unsub = subscribePrinterStatus((info) => {
       setPrinterInfo(info);
     });
-    return () => unsub();
+    const unsubAutoPrint = subscribeAutoPrintReceipt((enabled) => {
+      setForm((prev) => ({
+        ...prev,
+        auto_print_receipt: enabled,
+        auto_print: enabled,
+      }));
+    });
+    return () => {
+      unsub();
+      unsubAutoPrint();
+    };
   }, []);
 
   const handleConnectBt = async () => {
@@ -299,8 +323,12 @@ export function ReceiptSettingsPage() {
         typeof window !== "undefined"
           ? localStorage.getItem("kebabschoicepos_active_business_id") || undefined
           : undefined;
+      const autoPrintVal = Boolean(form.auto_print_receipt ?? form.auto_print ?? false);
+      setAutoPrintReceipt(autoPrintVal);
       await updateReceiptSettings({
         ...form,
+        auto_print_receipt: autoPrintVal,
+        auto_print: autoPrintVal,
         business_id: storedBizId,
         logo_url: effectiveLogo,
         outlet_id: selectedOutletId || null,
@@ -614,6 +642,35 @@ export function ReceiptSettingsPage() {
               </>
             )}
           </div>
+        </div>
+
+        <div className="mt-4 pt-3.5 border-t border-primary/15 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-black text-foreground">
+              Cetak Struk Otomatis setelah Bayar
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Otomatis mencetak struk saat pembayaran Tunai, QRIS Manual, maupun QRIS Auto-Lunas
+              Shopee Partner berhasil lunas (tersinkronisasi dengan pengaturan kasir).
+            </p>
+          </div>
+          <Switch
+            checked={Boolean(form.auto_print_receipt ?? form.auto_print ?? false)}
+            aria-label="Cetak Struk Otomatis setelah Bayar"
+            onCheckedChange={(checked) => {
+              const saved = setAutoPrintReceipt(checked);
+              setForm((prev) => ({
+                ...prev,
+                auto_print_receipt: saved,
+                auto_print: saved,
+              }));
+              toast.success(
+                saved
+                  ? "Cetak Struk Otomatis setelah Bayar diaktifkan"
+                  : "Cetak Struk Otomatis setelah Bayar dimatikan",
+              );
+            }}
+          />
         </div>
       </div>
 

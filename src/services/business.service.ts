@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 
 export interface BusinessProfile {
   id: string;
@@ -187,7 +188,7 @@ export async function uploadBusinessLogo(businessId: string, file: File): Promis
       formData.append("file", file);
       formData.append("businessId", businessId);
 
-      const res = await fetch("/api/upload-logo", {
+      const res = await fetch(resolveApiUrl("/api/upload-logo"), {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -195,15 +196,12 @@ export async function uploadBusinessLogo(businessId: string, file: File): Promis
         body: formData,
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.publicUrl) {
-          console.log("[uploadBusinessLogo] Uploaded via API route:", json.publicUrl);
-          return json.publicUrl;
-        }
+      const json = await tryParseApiJson(res);
+      if (res.ok && json?.publicUrl) {
+        console.log("[uploadBusinessLogo] Uploaded via API route:", json.publicUrl);
+        return json.publicUrl;
       } else {
-        const json = await res.json().catch(() => ({}));
-        console.warn("[uploadBusinessLogo] API upload responded with error:", json);
+        console.warn("[uploadBusinessLogo] API upload responded with error:", json || res.status);
       }
     }
   } catch (err) {

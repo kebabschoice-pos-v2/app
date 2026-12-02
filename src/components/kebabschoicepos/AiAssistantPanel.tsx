@@ -17,6 +17,7 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 import { cn } from "@/lib/utils";
 import { calculateSnapshotMetrics, type Snapshot } from "./data";
 
@@ -137,7 +138,7 @@ export function AiAssistantPanel({
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
 
-      const res = await fetch("/api/kitapos-ai", {
+      const res = await fetch(resolveApiUrl("/api/kitapos-ai"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -156,7 +157,7 @@ export function AiAssistantPanel({
         }),
       });
 
-      const json = await res.json().catch(() => null);
+      const json = res.ok ? await tryParseApiJson(res) : null;
 
       if (json && typeof json.message === "string" && json.message.trim()) {
         setMessages((prev) => [

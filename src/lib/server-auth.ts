@@ -2,6 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
+export * from "./api-cors.ts";
+
 /**
  * Central server-side authorization helpers.
  *

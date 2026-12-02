@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { isOutletDeletedOrArchived, resolveCurrentBusinessIds } from "./outlet.service";
 import { buildVariantGroupsByItemMap, normalizeVariantGroups } from "@/lib/menu-variants";
+import { parseApiJson, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 
 export interface MenuCategory {
   id: string;
@@ -388,13 +389,13 @@ export async function uploadMenuImage(file: File, businessId?: string): Promise<
   formData.append("businessId", bid);
   formData.append("folder", "menu");
 
-  const res = await fetch("/api/upload-logo", {
+  const res = await fetch(resolveApiUrl("/api/upload-logo"), {
     method: "POST",
     headers,
     body: formData,
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal mengunggah foto menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal mengunggah foto menu");
   }
@@ -410,11 +411,14 @@ export async function getCategories(businessId?: string): Promise<MenuCategory[]
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch(`/api/menu?type=categories&businessId=${encodeURIComponent(bid)}`, {
-      headers,
-    });
-    if (res.ok) {
-      const json = await res.json();
+    const res = await fetch(
+      resolveApiUrl(`/api/menu?type=categories&businessId=${encodeURIComponent(bid)}`),
+      {
+        headers,
+      },
+    );
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json) {
       if (json.success && Array.isArray(json.data)) {
         return json.data
           .filter((c: MenuCategory) => !c.name?.includes("6004"))
@@ -494,7 +498,7 @@ export async function createCategory(data: {
   const headers = await getAuthHeader();
   const categoryUuid = ensureCategoryUuid(null);
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -510,7 +514,7 @@ export async function createCategory(data: {
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal menambahkan kategori menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal menambahkan kategori menu");
   }
@@ -532,7 +536,7 @@ export async function updateCategory(
   const bid = await resolveActiveBusinessId();
   const headers = await getAuthHeader();
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -546,7 +550,7 @@ export async function updateCategory(
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal memperbarui kategori menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal memperbarui kategori menu");
   }
@@ -561,7 +565,7 @@ export async function deleteCategory(id: string, name?: string): Promise<void> {
   const bid = await resolveActiveBusinessId();
   const headers = await getAuthHeader();
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -575,7 +579,7 @@ export async function deleteCategory(id: string, name?: string): Promise<void> {
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal menghapus kategori menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal menghapus kategori menu");
   }
@@ -589,11 +593,14 @@ export async function getBusinessOutlets(businessId?: string): Promise<MenuOutle
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch(`/api/menu?type=outlets&businessId=${encodeURIComponent(bid)}`, {
-      headers,
-    });
-    if (res.ok) {
-      const json = await res.json();
+    const res = await fetch(
+      resolveApiUrl(`/api/menu?type=outlets&businessId=${encodeURIComponent(bid)}`),
+      {
+        headers,
+      },
+    );
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json) {
       if (json.success && Array.isArray(json.data)) {
         return (json.data as any[]).filter((o) => !isOutletDeletedOrArchived(o));
       }
@@ -735,9 +742,12 @@ export async function getInventoryIngredients(businessId?: string): Promise<Inve
   // Fallback to /api/menu?type=ingredients
   try {
     const headers = await getAuthHeader();
-    const res = await fetch(`/api/menu?type=ingredients&businessId=${encodeURIComponent(bid)}`, { headers });
-    if (res.ok) {
-      const json = await res.json();
+    const res = await fetch(
+      resolveApiUrl(`/api/menu?type=ingredients&businessId=${encodeURIComponent(bid)}`),
+      { headers },
+    );
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json) {
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
         return json.data.map(enrichItem);
       }
@@ -928,12 +938,12 @@ export async function getMenuItems(filters?: {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(`/api/menu?${params.toString()}`, {
+    const res = await fetch(resolveApiUrl(`/api/menu?${params.toString()}`), {
       headers,
       signal: controller.signal,
     }).finally(() => clearTimeout(timeoutId));
-    if (res.ok) {
-      const json = await res.json();
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json) {
       if (json.success && Array.isArray(json.data)) {
         return enrichMenuItemsWithRelationalVariants(json.data as MenuItem[], bid);
       }
@@ -988,7 +998,7 @@ export async function createMenuItem(data: MenuItemInput): Promise<MenuItem> {
     category_id: isValidUuid(data.category_id) ? (data.category_id ?? null) : null,
   };
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -1001,7 +1011,7 @@ export async function createMenuItem(data: MenuItemInput): Promise<MenuItem> {
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal membuat menu baru");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal membuat menu baru");
   }
@@ -1023,7 +1033,7 @@ export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): 
     sanitizedData.category_id = isValidUuid(data.category_id) ? (data.category_id ?? null) : null;
   }
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -1037,7 +1047,7 @@ export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): 
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal memperbarui menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal memperbarui menu");
   }
@@ -1054,7 +1064,7 @@ export async function deleteMenuItem(id: string, businessId?: string): Promise<v
 
   let apiSuccess = false;
   try {
-    const res = await fetch("/api/menu", {
+    const res = await fetch(resolveApiUrl("/api/menu"), {
       method: "POST",
       headers: {
         ...headers,
@@ -1067,8 +1077,8 @@ export async function deleteMenuItem(id: string, businessId?: string): Promise<v
       }),
     });
 
-    const json = await res.json();
-    if (res.ok && json.success) {
+    const json = await tryParseApiJson(res);
+    if (res.ok && json?.success) {
       apiSuccess = true;
     }
   } catch (err) {
@@ -1177,7 +1187,7 @@ export async function toggleMenuItemStatus(
   const headers = await getAuthHeader();
 
   try {
-    await fetch("/api/menu", {
+    await fetch(resolveApiUrl("/api/menu"), {
       method: "POST",
       headers: {
         ...headers,
@@ -1219,7 +1229,7 @@ export async function assignMenuOutlet(
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
 
-  const res = await fetch("/api/menu", {
+  const res = await fetch(resolveApiUrl("/api/menu"), {
     method: "POST",
     headers: {
       ...headers,
@@ -1235,7 +1245,7 @@ export async function assignMenuOutlet(
     }),
   });
 
-  const json = await res.json();
+  const json = await parseApiJson(res, "Gagal mengatur ketersediaan outlet");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal mengatur ketersediaan outlet");
   }

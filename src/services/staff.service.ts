@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
+import { parseApiJson, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 
 export interface StaffItem {
   id: string;
@@ -417,14 +418,14 @@ export async function getStaffList(): Promise<StaffItem[]> {
     const headers = await getAuthHeader();
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2800);
-    const res = await fetch("/api/list-staff", {
+    const res = await fetch(resolveApiUrl("/api/list-staff"), {
       method: "GET",
       headers,
       signal: controller.signal,
     }).finally(() => clearTimeout(timeoutId));
 
-    if (res.ok) {
-      const data = await res.json();
+    const data = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && data) {
       const list = Array.isArray(data) ? data : data.staff || [];
       const staffItems: StaffItem[] = list
         .filter((item: any) => !isOwnerAccount(item))
@@ -459,13 +460,13 @@ export async function getStaffList(): Promise<StaffItem[]> {
 export async function createStaffAccount(payload: CreateStaffInput): Promise<any> {
   try {
     const headers = await getAuthHeader();
-    const res = await fetch("/api/create-staff", {
+    const res = await fetch(resolveApiUrl("/api/create-staff"), {
       method: "POST",
       headers,
       body: JSON.stringify(payload),
     });
 
-    const json = await res.json();
+    const json = await parseApiJson(res, "Gagal mendaftarkan staff baru");
     if (!res.ok) {
       throw new Error(json.error || "Gagal mendaftarkan staff baru");
     }
@@ -695,7 +696,7 @@ export async function deleteStaffAccount(userId: string): Promise<boolean> {
   // 1. Try deleting via API if it's an auth user
   try {
     const headers = await getAuthHeader();
-    await fetch("/api/delete-staff", {
+    await fetch(resolveApiUrl("/api/delete-staff"), {
       method: "POST",
       headers,
       body: JSON.stringify({ user_id: userId }),

@@ -7,6 +7,7 @@ import {
 } from "./menu.service";
 import { isOutletDeletedOrArchived } from "./outlet.service";
 import { resolveInventoryIngredientParams } from "@/lib/bom-analytics";
+import { isJsonResponse, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 
 async function insertStockMovementClientDb(mov: Record<string, any>) {
   const { id: _ignoreMovId, ...payloadWithoutId } = mov;
@@ -650,12 +651,15 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
     const authHeader = await getAuthHeader();
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2800);
-    const res = await fetch(`/api/inventory?type=items&businessId=${encodeURIComponent(bid)}`, {
-      headers: { ...authHeader },
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeoutId));
-    if (res.ok) {
-      const payload = await res.json();
+    const res = await fetch(
+      resolveApiUrl(`/api/inventory?type=items&businessId=${encodeURIComponent(bid)}`),
+      {
+        headers: { ...authHeader },
+        signal: controller.signal,
+      },
+    ).finally(() => clearTimeout(timeoutId));
+    const payload = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && payload) {
       const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : null;
       if (list) {
         return list.map((item: any) => {
@@ -930,7 +934,7 @@ export async function createInventoryItem(
   // 1. Try serverless endpoint first (supabaseAdmin)
   try {
     const authHeader = await getAuthHeader();
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeader },
       body: JSON.stringify({
@@ -939,8 +943,8 @@ export async function createInventoryItem(
         data,
       }),
     });
-    if (res.ok) {
-      const raw = await res.json();
+    const raw = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && raw) {
       const created = raw?.data || raw;
       if (created && created.id) {
         if (typeof window !== "undefined") {
@@ -1155,7 +1159,7 @@ export async function updateInventoryItem(
   // 1. Try serverless endpoint first (supabaseAdmin)
   try {
     const authHeader = await getAuthHeader();
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeader },
       body: JSON.stringify({
@@ -1165,7 +1169,7 @@ export async function updateInventoryItem(
         data,
       }),
     });
-    if (res.ok) {
+    if (res.ok && isJsonResponse(res)) {
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("inventory:updated"));
         window.dispatchEvent(new CustomEvent("pos:menu-updated"));
@@ -1244,7 +1248,7 @@ export async function deleteInventoryItem(id: string, businessId?: string): Prom
   // 1. Try serverless endpoint first (supabaseAdmin)
   try {
     const authHeader = await getAuthHeader();
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeader },
       body: JSON.stringify({
@@ -1253,7 +1257,7 @@ export async function deleteInventoryItem(id: string, businessId?: string): Prom
         id,
       }),
     });
-    if (res.ok) {
+    if (res.ok && isJsonResponse(res)) {
       if (typeof window !== "undefined") {
         try {
           const snapKey = "kebabschoicepos_snapshot";
@@ -1328,7 +1332,7 @@ export async function recordStockIn(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1337,15 +1341,13 @@ export async function recordStockIn(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success) {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("inventory:updated"));
-          window.dispatchEvent(new CustomEvent("pos:menu-updated"));
-        }
-        return { remaining_stock: json.remaining_stock };
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("inventory:updated"));
+        window.dispatchEvent(new CustomEvent("pos:menu-updated"));
       }
+      return { remaining_stock: json.remaining_stock };
     }
   } catch (err) {
     console.warn("[inventory.service] API record-stock-in fallback:", err);
@@ -1407,7 +1409,7 @@ export async function recordStockOut(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1416,15 +1418,13 @@ export async function recordStockOut(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success) {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("inventory:updated"));
-          window.dispatchEvent(new CustomEvent("pos:menu-updated"));
-        }
-        return { remaining_stock: json.remaining_stock };
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("inventory:updated"));
+        window.dispatchEvent(new CustomEvent("pos:menu-updated"));
       }
+      return { remaining_stock: json.remaining_stock };
     }
   } catch (err) {
     console.warn("[inventory.service] API record-stock-out fallback:", err);
@@ -1484,7 +1484,7 @@ export async function recordStockAdjustment(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1493,15 +1493,13 @@ export async function recordStockAdjustment(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success) {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("inventory:updated"));
-          window.dispatchEvent(new CustomEvent("pos:menu-updated"));
-        }
-        return { difference: json.difference, newStock: json.remaining_stock };
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success) {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("inventory:updated"));
+        window.dispatchEvent(new CustomEvent("pos:menu-updated"));
       }
+      return { difference: json.difference, newStock: json.remaining_stock };
     }
   } catch (err) {
     console.warn("[inventory.service] API record-stock-adjustment fallback:", err);
@@ -1564,20 +1562,18 @@ export async function getStockMovements(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2800);
     const res = await fetch(
-      `/api/inventory?type=stock-movements&businessId=${encodeURIComponent(bid)}`,
+      resolveApiUrl(`/api/inventory?type=stock-movements&businessId=${encodeURIComponent(bid)}`),
       {
         headers,
         signal: controller.signal,
       },
     ).finally(() => clearTimeout(timeoutId));
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        const movements = json.data.map((m: any) => parseStockMovementSnapshotRow(m));
-        return itemId
-          ? movements.filter((m: any) => m.inventory_item_id === itemId)
-          : movements;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      const movements = json.data.map((m: any) => parseStockMovementSnapshotRow(m));
+      return itemId
+        ? movements.filter((m: any) => m.inventory_item_id === itemId)
+        : movements;
     }
   } catch (err) {
     console.warn("[inventory.service] API stock-movements error, fallback:", err);
@@ -1598,14 +1594,15 @@ export async function getSuppliers(businessId?: string): Promise<SupplierItem[]>
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch(`/api/inventory?type=suppliers&businessId=${encodeURIComponent(bid)}`, {
-      headers,
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
+    const res = await fetch(
+      resolveApiUrl(`/api/inventory?type=suppliers&businessId=${encodeURIComponent(bid)}`),
+      {
+        headers,
+      },
+    );
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API suppliers fetch error, fallback:", err);
@@ -1628,7 +1625,7 @@ export async function createSupplier(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1637,11 +1634,9 @@ export async function createSupplier(data: {
         ...data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && json.data) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API create-supplier error, fallback:", err);
@@ -1675,7 +1670,7 @@ export async function updateSupplier(
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1685,7 +1680,7 @@ export async function updateSupplier(
         data,
       }),
     });
-    if (res.ok) return;
+    if (res.ok && isJsonResponse(res)) return;
   } catch (err) {
     console.warn("[inventory.service] API update-supplier error, fallback:", err);
   }
@@ -1702,7 +1697,7 @@ export async function deleteSupplier(id: string, businessId?: string): Promise<v
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1711,7 +1706,7 @@ export async function deleteSupplier(id: string, businessId?: string): Promise<v
         id,
       }),
     });
-    if (res.ok) return;
+    if (res.ok && isJsonResponse(res)) return;
   } catch (err) {
     console.warn("[inventory.service] API delete-supplier error, fallback:", err);
   }
@@ -1730,16 +1725,14 @@ export async function getPurchaseOrders(businessId?: string): Promise<PurchaseOr
 
   try {
     const res = await fetch(
-      `/api/inventory?type=purchase-orders&businessId=${encodeURIComponent(bid)}`,
+      resolveApiUrl(`/api/inventory?type=purchase-orders&businessId=${encodeURIComponent(bid)}`),
       {
         headers,
       },
     );
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API POs fetch error, fallback:", err);
@@ -1765,7 +1758,7 @@ export async function createPurchaseOrder(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1774,11 +1767,9 @@ export async function createPurchaseOrder(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && json.data) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API create-po error, fallback:", err);
@@ -1817,7 +1808,7 @@ export async function updatePOStatus(
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1827,7 +1818,7 @@ export async function updatePOStatus(
         status,
       }),
     });
-    if (res.ok) return;
+    if (res.ok && isJsonResponse(res)) return;
   } catch (err) {
     console.warn("[inventory.service] API update-po-status error, fallback:", err);
   }
@@ -1945,16 +1936,14 @@ export async function getStockOpnames(businessId?: string): Promise<StockOpnameR
 
   try {
     const res = await fetch(
-      `/api/inventory?type=stock-opnames&businessId=${encodeURIComponent(bid)}`,
+      resolveApiUrl(`/api/inventory?type=stock-opnames&businessId=${encodeURIComponent(bid)}`),
       {
         headers,
       },
     );
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API stock-opnames error, fallback:", err);
@@ -1980,7 +1969,7 @@ export async function createStockOpname(
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1989,11 +1978,9 @@ export async function createStockOpname(
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && json.data) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API create-opname error, fallback:", err);
@@ -2075,16 +2062,14 @@ export async function getWasteRecords(businessId?: string): Promise<WasteRecordD
 
   try {
     const res = await fetch(
-      `/api/inventory?type=waste-records&businessId=${encodeURIComponent(bid)}`,
+      resolveApiUrl(`/api/inventory?type=waste-records&businessId=${encodeURIComponent(bid)}`),
       {
         headers,
       },
     );
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API waste-records error, fallback:", err);
@@ -2108,7 +2093,7 @@ export async function recordWaste(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2117,11 +2102,9 @@ export async function recordWaste(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && json.data) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API record-waste error, fallback:", err);
@@ -2241,16 +2224,14 @@ export async function getStockTransfers(businessId?: string): Promise<StockTrans
   let resultList: StockTransferRecord[] = [];
   try {
     const res = await fetch(
-      `/api/inventory?type=stock-transfers&businessId=${encodeURIComponent(bid)}`,
+      resolveApiUrl(`/api/inventory?type=stock-transfers&businessId=${encodeURIComponent(bid)}`),
       {
         headers,
       },
     );
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        resultList = json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && Array.isArray(json.data)) {
+      resultList = json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API stock-transfers error, fallback:", err);
@@ -2294,7 +2275,7 @@ export async function createStockTransfer(data: {
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2303,11 +2284,9 @@ export async function createStockTransfer(data: {
         data,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        return json.data;
-      }
+    const json = res.ok ? await tryParseApiJson(res) : null;
+    if (res.ok && json?.success && json.data) {
+      return json.data;
     }
   } catch (err) {
     console.warn("[inventory.service] API create-transfer error, fallback:", err);
@@ -2343,7 +2322,7 @@ export async function updateStockTransferStatus(
   const headers = await getAuthHeader();
 
   try {
-    const res = await fetch("/api/inventory", {
+    const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2353,14 +2332,9 @@ export async function updateStockTransferStatus(
         status,
       }),
     });
-    if (res.ok) {
-      const contentType = res.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        const json = await res.json().catch(() => null);
-        if (!json || json.success !== false) {
-          return;
-        }
-      } else {
+    if (res.ok && isJsonResponse(res)) {
+      const json = await tryParseApiJson(res);
+      if (!json || json.success !== false) {
         return;
       }
     }

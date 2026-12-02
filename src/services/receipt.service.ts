@@ -7,6 +7,7 @@ import {
   cacheReceiptSettingsLocally,
   getActiveReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
+import { isJsonResponse, resolveApiUrl, tryParseApiJson } from "../lib/api-url.ts";
 
 export * from "../lib/receipt-settings-cache.ts";
 
@@ -262,12 +263,8 @@ export async function getReceiptSettings(
       updated_at: new Date(0).toISOString(),
     };
 
-    // Method 1: Fetch via authenticated server API route (hanya bila bukan bundled localhost Capacitor)
-    const isCapacitorLocal =
-      typeof window !== "undefined" &&
-      Boolean((window as any).Capacitor?.isNativePlatform?.());
-
-    if (!isCapacitorLocal) {
+    // Method 1: Fetch via authenticated server API route (resolved to Vercel prod on native APK)
+    {
       try {
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData.session?.access_token;
@@ -276,12 +273,12 @@ export async function getReceiptSettings(
           targetOutletId ? `&outletId=${encodeURIComponent(targetOutletId)}` : ""
         }`;
 
-        const res = await fetch(url, {
+        const res = await fetch(resolveApiUrl(url), {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
 
-        if (res.ok) {
-          const json = await res.json();
+        const json = res.ok ? await tryParseApiJson(res) : null;
+        if (res.ok && json) {
           if (json.success && json.data) {
             const merged: ReceiptSettings = {
               ...defaultSettings,
@@ -672,7 +669,7 @@ export async function updateReceiptSettings(
       const token = sessionData.session?.access_token;
 
       if (token) {
-        const res = await fetch("/api/receipt-settings", {
+        const res = await fetch(resolveApiUrl("/api/receipt-settings"), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -684,7 +681,7 @@ export async function updateReceiptSettings(
             ...cleanJsonPayload,
           }),
         });
-        if (!res.ok) {
+        if (!res.ok || !isJsonResponse(res)) {
           console.warn("[receipt.service] API save route status:", res.status);
         }
       }
@@ -1018,7 +1015,7 @@ export async function uploadReceiptLogo(file: File, businessId?: string): Promis
       formData.append("businessId", targetBusinessId);
       formData.append("folder", "receipts");
 
-      const res = await fetch("/api/upload-logo", {
+      const res = await fetch(resolveApiUrl("/api/upload-logo"), {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -1026,17 +1023,14 @@ export async function uploadReceiptLogo(file: File, businessId?: string): Promis
         body: formData,
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.publicUrl) {
-          console.log("STORAGE RESPONSE: SUCCESS", json.publicUrl);
-          return json.publicUrl;
-        }
+      const json = await tryParseApiJson(res);
+      if (res.ok && json?.publicUrl) {
+        console.log("STORAGE RESPONSE: SUCCESS", json.publicUrl);
+        return json.publicUrl;
       } else {
-        const errJson = await res.json().catch(() => ({}));
         console.warn(
           "[uploadReceiptLogo] API route returned error, falling back to direct storage client:",
-          errJson,
+          json || res.status,
         );
       }
     }

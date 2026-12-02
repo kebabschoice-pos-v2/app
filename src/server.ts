@@ -1,5 +1,6 @@
 import "./lib/error-capture";
 
+import { handleApiOptions, withApiCors } from "./lib/api-cors";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
@@ -18,9 +19,22 @@ async function getServerEntry(): Promise<ServerEntry> {
   return serverEntryPromise;
 }
 
+function isApiPathname(request: Request): boolean {
+  try {
+    const { pathname } = new URL(request.url);
+    return pathname === "/api" || pathname.startsWith("/api/");
+  } catch {
+    return false;
+  }
+}
+
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
-async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
+async function normalizeCatastrophicSsrResponse(
+  request: Request,
+  response: Response,
+  isApi: boolean,
+): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
@@ -29,6 +43,12 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   if (!isH3SwallowedErrorBody(body)) return response;
 
   console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  if (isApi) {
+    return withApiCors(
+      request,
+      Response.json({ error: "Terjadi kesalahan internal server" }, { status: 500 }),
+    );
+  }
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -46,12 +66,25 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const isApi = isApiPathname(request);
+
+    if (isApi && request.method.toUpperCase() === "OPTIONS") {
+      return handleApiOptions(request);
+    }
+
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(request, response, isApi);
+      return isApi ? withApiCors(request, normalized) : normalized;
     } catch (error) {
       console.error(error);
+      if (isApi) {
+        return withApiCors(
+          request,
+          Response.json({ error: "Terjadi kesalahan internal server" }, { status: 500 }),
+        );
+      }
       return new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },

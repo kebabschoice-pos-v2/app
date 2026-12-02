@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { parseApiJson, resolveApiUrl } from "@/lib/api-url";
 import { supabase } from "@/integrations/supabase/client";
 import {
   createOutlet,
@@ -473,7 +474,7 @@ export function OutletManagement({
     setSavingOutletLogin(true);
     try {
       const session = (await supabase.auth.getSession()).data.session;
-      const res = await fetch("/api/create-staff", {
+      const res = await fetch(resolveApiUrl("/api/create-staff"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -490,7 +491,7 @@ export function OutletManagement({
         }),
       });
 
-      const json = await res.json();
+      const json = await parseApiJson(res, "Gagal membuat akun login perangkat outlet");
       if (!res.ok) {
         throw new Error(json.error || "Gagal membuat akun login perangkat outlet");
       }

@@ -2807,7 +2807,8 @@ test("Prevents double BOM counting across branches (Rp 93.100 vs Rp 138.700) and
 
   // 2. Verify idempotent single-deduction guards in API, Service, and UI
   assert.ok(
-    invServiceCode.includes('contentType.includes("application/json")') &&
+    (invServiceCode.includes('contentType.includes("application/json")') ||
+      invServiceCode.includes("isJsonResponse(res)")) &&
       invServiceCode.includes("alreadyDeducted") &&
       invServiceCode.includes("stock_deducted") &&
       invServiceCode.includes("claimedInDb"),
@@ -7264,6 +7265,116 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
       moneyAllocSrc.includes("ord.metadata?.tax_amount") &&
       bomAnalyticsSrc.includes("(ord as any).metadata?.tax_amount"),
     "HQ reports & money allocation must select tax_amount/metadata and exclude PB1 from net revenue & branch net profit",
+  );
+});
+
+// --- CAPACITOR APK API ROUTING & CORS (fixes <!DOCTYPE JSON parse errors) ---
+console.log("\n▶ CAPACITOR APK API ROUTING & CORS");
+
+function collectApiClientSourceFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "routes" || entry.name === "integrations") continue;
+      collectApiClientSourceFiles(full, out);
+      continue;
+    }
+    if (!/\.(ts|tsx)$/.test(entry.name)) continue;
+    if (full.includes(`${path.sep}routes${path.sep}api${path.sep}`)) continue;
+    out.push(full);
+  }
+  return out;
+}
+
+test("src/ has no bare fetch(\"/api/...\") — all client calls use resolveApiUrl", () => {
+  const srcRoot = path.join(process.cwd(), "src");
+  const offenders = [];
+  for (const file of collectApiClientSourceFiles(srcRoot)) {
+    const rel = path.relative(process.cwd(), file);
+    if (rel.replace(/\\/g, "/") === "src/lib/api-url.ts") continue;
+    const source = fs.readFileSync(file, "utf8");
+    if (/fetch\s*\(\s*[`'"]\/api/.test(source)) offenders.push(rel);
+  }
+  assert.strictEqual(
+    offenders.length,
+    0,
+    `Found bare fetch("/api...") in: ${offenders.join(", ")}`,
+  );
+});
+
+await (async () => {
+  const prevWin = globalThis.window;
+
+  const runCase = async (name, run) => {
+    totalTests++;
+    try {
+      await run();
+      console.log(`  ✅ [PASS] ${name}`);
+      passedTests++;
+    } catch (err) {
+      console.error(`  ❌ [FAIL] ${name}:`, err.message);
+      throw err;
+    }
+  };
+
+  await runCase(
+    'resolveApiUrl("/api/menu") targets production when native https://localhost',
+    async () => {
+      globalThis.window = {
+        location: { origin: "https://localhost", protocol: "https:" },
+        Capacitor: { isNativePlatform: () => true },
+      };
+      const apiUrl = await import("../src/lib/api-url.ts");
+      assert.strictEqual(
+        apiUrl.resolveApiUrl("/api/menu"),
+        "https://kebabschoice.vercel.app/api/menu",
+      );
+      assert.strictEqual(
+        apiUrl.resolveApiUrl("api/receipt-settings"),
+        "https://kebabschoice.vercel.app/api/receipt-settings",
+      );
+    },
+  );
+
+  await runCase("resolveApiUrl keeps relative /api on normal web origin", async () => {
+    globalThis.window = {
+      location: { origin: "https://kebabschoice.vercel.app", protocol: "https:" },
+      Capacitor: { isNativePlatform: () => false },
+    };
+    const apiUrl = await import("../src/lib/api-url.ts");
+    assert.strictEqual(apiUrl.resolveApiUrl("/api/menu"), "/api/menu");
+  });
+
+  await runCase("API CORS preflight OPTIONS allows https://localhost", async () => {
+    const cors = await import("../src/lib/api-cors.ts");
+    const req = new Request("https://kebabschoice.vercel.app/api/menu", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://localhost",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization,content-type",
+      },
+    });
+    const res = cors.handleApiOptions(req);
+    assert.strictEqual(res.status, 204);
+    assert.strictEqual(res.headers.get("Access-Control-Allow-Origin"), "https://localhost");
+    const allowHeaders = (res.headers.get("Access-Control-Allow-Headers") || "").toLowerCase();
+    assert.ok(
+      allowHeaders.includes("authorization"),
+      "CORS must allow Authorization header for APK JWT",
+    );
+  });
+
+  if (prevWin === undefined) delete globalThis.window;
+  else globalThis.window = prevWin;
+})();
+
+test("server.ts wraps every /api/* response with CORS headers", () => {
+  const serverSrc = fs.readFileSync(path.join(process.cwd(), "src/server.ts"), "utf8");
+  assert.ok(
+    serverSrc.includes("handleApiOptions(request)") &&
+      serverSrc.includes("withApiCors(request,"),
+    "src/server.ts must handle OPTIONS and attach CORS on all /api/* responses",
   );
 });
 

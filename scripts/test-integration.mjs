@@ -7188,6 +7188,85 @@ await (async () => {
   }
 })();
 
+// --- WAVE 2 PRODUCTION SCHEMA & BOM AUDIT REGRESSION SUITE ---
+console.log("\n▶ WAVE 2 PRODUCTION SCHEMA, BOM RECIPES, ATTENDANCE & HQ PB1 REGRESSION");
+test("POS BOM recipes FK resolution, inventory_items production columns, recipe_items ingredient_id=null, clock_in/out multi-business HR, and HQ PB1 separation", () => {
+  const posAppSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const menuApiSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/menu.ts"),
+    "utf8",
+  );
+  const hrServiceSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/hr.service.ts"),
+    "utf8",
+  );
+  const reportsServiceSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/reports.service.ts"),
+    "utf8",
+  );
+  const moneyAllocSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const bomAnalyticsSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/bom-analytics.ts"),
+    "utf8",
+  );
+
+  // 1. POS resolveMenuRecipe queries public.recipes + recipe_items (production FK target)
+  assert.ok(
+    posAppSrc.includes('.from("recipes" as any)') &&
+      posAppSrc.includes('.or(`menu_item_id.eq.${cartItem.id},product_id.eq.${cartItem.id}`)'),
+    "resolveMenuRecipe must query public.recipes joined with recipe_items by menu_item_id or product_id",
+  );
+
+  // 2. depleteIngredientStock selects production-valid inventory_items columns (minimum_stock, no min_stock in select)
+  assert.ok(
+    posAppSrc.includes(
+      '.select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")',
+    ) && !posAppSrc.includes("yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock"),
+    "depleteIngredientStock must select production-safe inventory_items columns without PGRST204 columns",
+  );
+
+  // 3. menu.ts avoids violating recipe_items_ingredient_id_fkey (sets ingredient_id: null and uses inventory_item_id)
+  assert.ok(
+    menuApiSrc.includes("inventory_item_id: r.inventory_item_id || r.ingredient_id || null") &&
+      menuApiSrc.includes("ingredient_id: null") &&
+      !menuApiSrc.includes("ingredient_id: r.ingredient_id || r.inventory_item_id || null"),
+    "api/menu.ts must keep ingredient_id null so inventory_item_id never violates recipe_items_ingredient_id_fkey",
+  );
+
+  // 4. POS sales_orders payload uses production columns (service_amount, tax_amount, metadata) without PGRST204
+  assert.ok(
+    posAppSrc.includes("service_amount: safeServiceCharge,") &&
+      posAppSrc.includes("tax_amount: safeTaxAmount,") &&
+      posAppSrc.includes("cash_received: cashReceivedForOrder,") &&
+      !posAppSrc.includes("service_charge: safeServiceCharge,\n      tax_amount: safeTaxAmount,"),
+    "POS checkout orderPayload must align with public.sales_orders columns so PB1 tax_amount persists without fallback loss",
+  );
+
+  // 5. HR service maps clock_in/clock_out <-> check_in_time/check_out_time and queries allBizIds for HQ /staff
+  assert.ok(
+    hrServiceSrc.includes("function mapAttendanceFromDb") &&
+      hrServiceSrc.includes("base.clock_in = record.check_in_time;") &&
+      hrServiceSrc.includes("base.clock_out = record.check_out_time;") &&
+      hrServiceSrc.includes('query.in("business_id", allBizIds)'),
+    "hr.service.ts must support production clock_in/clock_out columns and multi-business attendance lookup for HQ /staff",
+  );
+
+  // 6. HQ Reports & Money Allocation select tax_amount/metadata and exclude PB1 from outlet net revenue/profit
+  assert.ok(
+    reportsServiceSrc.includes("total, tax_amount, discount_amount, service_amount, metadata") &&
+      reportsServiceSrc.includes("const outletNetRevenue = Math.max(0, outletRevenue - outletTax);") &&
+      moneyAllocSrc.includes("ord.metadata?.tax_amount") &&
+      bomAnalyticsSrc.includes("(ord as any).metadata?.tax_amount"),
+    "HQ reports & money allocation must select tax_amount/metadata and exclude PB1 from net revenue & branch net profit",
+  );
+});
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

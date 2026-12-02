@@ -398,7 +398,7 @@ export function MoneyAllocationPage({
 
       let ordersQuery = supabase
         .from("sales_orders")
-        .select("id, order_number, outlet_id, status, total, paid_at, created_at")
+        .select("*")
         .in("business_id", targetBizIds);
       if (periodStartIso) {
         ordersQuery = ordersQuery.gte("created_at", periodStartIso);
@@ -1731,6 +1731,7 @@ export function MoneyAllocationPage({
       }
       const taxAmt = Number(
         ord.tax_amount ??
+        ord.metadata?.tax_amount ??
         ord.order_meta?.tax_amount ??
         orderMetaMap[ord.id]?.tax_amount ??
         ord.tax ??

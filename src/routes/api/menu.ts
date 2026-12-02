@@ -1279,8 +1279,8 @@ export const Route = createFileRoute("/api/menu")({
                 if (recipeRowId) {
                   const recItemsToInsert = body.recipe_items.map((r: any) => ({
                     recipe_id: recipeRowId,
-                    inventory_item_id: r.inventory_item_id || null,
-                    ingredient_id: r.ingredient_id || r.inventory_item_id || null,
+                    inventory_item_id: r.inventory_item_id || r.ingredient_id || null,
+                    ingredient_id: null,
                     ingredient_name: r.ingredient_name || "",
                     quantity: Number(r.quantity) || 1,
                     unit: r.unit || "gram",
@@ -1290,7 +1290,12 @@ export const Route = createFileRoute("/api/menu")({
                         ? Number(r.cost_estimate) / Number(r.quantity)
                         : 0,
                   }));
-                  await supabaseAdmin.from("recipe_items" as any).insert(recItemsToInsert);
+                  const { error: riInsErr } = await supabaseAdmin
+                    .from("recipe_items" as any)
+                    .insert(recItemsToInsert);
+                  if (riInsErr) {
+                    console.warn("[api/menu] recipe_items insert warning:", riInsErr.message);
+                  }
                 }
               } catch (recInsertErr) {
                 console.warn("[api/menu] Relational menu_recipes insert warning:", recInsertErr);
@@ -1738,8 +1743,8 @@ export const Route = createFileRoute("/api/menu")({
                   if (recipeRowId) {
                     const recItemsToInsert = body.recipe_items.map((r: any) => ({
                       recipe_id: recipeRowId,
-                      inventory_item_id: r.inventory_item_id || null,
-                      ingredient_id: r.ingredient_id || r.inventory_item_id || null,
+                      inventory_item_id: r.inventory_item_id || r.ingredient_id || null,
+                      ingredient_id: null,
                       ingredient_name: r.ingredient_name || "",
                       quantity: Number(r.quantity) || 1,
                       unit: r.unit || "gram",
@@ -1749,7 +1754,12 @@ export const Route = createFileRoute("/api/menu")({
                           ? Number(r.cost_estimate) / Number(r.quantity)
                           : 0,
                     }));
-                    await supabaseAdmin.from("recipe_items" as any).insert(recItemsToInsert);
+                    const { error: riUpdErr } = await supabaseAdmin
+                      .from("recipe_items" as any)
+                      .insert(recItemsToInsert);
+                    if (riUpdErr) {
+                      console.warn("[api/menu] update recipe_items insert warning:", riUpdErr.message);
+                    }
                   }
                 }
               } catch (recUpdErr) {

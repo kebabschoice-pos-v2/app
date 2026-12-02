@@ -89,6 +89,64 @@ export interface StaffPayroll {
   created_at?: string;
 }
 
+/** Map staff_attendances row (clock_in/out prod vs check_in/out migration) to app model. */
+function mapAttendanceFromDb(d: Record<string, unknown>): StaffAttendance {
+  return {
+    id: String(d.id),
+    business_id: d.business_id as string | undefined,
+    outlet_id: (d.outlet_id as string | null) ?? null,
+    outlet_name: (d.outlet_name as string) || "Outlet Cabang",
+    user_id: String(d.user_id ?? ""),
+    staff_name: String(d.staff_name ?? ""),
+    date: String(d.date ?? ""),
+    check_in_time:
+      (d.check_in_time as string | null | undefined) ??
+      (d.clock_in as string | null | undefined) ??
+      null,
+    check_out_time:
+      (d.check_out_time as string | null | undefined) ??
+      (d.clock_out as string | null | undefined) ??
+      null,
+    type: (d.type as "in" | "out") || "in",
+    status: (d.status as StaffAttendance["status"]) || "on_time",
+    late_minutes: Number(d.late_minutes) || 0,
+    device: String(d.device ?? "POS Device"),
+    face_snapshot_url: (d.face_snapshot_url as string | null) ?? null,
+    notes: d.notes as string | undefined,
+    created_at: String(d.created_at ?? new Date().toISOString()),
+  };
+}
+
+function buildAttendanceInsertRow(
+  record: StaffAttendance,
+  safeOutletUuid: string | null,
+  variant: "clock" | "check_in",
+): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    business_id: record.business_id,
+    outlet_id: safeOutletUuid,
+    user_id: record.user_id,
+    staff_name: record.staff_name,
+    date: record.date,
+    type: record.type,
+    status: record.status,
+    device: record.device,
+    face_snapshot_url: record.face_snapshot_url,
+    notes: record.notes,
+    created_at: record.created_at,
+  };
+  if (variant === "clock") {
+    base.clock_in = record.check_in_time;
+    base.clock_out = record.check_out_time;
+    base.late_minutes = record.late_minutes;
+  } else {
+    base.check_in_time = record.check_in_time;
+    base.check_out_time = record.check_out_time;
+    base.late_minutes = record.late_minutes;
+  }
+  return base;
+}
+
 const LOCAL_STORAGE_PROFILES_KEY = "kebabschoicepos_hr_staff_profiles";
 const LOCAL_STORAGE_SHIFTS_KEY = "kebabschoicepos_hr_shifts";
 const LOCAL_STORAGE_ATTENDANCES_KEY = "kebabschoicepos_hr_attendances";
@@ -993,44 +1051,18 @@ export async function recordAttendance(input: RecordAttendanceInput): Promise<St
       const safeOutletUuid = isValidUuid(input.outletId) ? input.outletId : null;
       let { data: insertedAtt, error: attErr } = await supabase
         .from("staff_attendances" as any)
-        .insert({
-          business_id: businessId,
-          outlet_id: safeOutletUuid,
-          user_id: input.userId,
-          staff_name: input.staffName,
-          date: dateStr,
-          check_in_time: record.check_in_time,
-          check_out_time: record.check_out_time,
-          type: record.type,
-          status: record.status,
-          late_minutes: record.late_minutes,
-          device: record.device,
-          face_snapshot_url: record.face_snapshot_url,
-          notes: record.notes,
-          created_at: record.created_at,
-        })
+        .insert(buildAttendanceInsertRow(record, safeOutletUuid, "clock"))
         .select("id")
         .maybeSingle();
 
       if (attErr) {
-        console.warn("[recordAttendance] Retrying staff_attendances insert with core schema columns:", attErr.message);
+        console.warn(
+          "[recordAttendance] Retrying staff_attendances insert with check_in_time schema:",
+          attErr.message,
+        );
         const retryRes = await supabase
           .from("staff_attendances" as any)
-          .insert({
-            business_id: businessId,
-            outlet_id: safeOutletUuid,
-            user_id: input.userId,
-            staff_name: input.staffName,
-            date: dateStr,
-            check_in_time: record.check_in_time,
-            check_out_time: record.check_out_time,
-            type: record.type,
-            status: record.status,
-            device: record.device,
-            face_snapshot_url: record.face_snapshot_url,
-            notes: record.notes,
-            created_at: record.created_at,
-          })
+          .insert(buildAttendanceInsertRow(record, safeOutletUuid, "check_in"))
           .select("id")
           .maybeSingle();
         insertedAtt = retryRes.data;
@@ -1071,39 +1103,31 @@ export async function getAttendanceList(filter?: {
 }): Promise<StaffAttendance[]> {
   let list: StaffAttendance[] = [];
 
-  // 1. Try Supabase (strictly scoped by business_id)
+  // 1. Try Supabase (strictly scoped by all user's owned/membered business_ids so HQ /staff sees POS branch rows)
   try {
     const businessId = await resolveBusinessId();
-    if (businessId) {
+    let allBizIds: string[] = businessId ? [businessId] : [];
+    try {
+      const resolvedBiz = await resolveCurrentBusinessIds(businessId || undefined);
+      if (resolvedBiz.allIds.length > 0) allBizIds = resolvedBiz.allIds;
+    } catch {}
+
+    if (allBizIds.length > 0) {
       let query = supabase
         .from("staff_attendances" as any)
-        .select("*")
-        .eq("business_id", businessId)
-        .order("created_at", { ascending: false });
+        .select("*");
+      query =
+        allBizIds.length === 1
+          ? query.eq("business_id", allBizIds[0])
+          : query.in("business_id", allBizIds);
+      query = query.order("created_at", { ascending: false });
       if (filter?.date) query = query.eq("date", filter.date);
       if (filter?.userId) query = query.eq("user_id", filter.userId);
       if (filter?.outletId && filter.outletId !== "all") query = query.eq("outlet_id", filter.outletId);
 
       const { data, error } = await query;
       if (!error && data && Array.isArray(data) && data.length > 0) {
-      list = (data as any[]).map((d: any) => ({
-        id: d.id,
-        business_id: d.business_id,
-        outlet_id: d.outlet_id,
-        outlet_name: d.outlet_name || "Outlet Cabang",
-        user_id: d.user_id,
-        staff_name: d.staff_name,
-        date: d.date,
-        check_in_time: d.check_in_time,
-        check_out_time: d.check_out_time,
-        type: d.type || "in",
-        status: d.status || "on_time",
-        late_minutes: Number(d.late_minutes) || 0,
-        device: d.device || "POS Device",
-        face_snapshot_url: d.face_snapshot_url,
-        notes: d.notes,
-        created_at: d.created_at,
-      }));
+        list = (data as any[]).map((d: any) => mapAttendanceFromDb(d));
       }
     }
   } catch {

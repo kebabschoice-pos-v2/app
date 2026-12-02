@@ -378,6 +378,7 @@ export function estimateOrdersBomMetrics(params: {
 
     const ordTax = Number(
       ord.tax_amount ??
+      (ord as any).metadata?.tax_amount ??
       ord.order_meta?.tax_amount ??
       ord.order_metadata?.tax_amount ??
       ord.tax ??

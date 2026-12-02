@@ -4426,6 +4426,29 @@ async function resolveMenuRecipe(
           })),
         };
       }
+
+      // Production schema: recipe_items.recipe_id often references public.recipes, not menu_recipes.
+      const { data: recipesRow } = await supabase
+        .from("recipes" as any)
+        .select("id, recipe_items(inventory_item_id, quantity, unit)")
+        .or(`menu_item_id.eq.${cartItem.id},product_id.eq.${cartItem.id}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (
+        recipesRow &&
+        (recipesRow as any).recipe_items &&
+        Array.isArray((recipesRow as any).recipe_items) &&
+        (recipesRow as any).recipe_items.length > 0
+      ) {
+        return {
+          items: (recipesRow as any).recipe_items.map((ri: any) => ({
+            inventory_item_id: ri.inventory_item_id,
+            quantity: Number(ri.quantity) || 1,
+            unit: ri.unit || "gram",
+          })),
+        };
+      }
     } catch {}
   }
 
@@ -4479,7 +4502,7 @@ async function depleteIngredientStock({
   let origInvRow: any = null;
   if (ingredient.inventory_item_id) {
     const { data, error: lookupErr } = await (supabase.from("inventory_items" as any) as any)
-      .select("id, stock, name, unit, outlet_id, yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock")
+      .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
       .eq("id", ingredient.inventory_item_id)
       .eq("business_id", businessId)
       .maybeSingle();
@@ -4492,7 +4515,7 @@ async function depleteIngredientStock({
   // Fallback: search by ingredient_name if not found by id — MUST stay inside the same business
   if (!origInvRow && ingredient.ingredient_name) {
     let nameQuery = (supabase.from("inventory_items" as any) as any)
-      .select("id, stock, name, unit, outlet_id, yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock")
+      .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
       .eq("business_id", businessId)
       .ilike("name", ingredient.ingredient_name.trim());
     if (chosenOutletId) {
@@ -4534,7 +4557,7 @@ async function depleteIngredientStock({
       let branchSpecificRows: any[] | null = null;
       if (origInvRow.sku) {
         const { data: skuMatch, error: skuErr } = await (supabase.from("inventory_items" as any) as any)
-          .select("id, stock, name, unit, outlet_id, yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock")
+          .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
           .eq("business_id", businessId)
           .eq("outlet_id", chosenOutletId)
           .eq("sku", origInvRow.sku)
@@ -4547,7 +4570,7 @@ async function depleteIngredientStock({
 
       if (!branchSpecificRows || branchSpecificRows.length === 0) {
         const { data: nameMatch, error: branchNameErr } = await (supabase.from("inventory_items" as any) as any)
-          .select("id, stock, name, unit, outlet_id, yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock")
+          .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
           .eq("business_id", businessId)
           .eq("outlet_id", chosenOutletId)
           .ilike("name", origInvRow.name.trim())
@@ -4570,12 +4593,11 @@ async function depleteIngredientStock({
           sku: origInvRow.sku || null,
           category: origInvRow.category || "Bahan Baku",
           unit: origInvRow.unit || "kg",
-          cost_per_unit: Number(origInvRow.cost_per_unit) || Number(origInvRow.cost_price) || 0,
-          cost_price: Number(origInvRow.cost_price) || Number(origInvRow.cost_per_unit) || 0,
-          yield_per_unit: origInvRow.yield_per_unit || null,
-          yield_unit: origInvRow.yield_unit || null,
+          cost_price: Number(origInvRow.cost_price) || 0,
           stock: 0,
-          min_stock: Number(origInvRow.min_stock) || 5,
+          minimum_stock: Number(origInvRow.minimum_stock ?? origInvRow.min_stock) || 5,
+          active: true,
+          is_active: true,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -7056,21 +7078,42 @@ function PosPage({
     }
 
     const paidAtIso = new Date().toISOString();
+    const cashReceivedForOrder =
+      paymentMethod === "cash"
+        ? safeCashTendered > 0
+          ? safeCashTendered
+          : safeTotal
+        : safeTotal;
+    const changeAmountForOrder =
+      paymentMethod === "cash" ? Math.max(0, cashReceivedForOrder - safeTotal) : 0;
+
     const orderPayload: any = {
       business_id: snapshot.businessId,
       order_number: orderNumber,
-      subtotal: safeSubtotal,
       discount_amount: safeDiscountAmount,
-      service_charge: safeServiceCharge,
+      service_amount: safeServiceCharge,
       tax_amount: safeTaxAmount,
       total: safeTotal,
+      cash_received: cashReceivedForOrder,
+      change_amount: changeAmountForOrder,
       payment_method: paymentMethod,
       order_type: orderType,
       table_number: orderType === "dine_in" && tableNumber ? tableNumber : null,
       status: "paid",
       channel: orderChannel,
       paid_at: paidAtIso,
-      customer_name: effectiveCustomerName || null,
+      metadata: {
+        subtotal: safeSubtotal,
+        discount_amount: safeDiscountAmount,
+        service_amount: safeServiceCharge,
+        tax_amount: safeTaxAmount,
+        tax_rate: taxSettings.taxRate,
+        tax_mode: taxSettings.taxMode,
+        outlet_id: chosenOutletId || null,
+        outlet_name: chosenOutlet?.name || null,
+        cashier_name: effectiveCashierName,
+        customer_name: effectiveCustomerName || null,
+      },
     };
     if (trimmedQueueName || ojolOrderCode) {
       orderPayload.notes = [

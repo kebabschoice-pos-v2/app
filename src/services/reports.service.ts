@@ -385,10 +385,9 @@ export async function getComprehensiveAnalytics(
 
     // 5. Fetch Sales Orders (including outlet_id, status, channel) — apply server-side .gte/.lte date bounds unless range is "all"
     const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
-    let ordersQuery = supabase
-      .from("sales_orders")
+    let ordersQuery = (supabase.from("sales_orders" as any) as any)
       .select(
-        "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id",
+        "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id",
       )
       .in("business_id", targetBizIds);
 
@@ -399,9 +398,23 @@ export async function getComprehensiveAnalytics(
       ordersQuery = ordersQuery.lte("created_at", filterEndIso);
     }
 
-    const { data: ordersData } = await ordersQuery.order("created_at", { ascending: false });
+    let { data: ordersData, error: ordersFetchErr } = await ordersQuery.order("created_at", {
+      ascending: false,
+    });
+    if (ordersFetchErr) {
+      let fallbackOrdersQuery = supabase
+        .from("sales_orders")
+        .select(
+          "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id",
+        )
+        .in("business_id", targetBizIds);
+      if (filterStartIso) fallbackOrdersQuery = fallbackOrdersQuery.gte("created_at", filterStartIso);
+      if (filterEndIso) fallbackOrdersQuery = fallbackOrdersQuery.lte("created_at", filterEndIso);
+      const fallbackOrdersRes = await fallbackOrdersQuery.order("created_at", { ascending: false });
+      ordersData = fallbackOrdersRes.data as any;
+    }
 
-    const rawAllOrders = ordersData || [];
+    const rawAllOrders: any[] = (ordersData as any[]) || [];
 
     // Merge real-time orders from localStorage
     if (typeof window !== "undefined") {
@@ -501,6 +514,7 @@ export async function getComprehensiveAnalytics(
       const meta = orderMetadata[ord.id];
       const taxAmt = Number(
         (ord as any).tax_amount ??
+        (ord as any).metadata?.tax_amount ??
         (ord as any).order_meta?.tax_amount ??
         meta?.tax_amount ??
         meta?.pajak ??
@@ -699,6 +713,28 @@ export async function getComprehensiveAnalytics(
           };
         });
       }
+
+      // Also hydrate relational recipes + recipe_items from public.recipes (matching POS BOM resolution)
+      const { data: dbRecipeRows } = await (supabase.from("recipes" as any) as any)
+        .select("id, product_id, menu_item_id, name, recipe_items(inventory_item_id, ingredient_name, quantity, unit)")
+        .in("business_id", targetBizIds);
+      for (const rRow of (dbRecipeRows || []) as any[]) {
+        const items = Array.isArray(rRow?.recipe_items) ? rRow.recipe_items : [];
+        if (items.length === 0) continue;
+        const recPayload = {
+          items: items.map((ri: any) => ({
+            inventory_item_id: ri.inventory_item_id || null,
+            ingredient_name: ri.ingredient_name || "",
+            quantity: Number(ri.quantity) || 1,
+            unit: ri.unit || "gram",
+          })),
+        };
+        const key1 = rRow.product_id || rRow.menu_item_id;
+        if (key1 && !mergedMenuRecipes[key1]) mergedMenuRecipes[key1] = recPayload;
+        if (rRow.menu_item_id && !mergedMenuRecipes[rRow.menu_item_id]) {
+          mergedMenuRecipes[rRow.menu_item_id] = recPayload;
+        }
+      }
     } catch {}
 
     // Final consistent price sync (outletPrice || product.price || base_price || customPrice || fallback)
@@ -855,8 +891,21 @@ export async function getComprehensiveAnalytics(
       );
       const operationalCashOut = Math.max(outletCashOut, shiftCashOut);
 
-      // Net profit = Revenue - HPP - Operational Cash Out
-      const netProfit = Math.max(0, outletRevenue - cpmEstimate - operationalCashOut);
+      // Net profit = Net Revenue (excluding PB1 tax_amount) - HPP - Operational Cash Out
+      const outletTax = outletOrders.reduce(
+        (sum, ord) =>
+          sum +
+          Number(
+            (ord as any).tax_amount ??
+              (ord as any).metadata?.tax_amount ??
+              (ord as any).order_meta?.tax_amount ??
+              orderMetadata[ord.id]?.tax_amount ??
+              0,
+          ),
+        0,
+      );
+      const outletNetRevenue = Math.max(0, outletRevenue - outletTax);
+      const netProfit = Math.max(0, outletNetRevenue - cpmEstimate - operationalCashOut);
 
       // Void & Refund orders strictly attributed to this outlet
       const outletVoidOrders = rawVoidOrders.filter((ord) => {
@@ -1187,6 +1236,7 @@ export async function getComprehensiveAnalytics(
     const totalTax = orders.reduce((sum, ord) => {
       const taxAmt = Number(
         (ord as any).tax_amount ??
+        (ord as any).metadata?.tax_amount ??
         (ord as any).order_meta?.tax_amount ??
         orderMetadata[ord.id]?.tax_amount ??
         (ord as any).tax ??

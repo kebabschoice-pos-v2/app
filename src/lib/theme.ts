@@ -1,8 +1,8 @@
 export type ThemeAppearance = "light" | "dark" | "system";
 export type ThemeColor = "orange" | "blue" | "green" | "purple";
-export type UiScale = "75" | "80" | "85" | "90" | "100";
+export type UiScale = "70" | "75" | "80" | "85" | "90" | "100";
 
-const UI_SCALE_VALUES: readonly UiScale[] = ["75", "80", "85", "90", "100"];
+const UI_SCALE_VALUES: readonly UiScale[] = ["70", "75", "80", "85", "90", "100"];
 export type PosViewMode = "compact" | "normal" | "list";
 
 export const POS_VIEW_MODE_OPTIONS: Array<{
@@ -41,6 +41,7 @@ export const UI_SCALE_OPTIONS: Array<{
   label: string;
   desc: string;
 }> = [
+  { value: "70", label: "70%", desc: "Ultra Padat" },
   { value: "75", label: "75%", desc: "Sangat Padat" },
   { value: "80", label: "80%", desc: "Padat" },
   { value: "85", label: "85%", desc: "Tablet" },
@@ -48,24 +49,28 @@ export const UI_SCALE_OPTIONS: Array<{
   { value: "100", label: "100%", desc: "Normal" },
 ];
 
-export const UI_SCALE_ZOOM_MAP: Record<UiScale, number> = {
-  "75": 0.75,
-  "80": 0.8,
-  "85": 0.85,
-  "90": 0.9,
-  "100": 1,
+/** Root html font-size (px) per scale — drives rem-based UI across HQ & POS. */
+export const UI_SCALE_ROOT_PX_MAP: Record<UiScale, number> = {
+  "70": 11.2,
+  "75": 12,
+  "80": 12.8,
+  "85": 13.6,
+  "90": 14.4,
+  "100": 16,
 };
 
-export function uiScaleToZoom(scale: UiScale): number {
-  return UI_SCALE_ZOOM_MAP[scale] ?? 1;
+export function uiScaleToRootFontPx(scale: UiScale): string {
+  const px = UI_SCALE_ROOT_PX_MAP[scale] ?? 16;
+  return `${px}px`;
 }
 
-/** @deprecated Legacy px map; display scale now uses zoom only (base 16px). */
+/** @deprecated Use UI_SCALE_ROOT_PX_MAP / uiScaleToRootFontPx. */
 export const UI_SCALE_PX_MAP: Record<UiScale, string> = {
-  "75": "16px",
-  "80": "16px",
-  "85": "16px",
-  "90": "16px",
+  "70": "11.2px",
+  "75": "12px",
+  "80": "12.8px",
+  "85": "13.6px",
+  "90": "14.4px",
   "100": "16px",
 };
 
@@ -153,15 +158,9 @@ export function getStoredUiScale(): UiScale {
 export function applyUiScale(scale?: UiScale) {
   if (typeof window === "undefined") return;
   const resolved = scale && isValidUiScale(scale) ? scale : getStoredUiScale();
-  const zoom = uiScaleToZoom(resolved);
   const root = document.documentElement;
-  root.style.setProperty("--app-scale", String(zoom));
-  root.style.fontSize = "16px";
+  root.style.fontSize = uiScaleToRootFontPx(resolved);
   root.dataset.uiScale = resolved;
-  const shell = document.getElementById("app-scale-shell");
-  if (shell) {
-    shell.style.zoom = String(zoom);
-  }
 }
 
 export function saveUiScale(scale: UiScale) {
@@ -210,7 +209,7 @@ export function applyTheme(appearance: ThemeAppearance, color: ThemeColor) {
   root.style.setProperty("--sidebar-primary", colorConfig.primary);
   root.style.setProperty("--shadow-brand", colorConfig.shadow);
 
-  // 3. Global UI Scale (zoom via --app-scale; auto 80% on tablet unless explicitly saved)
+  // 3. Global UI Scale (html font-size; auto 80% on tablet unless explicitly saved)
   applyUiScale();
 }
 

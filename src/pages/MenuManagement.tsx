@@ -1837,7 +1837,7 @@ export function MenuManagement() {
                     {/* Status badge */}
                     <div className="absolute top-2.5 left-2.5">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-md shadow-sm ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.6875rem] font-bold backdrop-blur-md shadow-sm ${
                           item.active
                             ? "bg-emerald-500/90 text-white"
                             : "bg-zinc-700/80 text-zinc-200"
@@ -1861,7 +1861,7 @@ export function MenuManagement() {
                     <h3 className="font-black text-base line-clamp-1 leading-snug">{item.name}</h3>
                   </div>
                   {item.sku && (
-                    <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                    <p className="text-[0.6875rem] font-mono text-muted-foreground mt-0.5">
                       SKU: {item.sku}
                     </p>
                   )}
@@ -1882,7 +1882,7 @@ export function MenuManagement() {
                       </span>
                     </div>
                     {cost > 0 && (
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground border-t border-border/40 pt-1">
+                      <div className="mt-1 flex items-center justify-between text-[0.6875rem] text-muted-foreground border-t border-border/40 pt-1">
                         <span>HPP: {formatIDR(cost)}</span>
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">
                           Margin: {marginPct}%
@@ -1892,7 +1892,7 @@ export function MenuManagement() {
                   </div>
 
                   {/* Outlet, Recipe BOM & Modifiers tags */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.6875rem]">
                     <button
                       onClick={() => handleOpenQuickOutlet(item)}
                       className="inline-flex items-center gap-1 rounded-xl bg-muted px-2 py-1 font-semibold text-foreground/80 hover:bg-secondary transition-colors"
@@ -1937,7 +1937,7 @@ export function MenuManagement() {
                         }`}
                       />
                     </button>
-                    <span className="text-[11px] font-semibold text-muted-foreground">
+                    <span className="text-[0.6875rem] font-semibold text-muted-foreground">
                       {item.active ? "Aktif" : "Mati"}
                     </span>
                   </div>
@@ -2036,7 +2036,7 @@ export function MenuManagement() {
                           </div>
                           <div>
                             <p className="font-black text-sm">{item.name}</p>
-                            <p className="text-[11px] font-mono text-muted-foreground">
+                            <p className="text-[0.6875rem] font-mono text-muted-foreground">
                               {item.sku || "Tanpa SKU"}
                             </p>
                           </div>
@@ -2280,7 +2280,7 @@ export function MenuManagement() {
                             1:1 POS.
                           </p>
 
-                          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1 text-[11px] text-muted-foreground">
+                          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1 text-[0.6875rem] text-muted-foreground">
                             <span className="rounded-md bg-muted px-2 py-0.5 font-medium">
                               Frame: 1:1 POS
                             </span>
@@ -2460,7 +2460,7 @@ export function MenuManagement() {
                               Cabang)
                             </h4>
                           </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                          <p className="text-[0.6875rem] text-muted-foreground mt-0.5">
                             Tentukan cabang yang menjual menu ini, serta tentukan harga khusus per
                             cabang jika berbeda.
                           </p>
@@ -2546,7 +2546,7 @@ export function MenuManagement() {
                               </div>
 
                               <div className="flex items-center gap-2">
-                                <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                                <span className="text-[0.6875rem] text-muted-foreground whitespace-nowrap">
                                   Harga Khusus:
                                 </span>
                                 <IndonesianPriceInput
@@ -2594,7 +2594,7 @@ export function MenuManagement() {
                           className="rounded-xl text-lg font-black"
                           required
                         />
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[0.6875rem] text-muted-foreground">
                           Harga standar menu di POS kasir sebelum varian dan diskon.
                         </p>
                       </div>
@@ -2630,7 +2630,7 @@ export function MenuManagement() {
                           placeholder="Contoh: 18.000"
                           className="rounded-xl text-lg font-bold"
                         />
-                        <p className="text-[11px] text-muted-foreground flex items-center justify-between">
+                        <p className="text-[0.6875rem] text-muted-foreground flex items-center justify-between">
                           <span>
                             Format: {formatIDR(costPrice)}
                             {userRole === "manager" && managerPermissions?.can_edit_menu_recipes === false && (
@@ -2669,7 +2669,7 @@ export function MenuManagement() {
                           placeholder="Contoh: 29.000 (Kosongkan jika harga normal)"
                           className="rounded-xl text-base font-bold text-rose-600 dark:text-rose-400"
                         />
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[0.6875rem] text-muted-foreground">
                           {promoPrice && promoPrice < price
                             ? `Diskon Rp ${(price - promoPrice).toLocaleString("id-ID")} (${Math.round(((price - promoPrice) / price) * 100)}%) aktif di POS!`
                             : "Jika diisi, kasir POS akan menampilkan harga coret dan badge PROMO."}
@@ -2709,7 +2709,7 @@ export function MenuManagement() {
                           placeholder="0"
                           className="rounded-xl text-base font-bold"
                         />
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[0.6875rem] text-muted-foreground">
                           Estimasi Pajak: {formatIDR(estimatedTaxAmount)} per porsi
                         </p>
                       </div>
@@ -2726,7 +2726,7 @@ export function MenuManagement() {
                             Kalkulasi Profit Margin Otomatis
                           </span>
                         </div>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-[0.6875rem] text-muted-foreground">
                           Basis Harga Jual: <strong>{formatIDR(effectiveSellingPrice)}</strong>
                         </span>
                       </div>
@@ -2734,7 +2734,7 @@ export function MenuManagement() {
                       {/* KPI Metrics */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                         <div>
-                          <span className="text-[11px] text-muted-foreground font-semibold">
+                          <span className="text-[0.6875rem] text-muted-foreground font-semibold">
                             Keuntungan Kotor
                           </span>
                           <p
@@ -2745,7 +2745,7 @@ export function MenuManagement() {
                         </div>
 
                         <div>
-                          <span className="text-[11px] text-muted-foreground font-semibold">
+                          <span className="text-[0.6875rem] text-muted-foreground font-semibold">
                             Gross Margin (%)
                           </span>
                           <p
@@ -2762,7 +2762,7 @@ export function MenuManagement() {
                         </div>
 
                         <div>
-                          <span className="text-[11px] text-muted-foreground font-semibold">
+                          <span className="text-[0.6875rem] text-muted-foreground font-semibold">
                             Pajak ({taxRate}%)
                           </span>
                           <p className="text-xl font-black mt-0.5 text-foreground">
@@ -2771,7 +2771,7 @@ export function MenuManagement() {
                         </div>
 
                         <div>
-                          <span className="text-[11px] text-muted-foreground font-semibold">
+                          <span className="text-[0.6875rem] text-muted-foreground font-semibold">
                             Total Konsumen
                           </span>
                           <p className="text-xl font-black mt-0.5 text-primary">
@@ -2789,7 +2789,7 @@ export function MenuManagement() {
                               <p className="font-black">
                                 PERINGATAN: HPP LEBIH BESAR DARI HARGA JUAL!
                               </p>
-                              <p className="text-[11px] opacity-90">
+                              <p className="text-[0.6875rem] opacity-90">
                                 HPP ({formatIDR(costPrice)}) melebihi harga jual (
                                 {formatIDR(effectiveSellingPrice)}). Menu ini akan mengalami
                                 kerugian sebesar{" "}
@@ -2802,7 +2802,7 @@ export function MenuManagement() {
                             <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                             <div className="text-xs">
                               <p className="font-black">Margin Sehat & Aman (≥ 40%)</p>
-                              <p className="text-[11px] opacity-90">
+                              <p className="text-[0.6875rem] opacity-90">
                                 Margin keuntungan sebesar {marginPercentage}% sangat baik untuk
                                 menjaga kelangsungan operasional dan profit restoran.
                               </p>
@@ -2813,7 +2813,7 @@ export function MenuManagement() {
                             <AlertTriangle className="size-5 shrink-0 text-foreground/75" />
                             <div className="text-xs">
                               <p className="font-black">Margin Rendah / Waspada (20% - 39%)</p>
-                              <p className="text-[11px] opacity-90">
+                              <p className="text-[0.6875rem] opacity-90">
                                 Margin keuntungan sebesar {marginPercentage}% masih aman namun
                                 berisiko jika harga bahan baku di inventaris mengalami lonjakan.
                               </p>
@@ -2824,7 +2824,7 @@ export function MenuManagement() {
                             <AlertTriangle className="size-5 shrink-0 text-rose-600 dark:text-rose-400" />
                             <div className="text-xs">
                               <p className="font-black">Margin Tipis / Berisiko (&lt; 20%)</p>
-                              <p className="text-[11px] opacity-90">
+                              <p className="text-[0.6875rem] opacity-90">
                                 Margin keuntungan sebesar {marginPercentage}% berada di bawah batas
                                 aman. Disarankan melakukan penyesuaian harga jual atau efisiensi
                                 porsi resep.
@@ -2987,7 +2987,7 @@ export function MenuManagement() {
                                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                                   {/* Cara Pilih Dropdown (Clean, user-friendly labels) */}
                                   <div className="flex items-center gap-1.5 bg-muted/60 rounded-xl px-2.5 py-1 border border-border/60">
-                                    <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
+                                    <span className="text-[0.6875rem] font-semibold text-muted-foreground whitespace-nowrap">
                                       Cara Pilih:
                                     </span>
                                     <select
@@ -3046,7 +3046,7 @@ export function MenuManagement() {
 
                               {/* Group Options List with Drag & Drop Reorder */}
                               <div className="space-y-2 pt-1">
-                                <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground px-1">
+                                <div className="flex items-center justify-between text-[0.6875rem] font-bold text-muted-foreground px-1">
                                   <span>
                                     Pilihan / Opsi dalam grup (Tarik ikon untuk atur posisi):
                                   </span>
@@ -3132,7 +3132,7 @@ export function MenuManagement() {
 
                                       {/* Option Price Adjustment */}
                                       <div className="flex items-center gap-1.5 shrink-0">
-                                        <span className="text-[11px] text-muted-foreground font-bold">
+                                        <span className="text-[0.6875rem] text-muted-foreground font-bold">
                                           +Rp
                                         </span>
                                         <IndonesianPriceInput
@@ -3273,7 +3273,7 @@ export function MenuManagement() {
                             <h4 className="text-xs font-black uppercase tracking-wider text-foreground">
                               Preview Tampilan POS (Live Interactive Simulator)
                             </h4>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-[0.6875rem] text-muted-foreground">
                               Simulasi interaksi kasir dan perhitungan harga di POS.
                             </p>
                           </div>
@@ -3414,7 +3414,7 @@ export function MenuManagement() {
                                             }`}
                                           >
                                             <div className="min-w-0 flex-1 pr-1">
-                                              <p className="text-[11px] font-bold truncate">
+                                              <p className="text-[0.6875rem] font-bold truncate">
                                                 {opt.name || `Pilihan #${oIdx + 1}`}
                                               </p>
                                               <p className="text-xs opacity-80">
@@ -3769,7 +3769,7 @@ export function MenuManagement() {
                                       Harga beli 1 {matchedInv.unit} {matchedInv.name} belum diatur.
                                     </span>
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-[11px] font-bold">Harga 1 {matchedInv.unit}: Rp</span>
+                                      <span className="text-[0.6875rem] font-bold">Harga 1 {matchedInv.unit}: Rp</span>
                                       <input
                                         type="number"
                                         placeholder="Contoh: 20000"
@@ -3782,7 +3782,7 @@ export function MenuManagement() {
                                         }
                                         className="w-24 h-7 rounded-lg border border-input bg-background px-2 text-xs font-bold"
                                       />
-                                      <span className="text-[11px] font-bold">Isi per 1 {matchedInv.unit}:</span>
+                                      <span className="text-[0.6875rem] font-bold">Isi per 1 {matchedInv.unit}:</span>
                                       <input
                                         type="number"
                                         placeholder="Contoh: 20"
@@ -3795,7 +3795,7 @@ export function MenuManagement() {
                                         }
                                         className="w-16 h-7 rounded-lg border border-input bg-background px-2 text-xs font-bold"
                                       />
-                                      <span className="text-[11px] font-bold">{r.unit || "pcs"}</span>
+                                      <span className="text-[0.6875rem] font-bold">{r.unit || "pcs"}</span>
                                       <Button
                                         type="button"
                                         size="sm"
@@ -4062,7 +4062,7 @@ export function MenuManagement() {
                 {/* Position X and Y Sliders */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <div className="flex justify-between text-[0.6875rem] text-muted-foreground">
                       <span>Posisi X (Geser Kiri/Kanan):</span>
                       <span className="font-bold">{editorCropPosition.x}%</span>
                     </div>
@@ -4079,7 +4079,7 @@ export function MenuManagement() {
                   </div>
 
                   <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-muted-foreground">
+                    <div className="flex justify-between text-[0.6875rem] text-muted-foreground">
                       <span>Posisi Y (Geser Atas/Bawah):</span>
                       <span className="font-bold">{editorCropPosition.y}%</span>
                     </div>

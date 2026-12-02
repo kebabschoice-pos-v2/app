@@ -1633,7 +1633,7 @@ function Header({
                   {t("common.search", "Cari transaksi, menu, pelanggan, atau outlet...")}
                 </span>
               </div>
-              <kbd className="hidden sm:inline-flex items-center rounded-lg border border-border bg-secondary/80 px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
+              <kbd className="hidden sm:inline-flex items-center rounded-lg border border-border bg-secondary/80 px-2 py-0.5 font-mono text-[0.625rem] font-bold text-muted-foreground">
                 Ctrl K
               </kbd>
             </button>
@@ -1730,7 +1730,7 @@ function Header({
                 <UserCheck className="size-3.5" />
               </div>
               <div className="hidden md:block min-w-0 max-w-[100px]">
-                <p className="text-[9px] font-black uppercase text-primary tracking-wider leading-none">
+                <p className="text-[0.5625rem] font-black uppercase text-primary tracking-wider leading-none">
                   Kasir
                 </p>
                 <p className="text-xs font-black truncate text-foreground leading-tight">
@@ -1754,7 +1754,7 @@ function Header({
                   <p className="text-xs font-black truncate text-foreground leading-tight">
                     {profile.displayName || "Pengguna"}
                   </p>
-                  <p className="text-[10px] text-muted-foreground truncate uppercase font-semibold">
+                  <p className="text-[0.625rem] text-muted-foreground truncate uppercase font-semibold">
                     {snapshot.role}
                   </p>
                 </div>
@@ -1764,8 +1764,8 @@ function Header({
             <DropdownMenuContent align="end" className="w-56 rounded-2xl p-2 shadow-float border-border bg-popover z-50">
               <div className="px-2 py-1.5 border-b border-border mb-1">
                 <p className="text-xs font-black text-foreground truncate">{profile.displayName || "Pengguna"}</p>
-                <p className="text-[11px] text-muted-foreground truncate">{profile.email}</p>
-                <span className="inline-block mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-primary/15 text-primary uppercase">
+                <p className="text-[0.6875rem] text-muted-foreground truncate">{profile.email}</p>
+                <span className="inline-block mt-1 text-[0.5625rem] font-bold px-1.5 py-0.5 rounded bg-primary/15 text-primary uppercase">
                   {snapshot.role}
                 </span>
               </div>
@@ -1803,7 +1803,7 @@ function Header({
                     <Globe2 className="size-4 text-primary" />
                     <span>{t("header.system_language", "Bahasa Sistem")}</span>
                   </div>
-                  <span className="font-extrabold text-[10px] bg-secondary px-1.5 py-0.5 rounded">{currentLang}</span>
+                  <span className="font-extrabold text-[0.625rem] bg-secondary px-1.5 py-0.5 rounded">{currentLang}</span>
                 </Link>
               </DropdownMenuItem>
 
@@ -2214,7 +2214,7 @@ function Sidebar({
                 title={item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex w-full min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] sm:text-[11px] font-bold transition-all active:scale-95",
+                  "relative flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all active:scale-95",
                   item.isActive
                     ? "bg-primary text-primary-foreground shadow-brand font-black"
                     : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2262,7 +2262,7 @@ function Sidebar({
                 window.open("https://web.whatsapp.com/", "_blank", "noopener,noreferrer");
               }
             }}
-            className="flex w-full min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:bg-emerald-600/10 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer active:scale-95 transition-transform duration-100"
+            className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-muted-foreground hover:bg-emerald-600/10 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer active:scale-95 transition-transform duration-100"
           >
             <MessageCircle className="size-4 sm:size-5 shrink-0" />
             <span className="leading-none">{t("rail.whatsapp", "WhatsApp")}</span>
@@ -2272,7 +2272,7 @@ function Sidebar({
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex w-full min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] sm:text-[11px] font-bold transition-all active:scale-95",
+              "flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all active:scale-95",
               active === "pos-profile"
                 ? "bg-primary text-primary-foreground shadow-brand font-black"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2286,7 +2286,7 @@ function Sidebar({
             <Link
               to="/dashboard"
               title={t("rail.hq_title", "Kembali ke Dashboard HQ (1-Klik)")}
-              className="flex w-full min-h-[42px] flex-col items-center justify-center gap-0.5 rounded-xl border border-border bg-muted px-1 py-1 text-[10px] sm:text-[11px] font-bold text-foreground hover:bg-secondary transition-all active:scale-95"
+              className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl border border-border bg-muted px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-foreground hover:bg-secondary transition-all active:scale-95"
             >
               <Building2 className="size-4 sm:size-5 shrink-0" />
               <span className="leading-none">{t("rail.hq", "HQ")}</span>
@@ -2852,7 +2852,7 @@ function MobileHqDrawer({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-black truncate">{snapshot?.businessName || "HQ Workspace"}</p>
-              <p className="text-[10px] text-muted-foreground uppercase font-bold">{snapshot?.role || "Owner"}</p>
+              <p className="text-[0.625rem] text-muted-foreground uppercase font-bold">{snapshot?.role || "Owner"}</p>
             </div>
           </div>
           <Button
@@ -3963,10 +3963,10 @@ function ReceiptModal({
   const receiptFontSize = receiptSettings.font_size || "md";
   const receiptFontSizeClass =
     receiptFontSize === "sm"
-      ? "text-[10px] leading-tight"
+      ? "text-[0.625rem] leading-tight"
       : receiptFontSize === "lg"
-        ? "text-[13px] leading-normal"
-        : "text-[11px] leading-relaxed";
+        ? "text-[0.8125rem] leading-normal"
+        : "text-[0.6875rem] leading-relaxed";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
@@ -4032,7 +4032,7 @@ function ReceiptModal({
 
         {/* Action Controls Container (shrink-0 so never covers receipt footer) */}
         <div className="shrink-0 pt-3 space-y-2 border-t border-border/80">
-          <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-1.5 text-[0.6875rem] text-muted-foreground">
             <span className="font-semibold flex items-center gap-1.5">
               <Printer className="size-3.5 text-primary" />
               <span>Printer & Laci</span>
@@ -4318,13 +4318,13 @@ function SwitchCashierModal({
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-foreground truncate">{st.name}</p>
-                        <p className="text-[10px] text-muted-foreground truncate">
+                        <p className="text-[0.625rem] text-muted-foreground truncate">
                           {st.role.toUpperCase()} {st.outlet_name ? `· ${st.outlet_name}` : ""}
                         </p>
                       </div>
                     </div>
                     {isCurrent ? (
-                      <Badge className="bg-primary text-primary-foreground text-[10px] font-bold">
+                      <Badge className="bg-primary text-primary-foreground text-[0.625rem] font-bold">
                         Aktif Sekarang
                       </Badge>
                     ) : (
@@ -7952,7 +7952,7 @@ function PosPage({
           {/* Badge Status Online Ringkas */}
           {isPosBrowserOnline ? (
             <span
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-emerald-500/10 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-emerald-500/10 text-[0.6875rem] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
               title="Status Koneksi Kasir"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0" />
@@ -7966,7 +7966,7 @@ function PosPage({
             </span>
           ) : (
             <span
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[11px] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 border border-rose-500/20"
+              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[0.6875rem] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 border border-rose-500/20"
               title="Mode Offline Aktif — Transaksi kasir tetap berjalan normal & tersimpan otomatis"
             >
               <span className="relative flex h-2 w-2 shrink-0">
@@ -7991,7 +7991,7 @@ function PosPage({
                 ? "Cabang Aktif: Terkunci — Klik untuk buka Shift & Kas"
                 : "Klik untuk kelola Shift & Kas"
             }
-            className="inline-flex h-7 max-w-[190px] lg:max-w-[260px] items-center gap-1.5 px-2.5 rounded-md bg-secondary/80 hover:bg-secondary text-[11px] font-semibold text-foreground whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex h-7 max-w-[190px] lg:max-w-[260px] items-center gap-1.5 px-2.5 rounded-md bg-secondary/80 hover:bg-secondary text-[0.6875rem] font-semibold text-foreground whitespace-nowrap shrink-0 transition-colors"
           >
             <span
               className={cn(
@@ -8165,7 +8165,7 @@ function PosPage({
                             {product.name}
                           </p>
                           {hasVariantsOrMods && (
-                            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary shrink-0">
+                            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary shrink-0">
                               {t("pos.variants", "Varian")}
                             </span>
                           )}
@@ -8173,7 +8173,7 @@ function PosPage({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap hidden sm:inline">
+                        <span className="text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap hidden sm:inline">
                           {t("pos.stock_short", "Stok")} {product.stock}
                         </span>
                         <span
@@ -8246,7 +8246,7 @@ function PosPage({
                           />
                         )}
                         {isPromo && (
-                          <span className="absolute top-1.5 left-1.5 z-10 rounded-md bg-rose-600 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-xs">
+                          <span className="absolute top-1.5 left-1.5 z-10 rounded-md bg-rose-600 px-1.5 py-0.5 text-[0.5625rem] font-black uppercase tracking-wider text-white shadow-xs">
                             PROMO
                           </span>
                         )}
@@ -8278,17 +8278,17 @@ function PosPage({
                           {formatRupiah(displayPrice)}
                         </span>
                         {isPromo && posViewMode === "normal" && (
-                          <span className="text-[10px] text-muted-foreground line-through whitespace-nowrap">
+                          <span className="text-[0.625rem] text-muted-foreground line-through whitespace-nowrap">
                             {formatRupiah(product.price)}
                           </span>
                         )}
                       </div>
                       {hasVariantsOrMods ? (
-                        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary whitespace-nowrap shrink-0">
+                        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary whitespace-nowrap shrink-0">
                           {t("pos.variants", "Varian")}
                         </span>
                       ) : (
-                        <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap shrink-0">
+                        <span className="text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap shrink-0">
                           {product.stock}
                         </span>
                       )}
@@ -8337,7 +8337,7 @@ function PosPage({
             <h2 className="text-xs sm:text-sm font-black tracking-tight text-foreground truncate">
               {t("cart.title", "Smart Cart")}
             </h2>
-            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-black text-primary whitespace-nowrap">
+            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-black text-primary whitespace-nowrap">
               {totalCartItemCount} item
             </span>
           </div>
@@ -8350,7 +8350,7 @@ function PosPage({
                 setHeldOrdersModalOpen(true);
               }}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-bold cursor-pointer whitespace-nowrap active:scale-95 transition-transform duration-100",
+                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap active:scale-95 transition-transform duration-100",
                 heldOrders.length > 0
                   ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
                   : "border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-secondary",
@@ -8401,7 +8401,7 @@ function PosPage({
               <p className="text-xs font-bold text-foreground">
                 {t("cart.empty_title", "Keranjang kosong")}
               </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground max-w-[210px]">
+              <p className="mt-0.5 text-[0.6875rem] text-muted-foreground max-w-[210px]">
                 {t(
                   "cart.empty_subtitle",
                   "Ketuk kartu menu di kiri untuk langsung menambah pesanan pelanggan.",
@@ -8494,7 +8494,7 @@ function PosPage({
 
                   <div className="flex items-center justify-between gap-2">
                     <p
-                      className="text-[11px] text-muted-foreground truncate flex-1"
+                      className="text-[0.6875rem] text-muted-foreground truncate flex-1"
                       title={summaryLine}
                     >
                       {summaryLine}
@@ -8514,20 +8514,20 @@ function PosPage({
           {activeCartPopover === "discount" && (
             <div className="rounded-lg border border-border bg-secondary/40 p-2 space-y-1.5 animate-in fade-in duration-150">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-muted-foreground">
+                <span className="text-[0.6875rem] font-bold text-muted-foreground">
                   {t("cart.cashier_discount", "Diskon Kasir")}
                 </span>
                 <div className="flex items-center rounded-md border border-border overflow-hidden p-0.5 bg-background">
                   <button
                     type="button"
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded ${discountType === "nominal" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                    className={`px-2 py-0.5 text-[0.625rem] font-bold rounded ${discountType === "nominal" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
                     onClick={() => setDiscountType("nominal")}
                   >
                     Rp
                   </button>
                   <button
                     type="button"
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded ${discountType === "percent" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                    className={`px-2 py-0.5 text-[0.625rem] font-bold rounded ${discountType === "percent" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
                     onClick={() => {
                       setDiscountType("percent");
                       if (discountValue > 100) setDiscountValue(100);
@@ -8563,7 +8563,7 @@ function PosPage({
                 {discountValue > 0 && (
                   <button
                     type="button"
-                    className="h-7 px-2 text-[11px] font-bold text-rose-500 hover:text-rose-600 shrink-0 cursor-pointer"
+                    className="h-7 px-2 text-[0.6875rem] font-bold text-rose-500 hover:text-rose-600 shrink-0 cursor-pointer"
                     onClick={() => setDiscountValue(0)}
                   >
                     Reset
@@ -8574,7 +8574,7 @@ function PosPage({
           )}
 
           <div className="space-y-1 text-xs">
-            <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+            <div className="flex items-center justify-between gap-1 text-[0.6875rem] text-muted-foreground">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="truncate">
                   {t("cart.subtotal", "Subtotal")} {formatRupiah(subtotal)}
@@ -8585,7 +8585,7 @@ function PosPage({
                     setActiveCartPopover((prev) => (prev === "discount" ? null : "discount"))
                   }
                   className={cn(
-                    "inline-flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0",
+                    "inline-flex h-5 items-center gap-0.5 rounded border px-1.5 text-[0.625rem] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0",
                     activeCartPopover === "discount"
                       ? "bg-primary text-primary-foreground border-primary"
                       : discountAmount > 0
@@ -8850,7 +8850,7 @@ function PosPage({
                       type="button"
                       disabled
                       title={`${ojol.label} ${t("pos.coming_soon", "segera hadir")}`}
-                      className="h-8 min-w-0 rounded-lg text-[11px] font-bold border flex items-center justify-center text-center truncate px-1.5 bg-slate-700 text-slate-300 border-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 cursor-not-allowed opacity-85"
+                      className="h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1.5 bg-slate-700 text-slate-300 border-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 cursor-not-allowed opacity-85"
                     >
                       {ojol.label}
                     </button>
@@ -8943,7 +8943,7 @@ function PosPage({
                       setIsPaymentModalOpen(false);
                       setIsCustomerStepModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     <ArrowLeft className="size-3" />
                     <span>{t("pos.edit_details", "Ubah Data")}</span>
@@ -9388,17 +9388,17 @@ function PosPage({
                                 {gIdx + 1}. {group.name}
                               </span>
                               {isGroupRequired ? (
-                                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary whitespace-nowrap">
+                                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary whitespace-nowrap">
                                   Pilihan wajib dipilih
                                 </span>
                               ) : (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground whitespace-nowrap">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap">
                                   Opsional
                                 </span>
                               )}
                             </div>
                             {!isSingle && (
-                              <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap">
+                              <span className="text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap">
                                 Bisa pilih &gt;1
                               </span>
                             )}
@@ -9453,7 +9453,7 @@ function PosPage({
                                   {optPrice > 0 && (
                                     <span
                                       className={cn(
-                                        "text-[10px] font-bold leading-tight mt-0.5 whitespace-nowrap",
+                                        "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
                                         isSelected ? "text-primary-foreground/90" : "text-primary",
                                       )}
                                     >
@@ -9477,7 +9477,7 @@ function PosPage({
                           <span className="text-xs font-black text-foreground">
                             1. Pilihan Ukuran / Varian
                           </span>
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary">
                             Wajib
                           </span>
                         </div>
@@ -9505,7 +9505,7 @@ function PosPage({
                                 {variant.price_adjustment > 0 && (
                                   <span
                                     className={cn(
-                                      "text-[10px] font-bold leading-tight mt-0.5 whitespace-nowrap",
+                                      "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
                                       isSelected ? "text-primary-foreground/90" : "text-primary",
                                     )}
                                   >
@@ -9556,7 +9556,7 @@ function PosPage({
                                   {mod.price_adjustment > 0 && (
                                     <span
                                       className={cn(
-                                        "text-[10px] font-bold leading-tight mt-0.5 whitespace-nowrap",
+                                        "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
                                         isSelected ? "text-primary-foreground/90" : "text-primary",
                                       )}
                                     >
@@ -9698,7 +9698,7 @@ function PosPage({
               <Badge
                 variant="outline"
                 className={cn(
-                  "text-[10px] font-bold px-2 py-0.5 transition-colors",
+                  "text-[0.625rem] font-bold px-2 py-0.5 transition-colors",
                   qrisStatus === "PAID"
                     ? "border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                     : "border-border bg-muted text-foreground/75",
@@ -9810,13 +9810,13 @@ function PosPage({
               /* PENDING / Scanning State */
               <div className="p-6 space-y-4">
                 <div className="text-center space-y-1">
-                  <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                  <p className="text-[0.6875rem] font-bold text-muted-foreground uppercase tracking-wider">
                     Total Pembayaran
                   </p>
                   <p className="text-3xl font-black text-primary">
                     {formatRupiah(qrisPendingOrder?.total || total)}
                   </p>
-                  <p className="text-[11px] text-muted-foreground font-mono">
+                  <p className="text-[0.6875rem] text-muted-foreground font-mono">
                     Order #{qrisModalData.order_number} • Ref: {qrisModalData.external_reference_id}
                   </p>
                 </div>
@@ -9855,7 +9855,7 @@ function PosPage({
                   {!qrisModalData.qr_image_url && qrisDisplayQrSrc && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                       <div className="rounded-md border border-neutral-300 bg-white px-1.5 py-0.5 shadow-sm">
-                        <span className="text-[10px] font-black text-red-600 tracking-tighter">QRIS</span>
+                        <span className="text-[0.625rem] font-black text-red-600 tracking-tighter">QRIS</span>
                       </div>
                     </div>
                   )}
@@ -9870,7 +9870,7 @@ function PosPage({
                         ? "Pindai QRIS Statis Toko & Pastikan Nominal Sesuai"
                         : "Menunggu Pelanggan Memindai QRIS"}
                   </p>
-                  <p className="text-[11px]">
+                  <p className="text-[0.6875rem]">
                     {qrisModalData.auto_amount
                       ? "Pelanggan cukup scan tanpa mengetik angka. Setelah dana masuk, kasir tekan Konfirmasi Lunas."
                       : qrisModalData.mode === "static"
@@ -10032,16 +10032,16 @@ function PosPage({
                             <span className="font-black text-sm text-foreground">
                               {held.customerQueueName || `Antrean #${idx + 1}`}
                             </span>
-                            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary uppercase">
+                            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary uppercase">
                               {held.orderType.replace("_", " ")}
                             </span>
                             {held.ojolOrderCode && (
-                              <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-black text-foreground/75">
+                              <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.625rem] font-black text-foreground/75">
                                 {held.ojolOrderCode}
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                          <p className="text-[0.6875rem] text-muted-foreground mt-0.5">
                             {new Date(held.createdAt).toLocaleTimeString("id-ID", {
                               hour: "2-digit",
                               minute: "2-digit",
@@ -10058,7 +10058,7 @@ function PosPage({
                         </button>
                       </div>
 
-                      <div className="text-[11px] text-muted-foreground bg-muted/40 p-2 rounded-xl">
+                      <div className="text-[0.6875rem] text-muted-foreground bg-muted/40 p-2 rounded-xl">
                         {held.items.map((it) => `${it.quantity}x ${it.name}`).join(", ")}
                       </div>
 
@@ -12212,7 +12212,7 @@ function OrdersPage({
           <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
             <Store className="w-4 h-4 text-muted-foreground shrink-0" />
             <div className="flex flex-col items-start justify-center min-w-0">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground leading-none">
+              <span className="text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground leading-none">
                 {t("orders.filter_outlet", "Filter Outlet")}
               </span>
               {isOwner ? (
@@ -12494,7 +12494,7 @@ function OrdersPage({
                       </span>
                       <span
                         className={cn(
-                          "rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize",
+                          "rounded-full px-2.5 py-0.5 text-[0.6875rem] font-bold capitalize",
                           isRefunded
                             ? "bg-muted text-foreground/75"
                             : isVoid
@@ -12504,7 +12504,7 @@ function OrdersPage({
                       >
                         {order.status}
                       </span>
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary uppercase">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.6875rem] font-bold text-primary uppercase">
                         {order.payment_method}
                       </span>
                     </div>
@@ -12529,7 +12529,7 @@ function OrdersPage({
                         </span>
                       )}
                       {order.created_at && (
-                        <span className="flex items-center gap-1 text-[11px]">
+                        <span className="flex items-center gap-1 text-[0.6875rem]">
                           <Clock className="size-3" />
                           {new Date(order.created_at).toLocaleString("id-ID", {
                             day: "numeric",
@@ -12554,7 +12554,7 @@ function OrdersPage({
                     >
                       {formatRupiah(order.total)}
                     </p>
-                    <p className="text-[11px] text-muted-foreground capitalize">
+                    <p className="text-[0.6875rem] text-muted-foreground capitalize">
                       Channel: {order.channel || "POS Kasir"}
                     </p>
                     <div
@@ -12755,7 +12755,7 @@ function OrdersPage({
                         </span>
                       </div>
                       {selectedDetailOrder.authorized_by && (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[0.6875rem] text-muted-foreground">
                           Diotorisasi oleh:{" "}
                           <strong className="text-foreground">
                             {selectedDetailOrder.authorized_by}
@@ -12763,7 +12763,7 @@ function OrdersPage({
                         </p>
                       )}
                       {selectedDetailOrder.actionReason && (
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">
                           Alasan:{" "}
                           <span className="italic text-foreground">
                             {selectedDetailOrder.actionReason}
@@ -12911,7 +12911,7 @@ function OrdersPage({
                         {formatRupiah(selectedDetailOrder.total)}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[11px] text-muted-foreground pt-1">
+                    <div className="flex justify-between text-[0.6875rem] text-muted-foreground pt-1">
                       <span>Metode Pembayaran</span>
                       <span className="font-black uppercase text-foreground">
                         {selectedDetailOrder.payment_method}

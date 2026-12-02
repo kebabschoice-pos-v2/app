@@ -39,7 +39,7 @@ export function UiScalePicker({ className, compact = false }: { className?: stri
         <div className="flex items-center gap-2 min-w-0">
           <Monitor className="size-4 text-primary shrink-0" />
           <h2 className={cn("font-black text-foreground", compact ? "text-sm" : "text-base")}>
-            {t("profile.ui_scale_title", "Ukuran Tampilan (75% – 100%)")}
+            {t("profile.ui_scale_title", "Ukuran Tampilan (70% – 100%)")}
           </h2>
         </div>
         <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
@@ -52,7 +52,7 @@ export function UiScalePicker({ className, compact = false }: { className?: stri
           "Mengatur skala proporsional seluruh halaman HQ & POS (menu, transaksi, stok, dan profil).",
         )}
       </p>
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-3 min-[420px]:grid-cols-6 gap-2">
         {UI_SCALE_OPTIONS.map((opt) => {
           const active = uiScale === opt.value;
           return (

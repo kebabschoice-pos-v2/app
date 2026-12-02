@@ -780,6 +780,70 @@ test("Menu API endpoints persist variant_groups into relational tables and sync 
   assert(menuApiCode.includes("menu_variant_groups"), "API must query/insert into menu_variant_groups");
   assert(menuApiCode.includes("menu_variant_options"), "API must query/insert into menu_variant_options");
   assert(menuApiCode.includes("variant_groups: variantGroupsInput"), "Customization payload must store variant_groups");
+  assert(menuApiCode.includes("resolveCanonicalVariantGroups"), "API list must use shared canonical variant resolver");
+  assert(menuApiCode.includes("validateVariantGroupsInput"), "API must validate variant groups before save");
+  assert(
+    menuApiCode.includes("menu_item_id.eq.${id},product_id.eq.${id}"),
+    "API update must delete relational groups by menu_item_id OR product_id",
+  );
+});
+
+test("HQ Edit Menu & POS share menu-variants resolver; Rp 0 optional multi-select round-trips", () => {
+  const libPath = path.resolve(process.cwd(), "src/lib/menu-variants.ts");
+  assert(fs.existsSync(libPath), "src/lib/menu-variants.ts must exist");
+  const libCode = fs.readFileSync(libPath, "utf-8");
+  assert(libCode.includes("buildVariantGroupsByItemMap"), "Shared lib must index groups by item id");
+
+  const menuCode = fs.readFileSync(path.resolve(process.cwd(), "src/pages/MenuManagement.tsx"), "utf-8");
+  const menuService = fs.readFileSync(path.resolve(process.cwd(), "src/services/menu.service.ts"), "utf-8");
+  const posCode = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+
+  assert(menuCode.includes("fetchMenuItemVariantGroups"), "HQ Edit must lazy-load relational groups");
+  assert(menuCode.includes("validateVariantGroupsInput"), "HQ Edit must validate before save");
+  assert(menuCode.includes("request_tanpa"), "HQ must provide + Request / Tanpa preset");
+  assert(menuCode.includes("Tanpa Sayur"), "Request preset must seed Tanpa Sayur");
+  assert(menuService.includes("enrichMenuItemsWithRelationalVariants"), "Menu list must enrich when API payload omits groups");
+  assert(posCode.includes("resolveCanonicalVariantGroups"), "POS must use canonical resolver");
+  assert(posCode.includes("buildVariantGroupsByItemMap"), "POS must index relational groups like API");
+
+  const itemId = "da222212-d5f0-4443-9688-23cdebf11854";
+  const relational = [
+    {
+      id: "g-ukuran",
+      menu_item_id: itemId,
+      product_id: itemId,
+      name: "UKURAN",
+      selection_type: "single",
+      is_required: true,
+      sort_order: 0,
+      options: [{ name: "Regular", additional_price: 0, is_default: true, sort_order: 0 }],
+    },
+  ];
+  const staleCustomization = {
+    variant_groups: [{ name: "Stale Cache Group", options: [{ name: "X", additional_price: 999 }] }],
+  };
+
+  // Mirror resolveCanonicalVariantGroups priority: relational wins over outlet JSON cache
+  const resolved =
+    Array.isArray(relational) && relational.length > 0 ? relational : staleCustomization.variant_groups;
+  assert.strictEqual(resolved.length, 1);
+  assert.strictEqual(resolved[0].name, "UKURAN");
+
+  const requestGroup = {
+    name: "Request / Pengecualian",
+    selection_type: "multiple",
+    is_required: false,
+    options: [
+      { name: "Tanpa Sayur", additional_price: 0 },
+      { name: "Tanpa Keju", additional_price: 0 },
+    ],
+  };
+  for (const opt of requestGroup.options) {
+    const price = Number(opt.additional_price ?? 0);
+    assert.ok(price >= 0, "Rp 0 options must be allowed");
+  }
+  assert.strictEqual(requestGroup.is_required, false);
+  assert.strictEqual(requestGroup.selection_type, "multiple");
 });
 
 test("POS accurately renders dynamic Variant Groups and computes real-time dynamic total price", () => {

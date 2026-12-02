@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { isOutletDeletedOrArchived, resolveCurrentBusinessIds } from "./outlet.service";
+import { buildVariantGroupsByItemMap, normalizeVariantGroups } from "@/lib/menu-variants";
 
 export interface MenuCategory {
   id: string;
@@ -849,6 +850,63 @@ export async function syncMenuRecipesWithInventory(businessId?: string): Promise
 }
 
 /**
+ * Loads variant groups for a single menu/product id from relational tables (HQ Edit Menu lazy load).
+ */
+export async function fetchMenuItemVariantGroups(
+  itemId: string,
+  businessId?: string,
+): Promise<MenuVariantGroup[]> {
+  if (!itemId) return [];
+  const bid = await resolveActiveBusinessId(businessId);
+  try {
+    const { data: groups, error } = await supabase
+      .from("menu_variant_groups" as any)
+      .select("*, menu_variant_options(*)")
+      .eq("business_id", bid)
+      .or(`menu_item_id.eq.${itemId},product_id.eq.${itemId}`)
+      .order("sort_order", { ascending: true });
+    if (error) {
+      console.warn("[fetchMenuItemVariantGroups]", error.message);
+      return [];
+    }
+    return normalizeVariantGroups((groups as any[]) || [], {
+      itemId,
+      dropEmptyNames: true,
+    }) as MenuVariantGroup[];
+  } catch (err) {
+    console.warn("[fetchMenuItemVariantGroups] unexpected:", err);
+    return [];
+  }
+}
+
+async function enrichMenuItemsWithRelationalVariants(
+  items: MenuItem[],
+  businessId: string,
+): Promise<MenuItem[]> {
+  if (!items.length) return items;
+  const needsEnrich = items.some((i) => !i.variant_groups || i.variant_groups.length === 0);
+  if (!needsEnrich) return items;
+
+  try {
+    const { data: groups } = await supabase
+      .from("menu_variant_groups" as any)
+      .select("*, menu_variant_options(*)")
+      .eq("business_id", businessId)
+      .order("sort_order", { ascending: true });
+    const byItem = buildVariantGroupsByItemMap((groups as any[]) || []);
+    return items.map((item) => {
+      if (item.variant_groups && item.variant_groups.length > 0) return item;
+      const relational = byItem[item.id];
+      if (!relational || relational.length === 0) return item;
+      return { ...item, variant_groups: relational as MenuVariantGroup[] };
+    });
+  } catch (err) {
+    console.warn("[enrichMenuItemsWithRelationalVariants]", err);
+    return items;
+  }
+}
+
+/**
  * Get Menu Items List
  */
 export async function getMenuItems(filters?: {
@@ -869,7 +927,7 @@ export async function getMenuItems(filters?: {
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2800);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     const res = await fetch(`/api/menu?${params.toString()}`, {
       headers,
       signal: controller.signal,
@@ -877,7 +935,7 @@ export async function getMenuItems(filters?: {
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        return json.data;
+        return enrichMenuItemsWithRelationalVariants(json.data as MenuItem[], bid);
       }
     }
   } catch (err) {
@@ -891,29 +949,31 @@ export async function getMenuItems(filters?: {
     .neq("active", false)
     .order("created_at", { ascending: false });
 
-  return (prods || [])
+  const fallbackItems = (prods || [])
     .filter((p) => p.active !== false && !(p as any).is_deleted)
     .map((p) => ({
-    id: p.id,
-    business_id: p.business_id,
-    category_id: null,
-    category_name: p.category || "",
-    name: p.name,
-    description: null,
-    image_url: p.image_url,
-    price: Number(p.price) || 0,
-    cost_price: Number((p as any).cost_price) || 0,
-    promo_price: (p as any).promo_price ? Number((p as any).promo_price) : null,
-    tax_rate: Number((p as any).tax_rate) || 0,
-    sku: (p as any).sku || null,
-    barcode: (p as any).barcode || null,
-    active: p.active !== false,
-    modifiers: [],
-    outlet_assignments: [],
-    recipe_items: [],
-    created_at: p.created_at,
-    updated_at: p.updated_at,
-  }));
+      id: p.id,
+      business_id: p.business_id,
+      category_id: null,
+      category_name: p.category || "",
+      name: p.name,
+      description: null,
+      image_url: p.image_url,
+      price: Number(p.price) || 0,
+      cost_price: Number((p as any).cost_price) || 0,
+      promo_price: (p as any).promo_price ? Number((p as any).promo_price) : null,
+      tax_rate: Number((p as any).tax_rate) || 0,
+      sku: (p as any).sku || null,
+      barcode: (p as any).barcode || null,
+      active: p.active !== false,
+      modifiers: [],
+      outlet_assignments: [],
+      recipe_items: [],
+      created_at: p.created_at,
+      updated_at: p.updated_at,
+    }));
+
+  return enrichMenuItemsWithRelationalVariants(fallbackItems, bid);
 }
 
 /**

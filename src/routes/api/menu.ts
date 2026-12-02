@@ -3,6 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { computeRecipeUnitBomCost, type InventoryItemLite } from "@/lib/bom-analytics";
+import {
+  buildVariantGroupsByItemMap,
+  resolveCanonicalVariantGroups,
+  validateVariantGroupsInput,
+} from "@/lib/menu-variants";
 
 function isArchivedOutletRow(o: any): boolean {
   if (!o) return true;
@@ -652,34 +657,10 @@ export const Route = createFileRoute("/api/menu")({
             }
           }
 
-          // Relational menu_variant_groups & options (already fetched in parallel above)
-          const dbVariantGroupsMap: Record<string, any[]> = {};
-          const dbGroups = dbGroupsRes?.data;
-          if (dbGroups && dbGroups.length > 0) {
-            for (const g of dbGroups as any[]) {
-              const itemId = g.menu_item_id;
-              if (!dbVariantGroupsMap[itemId]) dbVariantGroupsMap[itemId] = [];
-              const options = (g.menu_variant_options || [])
-                .sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
-                .map((o: any) => ({
-                  id: o.id,
-                  group_id: o.group_id,
-                  name: o.name,
-                  additional_price: Number(o.additional_price) || 0,
-                  price_adjustment: Number(o.additional_price) || 0,
-                  is_default: o.is_default || false,
-                  sort_order: o.sort_order || 0,
-                }));
-              dbVariantGroupsMap[itemId].push({
-                id: g.id,
-                menu_item_id: g.menu_item_id,
-                name: g.name,
-                selection_type: g.selection_type || "single",
-                is_required: g.is_required || false,
-                options,
-              });
-            }
-          }
+          // Relational menu_variant_groups & options (indexed by menu_item_id AND product_id)
+          const dbVariantGroupsMap = buildVariantGroupsByItemMap(
+            (dbGroupsRes?.data as any[]) || [],
+          );
 
           // Normalize inventory items for single-source-of-truth BOM HPP calculation (reusing parallel fetch)
           let normalizedInventoryForBom: InventoryItemLite[];
@@ -778,30 +759,13 @@ export const Route = createFileRoute("/api/menu")({
               pricesToHealInDb.push({ id: item.id, price: resolvedPrice });
             }
 
-            // Prioritize relational DB groups, then stored JSON variant_groups, then fallback synthesized from variants
-            const vgList = dbVariantGroupsMap[item.id];
-            const resolvedVariantGroups =
-              vgList && vgList.length > 0
-                ? vgList
-                : Array.isArray(itemCustomization.variant_groups) &&
-                    itemCustomization.variant_groups.length > 0
-                  ? itemCustomization.variant_groups
-                  : Array.isArray(itemCustomization.variants) &&
-                      itemCustomization.variants.length > 0
-                    ? [
-                        {
-                          id: `vg-${item.id}-size`,
-                          name: "Ukuran",
-                          selection_type: "single",
-                          options: itemCustomization.variants.map((v: any, idx: number) => ({
-                            id: v.id || `opt-${idx}`,
-                            name: v.name,
-                            price_adjustment: Number(v.price_adjustment) || 0,
-                            additional_price: Number(v.price_adjustment || v.additional_price) || 0,
-                          })),
-                        },
-                      ]
-                    : [];
+            const resolvedVariantGroups = resolveCanonicalVariantGroups({
+              itemId: item.id,
+              relationalGroups: dbVariantGroupsMap[item.id] || [],
+              customization: itemCustomization,
+              hasVariantsFlag:
+                (item as any).has_variants ?? itemCustomization?.has_variants ?? null,
+            });
 
             return {
               ...item,
@@ -1119,9 +1083,15 @@ export const Route = createFileRoute("/api/menu")({
             const resolvedRotation = Number(body.image_rotation ?? body.rotation) || 0;
             const resolvedAspectRatio = "1:1";
 
-            const variantGroupsInput = Array.isArray(body.variant_groups)
-              ? body.variant_groups
-              : [];
+            const rawVariantGroups = Array.isArray(body.variant_groups) ? body.variant_groups : [];
+            const variantValidation = validateVariantGroupsInput(rawVariantGroups);
+            if (!variantValidation.valid) {
+              return Response.json(
+                { success: false, error: variantValidation.error },
+                { status: 400 },
+              );
+            }
+            const variantGroupsInput = variantValidation.groups;
             const hasVariants = variantGroupsInput.length > 0;
             const hasRecipe = Array.isArray(body.recipe_items) && body.recipe_items.length > 0;
 
@@ -1351,8 +1321,7 @@ export const Route = createFileRoute("/api/menu")({
 
             // Save to relational tables menu_variant_groups & menu_variant_options
             try {
-              for (let gIdx = 0; gIdx < variantGroupsInput.length; gIdx++) {
-                const grp = variantGroupsInput[gIdx];
+              for (const [gIdx, grp] of variantGroupsInput.entries()) {
                 const { data: insertedGroup, error: grpErr } = await supabaseAdmin
                   .from("menu_variant_groups" as any)
                   .insert({
@@ -1554,9 +1523,15 @@ export const Route = createFileRoute("/api/menu")({
             const resolvedRotation = Number(body.image_rotation ?? body.rotation) || 0;
             const resolvedAspectRatio = "1:1";
 
-            const variantGroupsInput = Array.isArray(body.variant_groups)
-              ? body.variant_groups
-              : [];
+            const rawVariantGroups = Array.isArray(body.variant_groups) ? body.variant_groups : [];
+            const variantValidation = validateVariantGroupsInput(rawVariantGroups);
+            if (!variantValidation.valid) {
+              return Response.json(
+                { success: false, error: variantValidation.error },
+                { status: 400 },
+              );
+            }
+            const variantGroupsInput = variantValidation.groups;
             const hasVariants =
               variantGroupsInput.length > 0 ||
               (Array.isArray(body.variants) && body.variants.length > 0);
@@ -1818,9 +1793,8 @@ export const Route = createFileRoute("/api/menu")({
                   await supabaseAdmin
                     .from("menu_variant_groups" as any)
                     .delete()
-                    .eq("menu_item_id", id);
-                  for (let gIdx = 0; gIdx < variantGroupsInput.length; gIdx++) {
-                    const grp = variantGroupsInput[gIdx];
+                    .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
+                  for (const [gIdx, grp] of variantGroupsInput.entries()) {
                     const { data: insertedGroup, error: grpErr } = await supabaseAdmin
                       .from("menu_variant_groups" as any)
                       .insert({

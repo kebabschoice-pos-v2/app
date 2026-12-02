@@ -59,6 +59,7 @@ import {
   isSystemCategory,
   isValidUuid,
   getMenuItems,
+  fetchMenuItemVariantGroups,
   getBusinessOutlets,
   getInventoryIngredients,
   resolveActiveBusinessId,
@@ -85,6 +86,7 @@ import {
   computeRecipeUnitBomCost,
   resolveInventoryIngredientParams,
 } from "@/lib/bom-analytics";
+import { validateVariantGroupsInput } from "@/lib/menu-variants";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
 import { cn } from "@/lib/utils";
 
@@ -582,7 +584,7 @@ export function MenuManagement() {
   }
 
   // Open Edit Menu Modal
-  function handleOpenEditItem(item: MenuItem) {
+  async function handleOpenEditItem(item: MenuItem) {
     setEditingItemId(item.id);
     setName(item.name);
     const matchedCat = categories.find(
@@ -629,9 +631,21 @@ export function MenuManagement() {
     }
     setActive(item.active);
 
-    // Set Variant Groups and sort by sort_order
-    if (item.variant_groups && item.variant_groups.length > 0) {
-      const sortedGroups = [...item.variant_groups]
+    // Set Variant Groups — lazy-load relational DB when list payload omitted groups (API timeout fallback)
+    let sourceVariantGroups = item.variant_groups;
+    if (!sourceVariantGroups || sourceVariantGroups.length === 0) {
+      try {
+        const fromDb = await fetchMenuItemVariantGroups(item.id, item.business_id || undefined);
+        if (fromDb.length > 0) {
+          sourceVariantGroups = fromDb;
+        }
+      } catch (err) {
+        console.warn("[MenuManagement] fetchMenuItemVariantGroups:", err);
+      }
+    }
+
+    if (sourceVariantGroups && sourceVariantGroups.length > 0) {
+      const sortedGroups = [...sourceVariantGroups]
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
         .map((g, gIdx) => ({
           ...g,
@@ -1023,6 +1037,22 @@ export function MenuManagement() {
       },
     },
     {
+      id: "request_tanpa",
+      name: "Request / Tanpa (Multi-select opsional Rp 0)",
+      badge: "Request / Tanpa",
+      group: {
+        name: "Request / Pengecualian",
+        selection_type: "multiple" as const,
+        is_required: false,
+        options: [
+          { name: "Tanpa Sayur", additional_price: 0, price_adjustment: 0, is_default: false, sort_order: 0 },
+          { name: "Tanpa Keju", additional_price: 0, price_adjustment: 0, is_default: false, sort_order: 1 },
+          { name: "Tanpa Bawang", additional_price: 0, price_adjustment: 0, is_default: false, sort_order: 2 },
+          { name: "Tanpa Saus", additional_price: 0, price_adjustment: 0, is_default: false, sort_order: 3 },
+        ],
+      },
+    },
+    {
       id: "topping",
       name: "Topping Tambahan (Extra Keju, Daging, Telur)",
       badge: "Add-on Multi",
@@ -1184,6 +1214,14 @@ export function MenuManagement() {
 
     setSubmitting(true);
     try {
+      const variantValidation = validateVariantGroupsInput(variantGroups);
+      if (!variantValidation.valid) {
+        toast.error(variantValidation.error);
+        setSubmitting(false);
+        return;
+      }
+      const validatedVariantGroups = variantValidation.groups as MenuVariantGroup[];
+
       const selectedCat = categories.find(
         (c) => c.id === categoryId || c.name.toLowerCase() === categoryName.toLowerCase(),
       );
@@ -1230,7 +1268,7 @@ export function MenuManagement() {
         image_aspect_ratio: "1:1",
         aspect_ratio: "1:1",
         active,
-        variant_groups: variantGroups
+        variant_groups: validatedVariantGroups
           .filter((g) => g.name.trim().length > 0)
           .map((g, gIdx) => ({
             ...g,

@@ -190,6 +190,7 @@ import {
   type QrisTransactionResponse,
 } from "@/services/qris.service";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
+import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
 import {
   calculateSnapshotMetrics,
   demoCustomers,
@@ -397,15 +398,13 @@ function productFromRow(
   const defaultModifiers: ProductModifier[] = [];
   const defaultAddons: ProductVariant[] = [];
 
-  // Resolve Variant Groups
-  let resolvedGroups: MenuVariantGroup[] | undefined = undefined;
-  if (Array.isArray(customization?.variant_groups) && customization.variant_groups.length > 0) {
-    resolvedGroups = customization.variant_groups;
-  } else if (Array.isArray(relationalGroups) && relationalGroups.length > 0) {
-    resolvedGroups = relationalGroups;
-  } else {
-    resolvedGroups = [];
-  }
+  // Resolve Variant Groups (relational DB first — same resolver as HQ Edit Menu)
+  let resolvedGroups: MenuVariantGroup[] = resolveCanonicalVariantGroups({
+    itemId: row.id,
+    relationalGroups: Array.isArray(relationalGroups) ? relationalGroups : [],
+    customization,
+    hasVariantsFlag: (row as any).has_variants ?? customization?.has_variants ?? null,
+  }) as MenuVariantGroup[];
 
   // Sort groups and options by sort_order, and ensure optional addon/Tambahan groups never force required selection
   if (resolvedGroups && resolvedGroups.length > 0) {
@@ -1047,46 +1046,17 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     }));
   const mappedOutlets: OutletItem[] = deduplicateEntitiesById(rawOutlets);
 
-  const relationalGroups: Record<string, MenuVariantGroup[]> = {};
+  let relationalGroups: Record<string, MenuVariantGroup[]> = {};
   try {
     const { data: vGroups } = await supabase
       .from("menu_variant_groups" as any)
-      .select("id, menu_item_id, name, selection_type, is_required, sort_order")
+      .select("*, menu_variant_options(*)")
       .order("sort_order", { ascending: true });
 
-    if (vGroups && vGroups.length > 0) {
-      const gIds = (vGroups as any[]).map((g) => g.id);
-      const { data: vOpts } = await supabase
-        .from("menu_variant_options" as any)
-        .select("id, group_id, name, additional_price, is_default, sort_order")
-        .in("group_id", gIds)
-        .order("sort_order", { ascending: true });
-
-      const optionsByGroup: Record<string, MenuVariantOption[]> = {};
-      for (const opt of (vOpts as any[]) || []) {
-        if (!optionsByGroup[opt.group_id]) optionsByGroup[opt.group_id] = [];
-        optionsByGroup[opt.group_id]!.push({
-          id: opt.id,
-          name: opt.name,
-          additional_price: Number(opt.additional_price) || 0,
-          price_adjustment: Number(opt.additional_price) || 0,
-          is_default: opt.is_default || false,
-        });
-      }
-
-      for (const g of vGroups as any[]) {
-        if (!relationalGroups[g.menu_item_id]) relationalGroups[g.menu_item_id] = [];
-        relationalGroups[g.menu_item_id]!.push({
-          id: g.id,
-          menu_item_id: g.menu_item_id,
-          name: g.name,
-          selection_type: g.selection_type || "single",
-          is_required: g.is_required || false,
-          sort_order: g.sort_order || 0,
-          options: optionsByGroup[g.id] || [],
-        });
-      }
-    }
+    relationalGroups = buildVariantGroupsByItemMap((vGroups as any[]) || []) as Record<
+      string,
+      MenuVariantGroup[]
+    >;
   } catch (err) {
     console.warn("[POS] Could not query menu_variant_groups table:", err);
   }

@@ -83,6 +83,17 @@ jobs:
           }
           EOF
 
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          cat <<EOF > app/build/outputs/apk/release/apk-version.json
+          {
+            "versionName": "${APP_VERSION_NAME}",
+            "versionCode": ${APP_VERSION_CODE},
+            "tagName": "${RELEASE_TAG}",
+            "apkUrl": "https://github.com/kebabschoice-pos-v2/app/releases/latest/download/KebabsChoicePOS.apk",
+            "publishedAt": "${PUBLISHED_AT}"
+          }
+          EOF
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -103,6 +114,7 @@ jobs:
           files: |
             android/app/build/outputs/apk/release/KebabsChoicePOS.apk
             android/app/build/outputs/apk/release/version.json
+            android/app/build/outputs/apk/release/apk-version.json
           draft: false
           prerelease: false
           make_latest: true

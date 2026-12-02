@@ -46,6 +46,7 @@ import { Route as AuthenticatedStockTransferRouteImport } from './routes/_authen
 import { Route as AuthenticatedSuppliersRouteImport } from './routes/_authenticated/suppliers'
 import { Route as AuthenticatedTaxRouteImport } from './routes/_authenticated/tax'
 import { Route as AuthenticatedWasteRouteImport } from './routes/_authenticated/waste'
+import { Route as ApiApkVersionRouteImport } from './routes/api/apk-version'
 import { Route as ApiCreateStaffRouteImport } from './routes/api/create-staff'
 import { Route as ApiDeleteStaffRouteImport } from './routes/api/delete-staff'
 import { Route as ApiInventoryRouteImport } from './routes/api/inventory'
@@ -268,6 +269,11 @@ const AuthenticatedWasteRoute = AuthenticatedWasteRouteImport.update({
   path: '/waste',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiApkVersionRoute = ApiApkVersionRouteImport.update({
+  id: '/api/apk-version',
+  path: '/api/apk-version',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCreateStaffRoute = ApiCreateStaffRouteImport.update({
   id: '/api/create-staff',
   path: '/api/create-staff',
@@ -428,6 +434,7 @@ export interface FileRoutesByFullPath {
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/tax': typeof AuthenticatedTaxRoute
   '/waste': typeof AuthenticatedWasteRoute
+  '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
   '/api/delete-staff': typeof ApiDeleteStaffRoute
   '/api/inventory': typeof ApiInventoryRoute
@@ -489,6 +496,7 @@ export interface FileRoutesByTo {
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/tax': typeof AuthenticatedTaxRoute
   '/waste': typeof AuthenticatedWasteRoute
+  '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
   '/api/delete-staff': typeof ApiDeleteStaffRoute
   '/api/inventory': typeof ApiInventoryRoute
@@ -552,6 +560,7 @@ export interface FileRoutesById {
   '/_authenticated/suppliers': typeof AuthenticatedSuppliersRoute
   '/_authenticated/tax': typeof AuthenticatedTaxRoute
   '/_authenticated/waste': typeof AuthenticatedWasteRoute
+  '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
   '/api/delete-staff': typeof ApiDeleteStaffRoute
   '/api/inventory': typeof ApiInventoryRoute
@@ -615,6 +624,7 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/tax'
     | '/waste'
+    | '/api/apk-version'
     | '/api/create-staff'
     | '/api/delete-staff'
     | '/api/inventory'
@@ -676,6 +686,7 @@ export interface FileRouteTypes {
     | '/suppliers'
     | '/tax'
     | '/waste'
+    | '/api/apk-version'
     | '/api/create-staff'
     | '/api/delete-staff'
     | '/api/inventory'
@@ -738,6 +749,7 @@ export interface FileRouteTypes {
     | '/_authenticated/suppliers'
     | '/_authenticated/tax'
     | '/_authenticated/waste'
+    | '/api/apk-version'
     | '/api/create-staff'
     | '/api/delete-staff'
     | '/api/inventory'
@@ -769,6 +781,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   RegisterRoute: typeof RegisterRoute
   VerificationSuccessRoute: typeof VerificationSuccessRoute
+  ApiApkVersionRoute: typeof ApiApkVersionRoute
   ApiCreateStaffRoute: typeof ApiCreateStaffRoute
   ApiDeleteStaffRoute: typeof ApiDeleteStaffRoute
   ApiInventoryRoute: typeof ApiInventoryRoute
@@ -1044,6 +1057,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWasteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/apk-version': {
+      id: '/api/apk-version'
+      path: '/api/apk-version'
+      fullPath: '/api/apk-version'
+      preLoaderRoute: typeof ApiApkVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/create-staff': {
       id: '/api/create-staff'
       path: '/api/create-staff'
@@ -1310,6 +1330,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   RegisterRoute: RegisterRoute,
   VerificationSuccessRoute: VerificationSuccessRoute,
+  ApiApkVersionRoute: ApiApkVersionRoute,
   ApiCreateStaffRoute: ApiCreateStaffRoute,
   ApiDeleteStaffRoute: ApiDeleteStaffRoute,
   ApiInventoryRoute: ApiInventoryRoute,

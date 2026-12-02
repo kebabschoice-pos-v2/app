@@ -91,6 +91,8 @@ import {
   downloadAndInstallApkUpdate,
   formatApkBytes,
   getAppUpdateState,
+  GITHUB_LATEST_APK_DOWNLOAD_URL,
+  openApkDownloadUrl,
   subscribeAppUpdateState,
   type AppUpdateState,
 } from "@/lib/app-updater";
@@ -747,6 +749,32 @@ export function UnifiedProfileTabs({
                 aria-label="Progress unduhan pembaruan APK"
                 className="h-2"
               />
+            </div>
+          )}
+
+          {appUpdate.error && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2.5 space-y-2">
+              <p className="text-[11px] font-semibold text-destructive leading-snug">
+                {appUpdate.error}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={appUpdate.downloading}
+                onClick={async () => {
+                  const directUrl =
+                    String(appUpdate.downloadUrl || "").trim() || GITHUB_LATEST_APK_DOWNLOAD_URL;
+                  const opened = await openApkDownloadUrl(directUrl);
+                  if (!opened) {
+                    toast.error("Gagal membuka tautan unduhan APK. Coba lagi sesaat kemudian.");
+                  }
+                }}
+                className="h-8 rounded-xl text-xs font-bold gap-1.5"
+              >
+                <Download className="size-3.5" />
+                <span>Unduh Langsung APK</span>
+              </Button>
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import { resolveApiUrl } from "./api-url.ts";
 
 interface NativeVersionBridge {
   getAppVersion?():
@@ -118,7 +119,21 @@ function getAppUpdatePlugin(): NativeAppUpdateBridge | null {
 export const GITHUB_LATEST_RELEASE_API =
   "https://api.github.com/repos/kebabschoice-pos-v2/app/releases/latest";
 
+export const GITHUB_APK_VERSION_JSON_URL =
+  "https://github.com/kebabschoice-pos-v2/app/releases/latest/download/apk-version.json";
+
+export const GITHUB_LATEST_APK_DOWNLOAD_URL =
+  "https://github.com/kebabschoice-pos-v2/app/releases/latest/download/KebabsChoicePOS.apk";
+
 export const FALLBACK_INSTALLED_APK_VERSION = "1.0.0";
+
+export interface ApkVersionManifest {
+  versionName?: string;
+  versionCode?: number;
+  tagName?: string;
+  apkUrl?: string;
+  publishedAt?: string;
+}
 
 export interface AppUpdateState {
   checked: boolean;
@@ -365,6 +380,73 @@ export function parseGitHubReleaseUpdate(
 }
 
 /**
+ * Ekstrak informasi rilis dari payload kecil `apk-version.json` (release asset atau `/api/apk-version`).
+ */
+export function parseApkVersionManifest(
+  manifest: ApkVersionManifest | null | undefined,
+  installedVersion: string,
+  installedVersionCode = 1,
+): Omit<
+  AppUpdateState,
+  | "checking"
+  | "isNative"
+  | "downloading"
+  | "downloadProgress"
+  | "downloadedBytes"
+  | "totalBytes"
+  | "installTriggered"
+> {
+  const safeInstalled = normalizeAppVersion(installedVersion) || FALLBACK_INSTALLED_APK_VERSION;
+  if (!manifest || typeof manifest !== "object") {
+    return {
+      checked: true,
+      hasUpdate: false,
+      installedVersion: safeInstalled,
+      installedVersionCode,
+      latestVersion: "",
+      tagName: "",
+      downloadUrl: "",
+      releaseName: "",
+      publishedAt: "",
+      error: null,
+    };
+  }
+
+  const tagName = String(manifest.tagName || "").trim();
+  const releaseName = String(manifest.versionName || tagName || "").trim();
+  const latestVersion = normalizeAppVersion(manifest.versionName || tagName || releaseName);
+  const publishedAt = String(manifest.publishedAt || "").trim();
+  const downloadUrl = String(manifest.apkUrl || GITHUB_LATEST_APK_DOWNLOAD_URL).trim();
+
+  const hasUpdate = Boolean(
+    latestVersion && downloadUrl && compareAppVersions(latestVersion, safeInstalled) > 0,
+  );
+
+  return {
+    checked: true,
+    hasUpdate,
+    installedVersion: safeInstalled,
+    installedVersionCode,
+    latestVersion,
+    tagName,
+    downloadUrl,
+    releaseName,
+    publishedAt,
+    error: null,
+  };
+}
+
+export type ApkUpdateSourceKind = "api_proxy" | "github_asset" | "github_api";
+
+export function getApkUpdateCheckUrls(): Array<{ url: string; kind: ApkUpdateSourceKind }> {
+  return [
+    { url: resolveApiUrl("/api/apk-version"), kind: "api_proxy" },
+    { url: GITHUB_APK_VERSION_JSON_URL, kind: "github_asset" },
+    { url: GITHUB_LATEST_RELEASE_API, kind: "github_api" },
+  ];
+}
+
+/**
  * Cek ketersediaan update `.apk` ke GitHub Releases (`kebabschoice-pos-v2/app/releases/latest`).
  * - Saat `options.force` tidak diset, hanya berjalan otomatis 1x per sesi di dalam `.apk` Capacitor.
  * - Saat `options.force === true` (tombol `Cek Update Aplikasi` di Profil), selalu melakukan cek ulang.
@@ -443,50 +525,71 @@ export async function checkForAppUpdate(options?: {
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
+    const sources = getApkUpdateCheckUrls();
+    let lastHttpError = "";
 
     try {
-      const response = await fetcher(GITHUB_LATEST_RELEASE_API, {
-        method: "GET",
-        headers: {
-          Accept: "application/vnd.github+json",
-        },
-        cache: "no-store",
-        ...(controller ? { signal: controller.signal } : {}),
-      });
+      for (const source of sources) {
+        const isGithubApi = source.kind === "github_api";
+        let response: Response;
+        try {
+          response = (await fetcher(source.url, {
+            method: "GET",
+            headers: isGithubApi
+              ? { Accept: "application/vnd.github+json" }
+              : { Accept: "application/json" },
+            cache: "no-store",
+            ...(controller ? { signal: controller.signal } : {}),
+          })) as Response;
+        } catch (innerErr: any) {
+          if (innerErr?.name === "AbortError") throw innerErr;
+          continue;
+        }
 
-      if (response.status === 404) {
+        if (response.status === 404) {
+          if (source.kind === "github_api") {
+            return emitUpdateState({
+              checked: true,
+              checking: false,
+              isNative: true,
+              hasUpdate: false,
+              installedVersion: installed.versionName,
+              installedVersionCode: installed.versionCode,
+              error: null,
+            });
+          }
+          continue;
+        }
+
+        if (!response.ok) {
+          lastHttpError = `Gagal memeriksa update (HTTP ${response.status})`;
+          continue;
+        }
+
+        const json = await response.json();
+        const parsed =
+          source.kind === "github_api"
+            ? parseGitHubReleaseUpdate(json, installed.versionName, installed.versionCode)
+            : parseApkVersionManifest(json, installed.versionName, installed.versionCode);
+
         return emitUpdateState({
-          checked: true,
+          ...parsed,
           checking: false,
           isNative: true,
-          hasUpdate: false,
-          installedVersion: installed.versionName,
-          installedVersionCode: installed.versionCode,
-          error: null,
         });
       }
 
-      if (!response.ok) {
-        return emitUpdateState({
-          checked: true,
-          checking: false,
-          isNative: true,
-          installedVersion: installed.versionName,
-          installedVersionCode: installed.versionCode,
-          error: `Gagal memeriksa update (HTTP ${response.status})`,
-        });
-      }
-
-      const json = await response.json();
-      const parsed = parseGitHubReleaseUpdate(
-        json,
-        installed.versionName,
-        installed.versionCode,
-      );
       return emitUpdateState({
-        ...parsed,
+        checked: true,
         checking: false,
         isNative: true,
+        installedVersion: installed.versionName,
+        installedVersionCode: installed.versionCode,
+        hasUpdate: false,
+        downloadUrl: GITHUB_LATEST_APK_DOWNLOAD_URL,
+        error:
+          lastHttpError ||
+          "Tidak dapat memeriksa update saat ini. Gunakan tombol Unduh Langsung APK.",
       });
     } catch (err: any) {
       return emitUpdateState({
@@ -495,7 +598,11 @@ export async function checkForAppUpdate(options?: {
         isNative: true,
         installedVersion: installed.versionName,
         installedVersionCode: installed.versionCode,
-        error: err?.name === "AbortError" ? "Waktu cek update habis" : "Tidak dapat terhubung ke server update",
+        downloadUrl: GITHUB_LATEST_APK_DOWNLOAD_URL,
+        error:
+          err?.name === "AbortError"
+            ? "Waktu cek update habis. Gunakan tombol Unduh Langsung APK."
+            : "Tidak dapat terhubung ke server update. Gunakan tombol Unduh Langsung APK.",
       });
     } finally {
       if (timeoutId) clearTimeout(timeoutId);

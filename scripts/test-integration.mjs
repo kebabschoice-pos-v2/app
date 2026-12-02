@@ -5026,14 +5026,17 @@ await (async () => {
         workflowYaml.includes("contents: write") &&
         workflowYaml.includes("softprops/action-gh-release@v2") &&
         workflowYaml.includes("KebabsChoicePOS.apk") &&
+        workflowYaml.includes("apk-version.json") &&
         workflowYaml.includes("apk-v") &&
+        fs.existsSync(path.join(process.cwd(), "src/routes/api/apk-version.ts")) &&
         posAppCode.includes("Math.round(amount) === Math.round(grandTotal)") &&
         posAppCode.includes("Update Aplikasi Tersedia") &&
         posAppCode.includes("Unduh Update") &&
         profileTabsCode.includes("Muat Ulang Log") &&
         profileTabsCode.includes("Cek Update Aplikasi") &&
         profileTabsCode.includes("Update Aplikasi Tersedia") &&
-        profileTabsCode.includes("Unduh Update"),
+        profileTabsCode.includes("Unduh Update") &&
+        profileTabsCode.includes("Unduh Langsung APK"),
       "Android Java plugins, build.gradle, GitHub Actions workflow, KebabsChoicePOSApp.tsx, and UnifiedProfileTabs.tsx must wire diagnostic logs & auto-update banner",
     );
 
@@ -5090,6 +5093,31 @@ await (async () => {
     assert.strictEqual(appUpdaterMod.compareAppVersions("apk-v2.0.10", "2.0.10"), 0);
     assert.strictEqual(appUpdaterMod.compareAppVersions("1.0.0", "2.0.10"), -1);
 
+    const priorityUrls = appUpdaterMod.getApkUpdateCheckUrls().map((item) => item.url);
+    assert.ok(
+      priorityUrls[0].includes("/api/apk-version"),
+      "Update check must prioritize /api/apk-version first",
+    );
+    assert.ok(
+      priorityUrls[1].includes("apk-version.json"),
+      "Update check must use GitHub release apk-version.json asset second",
+    );
+
+    const parsedManifest = appUpdaterMod.parseApkVersionManifest(
+      {
+        versionName: "2.0.12",
+        versionCode: 20012,
+        tagName: "apk-v2.0.12",
+        apkUrl:
+          "https://github.com/kebabschoice-pos-v2/app/releases/download/apk-v2.0.12/KebabsChoicePOS.apk",
+        publishedAt: "2026-11-27T12:00:00Z",
+      },
+      "2.0.10",
+      20010,
+    );
+    assert.strictEqual(parsedManifest.hasUpdate, true);
+    assert.strictEqual(parsedManifest.latestVersion, "2.0.12");
+
     let fetchedReleaseUrl = "";
     const updateState = await appUpdaterMod.checkForAppUpdate({
       force: true,
@@ -5099,25 +5127,20 @@ await (async () => {
           ok: true,
           status: 200,
           json: async () => ({
-            tag_name: "apk-v2.0.12",
-            name: "KebabsChoice POS v2.0.12",
-            draft: false,
-            published_at: "2026-11-27T12:00:00Z",
-            assets: [
-              {
-                name: "KebabsChoicePOS.apk",
-                browser_download_url:
-                  "https://github.com/kebabschoice-pos-v2/app/releases/download/apk-v2.0.12/KebabsChoicePOS.apk",
-              },
-            ],
+            versionName: "2.0.12",
+            versionCode: 20012,
+            tagName: "apk-v2.0.12",
+            apkUrl:
+              "https://github.com/kebabschoice-pos-v2/app/releases/download/apk-v2.0.12/KebabsChoicePOS.apk",
+            publishedAt: "2026-11-27T12:00:00Z",
           }),
         };
       },
     });
 
-    assert.strictEqual(
-      fetchedReleaseUrl,
-      "https://api.github.com/repos/kebabschoice-pos-v2/app/releases/latest",
+    assert.ok(
+      fetchedReleaseUrl.includes("/api/apk-version"),
+      "checkForAppUpdate must hit /api/apk-version before GitHub API",
     );
     assert.strictEqual(updateState.hasUpdate, true);
     assert.strictEqual(updateState.installedVersion, "2.0.10");

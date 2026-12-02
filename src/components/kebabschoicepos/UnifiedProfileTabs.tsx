@@ -62,8 +62,6 @@ import {
   getStoredUiScale,
   POS_VIEW_MODE_OPTIONS,
   savePosViewMode,
-  saveUiScale,
-  UI_SCALE_OPTIONS,
   type PosViewMode,
   type UiScale,
 } from "@/lib/theme";
@@ -77,6 +75,7 @@ import {
 } from "@/lib/pos-sound";
 import { useTranslation } from "@/lib/i18n";
 import { ThemeModal } from "@/components/theme/ThemeModal";
+import { UiScalePicker } from "@/components/theme/UiScalePicker";
 import { LanguageSettingsPage } from "@/pages/account/LanguageSettingsPage";
 import {
   getRecentNotificationsNative,
@@ -563,7 +562,7 @@ export function UnifiedProfileTabs({
       title: t("profile.menu_display_title", "Tampilan & Perangkat Kasir"),
       subtitle: t(
         "profile.menu_display_sub",
-        "Ukuran Layar 80%–100%, Tampilan Menu Kotak/Normal/List, Sound Effect",
+        "Ukuran Layar 75%–100%, Tampilan Menu Kotak/Normal/List, Sound Effect",
       ),
       badge: `${uiScale}%`,
     },
@@ -918,62 +917,7 @@ export function UnifiedProfileTabs({
                 </div>
               </div>
 
-              {/* Ukuran Tampilan Layar (80% | 85% | 90% | 100%) */}
-              <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Monitor className="size-4 text-primary" />
-                    <h2 className="text-sm font-black text-foreground">
-                      {t("profile.ui_scale_title", "Ukuran Tampilan (80% – 100%)")}
-                    </h2>
-                  </div>
-                  <span className="text-[11px] font-semibold text-muted-foreground">
-                    {t("profile.ui_scale_auto", "Otomatis 85% di Tablet")}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "profile.ui_scale_desc",
-                    "Mengatur skala proporsional seluruh halaman Kasir, Pesanan, Shift, Stok, & Absensi.",
-                  )}
-                </p>
-                <div className="grid grid-cols-4 gap-2">
-                  {UI_SCALE_OPTIONS.map((opt) => {
-                    const active = uiScale === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setUiScale(opt.value);
-                          saveUiScale(opt.value);
-                          toast.success(
-                            language === "en"
-                              ? `Display scale set to ${opt.label}`
-                              : `Ukuran tampilan diatur ke ${opt.label}`,
-                          );
-                        }}
-                        className={cn(
-                          "flex flex-col items-center justify-center rounded-xl border py-2.5 px-2 text-xs font-bold transition-all cursor-pointer active:scale-95",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground shadow-brand"
-                            : "border-border bg-secondary/50 text-foreground hover:bg-secondary",
-                        )}
-                      >
-                        <span className="text-sm font-black">{opt.label}</span>
-                        <span
-                          className={cn(
-                            "text-[11px]",
-                            active ? "text-primary-foreground/85" : "text-muted-foreground",
-                          )}
-                        >
-                          {opt.desc}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <UiScalePicker compact />
 
               {/* Tampilan Menu POS (Kotak Padat | Normal | List) */}
               <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">

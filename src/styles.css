@@ -197,6 +197,27 @@
   }
 }
 
+:root {
+  --app-scale: 1;
+}
+
+#app-scale-shell {
+  width: 100%;
+  min-height: calc(100dvh / var(--app-scale, 1));
+}
+
+.min-h-app-screen {
+  min-height: calc(100dvh / var(--app-scale, 1));
+}
+
+.h-app-dvh {
+  height: calc(100dvh / var(--app-scale, 1));
+}
+
+.app-scale-overlay {
+  min-height: calc(100dvh / var(--app-scale, 1));
+}
+
 @media print {
   body * {
     visibility: hidden !important;

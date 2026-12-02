@@ -20,10 +20,11 @@ import i18n from "@/i18n/config";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { applyUiScale, hasExplicitUiScale } from "@/lib/theme";
+import { UI_SCALE_BOOTSTRAP_INLINE } from "@/lib/ui-scale-bootstrap-inline";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-app-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Halaman tidak ditemukan</h2>
@@ -55,7 +56,7 @@ function ErrorComponent({ error, reset }: { error: any; reset?: () => void }) {
     : "";
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-app-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           Halaman belum bisa dimuat
@@ -167,7 +168,7 @@ if(!Array.prototype.at){Array.prototype.at=function(n){n=Math.trunc(n)||0;if(n<0
 if(!String.prototype.replaceAll){String.prototype.replaceAll=function(search,replacement){if(search instanceof RegExp)return this.replace(search,replacement);return this.split(search).join(replacement);};}
 if(typeof window!=="undefined"&&typeof window.structuredClone!=="function"){window.structuredClone=function(val){if(val===undefined)return undefined;return JSON.parse(JSON.stringify(val));};}
 if(typeof window!=="undefined"&&typeof window.reportError==="function"){var origReportError=window.reportError;window.reportError=function(err){var msg=String((err&&(err.message||err.description))||err||"");if(msg.includes("418")||msg.toLowerCase().includes("hydration")){console.warn("[React 19 Hydration Recovered]",msg);return;}return origReportError.call(window,err);};}
-var s=localStorage.getItem("kebabschoicepos_ui_scale");var m={"80":"12.8px","85":"13.6px","90":"14.4px","100":"16px"};var coarse=window.matchMedia&&window.matchMedia("(pointer: coarse)").matches;var k=(s&&m[s])?s:(window.innerWidth<=1280||coarse?"85":"100");document.documentElement.style.fontSize=m[k];document.documentElement.dataset.uiScale=k;
+${UI_SCALE_BOOTSTRAP_INLINE}
 }catch(e){}})();`,
           }}
         />
@@ -223,8 +224,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <Outlet />
-        <Toaster richColors position="top-center" offset={16} style={{ zIndex: 100 }} />
+        <div id="app-scale-shell" className="min-h-app-screen w-full">
+          <Outlet />
+          <Toaster richColors position="top-center" offset={16} style={{ zIndex: 100 }} />
+        </div>
       </I18nextProvider>
     </QueryClientProvider>
   );

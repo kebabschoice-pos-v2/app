@@ -9,6 +9,7 @@ import {
   type SupportedLanguageOption,
 } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { UiScalePicker } from "@/components/theme/UiScalePicker";
 
 export function LanguageSettingsPage({ compact = false }: { compact?: boolean }) {
   const { language, setLanguage, t } = useTranslation();
@@ -57,6 +58,8 @@ export function LanguageSettingsPage({ compact = false }: { compact?: boolean })
           </span>
         </div>
       )}
+
+      <UiScalePicker />
 
       {/* Bahasa Aktif Saat Ini */}
       <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 flex items-center justify-between gap-3">

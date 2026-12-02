@@ -1,6 +1,8 @@
 export type ThemeAppearance = "light" | "dark" | "system";
 export type ThemeColor = "orange" | "blue" | "green" | "purple";
-export type UiScale = "80" | "85" | "90" | "100";
+export type UiScale = "75" | "80" | "85" | "90" | "100";
+
+const UI_SCALE_VALUES: readonly UiScale[] = ["75", "80", "85", "90", "100"];
 export type PosViewMode = "compact" | "normal" | "list";
 
 export const POS_VIEW_MODE_OPTIONS: Array<{
@@ -37,19 +39,33 @@ export function savePosViewMode(mode: PosViewMode) {
 export const UI_SCALE_OPTIONS: Array<{
   value: UiScale;
   label: string;
-  px: string;
   desc: string;
 }> = [
-  { value: "80", label: "80%", px: "12.8px", desc: "Padat" },
-  { value: "85", label: "85%", px: "13.6px", desc: "Tablet" },
-  { value: "90", label: "90%", px: "14.4px", desc: "Sedang" },
-  { value: "100", label: "100%", px: "16px", desc: "Normal" },
+  { value: "75", label: "75%", desc: "Sangat Padat" },
+  { value: "80", label: "80%", desc: "Padat" },
+  { value: "85", label: "85%", desc: "Tablet" },
+  { value: "90", label: "90%", desc: "Sedang" },
+  { value: "100", label: "100%", desc: "Normal" },
 ];
 
+export const UI_SCALE_ZOOM_MAP: Record<UiScale, number> = {
+  "75": 0.75,
+  "80": 0.8,
+  "85": 0.85,
+  "90": 0.9,
+  "100": 1,
+};
+
+export function uiScaleToZoom(scale: UiScale): number {
+  return UI_SCALE_ZOOM_MAP[scale] ?? 1;
+}
+
+/** @deprecated Legacy px map; display scale now uses zoom only (base 16px). */
 export const UI_SCALE_PX_MAP: Record<UiScale, string> = {
-  "80": "12.8px",
-  "85": "13.6px",
-  "90": "14.4px",
+  "75": "16px",
+  "80": "16px",
+  "85": "16px",
+  "90": "16px",
   "100": "16px",
 };
 
@@ -92,7 +108,7 @@ const STORAGE_COLOR_KEY = "kebabschoicepos_theme_color";
 export const STORAGE_UI_SCALE_KEY = "kebabschoicepos_ui_scale";
 
 export function isValidUiScale(val: unknown): val is UiScale {
-  return val === "80" || val === "85" || val === "90" || val === "100";
+  return typeof val === "string" && (UI_SCALE_VALUES as readonly string[]).includes(val);
 }
 
 export function resolveAutoUiScale(viewportWidth?: number): UiScale {
@@ -107,7 +123,7 @@ export function resolveAutoUiScale(viewportWidth?: number): UiScale {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(pointer: coarse)").matches;
   if (width <= 1280 || isCoarsePointer) {
-    return "85";
+    return "80";
   }
   return "100";
 }
@@ -137,9 +153,15 @@ export function getStoredUiScale(): UiScale {
 export function applyUiScale(scale?: UiScale) {
   if (typeof window === "undefined") return;
   const resolved = scale && isValidUiScale(scale) ? scale : getStoredUiScale();
+  const zoom = uiScaleToZoom(resolved);
   const root = document.documentElement;
-  root.style.fontSize = UI_SCALE_PX_MAP[resolved] || "16px";
+  root.style.setProperty("--app-scale", String(zoom));
+  root.style.fontSize = "16px";
   root.dataset.uiScale = resolved;
+  const shell = document.getElementById("app-scale-shell");
+  if (shell) {
+    shell.style.zoom = String(zoom);
+  }
 }
 
 export function saveUiScale(scale: UiScale) {
@@ -188,7 +210,7 @@ export function applyTheme(appearance: ThemeAppearance, color: ThemeColor) {
   root.style.setProperty("--sidebar-primary", colorConfig.primary);
   root.style.setProperty("--shadow-brand", colorConfig.shadow);
 
-  // 3. Global UI Scale (Auto 85% / 13.6px on Tablet <=1280px or coarse pointer unless explicitly saved)
+  // 3. Global UI Scale (zoom via --app-scale; auto 80% on tablet unless explicitly saved)
   applyUiScale();
 }
 

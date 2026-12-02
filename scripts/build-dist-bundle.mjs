@@ -1,6 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
+function readUiScaleBootstrapInline() {
+  const src = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/ui-scale-bootstrap-inline.ts"),
+    "utf8",
+  );
+  const match = src.match(/UI_SCALE_BOOTSTRAP_INLINE\s*=\s*\n\s*'([^']+)'/);
+  if (!match) {
+    throw new Error("UI_SCALE_BOOTSTRAP_INLINE not found in ui-scale-bootstrap-inline.ts");
+  }
+  return match[1];
+}
+
 /**
  * build-dist-bundle.mjs
  *
@@ -182,7 +194,7 @@ async function main() {
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
   <link rel="manifest" href="/manifest.json" />
   <script>
-    (function(){try{var s=localStorage.getItem("kebabschoicepos_ui_scale");var m={"80":"12.8px","85":"13.6px","90":"14.4px","100":"16px"};var coarse=window.matchMedia&&window.matchMedia("(pointer: coarse)").matches;var k=(s&&m[s])?s:(window.innerWidth<=1280||coarse?"85":"100");document.documentElement.style.fontSize=m[k];document.documentElement.dataset.uiScale=k;}catch(e){}})();
+    (function(){try{${readUiScaleBootstrapInline()}}catch(e){}})();
   </script>
   <script>
     (function() {

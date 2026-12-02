@@ -1791,7 +1791,7 @@ export function MenuManagement() {
         </div>
       ) : viewMode === "grid" ? (
         /* GRID VIEW */
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
           {filteredItems.map((item) => {
             const cost = getEffectiveMenuBomCost(item);
             const pr = item.price || 0;
@@ -1805,11 +1805,11 @@ export function MenuManagement() {
             return (
               <div
                 key={item.id}
-                className="group relative flex flex-col justify-between rounded-3xl border border-border/80 bg-card/90 p-4 shadow-soft transition-all hover:border-primary/40 hover:shadow-lg backdrop-blur-xl"
+                className="group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card/90 p-3 shadow-soft transition-all hover:border-primary/40 hover:shadow-lg backdrop-blur-xl"
               >
                 <div>
                   {/* Photo & Status Overlay */}
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-muted/60 mb-3 border border-border/40">
+                  <div className="relative aspect-[4/3] w-full h-32 sm:h-36 overflow-hidden rounded-xl bg-muted/60 mb-2.5 border border-border/40">
                     {item.image_url ? (
                       <img
                         src={item.image_url}

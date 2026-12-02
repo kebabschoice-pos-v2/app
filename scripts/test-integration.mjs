@@ -511,6 +511,34 @@ test("Theme modal handles light, dark, and system modes with 4 accent colors", (
   assert(themeFile.includes('"light"') && themeFile.includes('"dark"') && themeFile.includes('"system"'), "Appearance modes must be supported");
 });
 
+test("Global UI scale 75–100% uses zoom + --app-scale without font-size double-shrink", () => {
+  const themeFile = fs.readFileSync(path.resolve(process.cwd(), "src/lib/theme.ts"), "utf-8");
+  const rootCode = fs.readFileSync(path.resolve(process.cwd(), "src/routes/__root.tsx"), "utf-8");
+  const styles = fs.readFileSync(path.resolve(process.cwd(), "src/styles.css"), "utf-8");
+  const bootstrap = fs.readFileSync(
+    path.resolve(process.cwd(), "src/lib/ui-scale-bootstrap-inline.ts"),
+    "utf-8",
+  );
+  assert(themeFile.includes('"75"'), "UiScale must include 75%");
+  assert(themeFile.includes("UI_SCALE_ZOOM_MAP"), "theme.ts must define UI_SCALE_ZOOM_MAP");
+  assert(themeFile.includes("--app-scale"), "applyUiScale must set --app-scale");
+  assert(
+    themeFile.includes('root.style.fontSize = "16px"'),
+    "applyUiScale must keep base font-size 16px (no double shrink)",
+  );
+  assert(themeFile.includes('getElementById("app-scale-shell")'), "applyUiScale must target app-scale-shell");
+  assert(
+    themeFile.includes('return "80"') && themeFile.includes("resolveAutoUiScale"),
+    "Tablet auto scale default must be 80%",
+  );
+  assert(rootCode.includes('id="app-scale-shell"'), "__root must wrap app in app-scale-shell");
+  assert(rootCode.includes("UI_SCALE_BOOTSTRAP_INLINE"), "__root must use shared bootstrap snippet");
+  assert(styles.includes("--app-scale"), "styles.css must declare --app-scale");
+  assert(styles.includes("min-h-app-screen"), "styles.css must compensate viewport height");
+  assert(bootstrap.includes('"75":0.75'), "Bootstrap snippet must support 75% zoom");
+  assert(bootstrap.includes('fontSize="16px"'), "Bootstrap must not shrink html font-size per scale");
+});
+
 // --- TEST 14: Global Search Capabilities ---
 console.log("\n▶ 14. GLOBAL SEARCH CAPABILITIES (HQ & POS)");
 function searchEntities(query, isPosMode, data) {

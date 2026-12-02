@@ -2179,7 +2179,7 @@ function Sidebar({
       <aside
         aria-label="Navigasi Kasir POS 1-Klik"
         className={cn(
-          "sticky min-[680px]:top-0 min-[680px]:h-[100dvh] hidden shrink-0 border-r border-border bg-card/90 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-border bg-card/90 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
           isCollapsed
             ? "w-0 px-0 py-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
             : "w-16 sm:w-20 px-2 py-3 opacity-100",
@@ -5180,7 +5180,7 @@ function PosPage({
   };
 
   const handleStepPosUiScale = (dir: -1 | 1) => {
-    const order: UiScale[] = ["80", "85", "90", "100"];
+    const order: UiScale[] = ["75", "80", "85", "90", "100"];
     const idx = Math.max(0, order.indexOf(uiScale));
     const nextIdx = Math.min(order.length - 1, Math.max(0, idx + dir));
     const next = order[nextIdx];
@@ -8327,7 +8327,7 @@ function PosPage({
         className={cn(
           "w-[270px] md:w-[300px] lg:w-[330px] shrink-0 h-full flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-float min-w-0",
           isMobileCartDrawerOpen
-            ? "fixed inset-0 z-50 flex w-full h-[100dvh] rounded-none min-[680px]:static min-[680px]:z-auto min-[680px]:w-[270px] md:w-[300px] lg:w-[330px] min-[680px]:h-full min-[680px]:rounded-xl"
+            ? "fixed inset-0 z-50 flex w-full h-app-dvh rounded-none min-[680px]:static min-[680px]:z-auto min-[680px]:w-[270px] md:w-[300px] lg:w-[330px] min-[680px]:h-full min-[680px]:rounded-xl"
             : "hidden min-[680px]:flex",
         )}
       >
@@ -12183,18 +12183,18 @@ function OrdersPage({
   };
 
   return (
-    <div className={cn(isPosOrders ? "space-y-3 pb-6" : "space-y-6", "w-full max-w-none")}>
+    <div className={cn(isPosOrders ? "space-y-3 pb-6" : "space-y-4 md:space-y-5", "w-full max-w-none")}>
       <div
         className={cn(
           "flex flex-col md:flex-row md:items-center md:justify-between border border-border bg-card/82 shadow-soft backdrop-blur-2xl",
-          isPosOrders ? "gap-2.5 rounded-2xl px-4 py-3" : "gap-4 rounded-[2rem] p-6",
+          isPosOrders ? "gap-2.5 rounded-2xl px-4 py-3" : "gap-3 rounded-2xl p-4 md:p-5",
         )}
       >
         <div>
           <h1
             className={cn(
               "font-black tracking-normal",
-              isPosOrders ? "text-lg sm:text-xl" : "text-3xl",
+              isPosOrders ? "text-lg sm:text-xl" : "text-xl md:text-2xl",
             )}
           >
             {t("orders.title", "Orders & Transaksi")}
@@ -14667,9 +14667,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   return (
     <main
       className={cn(
-        "min-h-screen bg-background text-foreground",
+        "min-h-app-screen bg-background text-foreground",
         page === "pos" &&
-          "min-[680px]:h-[100dvh] min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
+          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
       <div className="fixed inset-0 -z-10 bg-background" />

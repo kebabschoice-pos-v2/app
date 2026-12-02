@@ -191,13 +191,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         ref={ref}
         className={cn(
           "relative mx-auto w-full bg-white font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
-          paperSize === "80mm" ? "max-w-[420px] px-6 pt-6" : "max-w-[310px] px-4.5 pt-4.5",
+          paperSize === "80mm" ? "max-w-[400px] px-4 pt-3.5" : "max-w-[300px] px-3.5 pt-3",
           className,
         )}
-        style={{ paddingBottom: `${feedLines === 0 ? 4 : feedLines * 7 + 6}px` }}
+        style={{ paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5}px` }}
       >
         {/* Paper Size & Dot Matrix Badge */}
-        <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1.5 mb-2.5 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">
+        <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1 mb-2 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">
           <span>Struk Thermal</span>
           <span>{paperSize === "80mm" ? "80mm · 576 dot · 48 kol" : "58mm · 384 dot · 32 kol"}</span>
         </div>

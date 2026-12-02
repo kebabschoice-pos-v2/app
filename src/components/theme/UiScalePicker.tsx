@@ -34,16 +34,16 @@ export function UiScalePicker({ className, compact = false }: { className?: stri
   };
 
   return (
-    <div className={cn("rounded-2xl border border-border bg-card shadow-xs space-y-3", compact ? "p-4" : "p-5", className)}>
+    <div className={cn("rounded-2xl border border-border bg-card shadow-xs space-y-2.5", compact ? "p-3" : "p-3.5", className)}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Monitor className="size-4 text-primary shrink-0" />
-          <h2 className={cn("font-black text-foreground", compact ? "text-sm" : "text-base")}>
+          <h2 className={cn("font-black text-foreground", compact ? "text-xs sm:text-sm" : "text-sm sm:text-base")}>
             {t("profile.ui_scale_title", "Ukuran Tampilan (70% – 100%)")}
           </h2>
         </div>
         <span className="text-[11px] font-semibold text-muted-foreground whitespace-nowrap">
-          {t("profile.ui_scale_auto", "Otomatis 80% di Tablet")}
+          {t("profile.ui_scale_auto", "Otomatis 75% di Tablet")}
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -52,7 +52,7 @@ export function UiScalePicker({ className, compact = false }: { className?: stri
           "Mengatur skala proporsional seluruh halaman HQ & POS (menu, transaksi, stok, dan profil).",
         )}
       </p>
-      <div className="grid grid-cols-3 min-[420px]:grid-cols-6 gap-2">
+      <div className="grid grid-cols-3 min-[420px]:grid-cols-6 gap-1.5">
         {UI_SCALE_OPTIONS.map((opt) => {
           const active = uiScale === opt.value;
           return (
@@ -61,17 +61,17 @@ export function UiScalePicker({ className, compact = false }: { className?: stri
               type="button"
               onClick={() => handleSelect(opt.value)}
               className={cn(
-                "flex flex-col items-center justify-center rounded-xl border py-2.5 px-1 text-xs font-bold transition-all cursor-pointer active:scale-95",
+                "flex flex-col items-center justify-center rounded-xl border py-2 px-1 text-xs font-bold transition-all cursor-pointer active:scale-95",
                 active
                   ? "border-primary bg-primary text-primary-foreground shadow-brand"
                   : "border-border bg-muted/30 text-foreground hover:bg-muted/60",
               )}
             >
-              <span className="text-sm font-black">{opt.label}</span>
+              <span className="text-xs sm:text-sm font-black">{opt.label}</span>
               {!compact && (
                 <span
                   className={cn(
-                    "text-[10px] font-medium mt-0.5",
+                    "text-[11px] font-medium mt-0.5 leading-tight",
                     active ? "text-primary-foreground/85" : "text-muted-foreground",
                   )}
                 >

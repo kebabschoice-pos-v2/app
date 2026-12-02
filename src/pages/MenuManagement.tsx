@@ -1587,25 +1587,26 @@ export function MenuManagement() {
   const totalOutlets = outlets.length;
 
   return (
-    <div className="space-y-6 w-full max-w-none">
+    <div className="space-y-3 w-full max-w-none">
       {/* Header Banner & Stats */}
-      <div className="rounded-[2rem] border border-border bg-card/80 p-6 shadow-soft backdrop-blur-2xl">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="rounded-2xl border border-border bg-card/80 p-3.5 sm:p-4 shadow-soft backdrop-blur-2xl">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider mb-1">
-              <UtensilsCrossed className="size-4" />
+            <div className="flex items-center gap-1.5 text-primary font-bold text-xs uppercase tracking-wider mb-0.5">
+              <UtensilsCrossed className="size-3.5" />
               <span>Menu Master Management · HQ Operations</span>
             </div>
-            <h1 className="text-3xl font-black tracking-normal">Menu Management</h1>
-            <p className="mt-1 text-xs text-muted-foreground max-w-xl">
+            <h1 className="text-xl sm:text-2xl font-black tracking-normal">Menu Management</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground max-w-xl">
               Kelola seluruh item menu hidangan, kategori, harga jual, margin & HPP, foto menu,
               resep bahan baku (BOM) otomatis, serta ketersediaan cabang outlet.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              size="sm"
               onClick={handleOpenCreateItem}
-              className="rounded-2xl font-bold shadow-brand gap-2"
+              className="h-9 rounded-xl font-bold shadow-brand gap-1.5 text-xs"
             >
               <Plus className="size-4" />
               Tambah Menu Baru
@@ -1614,28 +1615,28 @@ export function MenuManagement() {
         </div>
 
         {/* Quick Stats Grid (1 Design System TOMORO — Tanpa Pelangi) */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-border/60 pt-4">
-          <div className="rounded-2xl border border-border/80 bg-muted/30 p-4">
+        <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2.5 border-t border-border/60 pt-3">
+          <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 sm:p-3">
             <span className="text-xs text-muted-foreground font-semibold">Total Menu</span>
-            <p className="mt-1 text-xl font-black text-foreground whitespace-nowrap">
+            <p className="mt-0.5 text-lg font-black text-foreground whitespace-nowrap">
               {totalMenuCount}
             </p>
           </div>
-          <div className="rounded-2xl border border-border/80 bg-muted/30 p-4">
+          <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 sm:p-3">
             <span className="text-xs text-muted-foreground font-semibold">Menu Aktif</span>
-            <p className="mt-1 text-xl font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+            <p className="mt-0.5 text-lg font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
               {activeMenuCount}
             </p>
           </div>
-          <div className="rounded-2xl border border-border/80 bg-muted/30 p-4">
+          <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 sm:p-3">
             <span className="text-xs text-muted-foreground font-semibold">Kategori Terdaftar</span>
-            <p className="mt-1 text-xl font-black text-foreground whitespace-nowrap">
+            <p className="mt-0.5 text-lg font-black text-foreground whitespace-nowrap">
               {categoryCount}
             </p>
           </div>
-          <div className="rounded-2xl border border-border/80 bg-muted/30 p-4">
+          <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 sm:p-3">
             <span className="text-xs text-muted-foreground font-semibold">Outlet Terkoneksi</span>
-            <p className="mt-1 text-xl font-black text-primary whitespace-nowrap">
+            <p className="mt-0.5 text-lg font-black text-primary whitespace-nowrap">
               {totalOutlets} Cabang
             </p>
           </div>
@@ -1643,17 +1644,17 @@ export function MenuManagement() {
       </div>
 
       {/* Category Tabs Filter Bar */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         <button
           onClick={() => setSelectedCategoryFilter("all")}
-          className={`flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
+          className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
             selectedCategoryFilter === "all"
-              ? "bg-primary text-primary-foreground shadow-md"
+              ? "bg-primary text-primary-foreground shadow-sm"
               : "border border-border bg-card text-muted-foreground hover:bg-muted"
           }`}
         >
           <span>Semua Kategori</span>
-          <span className="ml-1 rounded-full bg-black/10 dark:bg-white/20 px-1.5 py-0.5 text-xs">
+          <span className="ml-0.5 rounded-full bg-black/10 dark:bg-white/20 px-1.5 py-0.5 text-xs">
             {totalMenuCount}
           </span>
         </button>
@@ -1667,14 +1668,14 @@ export function MenuManagement() {
             <button
               key={cat.id}
               onClick={() => setSelectedCategoryFilter(cat.id)}
-              className={`flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
                 isSelected
-                  ? "bg-primary text-primary-foreground shadow-md"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "border border-border bg-card text-muted-foreground hover:bg-muted"
               }`}
             >
               <span>{cat.name}</span>
-              <span className="ml-1 rounded-full bg-black/10 dark:bg-white/20 px-1.5 py-0.5 text-xs">
+              <span className="ml-0.5 rounded-full bg-black/10 dark:bg-white/20 px-1.5 py-0.5 text-xs">
                 {cat.count}
               </span>
             </button>
@@ -1683,7 +1684,7 @@ export function MenuManagement() {
 
         <button
           onClick={() => setCategoryModalOpen(true)}
-          className="flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-dashed border-primary/40 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/10 transition-colors"
+          className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-dashed border-primary/40 px-2.5 py-1.5 text-xs font-bold text-primary hover:bg-primary/10 transition-colors"
         >
           <Layers className="size-3.5" />
           <span>Kelola Kategori</span>
@@ -1691,23 +1692,23 @@ export function MenuManagement() {
       </div>
 
       {/* Search, Filter & View Controls */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Cari menu, SKU, atau kategori..."
-            className="pl-10 rounded-2xl"
+            className="pl-9 h-9 rounded-xl text-xs"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Status Tabs */}
-          <div className="flex rounded-2xl border border-border bg-card p-1">
+          <div className="flex rounded-xl border border-border bg-card p-0.5">
             <button
               onClick={() => setFilterStatus("all")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                 filterStatus === "all"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -1717,7 +1718,7 @@ export function MenuManagement() {
             </button>
             <button
               onClick={() => setFilterStatus("active")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                 filterStatus === "active"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -1727,7 +1728,7 @@ export function MenuManagement() {
             </button>
             <button
               onClick={() => setFilterStatus("inactive")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                 filterStatus === "inactive"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -1738,28 +1739,28 @@ export function MenuManagement() {
           </div>
 
           {/* View Mode Toggle */}
-          <div className="flex rounded-2xl border border-border bg-card p-1">
+          <div className="flex rounded-xl border border-border bg-card p-0.5">
             <button
               onClick={() => setViewMode("grid")}
-              className={`rounded-xl p-1.5 transition-colors ${
+              className={`rounded-lg p-1.5 transition-colors ${
                 viewMode === "grid"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               title="Grid View"
             >
-              <LayoutGrid className="size-4" />
+              <LayoutGrid className="size-3.5" />
             </button>
             <button
               onClick={() => setViewMode("table")}
-              className={`rounded-xl p-1.5 transition-colors ${
+              className={`rounded-lg p-1.5 transition-colors ${
                 viewMode === "table"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               title="Table View"
             >
-              <TableIcon className="size-4" />
+              <TableIcon className="size-3.5" />
             </button>
           </div>
         </div>
@@ -1767,23 +1768,24 @@ export function MenuManagement() {
 
       {/* Main Content Area */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center rounded-[2rem] border border-border bg-card/60 p-16 text-center backdrop-blur-md">
-          <RefreshCw className="size-8 animate-spin text-primary mb-3" />
-          <p className="font-bold">Memuat data menu & outlet...</p>
-          <p className="text-xs text-muted-foreground mt-1">Sinkronisasi data POS terpusat</p>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card/60 p-10 text-center backdrop-blur-md">
+          <RefreshCw className="size-7 animate-spin text-primary mb-2" />
+          <p className="font-bold text-sm">Memuat data menu & outlet...</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Sinkronisasi data POS terpusat</p>
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-[2rem] border border-dashed border-border bg-card/40 p-16 text-center">
-          <UtensilsCrossed className="size-12 text-muted-foreground/40 mb-3" />
-          <h3 className="text-lg font-bold">Tidak ada menu yang ditemukan</h3>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 p-10 text-center">
+          <UtensilsCrossed className="size-10 text-muted-foreground/40 mb-2" />
+          <h3 className="text-base font-bold">Tidak ada menu yang ditemukan</h3>
           <p className="text-xs text-muted-foreground mt-1 max-w-sm">
             {search
               ? "Coba kata kunci pencarian lain atau ubah filter kategori."
               : "Mulai menambahkan item menu hidangan pertama Anda untuk POS."}
           </p>
           <Button
+            size="sm"
             onClick={handleOpenCreateItem}
-            className="mt-4 rounded-2xl font-bold shadow-brand gap-2"
+            className="mt-3 h-9 rounded-xl font-bold shadow-brand gap-1.5 text-xs"
           >
             <Plus className="size-4" />
             Tambah Menu Baru
@@ -1805,11 +1807,11 @@ export function MenuManagement() {
             return (
               <div
                 key={item.id}
-                className="group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card/90 p-3 shadow-soft transition-all hover:border-primary/40 hover:shadow-lg backdrop-blur-xl"
+                className="group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card/90 p-2.5 sm:p-3 shadow-soft transition-all hover:border-primary/40 hover:shadow-md backdrop-blur-xl"
               >
                 <div>
                   {/* Photo & Status Overlay */}
-                  <div className="relative aspect-[4/3] w-full h-32 sm:h-36 overflow-hidden rounded-xl bg-muted/60 mb-2.5 border border-border/40">
+                  <div className="relative w-full h-28 sm:h-32 overflow-hidden rounded-xl bg-muted/60 mb-2 border border-border/40">
                     {item.image_url ? (
                       <img
                         src={item.image_url}
@@ -1829,15 +1831,15 @@ export function MenuManagement() {
                       />
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground/40">
-                        <UtensilsCrossed className="size-10 mb-1" />
+                        <UtensilsCrossed className="size-8 mb-1" />
                         <span className="text-xs font-semibold">Tidak ada foto</span>
                       </div>
                     )}
 
                     {/* Status badge */}
-                    <div className="absolute top-2.5 left-2.5">
+                    <div className="absolute top-2 left-2">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.6875rem] font-bold backdrop-blur-md shadow-sm ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-bold backdrop-blur-md shadow-sm ${
                           item.active
                             ? "bg-emerald-500/90 text-white"
                             : "bg-zinc-700/80 text-zinc-200"
@@ -1848,8 +1850,8 @@ export function MenuManagement() {
                     </div>
 
                     {/* Category badge */}
-                    <div className="absolute top-2.5 right-2.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-bold text-white backdrop-blur-md">
+                    <div className="absolute top-2 right-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-bold text-white backdrop-blur-md">
                         <Tag className="size-2.5" />
                         {(item.category_name || "").trim() || "Tanpa Kategori"}
                       </span>
@@ -1858,7 +1860,7 @@ export function MenuManagement() {
 
                   {/* Title & SKU */}
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-black text-base line-clamp-1 leading-snug">{item.name}</h3>
+                    <h3 className="font-black text-sm line-clamp-1 leading-snug">{item.name}</h3>
                   </div>
                   {item.sku && (
                     <p className="text-[0.6875rem] font-mono text-muted-foreground mt-0.5">
@@ -1866,18 +1868,18 @@ export function MenuManagement() {
                     </p>
                   )}
                   {item.description && (
-                    <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
                       {item.description}
                     </p>
                   )}
 
                   {/* Price & Margin Block */}
-                  <div className="mt-3 rounded-2xl bg-muted/40 p-2.5 border border-border/50">
+                  <div className="mt-2 rounded-xl bg-muted/40 p-2 border border-border/50">
                     <div className="flex items-baseline justify-between">
                       <span className="text-xs text-muted-foreground font-semibold">
                         Harga Jual
                       </span>
-                      <span className="text-base font-black text-primary">
+                      <span className="text-sm font-black text-primary">
                         {formatIDR(item.price)}
                       </span>
                     </div>
@@ -1892,10 +1894,10 @@ export function MenuManagement() {
                   </div>
 
                   {/* Outlet, Recipe BOM & Modifiers tags */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.6875rem]">
+                  <div className="mt-2 flex flex-wrap items-center gap-1 text-[0.6875rem]">
                     <button
                       onClick={() => handleOpenQuickOutlet(item)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-muted px-2 py-1 font-semibold text-foreground/80 hover:bg-secondary transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 font-semibold text-foreground/80 hover:bg-secondary transition-colors"
                       title="Klik untuk ubah ketersediaan outlet"
                     >
                       <MapPin className="size-3" />
@@ -1904,7 +1906,7 @@ export function MenuManagement() {
 
                     {recipeCount > 0 && (
                       <span
-                        className="inline-flex items-center gap-1 rounded-xl bg-muted px-2 py-1 font-semibold text-foreground/80"
+                        className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 font-semibold text-foreground/80"
                         title="Resep BOM otomatis memotong inventaris"
                       >
                         <BookOpen className="size-3" />
@@ -1913,7 +1915,7 @@ export function MenuManagement() {
                     )}
 
                     {(item.modifiers || []).length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-xl bg-muted px-2 py-1 font-semibold text-foreground/80">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 font-semibold text-foreground/80">
                         <PlusCircle className="size-3" />
                         <span>{item.modifiers?.length} Add-on</span>
                       </span>
@@ -1922,8 +1924,8 @@ export function MenuManagement() {
                 </div>
 
                 {/* Footer Quick Controls */}
-                <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
-                  <div className="flex items-center gap-2">
+                <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => handleToggleStatus(item, item.active)}
                       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
@@ -1942,12 +1944,12 @@ export function MenuManagement() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5">
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => handleOpenQuickOutlet(item)}
-                      className="h-8 w-8 p-0 rounded-xl"
+                      className="h-7 w-7 p-0 rounded-lg"
                       title="Atur Ketersediaan Cabang"
                     >
                       <Store className="size-3.5 text-muted-foreground" />
@@ -1956,7 +1958,7 @@ export function MenuManagement() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleOpenEditItem(item)}
-                      className="h-8 w-8 p-0 rounded-xl"
+                      className="h-7 w-7 p-0 rounded-lg"
                       title="Edit Menu"
                     >
                       <Edit2 className="size-3.5 text-muted-foreground hover:text-foreground" />
@@ -1965,7 +1967,7 @@ export function MenuManagement() {
                       variant="ghost"
                       size="sm"
                       onClick={() => setDeleteTarget(item)}
-                      className="h-8 w-8 p-0 rounded-xl hover:text-destructive"
+                      className="h-7 w-7 p-0 rounded-lg hover:text-destructive"
                       title="Hapus Menu"
                     >
                       <Trash2 className="size-3.5 text-destructive/70" />
@@ -1978,19 +1980,19 @@ export function MenuManagement() {
         </div>
       ) : (
         /* TABLE VIEW */
-        <div className="rounded-[2rem] border border-border bg-card shadow-soft overflow-hidden">
+        <div className="rounded-2xl border border-border bg-card shadow-soft overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground font-bold tracking-wider">
                 <tr>
-                  <th className="py-3 pl-4 pr-3">Menu</th>
-                  <th className="px-3 py-3">Kategori</th>
-                  <th className="px-3 py-3">Harga Jual</th>
-                  <th className="px-3 py-3">HPP / Margin</th>
-                  <th className="px-3 py-3">Resep BOM</th>
-                  <th className="px-3 py-3">Ketersediaan</th>
-                  <th className="px-3 py-3 text-center">Status</th>
-                  <th className="sticky right-0 z-10 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                  <th className="py-2.5 pl-4 pr-3">Menu</th>
+                  <th className="px-3 py-2.5">Kategori</th>
+                  <th className="px-3 py-2.5">Harga Jual</th>
+                  <th className="px-3 py-2.5">HPP / Margin</th>
+                  <th className="px-3 py-2.5">Resep BOM</th>
+                  <th className="px-3 py-2.5">Ketersediaan</th>
+                  <th className="px-3 py-2.5 text-center">Status</th>
+                  <th className="sticky right-0 z-10 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] py-2.5 pl-3 pr-4 text-right whitespace-nowrap">
                     Aksi
                   </th>
                 </tr>
@@ -2008,9 +2010,9 @@ export function MenuManagement() {
 
                   return (
                     <tr key={item.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-3 pl-6 pr-3">
-                        <div className="flex items-center gap-3">
-                          <div className="size-11 shrink-0 overflow-hidden rounded-xl border border-border bg-muted">
+                      <td className="py-2 pl-4 pr-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
                             {item.image_url ? (
                               <img
                                 src={item.image_url}

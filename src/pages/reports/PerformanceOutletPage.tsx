@@ -267,26 +267,26 @@ export function PerformanceOutletPage() {
   const outletsDropdownList = allOutletsList.length > 0 ? allOutletsList : outlets;
 
   return (
-    <div className="space-y-6 w-full max-w-none">
+    <div className="space-y-3 w-full max-w-none">
       {/* Header */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground/70">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/70">
                 <Store className="w-4 h-4" />
               </div>
-              <h1 className="text-3xl font-black tracking-normal">Performa Outlet</h1>
+              <h1 className="text-xl sm:text-2xl font-black tracking-normal">Performa Outlet</h1>
             </div>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               Analisis perbandingan omzet, volume transaksi, produk terjual, dan metode pembayaran
               antar cabang outlet.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Filter Cabang Dropdown */}
-            <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 shadow-xs">
               <Store className="w-4 h-4 text-muted-foreground shrink-0" />
               <div className="flex flex-col items-start justify-center min-w-0">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground leading-none">
@@ -309,7 +309,7 @@ export function PerformanceOutletPage() {
             </div>
 
             {/* Filter Rentang Tanggal */}
-            <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 shadow-xs">
               <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
               <div className="flex flex-col items-start justify-center min-w-0">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground leading-none">
@@ -332,7 +332,7 @@ export function PerformanceOutletPage() {
 
             {/* Custom Date Pickers */}
             {dateRange === "custom" && (
-              <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-background px-2.5 py-1.5 shadow-xs">
+              <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1.5 shadow-xs">
                 <input
                   type="date"
                   value={startDate}
@@ -355,7 +355,7 @@ export function PerformanceOutletPage() {
               size="sm"
               onClick={handleExportCSV}
               disabled={loading || outlets.length === 0}
-              className="rounded-xl gap-1.5 font-bold shadow-xs cursor-pointer"
+              className="rounded-xl gap-1.5 font-bold shadow-xs cursor-pointer h-9"
             >
               <Download className="size-3.5" />
               Export CSV
@@ -367,7 +367,7 @@ export function PerformanceOutletPage() {
               size="sm"
               onClick={loadData}
               disabled={loading}
-              className="rounded-xl gap-1.5 font-bold cursor-pointer"
+              className="rounded-xl gap-1.5 font-bold cursor-pointer h-9"
             >
               <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
@@ -378,80 +378,80 @@ export function PerformanceOutletPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">
             {selectedOutlet ? `Omzet ${selectedOutlet.name}` : "Total Omzet Semua Cabang"}
           </p>
-          <h3 className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {formatRupiah(displayRevenue)}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-medium">
+          <p className="mt-0.5 text-xs text-muted-foreground font-medium">
             {displayOrders.toLocaleString()} transaksi lunas
           </p>
         </div>
 
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">Total Transaksi</p>
-          <h3 className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {displayOrders.toLocaleString()} Order
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-medium">POS Kasir Terhubung</p>
+          <p className="mt-0.5 text-xs text-muted-foreground font-medium">POS Kasir Terhubung</p>
         </div>
 
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">Produk Terjual</p>
-          <h3 className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {displayItemsSold.toLocaleString()} Porsi
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-medium">Akumulasi Menu</p>
+          <p className="mt-0.5 text-xs text-muted-foreground font-medium">Akumulasi Menu</p>
         </div>
 
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">Estimasi Profit</p>
-          <h3 className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {formatRupiah(displayProfit)}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-medium">
+          <p className="mt-0.5 text-xs text-muted-foreground font-medium">
             Gross Margin {displayMarginPct}%
           </p>
         </div>
 
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">Rata-rata Order (AOV)</p>
-          <h3 className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {formatRupiah(displayAov)}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-medium">Nilai rata-rata per struk</p>
+          <p className="mt-0.5 text-xs text-muted-foreground font-medium">Nilai rata-rata per struk</p>
         </div>
 
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <p className="text-xs font-semibold text-muted-foreground leading-snug">Cabang Unggulan</p>
-          <h3 className="mt-2 text-base font-bold text-foreground leading-snug">{topOutlet.name}</h3>
-          <p className="mt-1 text-xs text-muted-foreground font-semibold whitespace-nowrap">
+          <h3 className="mt-1.5 text-sm sm:text-base font-bold text-foreground leading-snug">{topOutlet.name}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground font-semibold whitespace-nowrap">
             {formatRupiah(topOutlet.revenue)}
           </p>
         </div>
       </div>
 
       {/* Grid: Chart & Payment Distribution */}
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_0.6fr]">
+      <div className="grid gap-3 lg:grid-cols-[1.4fr_0.6fr]">
         {/* Chart Pendapatan per Cabang */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-3">
           <div>
-            <h2 className="text-base font-black text-foreground">Pendapatan per Cabang</h2>
+            <h2 className="text-sm sm:text-base font-black text-foreground">Pendapatan per Cabang</h2>
             <p className="text-xs text-muted-foreground">
               Perbandingan omzet antar cabang pada periode terpilih
             </p>
           </div>
 
-          <div className="h-64 w-full pt-2">
+          <div className="h-56 w-full pt-1">
             {!chartData.some((c) => (Number(c.Revenue) || 0) > 0) ? (
-              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 p-6 text-center">
-                <Store className="w-5 h-5 text-muted-foreground mb-2" />
-                <p className="text-sm font-semibold text-foreground">
+              <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 p-4 text-center">
+                <Store className="w-5 h-5 text-muted-foreground mb-1.5" />
+                <p className="text-xs sm:text-sm font-semibold text-foreground">
                   Belum ada transaksi pada periode terpilih
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Grafik pendapatan per cabang akan tampil otomatis setelah ada transaksi.
                 </p>
               </div>
@@ -484,87 +484,87 @@ export function PerformanceOutletPage() {
         </div>
 
         {/* Metode Pembayaran Outlet */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-2.5">
           <div>
-            <h2 className="text-base font-black text-foreground">Metode Pembayaran</h2>
+            <h2 className="text-sm sm:text-base font-black text-foreground">Metode Pembayaran</h2>
             <p className="text-xs text-muted-foreground">
               {selectedOutlet ? `Distribusi di ${selectedOutlet.name}` : "Akumulasi Semua Cabang"}
             </p>
           </div>
 
-          <div className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 p-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                  <DollarSign className="w-4 h-4" />
+          <div className="space-y-1.5 pt-0.5">
+            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                  <DollarSign className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-foreground">Tunai (Cash)</p>
                   <p className="text-xs text-muted-foreground">Kasir POS</p>
                 </div>
               </div>
-              <p className="text-sm font-black text-foreground whitespace-nowrap">
+              <p className="text-xs sm:text-sm font-black text-foreground whitespace-nowrap">
                 {formatRupiah(paymentBreakdown.cash)}
               </p>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 p-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                  <QrCode className="w-4 h-4" />
+            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                  <QrCode className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-foreground">QRIS</p>
                   <p className="text-xs text-muted-foreground">Pembayaran Digital</p>
                 </div>
               </div>
-              <p className="text-sm font-black text-foreground whitespace-nowrap">
+              <p className="text-xs sm:text-sm font-black text-foreground whitespace-nowrap">
                 {formatRupiah(paymentBreakdown.qris)}
               </p>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 p-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                  <WalletCards className="w-4 h-4" />
+            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                  <WalletCards className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-foreground">E-Wallet</p>
                   <p className="text-xs text-muted-foreground">GoPay / OVO / DANA</p>
                 </div>
               </div>
-              <p className="text-sm font-black text-foreground whitespace-nowrap">
+              <p className="text-xs sm:text-sm font-black text-foreground whitespace-nowrap">
                 {formatRupiah(paymentBreakdown.ewallet)}
               </p>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 p-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                  <CreditCard className="w-4 h-4" />
+            <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                  <CreditCard className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-foreground">Kartu Debit / EDC</p>
                   <p className="text-xs text-muted-foreground">Settlement Bank</p>
                 </div>
               </div>
-              <p className="text-sm font-black text-foreground whitespace-nowrap">
+              <p className="text-xs sm:text-sm font-black text-foreground whitespace-nowrap">
                 {formatRupiah(paymentBreakdown.card)}
               </p>
             </div>
 
             {paymentBreakdown.ojol > 0 && (
-              <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 p-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                    <Bike className="w-4 h-4" />
+              <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                    <Bike className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <p className="text-xs font-bold text-foreground">Online / Ojol</p>
                     <p className="text-xs text-muted-foreground">GoFood / GrabFood / ShopeeFood</p>
                   </div>
                 </div>
-                <p className="text-sm font-black text-foreground whitespace-nowrap">
+                <p className="text-xs sm:text-sm font-black text-foreground whitespace-nowrap">
                   {formatRupiah(paymentBreakdown.ojol)}
                 </p>
               </div>
@@ -574,15 +574,15 @@ export function PerformanceOutletPage() {
       </div>
 
       {/* Audit Operasional Cabang */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-muted text-foreground/70">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/70">
               <ShieldAlert className="w-4 h-4" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-black text-foreground">Audit Operasional Cabang</h2>
+                <h2 className="text-sm sm:text-base font-black text-foreground">Audit Operasional Cabang</h2>
                 {outletsWithIssues.length > 0 ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 border border-rose-500/30 px-2.5 py-0.5 text-xs font-bold text-rose-600">
                     <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
@@ -603,17 +603,17 @@ export function PerformanceOutletPage() {
         </div>
 
         {/* 3 Metric Cards — Monokrom Netral (Merah hanya jika benar-benar bermasalah) */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-1.5">
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                <DollarSign className="w-4 h-4" />
+              <div className="flex size-6 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                <DollarSign className="w-3.5 h-3.5" />
               </div>
               <span className="text-xs font-bold text-muted-foreground">Selisih Kas</span>
             </div>
             <p
               className={cn(
-                "text-lg font-bold tracking-tight whitespace-nowrap",
+                "text-base sm:text-lg font-bold tracking-tight whitespace-nowrap",
                 totalCashDifference < 0 ? "text-rose-600" : "text-foreground",
               )}
             >
@@ -628,16 +628,16 @@ export function PerformanceOutletPage() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-1.5">
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                <AlertTriangle className="w-4 h-4" />
+              <div className="flex size-6 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                <AlertTriangle className="w-3.5 h-3.5" />
               </div>
               <span className="text-xs font-bold text-muted-foreground">Pesanan Dibatalkan</span>
             </div>
             <p
               className={cn(
-                "text-lg font-bold tracking-tight whitespace-nowrap",
+                "text-base sm:text-lg font-bold tracking-tight whitespace-nowrap",
                 totalVoidCount > 0 ? "text-rose-600" : "text-foreground",
               )}
             >
@@ -650,16 +650,16 @@ export function PerformanceOutletPage() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-1.5">
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
-                <Package className="w-4 h-4" />
+              <div className="flex size-6 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                <Package className="w-3.5 h-3.5" />
               </div>
               <span className="text-xs font-bold text-muted-foreground">Bahan Terbuang</span>
             </div>
             <p
               className={cn(
-                "text-lg font-bold tracking-tight whitespace-nowrap",
+                "text-base sm:text-lg font-bold tracking-tight whitespace-nowrap",
                 totalWasteLoss > 0 ? "text-rose-600" : "text-foreground",
               )}
             >
@@ -675,10 +675,10 @@ export function PerformanceOutletPage() {
       </div>
 
       {/* Table Detail Outlet */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-black text-foreground">Ringkasan Keuangan per Cabang</h2>
+            <h2 className="text-sm sm:text-base font-black text-foreground">Ringkasan Keuangan per Cabang</h2>
             <p className="text-xs text-muted-foreground">
               Perbandingan omzet, penerimaan tunai, non-tunai, HPP, biaya operasional, dan laba bersih setiap cabang.
             </p>

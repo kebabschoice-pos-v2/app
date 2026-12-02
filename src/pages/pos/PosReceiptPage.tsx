@@ -563,31 +563,31 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
   };
 
   return (
-    <div className="space-y-6 w-full max-w-none">
+    <div className="space-y-3 w-full max-w-none">
       {/* Header */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between rounded-[2rem] border border-border bg-card/82 p-6 shadow-soft backdrop-blur-2xl">
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between rounded-2xl border border-border bg-card/82 p-3.5 sm:p-4 shadow-soft backdrop-blur-2xl">
         <div>
           <div className="flex items-center gap-2">
             <Link
               to="/pos"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground mr-2"
+              className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground mr-1"
             >
               <ArrowLeft className="size-3.5" />
               Kembali ke POS
             </Link>
-            <Badge variant="outline" className="border-primary/20 text-primary bg-primary/5">
+            <Badge variant="outline" className="border-primary/20 text-primary bg-primary/5 text-xs">
               POS Struk Center
             </Badge>
           </div>
-          <h1 className="text-3xl font-black tracking-normal mt-1">Cetak Struk Transaksi</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="text-xl sm:text-2xl font-black tracking-normal mt-0.5">Cetak Struk Transaksi</h1>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Cetak ulang struk kasir thermal 58mm/80mm, unduh bukti pembayaran digital, dan kirim via
             WhatsApp.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 rounded-2xl border border-border bg-background/80 px-3 py-1.5 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background/80 px-2.5 py-1 text-xs font-semibold">
             {printerInfo.status === "connected" ? (
               <>
                 <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -597,7 +597,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 </span>
                 <button
                   onClick={() => disconnectPrinter()}
-                  className="ml-1 text-[11px] text-muted-foreground hover:text-destructive underline"
+                  className="ml-1 text-xs text-muted-foreground hover:text-destructive underline"
                 >
                   Putus
                 </button>
@@ -608,13 +608,13 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 <span className="text-muted-foreground">Printer: Standar (Browser)</span>
                 <button
                   onClick={() => connectBluetoothPrinter().catch(() => {})}
-                  className="ml-1 text-[11px] text-primary hover:underline font-bold"
+                  className="ml-1 text-xs text-primary hover:underline font-bold"
                 >
                   +BT
                 </button>
                 <button
                   onClick={() => connectUsbPrinter().catch(() => {})}
-                  className="ml-0.5 text-[11px] text-primary hover:underline font-bold"
+                  className="ml-0.5 text-xs text-primary hover:underline font-bold"
                 >
                   +USB
                 </button>
@@ -624,29 +624,32 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
 
           <Button
             variant="outline"
+            size="sm"
             onClick={handleKickDrawer}
             title="Kirim sinyal pulsa buka laci kas (ESC p 0)"
-            className="rounded-2xl gap-2 font-bold h-11 px-3 text-xs"
+            className="rounded-xl gap-1.5 font-bold h-9 px-3 text-xs"
           >
-            <WalletCards className="size-4" />
+            <WalletCards className="size-3.5" />
             Buka Laci
           </Button>
 
           <Button
+            size="sm"
             onClick={handlePrint}
             disabled={!selectedOrder || isPrintBusy}
-            className="rounded-2xl gap-2 font-bold shadow-brand h-11 px-5"
+            className="rounded-xl gap-1.5 font-bold shadow-brand h-9 px-3.5 text-xs"
           >
             {isPrintBusy ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-3.5 animate-spin" />
             ) : (
-              <Printer className="size-4" />
+              <Printer className="size-3.5" />
             )}
             {isPrintBusy ? "Mencetak..." : "Cetak Struk Ini"}
           </Button>
           <Button
             type="button"
             variant="secondary"
+            size="sm"
             disabled={!selectedOrder}
             onClick={async () => {
               if (!selectedOrder) return;
@@ -725,49 +728,50 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                 toast.success("Gambar struk PNG diunduh — lampirkan pada chat WhatsApp.");
               }
             }}
-            className="rounded-2xl gap-2 font-bold h-11 px-4 bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="rounded-xl gap-1.5 font-bold h-9 px-3.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
           >
-            <Send className="size-4" />
+            <Send className="size-3.5" />
             Kirim Struk WA
           </Button>
           <Button
             variant="outline"
+            size="sm"
             onClick={handleShare}
             disabled={!selectedOrder}
-            className="rounded-2xl gap-2 font-bold h-11 px-4"
+            className="rounded-xl gap-1.5 font-bold h-9 px-3 text-xs"
           >
-            <Share2 className="size-4" />
+            <Share2 className="size-3.5" />
             Bagikan
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-3 lg:grid-cols-12">
         {/* Left Column: Orders List */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+        <div className="lg:col-span-5 space-y-2.5">
+          <div className="rounded-2xl border border-border bg-card p-3 space-y-2">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari No. Order / Pelanggan..."
-                className="pl-9 h-10 rounded-xl text-xs bg-background"
+                className="pl-9 h-9 rounded-xl text-xs bg-background"
               />
             </div>
-            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold px-1">
+            <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold px-0.5">
               <span>{filteredOrders.length} Transaksi Terpilih</span>
               <span>Terbaru</span>
             </div>
           </div>
 
-          <div className="space-y-2 max-h-[640px] overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-[600px] overflow-y-auto pr-1">
             {isLoading ? (
-              <div className="p-8 text-center text-muted-foreground text-xs">
+              <div className="p-6 text-center text-muted-foreground text-xs">
                 Memuat daftar transaksi...
               </div>
             ) : filteredOrders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border p-8 text-center text-muted-foreground text-xs">
+              <div className="rounded-2xl border border-dashed border-border p-6 text-center text-muted-foreground text-xs">
                 Tidak ada transaksi yang cocok.
               </div>
             ) : (
@@ -778,25 +782,25 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                     key={ord.id}
                     type="button"
                     onClick={() => setSelectedOrder(ord)}
-                    className={`w-full text-left rounded-2xl border p-4 transition-all ${
+                    className={`w-full text-left rounded-xl border py-2.5 px-3.5 transition-all ${
                       isSelected
-                        ? "border-primary bg-primary/10 shadow-sm ring-1 ring-primary"
+                        ? "border-primary bg-primary/10 shadow-xs ring-1 ring-primary"
                         : "border-border bg-card/60 hover:bg-secondary/70"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-black text-sm text-foreground">{ord.order_number}</span>
-                      <span className="font-extrabold text-sm text-primary">
+                      <span className="font-black text-xs sm:text-sm text-foreground">{ord.order_number}</span>
+                      <span className="font-extrabold text-xs sm:text-sm text-primary tabular-nums">
                         {formatRupiah(ord.total)}
                       </span>
                     </div>
 
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span className="flex items-center gap-1 font-semibold">
-                        <Store className="size-3 text-primary" />
-                        {ord.outlet_name}
+                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1 font-semibold truncate">
+                        <Store className="size-3 text-primary shrink-0" />
+                        <span className="truncate">{ord.outlet_name}</span>
                       </span>
-                      <span className="flex items-center gap-1">
+                      <span className="flex items-center gap-1 shrink-0">
                         <Clock className="size-3" />
                         {new Date(ord.created_at).toLocaleTimeString("id-ID", {
                           hour: "2-digit",
@@ -805,11 +809,11 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                       </span>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between pt-2 border-t border-border/50 text-[10px]">
-                      <span className="font-bold text-muted-foreground">{ord.customer_name}</span>
+                    <div className="mt-1.5 flex items-center justify-between pt-1.5 border-t border-border/50 text-xs">
+                      <span className="font-semibold text-muted-foreground truncate">{ord.customer_name}</span>
                       <Badge
                         variant="secondary"
-                        className="uppercase font-bold text-[9px] px-1.5 py-0"
+                        className="uppercase font-bold text-[11px] px-1.5 py-0"
                       >
                         {ord.payment_method}
                       </Badge>
@@ -823,8 +827,8 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
 
         {/* Right Column: Thermal Receipt Preview */}
         <div className="lg:col-span-7">
-          <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft flex flex-col items-center">
-            <div className="w-full flex items-center justify-between mb-4 pb-3 border-b border-border">
+          <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 shadow-soft flex flex-col items-center">
+            <div className="w-full flex items-center justify-between mb-3 pb-2 border-b border-border">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Pratinjau Struk Thermal (58mm/80mm)
               </span>

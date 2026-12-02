@@ -42,9 +42,9 @@ export const UI_SCALE_OPTIONS: Array<{
   desc: string;
 }> = [
   { value: "70", label: "70%", desc: "Ultra Padat" },
-  { value: "75", label: "75%", desc: "Sangat Padat" },
+  { value: "75", label: "75%", desc: "Default Tablet" },
   { value: "80", label: "80%", desc: "Padat" },
-  { value: "85", label: "85%", desc: "Tablet" },
+  { value: "85", label: "85%", desc: "Menengah" },
   { value: "90", label: "90%", desc: "Sedang" },
   { value: "100", label: "100%", desc: "Normal" },
 ];
@@ -209,7 +209,7 @@ export function applyTheme(appearance: ThemeAppearance, color: ThemeColor) {
   root.style.setProperty("--sidebar-primary", colorConfig.primary);
   root.style.setProperty("--shadow-brand", colorConfig.shadow);
 
-  // 3. Global UI Scale (html font-size; auto 80% on tablet unless explicitly saved)
+  // 3. Global UI Scale (html font-size; auto 75% on tablet unless explicitly saved)
   applyUiScale();
 }
 

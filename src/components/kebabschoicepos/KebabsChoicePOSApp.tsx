@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Activity,
   ArrowRight,
-  BellRing,
+  Sparkles,
   Bot,
   Building2,
   Check,
@@ -348,20 +348,20 @@ const LazyAiAssistantPanel = lazy(() =>
 
 function AiAssistantPanelFallback() {
   return (
-    <section className="flex h-[42rem] min-h-0 flex-col rounded-[1.75rem] border border-border bg-card/86 shadow-float backdrop-blur-2xl animate-pulse">
-      <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="size-10 rounded-2xl bg-muted" />
+    <section className="flex h-full flex-1 min-h-0 flex-col bg-card animate-pulse">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="size-9 rounded-xl bg-muted" />
           <div className="space-y-1.5">
-            <div className="h-4 w-32 rounded bg-muted" />
-            <div className="h-3 w-44 rounded bg-muted" />
+            <div className="h-3.5 w-32 rounded bg-muted" />
+            <div className="h-2.5 w-44 rounded bg-muted" />
           </div>
         </div>
-        <div className="h-6 w-16 rounded-full bg-muted" />
+        <div className="size-8 rounded-xl bg-muted" />
       </div>
-      <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
-        <Loader2 className="size-6 animate-spin text-primary" />
-        <p className="text-xs font-semibold">Memuat panel Kita AI Assistant...</p>
+      <div className="flex-1 flex flex-col items-center justify-center gap-2.5 p-5 text-muted-foreground">
+        <Loader2 className="size-5 animate-spin text-primary" />
+        <p className="text-xs font-semibold">Memuat Chat AI Asisten Bisnis...</p>
       </div>
     </section>
   );
@@ -1464,14 +1464,14 @@ function StatCard({
 }) {
   return (
     <motion.div
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.2 }}
+      whileHover={{ y: -1 }}
+      transition={{ duration: 0.18 }}
       className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden"
     >
       <div className="flex items-start justify-between gap-2 min-w-0">
         <div className="min-w-0 flex-1">
-          <p className="text-xs xl:text-sm font-medium text-muted-foreground leading-snug">{label}</p>
-          <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <p className="text-xs font-medium text-muted-foreground leading-snug">{label}</p>
+          <p className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {value}
           </p>
         </div>
@@ -1479,9 +1479,9 @@ function StatCard({
           <Icon className="w-4 h-4" />
         </div>
       </div>
-      <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-        <TrendingUp className="size-3.5 shrink-0 text-foreground/60" />
-        <span>{trend}</span>
+      <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+        <TrendingUp className="size-3 shrink-0 text-foreground/60" />
+        <span className="truncate">{trend}</span>
       </div>
     </motion.div>
   );
@@ -1494,6 +1494,8 @@ function Header({
   onSignOut,
   onOpenThemeModal,
   onOpenSearchModal,
+  onOpenAiChat,
+  isAiChatOpen,
   isSidebarCollapsed,
   onToggleSidebar,
   isTabletFocusMode,
@@ -1509,6 +1511,8 @@ function Header({
   onSignOut: () => Promise<void>;
   onOpenThemeModal?: () => void;
   onOpenSearchModal?: () => void;
+  onOpenAiChat?: () => void;
+  isAiChatOpen?: boolean;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   isTabletFocusMode?: boolean;
@@ -1553,23 +1557,23 @@ function Header({
       className={cn(
         "sticky top-0 z-30 border-b border-border bg-background/86 backdrop-blur-2xl transition-all duration-300",
         isPosPage && "min-[680px]:hidden",
-        isTabletFocusMode ? "py-1" : "py-0",
+        isTabletFocusMode ? "py-0.5" : "py-0",
       )}
     >
       <div
         className={cn(
-          "flex items-center justify-between gap-2.5 px-3 min-[680px]:px-4 lg:px-8 transition-all duration-300",
-          isPosPage || isTabletFocusMode ? "min-h-14" : "min-h-20",
+          "flex items-center justify-between gap-2 px-3 min-[680px]:px-4 lg:px-5 transition-all duration-300",
+          isPosPage || isTabletFocusMode ? "min-h-12" : "min-h-14",
         )}
       >
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           {/* Sidebar Buka/Tutup Toggle Button */}
           {onToggleSidebar && (
             <Button
               variant="outline"
               size="icon"
               className={cn(
-                "size-9 sm:size-10 shrink-0 rounded-2xl border-border bg-card/80 hover:bg-secondary text-xs font-bold transition-all shadow-xs cursor-pointer",
+                "size-8 sm:size-9 shrink-0 rounded-xl border-border bg-card/80 hover:bg-secondary text-xs font-bold transition-all shadow-xs cursor-pointer",
                 isPosPage && "hidden min-[680px]:inline-flex",
                 isSidebarCollapsed && "border-primary/50 text-primary bg-primary/10 shadow-sm",
               )}
@@ -1588,14 +1592,14 @@ function Header({
               aria-label={isSidebarCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}
             >
               {isSidebarCollapsed ? (
-                <PanelLeftOpen className="size-4.5 text-primary" />
+                <PanelLeftOpen className="size-4 text-primary" />
               ) : (
-                <PanelLeftClose className="size-4.5 text-foreground" />
+                <PanelLeftClose className="size-4 text-foreground" />
               )}
             </Button>
           )}
 
-          <div className="flex size-10 sm:size-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border/60 bg-white shadow-xs">
+          <div className="flex size-8 sm:size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white shadow-xs">
             <img
               src={snapshot.logo || "/logo-brand.png?v=2"}
               alt={snapshot.businessName || "Logo Bisnis"}
@@ -1605,47 +1609,47 @@ function Header({
           <div className="min-w-0">
             {snapshot.businessName ? (
               <>
-                <p className="truncate text-sm sm:text-base font-black tracking-normal">
+                <p className="truncate text-xs sm:text-sm font-black tracking-normal leading-tight">
                   {snapshot.businessName}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate text-[0.6875rem] text-muted-foreground leading-tight">
                   {snapshot.city ? `${snapshot.city} · ${snapshot.role}` : snapshot.role}
                 </p>
               </>
             ) : (
-              <div className="space-y-1.5 py-0.5" aria-label="Memuat identitas bisnis">
-                <div className="h-4 w-32 rounded-md bg-muted animate-pulse" />
-                <div className="h-3 w-20 rounded-md bg-muted/70 animate-pulse" />
+              <div className="space-y-1 py-0.5" aria-label="Memuat identitas bisnis">
+                <div className="h-3.5 w-28 rounded-md bg-muted animate-pulse" />
+                <div className="h-2.5 w-16 rounded-md bg-muted/70 animate-pulse" />
               </div>
             )}
           </div>
         </div>
         {!isPosPage && (
-          <div className="hidden min-w-0 flex-1 items-center justify-center px-8 md:flex">
+          <div className="hidden min-w-0 flex-1 items-center justify-center px-4 md:flex">
             <button
               type="button"
               onClick={onOpenSearchModal}
-              className="flex w-full max-w-md items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-2 shadow-soft hover:bg-secondary/70 transition-all cursor-pointer text-left group"
+              className="flex w-full max-w-md items-center justify-between gap-2.5 rounded-xl border border-border bg-card/70 px-3 py-1.5 shadow-2xs hover:bg-secondary/70 transition-all cursor-pointer text-left group"
             >
-              <div className="flex items-center gap-2.5 min-w-0 truncate">
-                <Search className="size-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
-                <span className="truncate text-sm text-muted-foreground group-hover:text-foreground transition-colors">
+              <div className="flex items-center gap-2 min-w-0 truncate">
+                <Search className="size-3.5 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+                <span className="truncate text-xs text-muted-foreground group-hover:text-foreground transition-colors">
                   {t("common.search", "Cari transaksi, menu, pelanggan, atau outlet...")}
                 </span>
               </div>
-              <kbd className="hidden sm:inline-flex items-center rounded-lg border border-border bg-secondary/80 px-2 py-0.5 font-mono text-[0.625rem] font-bold text-muted-foreground">
+              <kbd className="hidden sm:inline-flex items-center rounded-md border border-border bg-secondary/80 px-1.5 py-0.5 font-mono text-[0.625rem] font-bold text-muted-foreground">
                 Ctrl K
               </kbd>
             </button>
           </div>
         )}
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Quick Search on Mobile (HQ only) */}
           {!isPosPage && (
             <Button
               variant="outline"
               size="icon"
-              className="rounded-2xl border-border bg-card/70 hover:bg-secondary text-xs font-bold transition-all shadow-xs md:hidden"
+              className="size-8 sm:size-9 rounded-xl border-border bg-card/70 hover:bg-secondary text-xs font-bold transition-all shadow-xs md:hidden"
               onClick={onOpenSearchModal}
               title="Cari"
               aria-label="Cari"
@@ -1659,7 +1663,7 @@ function Header({
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <Link
                 to="/dashboard"
-                className="h-9 px-3 sm:px-3.5 rounded-2xl bg-primary hover:opacity-95 text-primary-foreground font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-primary hover:opacity-95 text-primary-foreground font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                 title="Kembali ke Dashboard HQ"
               >
                 <Building2 className="w-4 h-4 shrink-0" />
@@ -1670,10 +1674,10 @@ function Header({
                 <button
                   type="button"
                   onClick={onOpenBranchPosSwitchModal}
-                  className="h-9 px-2.5 sm:px-3 rounded-2xl border border-border bg-card/80 hover:bg-secondary text-foreground font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer max-w-[160px] sm:max-w-[210px]"
+                  className="h-8 sm:h-9 px-2.5 rounded-xl border border-border bg-card/80 hover:bg-secondary text-foreground font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer max-w-[150px] sm:max-w-[200px]"
                   title="Ganti Cabang POS"
                 >
-                  <Store className="w-4 h-4 text-foreground/70 shrink-0" />
+                  <Store className="w-3.5 h-3.5 text-foreground/70 shrink-0" />
                   <span className="truncate">{(() => {
                     if (typeof window !== "undefined") {
                       try {
@@ -1705,7 +1709,7 @@ function Header({
               variant="hero"
               size="sm"
               onClick={onOpenBranchPosSwitchModal}
-              className="h-9 px-3 sm:px-3.5 rounded-2xl bg-primary text-primary-foreground font-bold text-xs gap-1.5 shadow-xs hover:opacity-95 cursor-pointer shrink-0"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-primary text-primary-foreground font-bold text-xs gap-1.5 shadow-xs hover:opacity-95 cursor-pointer shrink-0"
               title="Masuk POS Kasir (Pilih Cabang Langsung Masuk)"
             >
               <Monitor className="w-4 h-4 shrink-0" />
@@ -1713,10 +1717,24 @@ function Header({
             </Button>
           )}
 
-          {/* Notifikasi Bell */}
-          <Button variant="outline" size="icon" className="rounded-2xl" aria-label="Notifikasi">
-            <BellRing className="size-4" />
-          </Button>
+          {/* Chat AI Asisten Bisnis (Menggantikan Ikon Lonceng di Topbar HQ) */}
+          {!isPosPage && isHQ && onOpenAiChat && (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={onOpenAiChat}
+              title="Chat AI Asisten Bisnis"
+              aria-label="Chat AI Asisten Bisnis"
+              className={cn(
+                "size-8 sm:size-9 rounded-xl border-border bg-card/80 hover:bg-primary/10 hover:text-primary hover:border-primary/40 transition-all cursor-pointer shrink-0 shadow-xs",
+                isAiChatOpen &&
+                  "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground",
+              )}
+            >
+              <Sparkles className="size-4" />
+            </Button>
+          )}
 
           {/* Active Cashier Badge with Fast Switch (Only in POS) */}
           {(isPosPage || !isHQ) && activeCashierName && (
@@ -1745,20 +1763,20 @@ function Header({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex items-center gap-2 pl-2 pr-2.5 sm:pr-3 py-1.5 rounded-2xl border border-border bg-card/80 hover:bg-secondary transition-all cursor-pointer shadow-xs text-left group"
+                className="flex items-center gap-1.5 pl-1.5 pr-2 sm:pr-2.5 py-1 rounded-xl border border-border bg-card/80 hover:bg-secondary transition-all cursor-pointer shadow-xs text-left group"
               >
-                <div className="size-7 sm:size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                  <UserRound className="size-3.5 sm:size-4" />
+                <div className="size-6 sm:size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                  <UserRound className="size-3.5" />
                 </div>
-                <div className="hidden sm:block min-w-0 max-w-[110px]">
+                <div className="hidden sm:block min-w-0 max-w-[100px]">
                   <p className="text-xs font-black truncate text-foreground leading-tight">
                     {profile.displayName || "Pengguna"}
                   </p>
-                  <p className="text-[0.625rem] text-muted-foreground truncate uppercase font-semibold">
+                  <p className="text-[0.625rem] text-muted-foreground truncate uppercase font-semibold leading-none">
                     {snapshot.role}
                   </p>
                 </div>
-                <ChevronDown className="size-3.5 text-muted-foreground shrink-0" />
+                <ChevronDown className="size-3 text-muted-foreground shrink-0" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 rounded-2xl p-2 shadow-float border-border bg-popover z-50">
@@ -2180,9 +2198,10 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         className={cn(
           "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-border bg-card/90 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+          active === "pos" && "min-[680px]:h-full min-[680px]:max-h-full",
           isCollapsed
             ? "w-0 px-0 py-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
-            : "w-16 sm:w-20 px-2 py-3 opacity-100",
+            : "w-20 px-2 py-3 opacity-100",
         )}
       >
         {/* Top 1-Click Primary POS Rail with Consistent Top-Left Sidebar Toggle + Brand Logo */}
@@ -2328,7 +2347,7 @@ function Sidebar({
     <aside
       aria-label="Navigasi Utama HQ"
       className={cn(
-        "sticky top-20 hidden h-[calc(100vh-5rem)] shrink-0 border-r border-border bg-card/80 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+        "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 border-r border-border bg-card/80 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
         isCollapsed
           ? "w-0 p-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
           : "w-64 p-3.5 opacity-100",
@@ -3314,26 +3333,26 @@ function DashboardPage({
   const recentOrders = periodFilteredSnapshot.orders;
 
   return (
-    <div className="space-y-6 w-full max-w-none">
-      <section className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
+    <div className="space-y-3 w-full max-w-none">
+      <section className="grid gap-3 xl:grid-cols-[1.35fr_0.65fr]">
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 lg:p-8"
+          className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4"
         >
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-1.5 text-xs font-bold text-primary">
-                <Zap className="size-4" />
+              <p className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[0.6875rem] font-bold text-primary">
+                <Zap className="size-3.5" />
                 {t("dashboard.welcome_hq", "Selamat datang di HQ Monitor")}
               </p>
-              <h1 className="max-w-2xl text-balance text-3xl font-black leading-tight tracking-normal lg:text-4xl">
+              <h1 className="max-w-2xl text-balance text-lg sm:text-xl font-black leading-snug tracking-normal">
                 {t(
                   "dashboard.integrated_title",
                   "Operasional Bisnis & Data Transaksi Terintegrasi.",
                 )}
               </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
                 {t(
                   "dashboard.integrated_desc",
                   "Semua cabang outlet, stok bahan baku, kasir POS, dan laporan keuangan terhubung dalam Single Source of Truth.",
@@ -3341,22 +3360,24 @@ function DashboardPage({
               </p>
             </div>
             <Link to="/insight-analytics" className="shrink-0">
-              <Button variant="hero" className="h-12 rounded-2xl cursor-pointer">
+              <Button variant="hero" size="sm" className="h-9 rounded-xl px-3.5 text-xs font-bold cursor-pointer">
                 {t("dashboard.view_performance", "Lihat Performa")}
-                <ArrowRight className="size-4" />
+                <ArrowRight className="size-3.5" />
               </Button>
             </Link>
           </div>
         </motion.div>
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6">
-          <p className="text-sm font-bold text-muted-foreground">
-            {t("dashboard.stock_health_score", "Stock Health Score")}
-          </p>
-          <p className="mt-3 text-3xl sm:text-5xl font-black tracking-normal">
-            {snapshot.inventory.length === 0 ? "0% (Belum Ada Bahan)" : `${metrics.avgHealth}%`}
-          </p>
-          <Progress className="mt-5 h-3" value={snapshot.inventory.length === 0 ? 0 : metrics.avgHealth} />
-          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-muted-foreground">
+              {t("dashboard.stock_health_score", "Stock Health Score")}
+            </p>
+            <span className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+              {snapshot.inventory.length === 0 ? "0% (Belum Ada Bahan)" : `${metrics.avgHealth}%`}
+            </span>
+          </div>
+          <Progress className="mt-2.5 h-2" value={snapshot.inventory.length === 0 ? 0 : metrics.avgHealth} />
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             {snapshot.inventory.length === 0
               ? "Belum ada bahan baku tercatat di Inventory HQ."
               : stockHealthMessage}
@@ -3365,16 +3386,16 @@ function DashboardPage({
       </section>
 
       {/* Period Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-          <Calendar className="size-4 text-foreground/70" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <Calendar className="size-3.5 text-foreground/70" />
           <span>Periode Ringkasan:</span>
           <span className="font-bold text-foreground">{periodLabel}</span>
         </div>
         <div
           role="group"
           aria-label="Filter Periode Dashboard"
-          className="inline-flex items-center rounded-2xl border border-border bg-card p-1 shadow-xs"
+          className="inline-flex items-center rounded-xl border border-border bg-card p-0.5 shadow-xs"
         >
           {(
             [
@@ -3392,7 +3413,7 @@ function DashboardPage({
                 aria-pressed={active}
                 onClick={() => setPeriodFilter(opt.key)}
                 className={cn(
-                  "px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer",
+                  "px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer",
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -3442,16 +3463,16 @@ function DashboardPage({
       </section>
 
       {/* Performa Outlet & Produk Terlaris Grid */}
-      <section className="grid gap-6 lg:grid-cols-2">
+      <section className="grid gap-3 lg:grid-cols-2">
         {/* 1. Performa Outlet */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-xl bg-muted text-foreground/70">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/70">
                 <Store className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-lg font-black tracking-normal">
+                <h2 className="text-sm sm:text-base font-black tracking-normal">
                   {t("dashboard.outlet_performance", "Performa Cabang Outlet")}
                 </h2>
                 <p className="text-xs text-muted-foreground">
@@ -3462,19 +3483,19 @@ function DashboardPage({
                 </p>
               </div>
             </div>
-            <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-muted-foreground whitespace-nowrap">
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold text-muted-foreground whitespace-nowrap">
               {metrics.outletPerformances.length || (snapshot.outlets || []).length || 0} Cabang
             </span>
           </div>
 
           {metrics.outletPerformances.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border/80 bg-background/50 p-6 text-center text-xs text-muted-foreground">
-              <Store className="mx-auto size-7 opacity-40 mb-1.5" />
+            <div className="rounded-xl border border-dashed border-border/80 bg-background/50 p-4 text-center text-xs text-muted-foreground">
+              <Store className="mx-auto size-6 opacity-40 mb-1" />
               <p className="font-bold">Belum ada transaksi outlet</p>
               <p className="text-xs mt-0.5">Omzet: Rp 0 · Transaksi: 0</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-1.5">
               {metrics.outletPerformances.map((perf, pIdx) => {
                 const outletPct =
                   metrics.todayRevenue > 0
@@ -3483,14 +3504,14 @@ function DashboardPage({
                 return (
                   <div
                     key={perf.id || `outlet-perf-${pIdx}`}
-                    className="flex items-center justify-between gap-3 rounded-2xl bg-secondary/50 p-3 hover:bg-secondary/80 transition-colors"
+                    className="flex items-center justify-between gap-2.5 rounded-xl bg-secondary/50 px-3 py-2 hover:bg-secondary/80 transition-colors"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-xs font-black text-primary shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex size-6 items-center justify-center rounded-lg bg-primary/10 text-xs font-black text-primary shrink-0">
                         {pIdx + 1}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-foreground">{perf.name}</p>
+                        <p className="text-xs font-bold text-foreground truncate">{perf.name}</p>
                         <p className="text-xs text-muted-foreground">
                           {perf.orders || 0} transaksi · {outletPct}% omzet
                         </p>
@@ -3500,7 +3521,7 @@ function DashboardPage({
                       <p className="text-xs font-bold text-foreground tabular-nums whitespace-nowrap">
                         {formatRupiah(perf.revenue || 0)}
                       </p>
-                      <span className="text-xs font-medium text-muted-foreground">Aktif</span>
+                      <span className="text-[0.6875rem] font-medium text-muted-foreground">Aktif</span>
                     </div>
                   </div>
                 );
@@ -3510,14 +3531,14 @@ function DashboardPage({
         </div>
 
         {/* 2. Produk Terlaris */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-xl bg-muted text-foreground/70">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/70">
                 <UtensilsCrossed className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-lg font-black tracking-normal">
+                <h2 className="text-sm sm:text-base font-black tracking-normal">
                   {t("dashboard.top_products", "Produk Terlaris")}
                 </h2>
                 <p className="text-xs text-muted-foreground">
@@ -3525,31 +3546,31 @@ function DashboardPage({
                 </p>
               </div>
             </div>
-            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
               Top 5
             </span>
           </div>
 
           {metrics.topProducts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border/80 bg-background/50 p-6 text-center text-xs text-muted-foreground">
-              <UtensilsCrossed className="mx-auto size-7 opacity-40 mb-1.5" />
+            <div className="rounded-xl border border-dashed border-border/80 bg-background/50 p-4 text-center text-xs text-muted-foreground">
+              <UtensilsCrossed className="mx-auto size-6 opacity-40 mb-1" />
               <p className="font-bold">Belum ada menu terjual</p>
               <p className="text-xs mt-0.5">Penjualan: 0 porsi · Revenue: Rp 0</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-1.5">
               {metrics.topProducts.map((prod, prIdx) => (
                 <div
                   key={prod.id || `prod-top-${prIdx}`}
-                  className="flex items-center justify-between gap-3 rounded-2xl bg-secondary/50 p-3 hover:bg-secondary/80 transition-colors"
+                  className="flex items-center justify-between gap-2.5 rounded-xl bg-secondary/50 px-3 py-2 hover:bg-secondary/80 transition-colors"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-xs font-black text-primary shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="flex size-6 items-center justify-center rounded-lg bg-primary/10 text-xs font-black text-primary shrink-0">
                       #{prIdx + 1}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground">{prod.name}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs font-bold text-foreground truncate">{prod.name}</p>
+                      <p className="text-xs text-muted-foreground truncate">
                         {prod.category && prod.category.trim()
                           ? `${prod.category.trim()} · ${formatRupiah(prod.price || 0)}`
                           : formatRupiah(prod.price || 0)}
@@ -3571,29 +3592,29 @@ function DashboardPage({
         </div>
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-5">
-          <div className="mb-5 flex items-center justify-between">
+      <section className="grid gap-3 xl:grid-cols-[0.95fr_1.05fr]">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5">
+          <div className="mb-2.5 flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-black tracking-normal">
+              <h2 className="text-sm sm:text-base font-black tracking-normal">
                 {t("dashboard.realtime_sales_monitor", "Realtime Sales Monitor")}
               </h2>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t("dashboard.realtime_sales_desc", "Transaksi masuk dari POS Kasir semua cabang")}
               </p>
             </div>
-            <span className="flex items-center gap-2 rounded-full bg-success-soft px-3 py-1 text-xs font-bold text-success-foreground">
-              <span className="size-2 rounded-full bg-success" />
+            <span className="flex items-center gap-1.5 rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-bold text-success-foreground">
+              <span className="size-1.5 rounded-full bg-success" />
               {t("dashboard.live", "Live")}
             </span>
           </div>
           {recentOrders.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border/80 bg-background/50 p-6 text-center">
-              <ReceiptText className="mx-auto size-8 text-muted-foreground/40 mb-2" />
-              <p className="font-bold text-sm">
+            <div className="rounded-xl border border-dashed border-border/80 bg-background/50 p-4 text-center">
+              <ReceiptText className="mx-auto size-6 text-muted-foreground/40 mb-1.5" />
+              <p className="font-bold text-xs">
                 {t("dashboard.no_orders_today", "Belum Ada Transaksi Hari Ini")}
               </p>
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 {t(
                   "dashboard.no_orders_desc",
                   "Setiap transaksi dari POS Kasir akan langsung tercatat secara real-time di monitor ini.",
@@ -3601,19 +3622,19 @@ function DashboardPage({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-1.5">
               {recentOrders.slice(0, 5).map((order) => (
                 <div
                   key={order.id}
-                  className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/70 px-4 py-3"
+                  className="flex items-center justify-between gap-3 rounded-xl bg-secondary/70 px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-foreground">{order.order_number}</p>
+                    <p className="text-xs font-bold text-foreground truncate">{order.order_number}</p>
                     <p className="text-xs capitalize text-muted-foreground">
                       {order.channel} · {order.payment_method}
                     </p>
                   </div>
-                  <p className="text-sm font-black whitespace-nowrap shrink-0">
+                  <p className="text-xs sm:text-sm font-black whitespace-nowrap shrink-0 tabular-nums">
                     {formatRupiah(order.total)}
                   </p>
                 </div>
@@ -3621,35 +3642,32 @@ function DashboardPage({
             </div>
           )}
         </div>
-        <Suspense fallback={<AiAssistantPanelFallback />}>
-          <LazyAiAssistantPanel snapshot={snapshot} userName={userName} />
-        </Suspense>
-      </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {dynamicInsights.slice(0, 4).map((insight) => {
-          const Icon =
-            insight.type === "stock_recommendation"
-              ? sectionIcons.inventory
-              : insight.type === "daily_summary"
-                ? sectionIcons.order
-                : sectionIcons.ai;
-          return (
-            <div
-              key={insight.id}
-              className="bg-card rounded-2xl border border-border/60 shadow-sm p-5"
-            >
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground/70">
-                  <Icon className="w-4 h-4" />
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {dynamicInsights.slice(0, 4).map((insight) => {
+            const Icon =
+              insight.type === "stock_recommendation"
+                ? sectionIcons.inventory
+                : insight.type === "daily_summary"
+                  ? sectionIcons.order
+                  : sectionIcons.ai;
+            return (
+              <div
+                key={insight.id}
+                className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+                    <Icon className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="text-xs font-bold text-muted-foreground">{insight.confidence}%</span>
                 </div>
-                <span className="text-xs font-bold text-muted-foreground">{insight.confidence}%</span>
+                <h3 className="text-xs sm:text-sm font-black tracking-normal">{insight.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{insight.body}</p>
               </div>
-              <h3 className="font-black tracking-normal">{insight.title}</h3>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{insight.body}</p>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </section>
     </div>
   );
@@ -3969,10 +3987,10 @@ function ReceiptModal({
         : "text-[0.6875rem] leading-relaxed";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-3 backdrop-blur-sm animate-in fade-in">
       <div
         className={cn(
-          "relative flex max-h-[92vh] w-full flex-col rounded-[2rem] border border-border bg-card p-5 shadow-float overflow-hidden transition-all",
+          "relative flex max-h-[94vh] max-h-[94dvh] w-full flex-col rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-float overflow-hidden transition-all",
           receiptSettings?.paper_size === "80mm" ? "max-w-md" : "max-w-sm",
         )}
       >
@@ -4031,16 +4049,16 @@ function ReceiptModal({
         </div>
 
         {/* Action Controls Container (shrink-0 so never covers receipt footer) */}
-        <div className="shrink-0 pt-3 space-y-2 border-t border-border/80">
-          <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-1.5 text-[0.6875rem] text-muted-foreground">
+        <div className="shrink-0 pt-2 space-y-1.5 border-t border-border/80">
+          <div className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1 text-[0.6875rem] text-muted-foreground">
             <span className="font-semibold flex items-center gap-1.5">
-              <Printer className="size-3.5 text-primary" />
+              <Printer className="size-3 text-primary" />
               <span>Printer & Laci</span>
             </span>
             <span className="font-bold text-foreground">Siap Cetak / RawBT</span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-background px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1">
             <MessageSquare className="size-3.5 text-emerald-600 shrink-0" />
             <input
               type="tel"
@@ -4051,11 +4069,12 @@ function ReceiptModal({
             />
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-1 border-t border-border">
+          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-border">
             <Button
               type="button"
               variant="outline"
-              className="rounded-xl text-xs font-bold px-3"
+              size="sm"
+              className="h-8 sm:h-9 rounded-lg text-xs font-bold px-2.5"
               onClick={onClose}
             >
               {t("common.close", "Tutup")}
@@ -4063,7 +4082,8 @@ function ReceiptModal({
             <Button
               type="button"
               variant="secondary"
-              className="flex-1 rounded-xl text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+              size="sm"
+              className="h-8 sm:h-9 flex-1 rounded-lg text-xs font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5"
               onClick={async () => {
                 const targetWaPhone = waPhoneInput.trim() || data.customerPhone || undefined;
                 const res = await shareReceiptImage(
@@ -7944,9 +7964,9 @@ function PosPage({
   }, [snapshot.customers, memberSearchQuery]);
 
   return (
-    <div className="flex flex-col min-[680px]:flex-row min-[680px]:h-full min-[680px]:overflow-hidden gap-2">
+    <div className="flex-1 w-full flex flex-col min-[680px]:flex-row min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-2">
       {/* TENGAH: TOOLBAR BERSIH + KATEGORI + KATALOG MENU KOTAK PROPORSIONAL */}
-      <section className="flex-1 min-w-0 w-full flex flex-col min-[680px]:h-full min-[680px]:overflow-hidden gap-1.5">
+      <section className="flex-1 min-w-0 w-full flex flex-col min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-1.5">
         {/* Toolbar Atas Bersih: Status Online + Cabang/Shift + Cari Menu Lebar */}
         <div className="shrink-0 h-11 px-2.5 flex items-center gap-2 rounded-lg border border-border/60 bg-card shadow-xs">
           {/* Badge Status Online Ringkas */}
@@ -10254,8 +10274,8 @@ function CustomersPage({
   }, [snapshot.orderItems]);
 
   return (
-    <div className="space-y-6 w-full max-w-none">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+    <div className="space-y-3 w-full max-w-none">
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
         <PageTitle
           title={t("crm.title", "Customer CRM")}
           subtitle={t(
@@ -10264,15 +10284,15 @@ function CustomersPage({
           )}
         />
         {snapshot.customers.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
-            <div className="relative min-w-[16rem] flex-1 sm:flex-initial">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
+            <div className="relative min-w-[15rem] flex-1 sm:flex-initial">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama atau no. HP..."
                 aria-label="Cari pelanggan"
-                className="pl-10 pr-8 h-11 rounded-2xl text-xs bg-card"
+                className="pl-9 pr-8 h-9 rounded-xl text-xs bg-card"
               />
               {searchQuery && (
                 <button
@@ -10285,7 +10305,7 @@ function CustomersPage({
                 </button>
               )}
             </div>
-            <span className="inline-flex items-center justify-center rounded-2xl border border-border bg-card px-3.5 h-11 text-xs font-bold text-muted-foreground whitespace-nowrap">
+            <span className="inline-flex items-center justify-center rounded-xl border border-border bg-card px-3 h-9 text-xs font-bold text-muted-foreground whitespace-nowrap">
               {customers.length} / {snapshot.customers.length} Pelanggan
             </span>
           </div>
@@ -10293,41 +10313,41 @@ function CustomersPage({
       </div>
 
       {isLoading && snapshot.customers.length === 0 ? (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
             <Loader2 className="size-4 animate-spin text-primary" />
             <span>Memuat database pelanggan CRM...</span>
           </div>
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid gap-3 xl:grid-cols-2">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={`crm-skel-${idx}`}
-                className="rounded-[1.5rem] border border-border bg-card p-5 space-y-4 animate-pulse"
+                className="rounded-2xl border border-border bg-card p-3.5 space-y-3 animate-pulse"
               >
-                <div className="flex items-center gap-4">
-                  <div className="size-12 rounded-2xl bg-muted" />
-                  <div className="space-y-2 flex-1">
-                    <div className="h-4 w-36 rounded bg-muted" />
-                    <div className="h-3 w-48 rounded bg-muted/70" />
+                <div className="flex items-center gap-3">
+                  <div className="size-10 rounded-xl bg-muted" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-3.5 w-32 rounded bg-muted" />
+                    <div className="h-3 w-44 rounded bg-muted/70" />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="h-16 rounded-2xl bg-muted/60" />
-                  <div className="h-16 rounded-2xl bg-muted/60" />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="h-12 rounded-xl bg-muted/60" />
+                  <div className="h-12 rounded-xl bg-muted/60" />
                 </div>
               </div>
             ))}
           </div>
         </div>
       ) : snapshot.customers.length === 0 ? (
-        <div className="rounded-[1.75rem] border border-dashed border-border bg-card/60 p-12 text-center">
-          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary mb-3">
-            <UsersRound className="size-7" />
+        <div className="rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary mb-2">
+            <UsersRound className="size-5" />
           </div>
-          <h3 className="text-lg font-black tracking-normal">
+          <h3 className="text-base font-black tracking-normal">
             {t("crm.no_customers", "Belum Ada Pelanggan CRM Terdaftar")}
           </h3>
-          <p className="mt-1 text-sm text-muted-foreground max-w-md mx-auto">
+          <p className="mt-1 text-xs text-muted-foreground max-w-md mx-auto">
             {t(
               "crm.no_customers_desc",
               "Pelanggan akan otomatis tercatat dan diperbarui (frekuensi kunjungan, akumulasi transaksi, dan menu favorit) saat kasir memilih member di POS.",
@@ -10335,15 +10355,15 @@ function CustomersPage({
           </p>
         </div>
       ) : customers.length === 0 ? (
-        <div className="rounded-[1.75rem] border border-dashed border-border bg-card/60 p-10 text-center">
-          <Search className="mx-auto size-8 text-muted-foreground/40 mb-2" />
-          <h3 className="text-base font-black">Pelanggan Tidak Ditemukan</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
+        <div className="rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center">
+          <Search className="mx-auto size-7 text-muted-foreground/40 mb-1.5" />
+          <h3 className="text-sm font-black">Pelanggan Tidak Ditemukan</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Tidak ada pelanggan yang cocok dengan kata kunci "{searchQuery}".
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid gap-3 xl:grid-cols-2">
           {customers.map((customer) => {
             const cleanFav = getCleanFavoriteProduct(customer);
             return (
@@ -10358,18 +10378,18 @@ function CustomersPage({
                     setSelectedCustomer(customer);
                   }
                 }}
-                className="group rounded-[1.5rem] border border-border bg-card p-5 shadow-soft cursor-pointer transition-all hover:border-primary/40 hover:shadow-md text-left focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="group rounded-2xl border border-border bg-card p-3.5 shadow-soft cursor-pointer transition-all hover:border-primary/40 hover:shadow-sm text-left focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-                      <UsersRound className="size-5" />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                      <UsersRound className="size-4" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-lg font-black tracking-normal truncate">
+                      <h3 className="text-sm sm:text-base font-black tracking-normal truncate">
                         {customer.name}
                       </h3>
-                      <p className="text-sm text-muted-foreground truncate">
+                      <p className="text-xs text-muted-foreground truncate">
                         {t("crm.favorite", "Favorit")}: {cleanFav || "Belum ada data"}
                       </p>
                       {customer.phone && (
@@ -10384,25 +10404,25 @@ function CustomersPage({
                       e.stopPropagation();
                       setSelectedCustomer(customer);
                     }}
-                    className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground group-hover:bg-secondary group-hover:text-primary transition-colors cursor-pointer"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground group-hover:bg-secondary group-hover:text-primary transition-colors cursor-pointer"
                   >
-                    <ChevronRight className="size-5 group-hover:translate-x-0.5 transition-transform" />
+                    <ChevronRight className="size-4 group-hover:translate-x-0.5 transition-transform" />
                   </button>
                 </div>
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-secondary p-3">
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl bg-secondary p-2.5">
                     <p className="text-xs text-muted-foreground">{t("crm.visits", "Kunjungan")}</p>
-                    <p className="text-xl font-black">{customer.visits}</p>
+                    <p className="text-base sm:text-lg font-black">{customer.visits}</p>
                   </div>
-                  <div className="rounded-2xl bg-secondary p-3">
+                  <div className="rounded-xl bg-secondary p-2.5">
                     <p className="text-xs text-muted-foreground">
                       {t("crm.total_spend", "Total belanja")}
                     </p>
-                    <p className="text-xl font-black">{formatRupiah(customer.total_spend)}</p>
+                    <p className="text-base sm:text-lg font-black">{formatRupiah(customer.total_spend)}</p>
                   </div>
                 </div>
                 {customer.ai_insight && (
-                  <p className="mt-4 rounded-2xl bg-muted px-4 py-3 text-sm leading-6 text-foreground/75">
+                  <p className="mt-2.5 rounded-xl bg-muted px-3 py-2 text-xs leading-relaxed text-foreground/75">
                     {customer.ai_insight}
                   </p>
                 )}
@@ -13724,6 +13744,22 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     setSearchModalOpen(true);
   };
 
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const toggleAiChat = () => {
+    setAiChatOpen((open) => !open);
+  };
+
+  useEffect(() => {
+    if (!aiChatOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAiChatOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [aiChatOpen]);
+
   // Banner Update .apk Otomatis di Tablet Android (GitHub Releases — In-App Progress Bar)
   const [apkUpdateState, setApkUpdateState] = useState<AppUpdateState>(() => getAppUpdateState());
   const [apkUpdateDismissedForTag, setApkUpdateDismissedForTag] = useState<string>("");
@@ -14816,6 +14852,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         activeCashierName={activeCashierName}
         onOpenCashierSwitchModal={() => setIsCashierSwitchModalOpen(true)}
         onOpenBranchPosSwitchModal={() => setIsBranchPosModalOpen(true)}
+        onOpenAiChat={toggleAiChat}
+        isAiChatOpen={aiChatOpen}
       />
       <div
         className={cn(
@@ -14849,7 +14887,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         )}
         <section
           className={cn(
-            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 transition-all duration-300",
+            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] transition-all duration-300",
             page === "pos"
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
               : isPosMode
@@ -14870,6 +14908,29 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         snapshot={snapshot}
         isPosMode={isPosMode}
       />
+      {aiChatOpen && !isPosMode && (
+        <div
+          className="fixed inset-0 z-[55] flex items-end justify-center bg-black/55 p-0 backdrop-blur-sm animate-in fade-in sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chat AI Asisten Bisnis"
+          onClick={() => setAiChatOpen(false)}
+        >
+          <div
+            className="app-scale-overlay flex h-[min(92vh,52rem)] h-[min(92dvh,52rem)] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-float animate-in slide-in-from-bottom-4 sm:rounded-2xl sm:slide-in-from-bottom-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Suspense fallback={<AiAssistantPanelFallback />}>
+              <LazyAiAssistantPanel
+                snapshot={snapshot}
+                userName={profile.displayName}
+                onClose={() => setAiChatOpen(false)}
+                className="h-full min-h-0 border-0 shadow-none rounded-none"
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
       <SwitchCashierModal
         isOpen={isCashierSwitchModalOpen}
         onClose={() => setIsCashierSwitchModalOpen(false)}

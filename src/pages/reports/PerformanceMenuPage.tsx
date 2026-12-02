@@ -232,25 +232,25 @@ export function PerformanceMenuPage() {
   }
 
   return (
-    <div className="space-y-6 w-full max-w-none">
+    <div className="space-y-3 w-full max-w-none">
       {/* Header */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground/70">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-xl bg-muted text-foreground/70">
                 <UtensilsCrossed className="w-4 h-4" />
               </div>
-              <h1 className="text-3xl font-black tracking-normal">Performa Menu</h1>
+              <h1 className="text-xl sm:text-2xl font-black tracking-normal">Performa Menu</h1>
             </div>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               Analisis performa penjualan, margin resep, menu terlaris, dan pergerakan produk per cabang.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Filter Cabang Dropdown */}
-            <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 shadow-xs">
               <Store className="w-4 h-4 text-muted-foreground shrink-0" />
               <div className="flex flex-col items-start justify-center min-w-0">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground leading-none">
@@ -273,7 +273,7 @@ export function PerformanceMenuPage() {
             </div>
 
             {/* Filter Rentang Tanggal */}
-            <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 shadow-xs">
               <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
               <div className="flex flex-col items-start justify-center min-w-0">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground leading-none">
@@ -296,7 +296,7 @@ export function PerformanceMenuPage() {
 
             {/* Custom Date Pickers */}
             {dateRange === "custom" && (
-              <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-background px-2.5 py-1.5 shadow-xs">
+              <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1.5 shadow-xs">
                 <input
                   type="date"
                   value={startDate}
@@ -319,7 +319,7 @@ export function PerformanceMenuPage() {
               size="sm"
               onClick={handleExportCSV}
               disabled={loading || filteredItems.length === 0}
-              className="rounded-xl gap-1.5 font-bold shadow-xs cursor-pointer"
+              className="rounded-xl gap-1.5 font-bold shadow-xs cursor-pointer h-9"
             >
               <Download className="size-3.5" />
               Export CSV
@@ -331,7 +331,7 @@ export function PerformanceMenuPage() {
               size="sm"
               onClick={loadData}
               disabled={loading}
-              className="rounded-xl gap-1.5 font-bold cursor-pointer"
+              className="rounded-xl gap-1.5 font-bold cursor-pointer h-9"
             >
               <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh Data
@@ -341,35 +341,35 @@ export function PerformanceMenuPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Total Menu Revenue */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <div className="flex items-start justify-between gap-2 min-w-0">
             <p className="text-xs font-semibold text-muted-foreground leading-snug">Total Omzet Menu</p>
-            <div className="w-8 h-8 shrink-0 rounded-xl bg-muted flex items-center justify-center text-foreground/70">
-              <DollarSign className="w-4 h-4" />
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-muted flex items-center justify-center text-foreground/70">
+              <DollarSign className="w-3.5 h-3.5" />
             </div>
           </div>
-          <h3 className="mt-2.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {formatRupiah(totalRevenue)}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground">{totalSold} porsi menu terjual</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{totalSold} porsi menu terjual</p>
         </div>
 
         {/* Best Seller */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <div className="flex items-start justify-between gap-2 min-w-0">
             <p className="text-xs font-semibold text-muted-foreground leading-snug">
               Menu Terlaris (Rank 1)
             </p>
-            <div className="w-8 h-8 shrink-0 rounded-xl bg-muted flex items-center justify-center text-foreground/70">
-              <Award className="w-4 h-4" />
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-muted flex items-center justify-center text-foreground/70">
+              <Award className="w-3.5 h-3.5" />
             </div>
           </div>
-          <h3 className="mt-2.5 text-base font-bold text-foreground leading-snug">
+          <h3 className="mt-1.5 text-sm sm:text-base font-bold text-foreground leading-snug">
             {bestSeller ? bestSeller.name : "-"}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-semibold whitespace-nowrap">
+          <p className="mt-0.5 text-xs text-muted-foreground font-semibold whitespace-nowrap">
             {bestSeller
               ? `${bestSeller.soldCount} porsi (${formatRupiah(bestSeller.revenue)})`
               : "-"}
@@ -377,55 +377,55 @@ export function PerformanceMenuPage() {
         </div>
 
         {/* Slow Moving */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <div className="flex items-start justify-between gap-2 min-w-0">
             <p className="text-xs font-semibold text-muted-foreground leading-snug">Menu Terendah</p>
-            <div className="w-8 h-8 shrink-0 rounded-xl bg-muted flex items-center justify-center text-foreground/70">
-              <AlertTriangle className="w-4 h-4" />
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-muted flex items-center justify-center text-foreground/70">
+              <AlertTriangle className="w-3.5 h-3.5" />
             </div>
           </div>
-          <h3 className="mt-2.5 text-base font-bold text-foreground leading-snug">
+          <h3 className="mt-1.5 text-sm sm:text-base font-bold text-foreground leading-snug">
             {lowestSeller ? lowestSeller.name : "-"}
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground font-semibold whitespace-nowrap">
+          <p className="mt-0.5 text-xs text-muted-foreground font-semibold whitespace-nowrap">
             {lowestSeller ? `${lowestSeller.soldCount} porsi (${lowestSeller.growth})` : "-"}
           </p>
         </div>
 
         {/* Avg Margin */}
-        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 overflow-hidden">
           <div className="flex items-start justify-between gap-2 min-w-0">
             <p className="text-xs font-semibold text-muted-foreground leading-snug">
               Rata-rata Margin Resep
             </p>
-            <div className="w-8 h-8 shrink-0 rounded-xl bg-muted flex items-center justify-center text-foreground/70">
-              <TrendingUp className="w-4 h-4" />
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-muted flex items-center justify-center text-foreground/70">
+              <TrendingUp className="w-3.5 h-3.5" />
             </div>
           </div>
-          <h3 className="mt-2.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <h3 className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {avgMargin}%
           </h3>
-          <p className="mt-1 text-xs text-muted-foreground">Berdasarkan kalkulasi HPP resep</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Berdasarkan kalkulasi HPP resep</p>
         </div>
       </div>
 
       {/* Chart Section */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-3">
         <div>
-          <h2 className="text-base font-black text-foreground">Menu Paling Populer (Volume Penjualan)</h2>
+          <h2 className="text-sm sm:text-base font-black text-foreground">Menu Paling Populer (Volume Penjualan)</h2>
           <p className="text-xs text-muted-foreground">
             Jumlah porsi produk terjual pada periode terpilih
           </p>
         </div>
 
-        <div className="h-64 w-full pt-2">
+        <div className="h-56 w-full pt-1">
           {!chartData.some((c) => (Number(c.Terjual) || 0) > 0) ? (
-            <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 p-6 text-center">
-              <UtensilsCrossed className="w-5 h-5 text-muted-foreground mb-2" />
-              <p className="text-sm font-semibold text-foreground">
+            <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/20 p-4 text-center">
+              <UtensilsCrossed className="w-5 h-5 text-muted-foreground mb-1.5" />
+              <p className="text-xs sm:text-sm font-semibold text-foreground">
                 Belum ada transaksi pada periode terpilih
               </p>
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Grafik volume penjualan menu akan tampil otomatis setelah ada pesanan.
               </p>
             </div>
@@ -449,10 +449,10 @@ export function PerformanceMenuPage() {
       </div>
 
       {/* Table Section */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
-            <h2 className="text-base font-black text-foreground">Detail Performa per Menu</h2>
+            <h2 className="text-sm sm:text-base font-black text-foreground">Detail Performa per Menu</h2>
             <p className="text-xs text-muted-foreground">
               Ringkasan harga jual, HPP bahan baku, margin, volume terjual, dan total pendapatan per menu.
             </p>

@@ -203,6 +203,16 @@
   min-height: 100dvh;
 }
 
+@utility min-h-app-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+@utility h-app-dvh {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .min-h-app-screen {
   min-height: 100vh;
   min-height: 100dvh;
@@ -211,6 +221,17 @@
 .h-app-dvh {
   height: 100vh;
   height: 100dvh;
+}
+
+@media (min-width: 680px) {
+  .pos-full-viewport {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 100vh;
+    min-height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+  }
 }
 
 .app-scale-overlay {

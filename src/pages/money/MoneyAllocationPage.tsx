@@ -68,6 +68,7 @@ import {
   resolvePrimaryOutletId,
 } from "@/lib/bom-analytics";
 import {
+  applyDailyStashToScopedPockets,
   applyManualTopUpToPocket,
   buildOperationalDaysByOutlet,
   computeLabaBersihRiilWaterfall,
@@ -100,6 +101,7 @@ export interface OperationalExpensePocket {
   total_paid: number;
   manual_stash?: number; // penambahan manual (legacy)
   manualTopUpAmount?: number; // sisihkan manual per pos
+  last_daily_stash_date?: string;
 }
 
 export interface CashMovementRecord {
@@ -254,6 +256,10 @@ export function MoneyAllocationPage({
   const [payOpModal, setPayOpModal] = useState<OperationalExpensePocket | null>(null);
   const [payOpAmount, setPayOpAmount] = useState<number>(0);
   const [payOpNote, setPayOpNote] = useState<string>("");
+
+  const [opTopUpModal, setOpTopUpModal] = useState<OperationalExpensePocket | null>(null);
+  const [opTopUpAmount, setOpTopUpAmount] = useState<number>(0);
+  const [opTopUpLoading, setOpTopUpLoading] = useState(false);
 
   // Pay Salary Modal
   const [paySalaryModal, setPaySalaryModal] = useState(false);
@@ -1927,8 +1933,12 @@ export function MoneyAllocationPage({
     [totalNetOmzet, totalBomFromSales, rawTotalOpSavings],
   );
 
+  const totalOpPaidInScope = computedOpPockets.reduce(
+    (sum, op) => sum + (Number(op.total_paid) || 0),
+    0,
+  );
   const baseProfit = Math.round(
-    totalNetOmzet - totalBomFromSales - rawTotalOpSavings - currentSalaryPaid - totalCashOut,
+    totalNetOmzet - totalBomFromSales - totalOpPaidInScope - currentSalaryPaid - totalCashOut,
   );
   const labaBersihMurni = Math.round(baseProfit - ownerProfitTransferDeduction);
 
@@ -2285,6 +2295,67 @@ export function MoneyAllocationPage({
     toast.success(`Berhasil potong saldo operasional sebesar ${formatRupiah(amount)}`);
   }
 
+  async function handleStashAllOperationalPocketsToday() {
+    if (computedOpPockets.length === 0) {
+      toast.error("Belum ada pos operasional pada cabang ini.");
+      return;
+    }
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const isInScope = (p: OpPocketLike) =>
+      computedOpPockets.some((c) => matchOpPocket(p, c));
+    const preview = applyDailyStashToScopedPockets(opPockets, isInScope, todayKey);
+    if (preview.alreadyStashedToday) {
+      toast.error(
+        "Jatah hari ini sudah disisihkan untuk pos operasional cabang ini. Tidak bisa dobel di hari yang sama.",
+      );
+      return;
+    }
+    const totalAdd = computedOpPockets.reduce(
+      (sum, op) => sum + (Number(op.daily_allocation) || 0),
+      0,
+    );
+    const branchLabel =
+      selectedOutletId === "all"
+        ? "cabang terfilter"
+        : outletsList.find((o) => o.id === selectedOutletId)?.name || "cabang";
+    const ok = window.confirm(
+      `Sisihkan jatah 1 hari (${todayKey}) ke ${computedOpPockets.length} pos operasional (${branchLabel}) sekaligus? Total nominal: ${formatRupiah(totalAdd)}.`,
+    );
+    if (!ok) return;
+    const updated = preview.pockets as OperationalExpensePocket[];
+    setOpPockets(updated);
+    await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
+    toast.success(
+      `Berhasil sisihkan jatah hari ini ke ${preview.updatedCount} pos operasional (total ${formatRupiah(totalAdd)})!`,
+    );
+  }
+
+  async function handleExecuteOpTopUp() {
+    if (!opTopUpModal) return;
+    const amount = Math.round(Number(opTopUpAmount));
+    if (amount <= 0) {
+      toast.error("Nominal top-up harus lebih dari 0");
+      return;
+    }
+    setOpTopUpLoading(true);
+    try {
+      const updated = applyManualTopUpToPocket(
+        opPockets,
+        opTopUpModal,
+        amount,
+      ) as OperationalExpensePocket[];
+      setOpPockets(updated);
+      await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
+      toast.success(`+${formatRupiah(amount)} ditambahkan khusus ke "${opTopUpModal.name}" saja.`);
+      setOpTopUpModal(null);
+      setOpTopUpAmount(0);
+    } catch (err: any) {
+      toast.error("Gagal top-up pos operasional", { description: err?.message });
+    } finally {
+      setOpTopUpLoading(false);
+    }
+  }
+
   // ACTION: Tambah Pos Operasional Baru (Wajib terikat ke outlet_id)
   async function handleAddOpPocket() {
     if (!newOpName.trim()) {
@@ -2336,22 +2407,22 @@ export function MoneyAllocationPage({
   return (
     <div className="space-y-6 w-full max-w-none pb-12">
       {/* 1. Header Banner & Filter Outlet */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 overflow-hidden min-w-0">
+        <div className="flex flex-col gap-3">
+          <div className="w-full min-w-0 space-y-1">
             <div className="flex items-center gap-2 text-muted-foreground font-semibold text-xs uppercase tracking-wider mb-1">
               <PiggyBank className="w-4 h-4 shrink-0" />
               <span>HQ Smart Financial Vault</span>
             </div>
-            <h1 className="text-3xl font-black tracking-normal text-foreground">
+            <h1 className="text-3xl font-black tracking-normal text-foreground leading-snug">
               Alokasi &amp; Celengan
             </h1>
-            <p className="mt-1 text-xs text-muted-foreground max-w-2xl">
+            <p className="mt-1 text-xs text-muted-foreground max-w-2xl leading-relaxed">
               Pembagian otomatis omzet ke modal bahan, operasional, dan laba bersih.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 w-full">
             {/* Filter Periode Waktu */}
             <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
               <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -2437,20 +2508,22 @@ export function MoneyAllocationPage({
           {/* Omzet Masuk */}
           <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
             <div className="flex items-start justify-between gap-2 min-w-0">
-              <span className="text-xs font-bold text-muted-foreground leading-snug">1. Total Omzet</span>
+              <span className="text-xs font-bold text-muted-foreground leading-snug">1. Total Omzet (Bersih non-PB1)</span>
               <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
                 <Receipt className="w-4 h-4" />
               </div>
             </div>
             <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalOmzet)}
+              {formatRupiah(totalNetOmzet)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground font-medium">
               {(() => {
                 const scopedCount = normalizedSalesOrders.filter(
                   (o) => selectedOutletId === "all" || o.outlet_id === selectedOutletId,
                 ).length;
-                return scopedCount > 0 ? `${scopedCount} Transaksi Lunas` : "0 Transaksi";
+                return scopedCount > 0
+                  ? `${scopedCount} transaksi • periode & cabang aktif`
+                  : "0 transaksi • periode & cabang aktif";
               })()}
             </p>
           </div>
@@ -2466,10 +2539,10 @@ export function MoneyAllocationPage({
               </div>
             </div>
             <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalBomSavings)}
+              {formatRupiah(totalBomFromSales)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground font-medium">
-              Modal bahan terpakai
+              HPP bahan terjual (periode &amp; cabang sama)
             </p>
           </div>
 
@@ -2540,9 +2613,7 @@ export function MoneyAllocationPage({
               >
                 {labaBersihMurni < 0
                   ? "Defisit kas (pengeluaran melebihi laba)"
-                  : selectedOutletId === "all" && outletsList.length > 1
-                    ? `Sesuai rasio masing-masing cabang (${activeOwnerRatioPct}% Laba Kotor)`
-                    : `${activeOwnerRatioPct}% Laba Kotor siap tarik`}
+                  : "Omzet − HPP − operasional − gaji/kas keluar (periode aktif)"}
               </p>
             </div>
           ) : (
@@ -2730,23 +2801,23 @@ export function MoneyAllocationPage({
       </div>
 
       {/* 3. Section 1: Celengan Belanja Bahan Baku (BOM Repurchase Pocket) */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
-          <div>
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
+        <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
+          <div className="w-full min-w-0 space-y-1.5">
             <div className="flex items-center gap-2.5">
               <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/75 shrink-0">
                 <Boxes className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-black text-foreground">
+              <h2 className="text-base font-black text-foreground leading-snug">
                 Celengan Belanja Bahan Baku (Sinkron Inventory HQ)
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
               Terkoneksi langsung ke database <strong>Inventory Management</strong>. Saat menu kebab terjual di POS,
               stok berkurang dan saldo celengan bahan baku otomatis terakumulasi per porsi untuk belanja kembali.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full">
             {computedBomPockets.length > 0 && (
               <Button
                 size="sm"
@@ -2900,7 +2971,7 @@ export function MoneyAllocationPage({
       </div>
 
       {/* 4. Section 2: Celengan Biaya Operasional Harian (Sewa Kios, Listrik, Parkir) */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
         <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
           <div className="w-full min-w-0 space-y-1.5">
             <div className="flex items-center gap-2">
@@ -2916,7 +2987,16 @@ export function MoneyAllocationPage({
               Kios, listrik, dan parkir dicadangkan otomatis tanpa mengurangi kas lancar lain.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <Button
+              size="sm"
+              className="rounded-xl font-bold text-xs gap-1.5 whitespace-nowrap shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground"
+              disabled={computedOpPockets.length === 0}
+              onClick={handleStashAllOperationalPocketsToday}
+            >
+              <Plus className="size-3.5" />
+              Sisihkan Semua Pos Hari Ini
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -3061,10 +3141,10 @@ export function MoneyAllocationPage({
           {computedOpPockets.map((op) => (
             <div
               key={`${op.outlet_id || "hq"}-${op.id}`}
-              className="rounded-2xl border border-border bg-card/60 hover:bg-card/90 transition-all p-4.5 flex flex-col justify-between shadow-xs"
+              className="rounded-2xl border border-border bg-card/60 hover:bg-card/90 transition-all p-4.5 flex flex-col justify-between shadow-xs overflow-hidden min-w-0"
             >
-              <div>
-                <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-black text-sm text-foreground truncate">{op.name}</h3>
@@ -3129,42 +3209,40 @@ export function MoneyAllocationPage({
                     <span className="text-xs text-muted-foreground">
                       Dibayar: <strong>{formatRupiah(op.total_paid || 0)}</strong>
                     </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const updated = applyManualTopUpToPocket(
-                          opPockets,
-                          op,
-                          Number(op.daily_allocation) || 0,
-                        ) as OperationalExpensePocket[];
-                        setOpPockets(updated);
-                        await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
-                        toast.success(`+${formatRupiah(op.daily_allocation)} disisihkan ke ${op.name}!`);
-                      }}
-                      className="text-xs font-bold text-primary hover:underline cursor-pointer shrink-0"
-                    >
-                      + Sisihkan Jatah Hari Ini
-                    </button>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-4 pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">
+              <div className="mt-4 pt-2 border-t border-border flex flex-wrap items-center gap-2 justify-between">
+                <span className="text-xs text-muted-foreground shrink-0">
                   Terakhir: {op.last_paid_date || "Belum ada pembayaran"}
                 </span>
-                <Button
-                  size="sm"
-                  className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
-                  disabled={op.accumulated_balance <= 0}
-                  onClick={() => {
-                    setPayOpModal(op as OperationalExpensePocket);
-                    setPayOpAmount(Math.round(op.accumulated_balance || 0));
-                  }}
-                >
-                  <DollarSign className="size-3.5" />
-                  Catat Bayar
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl font-bold text-xs gap-1 shrink-0"
+                    onClick={() => {
+                      setOpTopUpModal(op as OperationalExpensePocket);
+                      setOpTopUpAmount(Number(op.daily_allocation) || 10000);
+                    }}
+                  >
+                    <Plus className="size-3.5" />
+                    Top-up Khusus
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
+                    disabled={op.accumulated_balance <= 0}
+                    onClick={() => {
+                      setPayOpModal(op as OperationalExpensePocket);
+                      setPayOpAmount(Math.round(op.accumulated_balance || 0));
+                    }}
+                  >
+                    <DollarSign className="size-3.5" />
+                    Catat Bayar
+                  </Button>
+                </div>
               </div>
             </div>
           ))}
@@ -3172,22 +3250,22 @@ export function MoneyAllocationPage({
       </div>
 
       {/* 5. Section 3: Celengan Gaji & Tunjangan Tim Cabang (Sinkron HR & Absensi) */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
-          <div>
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
+        <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
+          <div className="w-full min-w-0 space-y-1.5">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
                 <Users className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-black text-foreground">
+              <h2 className="text-base font-black text-foreground leading-snug">
                 Celengan Gaji &amp; Tunjangan Tim Cabang
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
               Dicadangkan otomatis per hari operasional aktif ({operationalDaysWithSales} hari) berdasarkan data profil gaji &amp; tunjangan karyawan cabang.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full">
             <Button
               size="sm"
               className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
@@ -3300,24 +3378,26 @@ export function MoneyAllocationPage({
       </div>
 
       {/* 6. Section 4: Kas Keluar Laci Kasir Cabang (Pengeluaran Langsung di Outlet) */}
-      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
-          <div>
+      <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
+        <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
+          <div className="w-full min-w-0 space-y-1.5">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
                 <ArrowDownLeft className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-black text-foreground">
+              <h2 className="text-base font-black text-foreground leading-snug">
                 Kas Keluar Laci Kasir Cabang
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
               Tercatat langsung oleh kasir dari laci kasir POS saat shift berjalan (petty cash, beli es batu, gas darurat, iuran, dll).
             </p>
           </div>
-          <Badge variant="outline" className="text-xs font-bold font-mono">
-            Total Kas Keluar: {formatRupiah(totalCashOut)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <Badge variant="outline" className="text-xs font-bold font-mono whitespace-nowrap shrink-0">
+              Total Kas Keluar: {formatRupiah(totalCashOut)}
+            </Badge>
+          </div>
         </div>
 
         {outletCashOutMovements.length === 0 ? (
@@ -3369,17 +3449,19 @@ export function MoneyAllocationPage({
       </div>
 
       {/* 7. Riwayat Belanja & Pembayaran Celengan */}
-      <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <div className="flex items-center gap-2">
-            <History className="size-4 text-primary" />
-            <h2 className="text-base font-black text-foreground">
+      <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4 overflow-hidden min-w-0">
+        <div className="flex flex-col gap-3 border-b border-border pb-3">
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <History className="size-4 text-primary shrink-0" />
+            <h2 className="text-base font-black text-foreground leading-snug">
               Riwayat Transaksi Belanja &amp; Pengeluaran Celengan
             </h2>
           </div>
-          <Badge variant="outline" className="text-xs font-bold">
-            {history.length} Catatan Transaksi
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2 w-full">
+            <Badge variant="outline" className="text-xs font-bold whitespace-nowrap shrink-0">
+              {history.length} Catatan Transaksi
+            </Badge>
+          </div>
         </div>
 
         {history.length === 0 ? (
@@ -3793,6 +3875,69 @@ export function MoneyAllocationPage({
                 onClick={handleExecutePayOp}
               >
                 Konfirmasi Potong Saldo Operasional
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4b: Top-up Khusus Pos Operasional */}
+      {opTopUpModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                <Plus className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-black text-base">Top-up Khusus Pos Operasional</h3>
+                <p className="text-xs text-muted-foreground truncate">{opTopUpModal.name}</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-muted/40 p-4 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">Saldo pos ini saja:</span>
+                <span className="font-mono font-bold text-foreground tabular-nums">
+                  {formatRupiah(opTopUpModal.accumulated_balance)}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-foreground block mb-1">
+                Nominal tambahan (Rp):
+              </label>
+              <Input
+                type="number"
+                min={1}
+                value={opTopUpAmount}
+                onChange={(e) => setOpTopUpAmount(Number(e.target.value))}
+                className="rounded-xl font-mono text-base font-bold"
+              />
+            </div>
+
+            <p className="text-[11px] text-muted-foreground">
+              Hanya mengubah saldo pos <strong>{opTopUpModal.name}</strong> (cabang &amp; id pos yang sama). Pos lain tidak terpengaruh.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="ghost"
+                className="rounded-xl text-xs"
+                onClick={() => {
+                  setOpTopUpModal(null);
+                  setOpTopUpAmount(0);
+                }}
+              >
+                Batal
+              </Button>
+              <Button
+                disabled={opTopUpLoading}
+                className="rounded-xl font-bold bg-primary hover:bg-primary/90 text-primary-foreground text-xs"
+                onClick={handleExecuteOpTopUp}
+              >
+                {opTopUpLoading ? "Memproses..." : "Konfirmasi Top-up Khusus"}
               </Button>
             </div>
           </div>

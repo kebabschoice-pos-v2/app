@@ -16,6 +16,8 @@ export type OpPocketLike = {
   total_paid?: number;
   manual_stash?: number;
   manualTopUpAmount?: number;
+  /** ISO date (YYYY-MM-DD) when daily bulk stash was last applied — prevents double stash same day */
+  last_daily_stash_date?: string;
 };
 
 export type ComputedOpPocket = OpPocketLike & {
@@ -187,4 +189,39 @@ export function applyManualTopUpToPocket(
       manualTopUpAmount: prev + add,
     };
   });
+}
+
+export type ApplyDailyStashResult = {
+  pockets: OpPocketLike[];
+  updatedCount: number;
+  alreadyStashedToday: boolean;
+};
+
+/** One-click daily allocation for all scoped pockets; blocks duplicate stash on the same calendar day. */
+export function applyDailyStashToScopedPockets(
+  pockets: OpPocketLike[],
+  isInScope: (p: OpPocketLike) => boolean,
+  todayKey: string,
+): ApplyDailyStashResult {
+  const scoped = pockets.filter(isInScope);
+  if (scoped.length === 0) {
+    return { pockets, updatedCount: 0, alreadyStashedToday: false };
+  }
+  if (scoped.some((p) => p.last_daily_stash_date === todayKey)) {
+    return { pockets, updatedCount: 0, alreadyStashedToday: true };
+  }
+  let updatedCount = 0;
+  const next = pockets.map((p) => {
+    if (!isInScope(p)) return p;
+    const add = Math.round(Number(p.daily_allocation) || 0);
+    if (add > 0) updatedCount += 1;
+    const prev = getManualTopUp(p);
+    return {
+      ...p,
+      manual_stash: prev + add,
+      manualTopUpAmount: prev + add,
+      last_daily_stash_date: todayKey,
+    };
+  });
+  return { pockets: next, updatedCount, alreadyStashedToday: false };
 }

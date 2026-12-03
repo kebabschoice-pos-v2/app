@@ -3722,6 +3722,34 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
     moneyCode.includes("computeLabaBersihRiilWaterfall"),
     "Page must compute laba bersih riil waterfall",
   );
+  assert.ok(
+    moneyCode.includes("Sisihkan Semua Pos Hari Ini") &&
+      moneyCode.includes("handleStashAllOperationalPocketsToday") &&
+      moneyCode.includes("applyDailyStashToScopedPockets"),
+    "Operational header must use single bulk Sisihkan Semua Pos Hari Ini with same-day guard",
+  );
+  assert.ok(
+    !moneyCode.includes("Sisihkan Jatah Hari Ini"),
+    "Per-card Sisihkan Jatah Hari Ini must be removed",
+  );
+  assert.ok(
+    moneyCode.includes("Top-up Khusus") && moneyCode.includes("handleExecuteOpTopUp"),
+    "Each operational card must offer isolated Top-up Khusus modal flow",
+  );
+  assert.ok(
+    moneyCode.includes("formatRupiah(totalNetOmzet)") &&
+      moneyCode.includes("formatRupiah(totalBomFromSales)") &&
+      moneyCode.includes("HPP bahan terjual (periode &amp; cabang sama)"),
+    "KPI omzet and BOM must share sales-derived period totals (not accumulated jar balance)",
+  );
+  assert.ok(
+    moneyCode.includes("flex flex-col gap-3 border-b border-border/60 pb-3"),
+    "Section headers (operasional & gaji) must use flex-col gap-3 + flex-wrap actions row",
+  );
+  assert.ok(
+    moneyCode.includes("totalOpPaidInScope"),
+    "Owner profit base must subtract paid operational amounts, not accumulated jar float",
+  );
 
   function normalizeOutletId(outletId) {
     const raw = String(outletId ?? "").trim();
@@ -3767,6 +3795,46 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
   assert.strictEqual(wf, 580_000, "Waterfall 3 lapis: 1M - 300k - 120k = 580k");
 
   assert.ok(opLib.includes("export function matchOpPocket"), "operationalPockets.ts must export matchOpPocket");
+  assert.ok(
+    opLib.includes("export function applyDailyStashToScopedPockets"),
+    "operationalPockets.ts must export applyDailyStashToScopedPockets",
+  );
+
+  function applyDailyStashToScopedPockets(pockets, isInScope, todayKey) {
+    const scoped = pockets.filter(isInScope);
+    if (scoped.length === 0) return { pockets, updatedCount: 0, alreadyStashedToday: false };
+    if (scoped.some((p) => p.last_daily_stash_date === todayKey)) {
+      return { pockets, updatedCount: 0, alreadyStashedToday: true };
+    }
+    let updatedCount = 0;
+    const next = pockets.map((p) => {
+      if (!isInScope(p)) return p;
+      const add = Math.round(Number(p.daily_allocation) || 0);
+      if (add > 0) updatedCount += 1;
+      const prev = getManualTopUp(p);
+      return {
+        ...p,
+        manual_stash: prev + add,
+        manualTopUpAmount: prev + add,
+        last_daily_stash_date: todayKey,
+      };
+    });
+    return { pockets: next, updatedCount, alreadyStashedToday: false };
+  }
+  const todayKey = "2099-01-02";
+  const stashPockets = [
+    { id: "op-a", outlet_id: "x", daily_allocation: 5000, last_daily_stash_date: todayKey },
+    { id: "op-b", outlet_id: "x", daily_allocation: 3000 },
+  ];
+  const scope = (p) => p.outlet_id === "x";
+  const blocked = applyDailyStashToScopedPockets(stashPockets, scope, todayKey);
+  assert.strictEqual(blocked.alreadyStashedToday, true, "bulk stash must block duplicate same day");
+  const fresh = applyDailyStashToScopedPockets(
+    [{ id: "op-b", outlet_id: "x", daily_allocation: 3000 }],
+    scope,
+    "2099-01-03",
+  );
+  assert.strictEqual(fresh.updatedCount, 1, "bulk stash must update all scoped jars once");
 });
 
 // --- TEST 112: Full-App Visual, CSS & Alignment Sweep (Neutral --accent, Tabular Neutral Numbers, No Double + +, Modal Alignment, Filter Pills & Zero-Omzet Empty State) ---

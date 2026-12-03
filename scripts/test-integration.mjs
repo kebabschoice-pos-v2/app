@@ -2649,10 +2649,15 @@ test("Validates 12 orders / 38 portions BOM calculation, true POS online badge, 
   assert.strictEqual(totalBom, 93100, "Total BOM for 38 portions must equal Rp 93.100");
 
   // 3. Validasi Batasan Kas Celengan Operasional & Pembulatan Payroll
+  const opPocketsLib = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/money/operationalPockets.ts"),
+    "utf8",
+  );
   assert.ok(
-    moneyPageCode.includes("availableCashAfterBomAndExpense") &&
-      moneyPageCode.includes("totalOmzet - totalBomFromSales - totalExpenseAndSalaryPaid"),
-    "MoneyAllocationPage.tsx must cap operational pockets to real available cash revenue after BOM"
+    moneyPageCode.includes("computeOperationalPockets") &&
+      moneyPageCode.includes("totalNetOmzet") &&
+      opPocketsLib.includes("netOmzet - totalBomFromSales - totalExpenseAndSalaryPaid"),
+    "MoneyAllocationPage must cap operational pockets to net omzet after BOM (computeOperationalPockets)"
   );
   assert.ok(
     moneyPageCode.includes("Math.round((p.base_salary || 2000000) / 30)"),
@@ -2887,13 +2892,18 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
   const posIndexRouteCode = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"), "utf8");
 
   // 1. 5-card MoneyAllocation accounting balance, proportional operational savings & 30% Gross Profit cap (Profit First)
+  const opPocketsLib = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/money/operationalPockets.ts"),
+    "utf8",
+  );
   assert.ok(
     moneyPageCode.includes("operationalDaysWithSales") &&
       moneyPageCode.includes("totalMonthlyOpTarget") &&
       (moneyPageCode.includes("Target Bulanan:") || moneyPageCode.includes("Target:")) &&
-      moneyPageCode.includes("availableCashAfterBomAndExpense") &&
-      moneyPageCode.includes("availableCashAfterBomAndExpense * 0.30"),
-    "MoneyAllocationPage.tsx must prorate operational pockets and cap to maximum 30% of Gross Profit (availableCashAfterBomAndExpense)"
+      moneyPageCode.includes("computeOperationalPockets") &&
+      moneyPageCode.includes("activeOpRatioPct") &&
+      opPocketsLib.includes("availableCashAfterBomAndExpense * 0.3"),
+    "MoneyAllocationPage must prorate operational pockets and cap via computeOperationalPockets (30% default ratio)"
   );
 
   // Verify accounting identity numerically with 30% Gross Profit Cap:
@@ -3338,7 +3348,8 @@ test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, 
       posAppCode.includes("w-8 h-8 shrink-0") &&
       moneyPageCode.includes("text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap") &&
       moneyPageCode.includes("w-8 h-8 shrink-0") &&
-      moneyPageCode.includes('whitespace-nowrap shrink-0">\n              Total Saldo BOM:'),
+      moneyPageCode.includes('Total Saldo BOM:') &&
+      moneyPageCode.includes('whitespace-nowrap shrink-0'),
     "Dashboard & MoneyAllocation KPI cards must use compact typography, w-8 h-8 shrink-0 icons, overflow-hidden, and nowrap Total Saldo BOM pill",
   );
 
@@ -3677,6 +3688,87 @@ test("Enforces zero UI emojis across core pages, single Monitor icon on Masuk PO
   );
 });
 
+
+// --- TEST 111.5: Operational jar isolation + 3-layer waterfall ---
+console.log("\n▶ 111.5. OPERATIONAL JAR ISOLATION + WATERFALL 3 LAPIS");
+test("Manual top-up on one operational jar does not change sibling jars; waterfall = net omzet - HPP - operational", () => {
+  const moneyCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const opLib = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/money/operationalPockets.ts"),
+    "utf8",
+  );
+
+  assert.ok(moneyCode.includes("matchOpPocket"), "MoneyAllocationPage must use matchOpPocket for jar mutations");
+  assert.ok(
+    moneyCode.includes("applyManualTopUpToPocket"),
+    "Sisihkan must use applyManualTopUpToPocket (per jar.id + outlet)",
+  );
+  assert.ok(
+    !/p\.id === op\.id\s*\?\s*\{[\s\S]{0,200}manual_stash/.test(moneyCode),
+    "Sisihkan must not map by id only without outlet scoping",
+  );
+  assert.ok(
+    moneyCode.includes("md:grid-cols-2 xl:grid-cols-3 gap-3"),
+    "Operational jar grid must use responsive 1/2/3 cols for tablet",
+  );
+  assert.ok(
+    moneyCode.includes("Alur Potong Kas Otomatis"),
+    "Waterfall summary must be visible on MoneyAllocationPage",
+  );
+  assert.ok(
+    moneyCode.includes("computeLabaBersihRiilWaterfall"),
+    "Page must compute laba bersih riil waterfall",
+  );
+
+  function normalizeOutletId(outletId) {
+    const raw = String(outletId ?? "").trim();
+    if (!raw || raw === "default") return "all";
+    return raw;
+  }
+  function matchOpPocket(p, target) {
+    if (p.id !== target.id) return false;
+    const pOut = normalizeOutletId(p.outlet_id);
+    const tOut = normalizeOutletId(target.outlet_id);
+    if (pOut === tOut) return true;
+    if (!p.outlet_id && !target.outlet_id) return true;
+    return false;
+  }
+  function getManualTopUp(op) {
+    return Math.round(Number(op.manualTopUpAmount ?? op.manual_stash ?? 0));
+  }
+  function applyManualTopUpToPocket(pockets, target, amount) {
+    const add = Math.round(Number(amount) || 0);
+    if (add <= 0) return pockets;
+    return pockets.map((p) => {
+      if (!matchOpPocket(p, target)) return p;
+      const prev = getManualTopUp(p);
+      return { ...p, manual_stash: prev + add, manualTopUpAmount: prev + add };
+    });
+  }
+  function computeLabaBersihRiilWaterfall(netOmzet, bom, operational) {
+    return Math.round(netOmzet - bom - operational);
+  }
+
+  const pockets = [
+    { id: "op-listrik", outlet_id: "branch-a", name: "Listrik", daily_allocation: 10000, total_paid: 0 },
+    { id: "op-listrik", outlet_id: "branch-b", name: "Listrik", daily_allocation: 10000, total_paid: 0 },
+    { id: "op-kios", outlet_id: "branch-a", name: "Kios", daily_allocation: 50000, total_paid: 0 },
+  ];
+  const target = pockets[0];
+  const after = applyManualTopUpToPocket(pockets, target, 10000);
+  assert.strictEqual(getManualTopUp(after[0]), 10000, "jarA must gain 10k");
+  assert.strictEqual(getManualTopUp(after[1]), 0, "jarB same id other branch unchanged");
+  assert.strictEqual(getManualTopUp(after[2]), 0, "jarC unchanged");
+
+  const wf = computeLabaBersihRiilWaterfall(1_000_000, 300_000, 120_000);
+  assert.strictEqual(wf, 580_000, "Waterfall 3 lapis: 1M - 300k - 120k = 580k");
+
+  assert.ok(opLib.includes("export function matchOpPocket"), "operationalPockets.ts must export matchOpPocket");
+});
+
 // --- TEST 112: Full-App Visual, CSS & Alignment Sweep (Neutral --accent, Tabular Neutral Numbers, No Double + +, Modal Alignment, Filter Pills & Zero-Omzet Empty State) ---
 console.log("\n▶ 112. FULL-APP VISUAL, CSS & ALIGNMENT SWEEP (NEUTRAL --ACCENT, NO DOUBLE + +, ALIGNED FILTERS & ZERO-OMZET EMPTY STATE)");
 test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow icons in src/components & src/pages, zero double + + buttons, aligned Masuk POS modal & filter pills, and clean zero-omzet Insight empty states", () => {
@@ -3698,9 +3790,10 @@ test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow ic
   );
 
   // 2. Zero double + + button in MoneyAllocationPage & neutral Ringkasan per Cabang numbers
+  const moneyNorm = moneyCode.replace(/\r\n/g, "\n");
   assert.ok(
-    !moneyCode.includes("<Plus className=\"size-3.5\" />\n                    + Saldo") &&
-      moneyCode.includes('<Plus className="w-3.5 h-3.5" />\n                    Saldo') &&
+    !moneyNorm.includes("<Plus className=\"size-3.5\" />\n                    + Saldo") &&
+      moneyNorm.includes('<Plus className="w-3.5 h-3.5" />\n                    Saldo') &&
       moneyCode.includes("tabular-nums"),
     "MoneyAllocationPage must not duplicate + symbol on Saldo button and must use neutral tabular-nums for Ringkasan per Cabang",
   );

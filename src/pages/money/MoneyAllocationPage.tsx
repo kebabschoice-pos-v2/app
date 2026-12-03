@@ -67,6 +67,14 @@ import {
   normalizeOrderOutletId,
   resolvePrimaryOutletId,
 } from "@/lib/bom-analytics";
+import {
+  applyManualTopUpToPocket,
+  buildOperationalDaysByOutlet,
+  computeLabaBersihRiilWaterfall,
+  computeOperationalPockets,
+  matchOpPocket,
+  type OpPocketLike,
+} from "@/lib/money/operationalPockets";
 
 export interface PackConfig {
   pack_size: number;
@@ -90,7 +98,8 @@ export interface OperationalExpensePocket {
   accumulated_balance: number; // saldo tabungan terkumpul
   last_paid_date?: string;
   total_paid: number;
-  manual_stash?: number; // penambahan manual
+  manual_stash?: number; // penambahan manual (legacy)
+  manualTopUpAmount?: number; // sisihkan manual per pos
 }
 
 export interface CashMovementRecord {
@@ -1294,12 +1303,26 @@ export function MoneyAllocationPage({
   const operationalDaysWithSales = useMemo(() => {
     const salesDates = new Set<string>();
     for (const ord of normalizedSalesOrders) {
-      if (ord.created_at && (!selectedOutletId || selectedOutletId === "all" || ord.outlet_id === selectedOutletId)) {
-        salesDates.add(ord.created_at.slice(0, 10));
+      if (!selectedOutletId || selectedOutletId === "all" || ord.outlet_id === selectedOutletId) {
+        const ts = ord.paid_at || ord.created_at;
+        if (ts && String(ts).length >= 10) salesDates.add(String(ts).slice(0, 10));
       }
     }
     return salesDates.size;
   }, [normalizedSalesOrders, selectedOutletId]);
+
+  const operationalDaysByOutlet = useMemo(
+    () =>
+      buildOperationalDaysByOutlet(
+        normalizedSalesOrders.map((ord) => ({
+          outlet_id: ord.outlet_id,
+          created_at: ord.created_at,
+          paid_at: ord.paid_at,
+        })),
+        outletsList.map((o) => o.id),
+      ),
+    [normalizedSalesOrders, outletsList],
+  );
 
   // 2. Computed BOM Pockets from Real Inventory Items (DUAL-ENGINE CALCULATION, STRICT BRANCH ISOLATION + HQ MERGE + BOM-ANALYTICS SYNC)
   const computedBomPockets = useMemo(() => {
@@ -1862,71 +1885,28 @@ export function MoneyAllocationPage({
       });
   }, [opPockets, outletsList, selectedOutletId]);
 
-  // 5. Computed Operational Pockets (Proportional to active sales days, capped by remaining cash after BOM & expenses)
-  const computedOpPockets = useMemo(() => {
-    const availableCashAfterBomAndExpense = Math.max(
-      0,
-      totalOmzet - totalBomFromSales - totalExpenseAndSalaryPaid,
-    );
-
-    const unconstrained = scopedOpPockets.map((op) => {
-      const days = Math.max(op.days_collected ?? 0, operationalDaysWithSales);
-      const dailyTarget =
-        Number(op.daily_allocation) || Math.round((Number(op.target_monthly) || 0) / 30);
-      const autoEarned = Math.round(days * dailyTarget);
-      const manual = Math.round(op.manual_stash || 0);
-      const targetAllocation = Math.max(0, Math.round(autoEarned + manual - (op.total_paid || 0)));
-      return {
-        ...op,
-        daily_allocation: dailyTarget,
-        effective_days: days,
-        target_allocation: targetAllocation,
-      };
-    });
-
-    const totalTarget = unconstrained.reduce((sum, op) => sum + op.target_allocation, 0);
-
-    // Profit First: Batasi alokasi celengan operasional sesuai rasio cabang (default 30% dari Laba Kotor berjalan) agar laba murni owner terlindungi
-    const defaultOpCap = Math.round(availableCashAfterBomAndExpense * 0.30);
-    const maxOpCap =
-      activeOpRatioPct === 30
-        ? defaultOpCap
-        : Math.round(availableCashAfterBomAndExpense * (activeOpRatioPct / 100));
-    const availableForOp = Math.min(availableCashAfterBomAndExpense, maxOpCap);
-
-    // Cap realized balance to availableForOp so Card 2 + Card 3 + Card 4 + Card 5 === Card 1
-    let allocatedSoFar = 0;
-    const positiveIndices = unconstrained
-      .map((op, idx) => (op.target_allocation > 0 ? idx : -1))
-      .filter((idx) => idx >= 0);
-    const lastPositiveIdx =
-      positiveIndices.length > 0 ? positiveIndices[positiveIndices.length - 1] : -1;
-
-    return unconstrained.map((op, idx) => {
-      let balance = op.target_allocation;
-      if (totalTarget > availableForOp && totalTarget > 0) {
-        if (idx === lastPositiveIdx) {
-          balance = Math.max(0, availableForOp - allocatedSoFar);
-        } else {
-          balance = Math.round(
-            (op.target_allocation / totalTarget) * availableForOp,
-          );
-          allocatedSoFar += balance;
-        }
-      }
-      return {
-        ...op,
-        accumulated_balance: balance,
-      };
-    });
-  }, [
-    scopedOpPockets,
-    operationalDaysWithSales,
-    totalOmzet,
-    totalBomFromSales,
-    totalExpenseAndSalaryPaid,
-    activeOpRatioPct,
-  ]);
+  // 5. Computed Operational Pockets (per-outlet sales days, capped dari omzet bersih setelah PB1)
+  const computedOpPockets = useMemo(
+    () =>
+      computeOperationalPockets({
+        pockets: scopedOpPockets,
+        daysByOutlet: operationalDaysByOutlet,
+        globalSalesDays: operationalDaysWithSales,
+        netOmzet: totalNetOmzet,
+        totalBomFromSales,
+        totalExpenseAndSalaryPaid,
+        activeOpRatioPct,
+      }),
+    [
+      scopedOpPockets,
+      operationalDaysByOutlet,
+      operationalDaysWithSales,
+      totalNetOmzet,
+      totalBomFromSales,
+      totalExpenseAndSalaryPaid,
+      activeOpRatioPct,
+    ],
+  );
 
   const totalMonthlyOpTarget = useMemo(() => {
     return computedOpPockets.reduce(
@@ -1942,6 +1922,10 @@ export function MoneyAllocationPage({
 
   const rawTotalOpSavings = computedOpPockets.reduce((sum, op) => sum + op.accumulated_balance, 0);
   const totalOpSavings = Math.max(0, rawTotalOpSavings - emergencyFundTransferDeduction);
+  const labaBersihRiilWaterfall = useMemo(
+    () => computeLabaBersihRiilWaterfall(totalNetOmzet, totalBomFromSales, rawTotalOpSavings),
+    [totalNetOmzet, totalBomFromSales, rawTotalOpSavings],
+  );
 
   const baseProfit = Math.round(
     totalNetOmzet - totalBomFromSales - rawTotalOpSavings - currentSalaryPaid - totalCashOut,
@@ -2264,22 +2248,23 @@ export function MoneyAllocationPage({
     }
 
     const updatedOp = opPockets.map((op) => {
-      if (op.id === payOpModal.id) {
-        return {
-          ...op,
-          total_paid: (op.total_paid || 0) + amount,
-          last_paid_date: new Date().toISOString().split("T")[0],
-        };
-      }
-      return op;
+      if (!matchOpPocket(op, payOpModal)) return op;
+      return {
+        ...op,
+        total_paid: (op.total_paid || 0) + amount,
+        last_paid_date: new Date().toISOString().split("T")[0],
+      };
     });
 
+    const payOutletId = payOpModal.outlet_id || selectedOutletId;
     const activeOutletName =
-      outletsList.find((o) => o.id === selectedOutletId)?.name || "Semua Cabang (HQ)";
+      payOpModal.outlet_name ||
+      outletsList.find((o) => o.id === payOutletId)?.name ||
+      "Semua Cabang (HQ)";
 
     const newHistoryItem: MoneyAllocationHistoryItem = {
       id: `hist-pay-${Date.now()}`,
-      outlet_id: selectedOutletId,
+      outlet_id: payOutletId,
       outlet_name: activeOutletName,
       type: "bayar_operasional",
       title: `Bayar ${payOpModal.name}`,
@@ -2319,7 +2304,7 @@ export function MoneyAllocationPage({
       outletsList.find((o) => o.id === targetOutId)?.name || "Cabang";
 
     const newPocket: OperationalExpensePocket = {
-      id: `op-${Date.now()}`,
+      id: `op-${targetOutId}-${Date.now()}`,
       outlet_id: targetOutId,
       outlet_name: targetOutName,
       name: newOpName.trim(),
@@ -2341,8 +2326,8 @@ export function MoneyAllocationPage({
   }
 
   // ACTION: Hapus Pos Operasional
-  async function handleDeleteOpPocket(id: string) {
-    const updated = opPockets.filter((p) => p.id !== id);
+  async function handleDeleteOpPocket(target: OpPocketLike) {
+    const updated = opPockets.filter((p) => !matchOpPocket(p, target));
     setOpPockets(updated);
     await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
     toast.success("Pos operasional dihapus");
@@ -2578,6 +2563,44 @@ export function MoneyAllocationPage({
         </div>
         )}
 
+        {!loading && hasLoadedData && (
+          <div className="mt-6 rounded-2xl border border-border/60 bg-muted/25 p-4 space-y-2 overflow-hidden">
+            <h3 className="text-xs font-black uppercase tracking-wide text-foreground">
+              Alur Potong Kas Otomatis (3 Lapis, di luar PB1)
+            </h3>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">1. Omzet Bersih (non-PB1)</span>
+                <span className="font-mono font-bold tabular-nums text-foreground">
+                  {formatRupiah(totalNetOmzet)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  2. (-) HPP Bahan Baku / BOM (real-time dari penjualan)
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  -{formatRupiah(totalBomFromSales)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  3. (-) Biaya Operasional Harian (per pos, hari aktif + sisih manual)
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  -{formatRupiah(rawTotalOpSavings)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 font-bold text-foreground">
+                <span>= Laba Bersih Riil (uang bebas owner, sebelum gaji dan kas keluar)</span>
+                <span className="font-mono tabular-nums text-primary">
+                  {formatRupiah(labaBersihRiilWaterfall)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Multi-Branch Comparison Cards (HQ Summary View - Strict Per-Branch Isolation) */}
         {!loading && hasLoadedData && selectedOutletId === "all" && outletsList.length > 0 && (
           <div className="mt-6 rounded-2xl border border-border/60 bg-muted/30 p-4 space-y-3">
@@ -2619,18 +2642,9 @@ export function MoneyAllocationPage({
                   0,
                 );
                 const outBomSavings = Math.max(0, outBomFromSales - outSpent + outManualAdded);
-                const outDays = new Set(
-                  outOrders.map((o) => (o.created_at || "").slice(0, 10)),
-                ).size;
                 const outBranchOps = computedOpPockets.filter((op) => op.outlet_id === out.id);
-                const rawOutOpCost = outBranchOps.reduce(
-                  (sum, op) =>
-                    sum +
-                    Math.round(
-                      outDays *
-                        (Number(op.daily_allocation) ||
-                          Math.round((Number(op.target_monthly) || 0) / 30)),
-                    ),
+                const outOpCost = outBranchOps.reduce(
+                  (sum, op) => sum + Math.round(op.accumulated_balance || 0),
                   0,
                 );
                 const outSalaryPaid = Math.round(salaryPaid[out.id] || 0);
@@ -2641,14 +2655,7 @@ export function MoneyAllocationPage({
                       normalizeOrderOutletId(m.outlet_id, outletsList) === out.id,
                   )
                   .reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
-                const outAvailableForOp = Math.max(
-                  0,
-                  outRevenue - outBomFromSales - outSalaryPaid - outCashOut,
-                );
                 const outOpRatioPct = getOutletOpRatioPct(out.id);
-                const maxOutOpCap = Math.round(outAvailableForOp * (outOpRatioPct / 100));
-                const effectiveOutOpBudget = Math.min(outAvailableForOp, maxOutOpCap);
-                const outOpCost = Math.min(effectiveOutOpBudget, rawOutOpCost);
                 const outProfit = Math.round(
                   outRevenue - outBomFromSales - outOpCost - outSalaryPaid - outCashOut,
                 );
@@ -2750,7 +2757,10 @@ export function MoneyAllocationPage({
                 Tambah Bahan Baku &amp; Setting Kemasan
               </Button>
             )}
-            <Badge variant="outline" className="text-xs font-bold font-mono whitespace-nowrap shrink-0">
+            <Badge
+              variant="outline"
+              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
+            >
               Total Saldo BOM: {formatRupiah(totalBomSavings)}
             </Badge>
           </div>
@@ -2891,22 +2901,22 @@ export function MoneyAllocationPage({
 
       {/* 4. Section 2: Celengan Biaya Operasional Harian (Sewa Kios, Listrik, Parkir) */}
       <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
-          <div>
+        <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
+          <div className="w-full min-w-0 space-y-1.5">
             <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70">
+              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
                 <Zap className="w-4 h-4" />
               </div>
-              <h2 className="text-base font-black text-foreground">
+              <h2 className="text-base font-black text-foreground leading-snug">
                 Celengan Biaya Operasional Harian Cabang
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
               Terkumpul jujur dari omzet harian ({operationalDaysWithSales} hari operasional penjualan aktif).
               Kios, listrik, dan parkir dicadangkan otomatis tanpa mengurangi kas lancar lain.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -3047,7 +3057,7 @@ export function MoneyAllocationPage({
         )}
 
         {/* Daftar Celengan Operasional */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {computedOpPockets.map((op) => (
             <div
               key={`${op.outlet_id || "hq"}-${op.id}`}
@@ -3070,7 +3080,7 @@ export function MoneyAllocationPage({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteOpPocket(op.id)}
+                    onClick={() => handleDeleteOpPocket(op)}
                     className="text-muted-foreground hover:text-destructive p-1 rounded-md"
                     title="Hapus pos biaya ini"
                   >
@@ -3097,9 +3107,9 @@ export function MoneyAllocationPage({
                   {/* Target and Progress Bar */}
                   {op.target_monthly && (
                     <div className="mt-2 space-y-1">
-                      <div className="flex justify-between text-xs text-muted-foreground font-semibold">
-                        <span>Target: {formatRupiah(op.target_monthly)}/bln</span>
-                        <span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground font-semibold">
+                        <span className="shrink-0">Target: {formatRupiah(op.target_monthly)}/bln</span>
+                        <span className="tabular-nums text-right">
                           {op.effective_days} Hari
                           ({Math.min(100, Math.round((op.accumulated_balance / op.target_monthly) * 100))}%)
                         </span>
@@ -3115,27 +3125,23 @@ export function MoneyAllocationPage({
                     </div>
                   )}
 
-                  <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-border/60">
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
                     <span className="text-xs text-muted-foreground">
-                      Dibayar: <strong>{formatRupiah(op.total_paid)}</strong>
+                      Dibayar: <strong>{formatRupiah(op.total_paid || 0)}</strong>
                     </span>
                     <button
                       type="button"
                       onClick={async () => {
-                        const updated = opPockets.map((p) =>
-                          p.id === op.id
-                            ? {
-                                ...p,
-                                manual_stash: (p.manual_stash || 0) + p.daily_allocation,
-                                days_collected: (p.days_collected || 0) + 1,
-                              }
-                            : p,
-                        );
+                        const updated = applyManualTopUpToPocket(
+                          opPockets,
+                          op,
+                          Number(op.daily_allocation) || 0,
+                        ) as OperationalExpensePocket[];
                         setOpPockets(updated);
                         await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
                         toast.success(`+${formatRupiah(op.daily_allocation)} disisihkan ke ${op.name}!`);
                       }}
-                      className="text-xs font-bold text-primary hover:underline cursor-pointer"
+                      className="text-xs font-bold text-primary hover:underline cursor-pointer shrink-0"
                     >
                       + Sisihkan Jatah Hari Ini
                     </button>
@@ -3143,21 +3149,21 @@ export function MoneyAllocationPage({
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
+              <div className="mt-4 pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted-foreground">
                   Terakhir: {op.last_paid_date || "Belum ada pembayaran"}
                 </span>
                 <Button
                   size="sm"
-                  className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
+                  className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
                   disabled={op.accumulated_balance <= 0}
                   onClick={() => {
-                    setPayOpModal(op);
-                    setPayOpAmount(op.accumulated_balance);
+                    setPayOpModal(op as OperationalExpensePocket);
+                    setPayOpAmount(Math.round(op.accumulated_balance || 0));
                   }}
                 >
                   <DollarSign className="size-3.5" />
-                  Bayar / Potong
+                  Catat Bayar
                 </Button>
               </div>
             </div>

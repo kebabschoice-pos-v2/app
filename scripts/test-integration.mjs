@@ -4334,7 +4334,7 @@ test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-
       facePersistCode.includes("export async function loadFaceDescriptorsFromServer") &&
       attendanceCode.includes("loadFaceDescriptorsFromServer") &&
       attendanceCode.includes("persistFaceDescriptor") && attendanceCode.includes("ringLightActive") && attendanceCode.includes("isDarkLuminance") && attendanceCode.includes("FACE_FAST_DETECT_INPUT_SIZE") && attendanceCode.includes("scanStatusLabel"),
-    "AttendancePage must preload descriptors, Smart Ring-Light (luma<85), fast detect inputSize 224, scan status labels, Supabase face_descriptor, zero PIN, compact camera",
+    "AttendancePage must preload descriptors, Smart Ring-Light (luma<115, hysteresis 135, backlight 100%), fast detect inputSize 224, scan status labels, Supabase face_descriptor, zero PIN, compact camera",
   );
 
   // 2. Streamlined /pos/shift-cash Layout (Closed = 1 compact centered card max-w-lg mx-auto + collapsible schedule; Active = 4 KPI row + 2 columns)
@@ -7657,19 +7657,69 @@ test("server.ts wraps every /api/* response with CORS headers", () => {
 
 // --- TEST 117: Smart Ring-Light + Fingerprint USB Import ---
 console.log("\n▶ 117. SMART RING-LIGHT & FINGERPRINT USB IMPORT");
-test("Face biometrics keeps threshold 0.42, luma<85 ring-light, and fast detect 224", () => {
+test("Face biometrics keeps threshold 0.42, luma<115 ring-light with 135 hysteresis, and fast detect 224", () => {
   const faceBio = fs.readFileSync(path.join(process.cwd(), "src/lib/face-biometrics.ts"), "utf8");
   const attendance = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"),
     "utf8",
   );
   assert.ok(faceBio.includes("FACE_MATCH_THRESHOLD = 0.42"));
-  assert.ok(faceBio.includes("FACE_LUMA_DARK_THRESHOLD = 85"));
+  assert.ok(faceBio.includes("FACE_LUMA_DARK_THRESHOLD = 115"));
+  assert.ok(faceBio.includes("FACE_LUMA_BRIGHT_THRESHOLD = 135"));
+  assert.ok(faceBio.includes("export function resolveRingLightActive"));
   assert.ok(faceBio.includes("FACE_FAST_DETECT_INPUT_SIZE = 224"));
   assert.ok(faceBio.includes("warmUpFaceModels"));
   assert.ok(attendance.includes("ringLightActive"));
   assert.ok(attendance.includes("Cahaya Redup"));
   assert.ok(attendance.includes("setInterval(measure, 600)"));
+  assert.ok(attendance.includes("resolveRingLightActive"));
+});
+
+// --- TEST 117b: ScreenBrightness native plugin (backlight 100% saat absensi wajah) ---
+test("ScreenBrightnessPlugin.java boosts/resets window brightness and is registered in MainActivity.java", () => {
+  const pluginPath = path.join(
+    process.cwd(),
+    "android/app/src/main/java/com/kebabschoice/pos/ScreenBrightnessPlugin.java",
+  );
+  assert.ok(fs.existsSync(pluginPath), "ScreenBrightnessPlugin.java must exist in com.kebabschoice.pos");
+  const pluginJava = fs.readFileSync(pluginPath, "utf8");
+  assert.ok(pluginJava.includes("@CapacitorPlugin(name = \"ScreenBrightness\")"));
+  assert.ok(pluginJava.includes("public void setBrightness(PluginCall call)"));
+  assert.ok(pluginJava.includes("public void resetBrightness(PluginCall call)"));
+  assert.ok(pluginJava.includes("runOnUiThread("));
+  assert.ok(pluginJava.includes("lp.screenBrightness = level"));
+  assert.ok(pluginJava.includes("WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE"));
+  assert.ok(
+    !pluginJava.includes("Settings.System") && !pluginJava.includes("putInt(") && !pluginJava.includes("canWrite("),
+    "ScreenBrightnessPlugin must not write system settings (window brightness override only)",
+  );
+
+  const mainActivity = fs.readFileSync(
+    path.join(process.cwd(), "android/app/src/main/java/com/kebabschoice/pos/MainActivity.java"),
+    "utf8",
+  );
+  const idxBrightness = mainActivity.indexOf("registerPlugin(ScreenBrightnessPlugin.class)");
+  const idxSuper = mainActivity.indexOf("super.onCreate(savedInstanceState);");
+  assert.ok(idxBrightness > 0, "MainActivity.java must register ScreenBrightnessPlugin");
+  assert.ok(idxSuper > 0, "MainActivity.java must call super.onCreate(savedInstanceState);");
+  assert.ok(
+    idxBrightness < idxSuper,
+    "registerPlugin(ScreenBrightnessPlugin.class) must run BEFORE super.onCreate(savedInstanceState);",
+  );
+
+  // JS wrapper + wiring di AttendancePage
+  const wrapper = fs.readFileSync(path.join(process.cwd(), "src/lib/screen-brightness.ts"), "utf8");
+  assert.ok(wrapper.includes("export async function boostScreenBrightness"));
+  assert.ok(wrapper.includes("export async function resetScreenBrightness"));
+  assert.ok(wrapper.includes("ScreenBrightness"));
+  assert.ok(wrapper.includes("isNativePlatform"));
+  const attendance = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"),
+    "utf8",
+  );
+  assert.ok(attendance.includes("boostScreenBrightness"));
+  assert.ok(attendance.includes("resetScreenBrightness"));
+  assert.ok(attendance.includes("bg-white"), "camera panel must turn full white while ring-light is on");
 });
 
 test("Fingerprint import parser, HQ UI, and merge-without-duplicate helpers exist", () => {

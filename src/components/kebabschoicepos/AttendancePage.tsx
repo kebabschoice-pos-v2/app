@@ -54,9 +54,11 @@ import {
   isDarkLuminance,
   isValidFaceDescriptor,
   parseFaceDescriptor,
+  resolveRingLightActive,
   saveCachedFaceDescriptor,
   verifyFaceMatch,
 } from "@/lib/face-biometrics";
+import { boostScreenBrightness, resetScreenBrightness } from "@/lib/screen-brightness";
 import {
   loadFaceDescriptorsFromServer,
   persistFaceDescriptor,
@@ -197,6 +199,9 @@ export function AttendancePage({
   const [isScanning, setIsScanning] = useState(false);
   const [ringLightMode, setRingLightMode] = useState<"auto" | "on" | "off">("auto");
   const [ambientLuma, setAmbientLuma] = useState<number | null>(null);
+  // Status lampu pada mode Auto, memakai histeresis (nyala < 115, mati > 135)
+  // supaya tidak berkedip saat kamera menyesuaikan eksposur otomatis.
+  const [autoRingLightActive, setAutoRingLightActive] = useState(false);
   const [isEnrollingFace, setIsEnrollingFace] = useState(false);
   const [forceReEnrollMode, setForceReEnrollMode] = useState(false);
   const [faceModelsReady, setFaceModelsReady] = useState(false);
@@ -235,8 +240,10 @@ export function AttendancePage({
   const ringLightActive = useMemo(() => {
     if (ringLightMode === "on") return true;
     if (ringLightMode === "off") return false;
-    return ambientLuma !== null && isDarkLuminance(ambientLuma, FACE_LUMA_DARK_THRESHOLD);
-  }, [ambientLuma, ringLightMode]);
+    // Mode Auto: pakai status histeresis, dan sekaligus jaga kompatibilitas
+    // pemeriksaan ambang keras saat status histeresis belum sempat diperbarui.
+    return autoRingLightActive || isDarkLuminance(ambientLuma ?? Number.NaN, FACE_LUMA_DARK_THRESHOLD);
+  }, [ambientLuma, autoRingLightActive, ringLightMode]);
 
   const scanStatusLabel = useMemo(() => {
     if (isScanning || isEnrollingFace) return "Memverifikasi...";
@@ -531,6 +538,8 @@ export function AttendancePage({
       videoRef.current.srcObject = null;
     }
     setIsCameraActive(false);
+    // Kamera ditutup -> backlight tablet kembali normal.
+    void resetScreenBrightness();
   }
 
   useEffect(() => {
@@ -549,15 +558,45 @@ export function AttendancePage({
 
   useEffect(() => {
     if (!isCameraActive || !videoRef.current) return;
+    let wasActive = autoRingLightActive;
     const measure = () => {
       const video = videoRef.current;
       if (!video || video.readyState < 2) return;
-      setAmbientLuma(computeAverageLuminance(video));
+      const luma = computeAverageLuminance(video);
+      setAmbientLuma(luma);
+      const next = resolveRingLightActive(luma, wasActive);
+      if (next !== wasActive) {
+        wasActive = next;
+        setAutoRingLightActive(next);
+      }
     };
     measure();
     const timer = window.setInterval(measure, 600);
     return () => window.clearInterval(timer);
+    // autoRingLightActive sengaja tidak jadi dependency: nilai awalnya dibaca
+    // sekali saat kamera aktif, lalu dilacak lewat `wasActive` agar interval
+    // tidak dibuat ulang setiap kali status lampu berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isCameraActive]);
+
+  // ---------------------------------------------------------------------
+  // Hardware: naikkan backlight tablet ke 100% selama Smart Ring-Light aktif,
+  // dan WAJIB kembalikan ke normal saat lampu mati, absensi selesai, kamera
+  // ditutup, atau halaman Absensi ditinggalkan (hemat baterai & mata kasir).
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    if (ringLightActive) {
+      void boostScreenBrightness();
+    } else {
+      void resetScreenBrightness();
+    }
+  }, [ringLightActive]);
+
+  useEffect(() => {
+    return () => {
+      void resetScreenBrightness();
+    };
+  }, []);
 
   function captureDetectionCanvasFrame(): { canvas: HTMLCanvasElement; dataUrl: string } | null {
     if (!isCameraActive || !videoRef.current || !detectCanvasRef.current) return null;
@@ -882,6 +921,8 @@ export function AttendancePage({
 
       playPosSound("success");
       setSuccessRecord(result);
+      // Absensi selesai: layar tidak perlu lagi menjadi lampu ring-light.
+      void resetScreenBrightness();
       const statusLabel =
         result.status === "late"
           ? `Terlambat ${result.late_minutes ? `(${result.late_minutes} menit)` : ""}`
@@ -992,11 +1033,18 @@ export function AttendancePage({
       {(tab === "in" || tab === "out") && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
           {/* KOLOM KIRI (md:col-span-5): Kamera Kompak (max-w-[260px] aspect-[4/3] mx-auto) */}
-          <div className="md:col-span-5 rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
+          <div
+            className={cn(
+              "md:col-span-5 rounded-2xl border p-4 shadow-xs space-y-3 transition-colors",
+              // Saat Ring-Light aktif, seluruh panel di sekeliling kamera menjadi
+              // putih terang penuh supaya cahaya layar benar-benar menerangi wajah.
+              ringLightActive ? "border-white bg-white" : "border-border bg-card",
+            )}
+          >
             <div className="flex items-center justify-between border-b border-border/70 pb-2">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="size-4 text-primary shrink-0" />
-                <h3 className="font-bold text-xs sm:text-sm">
+                <h3 className={cn("font-bold text-xs sm:text-sm", ringLightActive && "text-slate-900")}>
                   {tab === "in"
                     ? t("att.cam_in", "Kamera Masuk Kerja")
                     : t("att.cam_out", "Kamera Pulang Shift")}
@@ -1021,7 +1069,9 @@ export function AttendancePage({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-              <span className="font-semibold text-muted-foreground">Lampu Layar</span>
+              <span className={cn("font-semibold", ringLightActive ? "text-slate-900" : "text-muted-foreground")}>
+                Lampu Layar
+              </span>
               <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
                 {(
                   [
@@ -1038,7 +1088,9 @@ export function AttendancePage({
                       "rounded-md px-2 py-0.5 font-bold transition-colors",
                       ringLightMode === opt.id
                         ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground",
+                        : ringLightActive
+                          ? "text-slate-700 hover:text-slate-900"
+                          : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {opt.label}
@@ -1048,17 +1100,17 @@ export function AttendancePage({
             </div>
 
             {ringLightActive && (
-              <div className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-foreground">
-                Cahaya Redup · Lampu Layar Aktif
+              <div className="rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-900">
+                Cahaya Redup · Lampu Layar + Backlight 100% Aktif
               </div>
             )}
 
             {/* Compact Camera Frame (max-w-[260px] aspect-[4/3] mx-auto) */}
             <div
               className={cn(
-                "relative max-w-[260px] aspect-[4/3] w-full mx-auto overflow-hidden rounded-xl bg-slate-950 border shadow-inner flex items-center justify-center transition-all",
+                "relative max-w-[260px] aspect-[4/3] w-full mx-auto overflow-hidden rounded-xl bg-slate-950 border-2 shadow-inner flex items-center justify-center transition-all",
                 ringLightActive
-                  ? "border-white ring-4 ring-white/95 shadow-[0_0_28px_rgba(255,255,255,0.45)]"
+                  ? "border-white ring-[6px] ring-white shadow-[0_0_36px_rgba(255,255,255,0.85)]"
                   : "border-border/80",
               )}
             >

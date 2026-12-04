@@ -27,8 +27,19 @@ export const FACE_ENROLL_SAMPLE_COUNT = 3;
 export const FACE_ENROLL_MIN_DETECTION_SCORE = 0.75;
 /** Skor deteksi minimum saat verifikasi absensi (sedikit lebih longgar dari enrollment). */
 export const FACE_VERIFY_MIN_DETECTION_SCORE = 0.5;
-/** Batas rata-rata luminance (0–255) untuk mengaktifkan Smart Ring-Light. */
-export const FACE_LUMA_DARK_THRESHOLD = 85;
+/**
+ * Batas rata-rata luminance (0–255) untuk MENGAKTIFKAN Smart Ring-Light.
+ * Dinaikkan ke 115 (dari 85) karena kamera depan tablet otomatis menaikkan ISO
+ * di ruangan redup — frame yang tampak "cukup terang" di statistik ternyata
+ * masih gelap untuk deteksi wajah.
+ */
+export const FACE_LUMA_DARK_THRESHOLD = 115;
+/**
+ * Batas luminance untuk MEMATIKAN Smart Ring-Light (hysteresis, > 115).
+ * Dipisah agar lampu tidak berkedip-kedip saat nilai luma berayun di sekitar
+ * satu ambang.
+ */
+export const FACE_LUMA_BRIGHT_THRESHOLD = 135;
 /** Ukuran input TinyFaceDetector untuk verifikasi cepat (< 1 detik). */
 export const FACE_FAST_DETECT_INPUT_SIZE = 224;
 /** Lebar maksimum canvas deteksi (rasio aspek dipertahankan). */
@@ -89,6 +100,20 @@ export function isDarkLuminance(luma: number, threshold = FACE_LUMA_DARK_THRESHO
   return Number.isFinite(luma) && luma < threshold;
 }
 
+/**
+ * Hysteresis Smart Ring-Light: nyala saat `luma < 115`, dan tetap nyala sampai
+ * `luma > 135`. Tanpa histeresis, lampu akan berkedip saat luma berayun tipis
+ * di sekitar ambang karena kamera menyesuaikan eksposur otomatis.
+ *
+ * @param luma        rata-rata luminance frame terbaru (0–255)
+ * @param wasActive   status lampu pada pengukuran sebelumnya
+ */
+export function resolveRingLightActive(luma: number | null, wasActive: boolean): boolean {
+  if (luma === null || !Number.isFinite(luma)) return wasActive;
+  if (wasActive) return luma <= FACE_LUMA_BRIGHT_THRESHOLD;
+  return luma < FACE_LUMA_DARK_THRESHOLD;
+}
+
 export interface DetectionCanvasCaptureOptions {
   maxWidth?: number;
   brightenWhenDark?: boolean;
@@ -115,8 +140,9 @@ export function captureVideoFrameToDetectionCanvas(
 
   const measuredLuma =
     typeof options.luma === "number" ? options.luma : computeAverageLuminance(video);
-  const shouldBrighten =
-    Boolean(options.brightenWhenDark) && isDarkLuminance(measuredLuma, FACE_LUMA_DARK_THRESHOLD);
+  // Saat Ring-Light dipaksa manual/otomatis, frame tetap dinormalisasi walau
+  // luma sudah sedikit di atas ambang (mis. tepat setelah layar dinaikkan).
+  const shouldBrighten = Boolean(options.brightenWhenDark);
 
   ctx.filter = shouldBrighten ? "brightness(1.25) contrast(1.08)" : "none";
   ctx.drawImage(video, 0, 0, targetCanvas.width, targetCanvas.height);

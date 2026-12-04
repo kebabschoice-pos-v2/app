@@ -7895,6 +7895,114 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.ok(!kitchenMod.kitchenTicketContainsForbiddenPricing(text));
     assert.ok(!/rp\s*\d/i.test(text));
   });
+
+  const splitBillSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/split-bill.ts"),
+    "utf8",
+  );
+  const openBillTypesSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/open-bill-types.ts"),
+    "utf8",
+  );
+  const tableBillSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/table-bill.service.ts"),
+    "utf8",
+  );
+  const outletMgmtWave2 = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/OutletManagement.tsx"),
+    "utf8",
+  );
+  const migrationWave2 = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20261205010000_cafe_tables_open_bills_split_bill.sql"),
+    "utf8",
+  );
+  const posAppWave2 = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+
+  const wave2LineQtySum = (lines, id) =>
+    lines
+      .filter((l) => l.cart_item_id === id)
+      .reduce((acc, l) => acc + (Number(l.quantity) || 0), 0);
+  const wave2KitchenDelta = (previous, next) => {
+    const ids = new Set([...previous, ...next].map((l) => l.cart_item_id));
+    const delta = [];
+    for (const id of ids) {
+      const diff = wave2LineQtySum(next, id) - wave2LineQtySum(previous, id);
+      if (diff > 0) {
+        const template =
+          next.find((l) => l.cart_item_id === id) || previous.find((l) => l.cart_item_id === id);
+        if (template) delta.push({ ...template, quantity: diff });
+      }
+    }
+    return delta;
+  };
+  const wave2SplitByItem = (lines, selections) => {
+    const selMap = new Map(selections.map((s) => [s.cart_item_id, Math.max(0, Math.floor(s.pay_qty))]));
+    const payingLines = [];
+    for (const line of lines) {
+      const unpaid = Math.max(0, (Number(line.quantity) || 0) - (Number(line.paid_qty) || 0));
+      const wantPay = Math.min(unpaid, selMap.get(line.cart_item_id) || 0);
+      if (wantPay > 0) payingLines.push({ ...line, quantity: wantPay, paid_qty: 0 });
+    }
+    const paySubtotal = payingLines.reduce(
+      (sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0),
+      0,
+    );
+    return { payingLines, paySubtotal: Math.round(paySubtotal) };
+  };
+
+  test("Wave 2: migrasi SQL outlet_tables, open_bills, sales_orders split fields", () => {
+    assert.ok(migrationWave2.includes("CREATE TABLE IF NOT EXISTS public.outlet_tables"));
+    assert.ok(migrationWave2.includes("CREATE TABLE IF NOT EXISTS public.open_bills"));
+    assert.ok(migrationWave2.includes("open_bill_id"));
+    assert.ok(migrationWave2.includes("bom_deducted"));
+  });
+
+  test("Wave 2: siklus status meja dari open bill", () => {
+    assert.ok(openBillTypesSrc.includes("mapOpenBillStatusToTableStatus"));
+    assert.ok(tableBillSrc.includes("moveOpenBillToTable"));
+    assert.ok(tableBillSrc.includes("mergeOpenBillsInto"));
+    assert.ok(tableBillSrc.includes("applyOpenBillPayment"));
+  });
+
+  test("Wave 2: open bill delta item untuk tiket dapur", () => {
+    const prev = [
+      { cart_item_id: "line-1", name: "Latte", quantity: 1, unit_price: 25000 },
+    ];
+    const next = [
+      { cart_item_id: "line-1", name: "Latte", quantity: 3, unit_price: 25000 },
+    ];
+    const delta = wave2KitchenDelta(prev, next);
+    assert.strictEqual(delta.length, 1);
+    assert.strictEqual(delta[0].quantity, 2);
+    const sub = next.reduce((s, l) => s + l.quantity * l.unit_price, 0);
+    assert.strictEqual(sub, 75000);
+    assert.ok(tableBillSrc.includes("openBillKitchenDelta"));
+  });
+
+  test("Wave 2: split bill per item & nominal + guard BOM", () => {
+    const lines = [
+      { cart_item_id: "a", name: "Kopi", quantity: 2, unit_price: 15000, paid_qty: 0 },
+      { cart_item_id: "b", name: "Cake", quantity: 1, unit_price: 22000, paid_qty: 0 },
+    ];
+    const byItem = wave2SplitByItem(lines, [{ cart_item_id: "a", pay_qty: 1 }]);
+    assert.strictEqual(byItem.paySubtotal, 15000);
+    assert.strictEqual(byItem.payingLines.length, 1);
+    assert.ok(splitBillSrc.includes("shouldDeductBomForSplitPayment"));
+    assert.ok(splitBillSrc.includes("computeEqualSplitAmounts"));
+    assert.ok(posAppWave2.includes("bomDeduct") || posAppWave2.includes("bom_deducted"));
+  });
+
+  test("Wave 2: UI POS/HQ gated — tidak ada label Gelombang 2", () => {
+    assert.ok(posAppWave2.includes("tableMgmtEnabled"));
+    assert.ok(posAppWave2.includes("splitBillEnabled"));
+    assert.ok(posAppWave2.includes("PosCafeTablesPanel"));
+    assert.ok(!posAppWave2.includes("Aktif di Gelombang 2"));
+    assert.ok(outletMgmtWave2.includes("Kelola Meja"));
+    assert.ok(!outletMgmtWave2.includes("Aktif di Gelombang 2"));
+  });
 }
 
 console.log("\n==================================================");

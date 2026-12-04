@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseApiJson, resolveApiUrl } from "@/lib/api-url";
 import { supabase } from "@/integrations/supabase/client";
+import { OutletTablesManageModal } from "@/components/outlets/OutletTablesManageModal";
 import {
   createOutlet,
   getOutletList,
@@ -145,6 +146,8 @@ export function OutletManagement({
   const [savingOutletLogin, setSavingOutletLogin] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [copiedProof, setCopiedProof] = useState(false);
+
+  const [tablesManageOutlet, setTablesManageOutlet] = useState<OutletItem | null>(null);
 
   async function loadData() {
     try {
@@ -1088,6 +1091,18 @@ export function OutletManagement({
                       Detail
                     </Button>
 
+                    {!isCashier && parseOutletOperationalConfig(outlet).enable_table_management && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1 rounded-xl text-xs font-bold"
+                        onClick={() => setTablesManageOutlet(outlet)}
+                      >
+                        <TableIcon className="size-3.5" />
+                        Kelola Meja
+                      </Button>
+                    )}
+
                     {!isCashier && (
                       <Button
                         variant="outline"
@@ -1507,12 +1522,12 @@ export function OutletManagement({
                       {
                         key: "enable_table_management" as const,
                         label: "Manajemen Meja & Open Bill",
-                        hint: "Aktif di Gelombang 2",
+                        hint: "Grid meja, simpan tagihan per meja, sinkron cloud + offline.",
                       },
                       {
                         key: "enable_split_bill" as const,
                         label: "Split Bill",
-                        hint: "Aktif di Gelombang 2",
+                        hint: "Pecah tagihan per item atau bagi nominal di kasir cafe.",
                       },
                     ] as const
                   ).map((toggle) => (
@@ -2050,6 +2065,14 @@ export function OutletManagement({
             </div>
           </div>
         </div>
+      )}
+
+      {tablesManageOutlet && (
+        <OutletTablesManageModal
+          open
+          outlet={tablesManageOutlet}
+          onClose={() => setTablesManageOutlet(null)}
+        />
       )}
     </div>
   );

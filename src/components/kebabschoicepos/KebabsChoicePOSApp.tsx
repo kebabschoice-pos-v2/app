@@ -84,6 +84,7 @@ import {
   Monitor,
   Grid3X3,
   LayoutGrid,
+  Table as TableIcon,
   List,
   MessageSquare,
   MessageCircle,
@@ -249,6 +250,20 @@ import {
   cartLinesFromReceiptItems,
   formatKitchenChannelLabel,
 } from "@/lib/kitchen-ticket";
+import { PosCafeTablesPanel } from "@/components/pos/PosCafeTablesPanel";
+import { PosSplitBillModal, type SplitBillSource } from "@/components/pos/PosSplitBillModal";
+import type { PosCheckoutExtras } from "@/lib/pos-checkout-context";
+import type { OpenBillLine, OpenBillRecord } from "@/lib/open-bill-types";
+import { openBillLinesSubtotal } from "@/lib/open-bill-types";
+import {
+  cartItemsToOpenBillLines,
+  openBillLinesToCartItems,
+} from "@/lib/cart-open-bill-bridge";
+import { computeSplitByItemLines } from "@/lib/split-bill";
+import {
+  applyOpenBillPayment,
+  saveOpenBill,
+} from "@/services/table-bill.service";
 import { verifySupervisorPin } from "@/services/supervisor.service";
 import { InventoryManagement } from "@/pages/inventory/InventoryManagement";
 import { StockOpnamePage } from "@/pages/inventory/StockOpnamePage";
@@ -4526,6 +4541,7 @@ export interface HeldOrder {
   id: string;
   createdAt: string;
   outletId?: string;
+  openBillId?: string;
   orderType: PosOrderType;
   tableNumber?: string;
   customerQueueName?: string;
@@ -5767,6 +5783,20 @@ function PosPage({
     [allHeldOrders, selectedOutletId],
   );
   const [heldOrdersModalOpen, setHeldOrdersModalOpen] = useState(false);
+  const [cafeTablesOpen, setCafeTablesOpen] = useState(false);
+  const [activeOpenBill, setActiveOpenBill] = useState<OpenBillRecord | null>(null);
+  const [splitBillModalOpen, setSplitBillModalOpen] = useState(false);
+  const [splitBillSource, setSplitBillSource] = useState<SplitBillSource | null>(null);
+  const nominalSplitMetaRef = useRef<{
+    splitGroupId: string;
+    nextIndex: number;
+    totalParts: number;
+    bomDone: boolean;
+    openBillId?: string | null;
+  } | null>(null);
+  const posCheckoutExtrasRef = useRef<PosCheckoutExtras | null>(null);
+  const tableMgmtEnabled = outletOperational.enable_table_management;
+  const splitBillEnabled = outletOperational.enable_split_bill;
 
   const handleHoldOrder = () => {
     if (cart.length === 0) {
@@ -5812,6 +5842,221 @@ function PosPage({
     toast.success("Antrean Berhasil Ditahan (Hold)", {
       description: `Pesanan "${newHold.customerQueueName || 'Antrean #' + (heldOrders.length + 1)}" (${newHold.items.length} item) tersimpan sementara.`,
     });
+
+    if (isOnline() && snapshot.businessId && chosenOutletId && !activeOpenBill?.id) {
+      void (async () => {
+        try {
+          const sub = newHold.items.reduce(
+            (s, it) => s + (it.unit_price || it.price) * it.quantity,
+            0,
+          );
+          const disc =
+            newHold.discountType === "percent"
+              ? Math.round(sub * (newHold.discountValue / 100))
+              : Math.round(newHold.discountValue || 0);
+          const bill = await saveOpenBill({
+            business_id: snapshot.businessId!,
+            outlet_id: chosenOutletId,
+            table_id: null,
+            bill_label:
+              newHold.customerQueueName ||
+              `Hold ${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`,
+            order_channel: newHold.orderType,
+            items: cartItemsToOpenBillLines(newHold.items),
+            subtotal: Math.round(sub),
+            discount_amount: disc,
+            status: "open",
+          });
+          if (bill?.id) {
+            const withId = { ...newHold, openBillId: bill.id };
+            setAllHeldOrders((prev) => {
+              const next = prev.map((h) => (h.id === newHold.id ? withId : h));
+              try {
+                localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(next));
+              } catch {}
+              return next;
+            });
+          }
+        } catch (err) {
+          console.warn("[POS] Hold open_bills sync (non-blocking):", err);
+        }
+      })();
+    }
+  };
+
+  const resolvePosOutletId = () =>
+    selectedOutletId && selectedOutletId !== "all"
+      ? selectedOutletId
+      : snapshot.assignedOutletId || activeOutlets[0]?.id || null;
+
+  const handleKitchenDeltaFromLines = (orderLabel: string, deltaLines: OpenBillLine[]) => {
+    if (!outletOperational.enable_kitchen_ticket || deltaLines.length === 0) return;
+    const ticketItems = cartLinesFromReceiptItems(
+      deltaLines.map((l) => ({
+        name: l.name,
+        quantity: l.quantity,
+        selected_variant:
+          typeof l.selected_variant === "string"
+            ? l.selected_variant
+            : l.selected_variant?.name ?? l.variant_name ?? null,
+        selected_variant_groups: l.selected_variant_groups,
+        selected_modifiers: l.selected_modifiers,
+        selected_addons: l.selected_addons,
+        notes: l.notes,
+      })) as Parameters<typeof cartLinesFromReceiptItems>[0],
+    );
+    const kn = generateUniqueOrderNumber();
+    void printKitchenTicket(
+      {
+        orderNumber: kn,
+        createdAt: new Date(),
+        channelLabel: formatKitchenChannelLabel({
+          orderType,
+          tableNumber: orderLabel,
+        }),
+        cashierName: activeCashierName || profile?.displayName,
+        tableNumber: orderLabel,
+        items: ticketItems,
+      },
+      {
+        businessId: snapshot.businessId || undefined,
+        outletId: resolvePosOutletId() || undefined,
+      },
+    ).catch(() => {});
+  };
+
+  const loadCartFromOpenBill = (items: CartItem[], bill: OpenBillRecord | null) => {
+    setActiveOpenBill(bill);
+    setCart(items);
+    if (bill?.table_number) {
+      setTableNumber(bill.table_number);
+      setOrderType("dine_in");
+    }
+    setCafeTablesOpen(false);
+  };
+
+  const ensureOpenBillForCart = async (): Promise<OpenBillRecord | null> => {
+    if (activeOpenBill?.id) return activeOpenBill;
+    const outletId = resolvePosOutletId();
+    if (!snapshot.businessId || !outletId || cart.length === 0) return null;
+    const bill = await saveOpenBill({
+      business_id: snapshot.businessId,
+      outlet_id: outletId,
+      table_id: null,
+      table_number: tableNumber || null,
+      bill_label: tableNumber ? `Meja ${tableNumber}` : "Open Bill",
+      order_channel: orderType,
+      items: cartItemsToOpenBillLines(cart),
+      subtotal: Math.round(subtotal),
+      discount_amount: Math.round(discountAmount),
+      status: "open",
+    });
+    if (bill) setActiveOpenBill(bill);
+    return bill;
+  };
+
+  const openSplitBillFlow = () => {
+    const lines = activeOpenBill
+      ? activeOpenBill.items
+      : cartItemsToOpenBillLines(cart);
+    if (lines.length === 0) {
+      toast.info("Tidak ada item untuk split bill.");
+      return;
+    }
+    setSplitBillSource({
+      lines,
+      discount_amount: activeOpenBill
+        ? Number(activeOpenBill.discount_amount) || 0
+        : Math.round(discountAmount),
+      paid_amount: activeOpenBill ? Number(activeOpenBill.paid_amount) || 0 : 0,
+      openBillId: activeOpenBill?.id ?? null,
+      splitPartIndex: nominalSplitMetaRef.current?.nextIndex,
+      splitTotalParts: nominalSplitMetaRef.current?.totalParts,
+      splitGroupId: nominalSplitMetaRef.current?.splitGroupId,
+      bomAlreadyDeducted: nominalSplitMetaRef.current?.bomDone,
+    });
+    setSplitBillModalOpen(true);
+  };
+
+  const handleSplitConfirmByItem = async (
+    extras: PosCheckoutExtras,
+    payingLines: OpenBillLine[],
+  ) => {
+    const bill = activeOpenBill || (await ensureOpenBillForCart());
+    if (!bill) {
+      toast.error("Open bill belum siap untuk split per item.");
+      return;
+    }
+    const picks = payingLines.map((l) => ({
+      cart_item_id: l.cart_item_id,
+      pay_qty: Number(l.quantity) || 0,
+    }));
+    const { paySubtotal } = computeSplitByItemLines(bill.items, picks);
+    posCheckoutExtrasRef.current = {
+      ...extras,
+      openBillId: bill.id,
+      bomDeduct: true,
+      onCheckoutSuccess: async ({ paidAmount }) => {
+        const updatedItems = bill.items
+          .map((line) => {
+            const pay = picks.find((p) => p.cart_item_id === line.cart_item_id);
+            if (!pay?.pay_qty) return line;
+            return {
+              ...line,
+              paid_qty: (Number(line.paid_qty) || 0) + pay.pay_qty,
+            };
+          })
+          .filter((l) => (Number(l.paid_qty) || 0) < (Number(l.quantity) || 0));
+        const saved = await applyOpenBillPayment(
+          bill,
+          paidAmount || paySubtotal,
+          updatedItems,
+        );
+        if (saved?.status === "settled") {
+          setActiveOpenBill(null);
+          setTableNumber("");
+        } else if (saved) {
+          setActiveOpenBill(saved);
+          setCart(openBillLinesToCartItems(saved.items));
+        }
+      },
+    };
+    setCart(openBillLinesToCartItems(payingLines));
+    setIsCustomerStepModalOpen(true);
+  };
+
+  const handleSplitConfirmNominal = async (extras: PosCheckoutExtras, payAmount: number) => {
+    const bill = activeOpenBill || (await ensureOpenBillForCart());
+    if (bill) {
+      posCheckoutExtrasRef.current = {
+        ...extras,
+        openBillId: bill.id,
+        onCheckoutSuccess: async ({ paidAmount }) => {
+          const next = await applyOpenBillPayment(bill, paidAmount || payAmount, bill.items);
+          if (next?.status === "settled") {
+            setActiveOpenBill(null);
+            setTableNumber("");
+            nominalSplitMetaRef.current = null;
+          } else if (next) {
+            setActiveOpenBill(next);
+            nominalSplitMetaRef.current = {
+              splitGroupId:
+                extras.splitGroupId ||
+                (typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `split_${Date.now()}`),
+              nextIndex: (extras.splitIndex || 1) + 1,
+              totalParts: extras.splitTotalParts || 2,
+              bomDone: true,
+              openBillId: next.id,
+            };
+          }
+        },
+      };
+    } else {
+      posCheckoutExtrasRef.current = extras;
+    }
+    setIsCustomerStepModalOpen(true);
   };
 
   /**
@@ -7197,11 +7442,17 @@ function PosPage({
     const safeTaxAmount = parseNumberFromDots(taxAmount);
     const safeTotal = parseNumberFromDots(total);
     const safeCashTendered = parseNumberFromDots(cashTendered);
+    const checkoutExtras = posCheckoutExtrasRef.current;
+    const checkoutTotal =
+      checkoutExtras?.checkoutTotalOverride != null &&
+      checkoutExtras.checkoutTotalOverride > 0
+        ? Math.round(checkoutExtras.checkoutTotalOverride)
+        : safeTotal;
 
-    // Validate free-form cash tendered (0 / empty = Uang Pas) against discounted safeTotal
-    if (paymentMethod === "cash" && safeCashTendered > 0 && safeCashTendered < safeTotal) {
+    // Validate free-form cash tendered (0 / empty = Uang Pas) against discounted checkoutTotal
+    if (paymentMethod === "cash" && safeCashTendered > 0 && safeCashTendered < checkoutTotal) {
       toast.error("Uang diterima kurang dari total tagihan", {
-        description: `Total ${formatRupiah(safeTotal)} • Diterima ${formatRupiah(safeCashTendered)} • Kurang ${formatRupiah(safeTotal - safeCashTendered)}`,
+        description: `Total ${formatRupiah(checkoutTotal)} • Diterima ${formatRupiah(safeCashTendered)} • Kurang ${formatRupiah(checkoutTotal - safeCashTendered)}`,
       });
       return;
     }
@@ -7242,9 +7493,9 @@ function PosPage({
               name: effectiveCustomerName,
               phone: trimmedCustomerPhone || null,
               visits: 1,
-              total_spend: safeTotal,
+              total_spend: checkoutTotal,
               favorite_product: cart[0]?.name || null,
-              ai_insight: `Pelanggan POS: Transaksi ${formatRupiah(safeTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
+              ai_insight: `Pelanggan POS: Transaksi ${formatRupiah(checkoutTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
             })
             .select("id, name, phone, visits, total_spend, favorite_product, ai_insight")
             .maybeSingle();
@@ -7263,13 +7514,13 @@ function PosPage({
       paymentMethod === "cash"
         ? safeCashTendered > 0
           ? safeCashTendered
-          : safeTotal
-        : safeTotal;
+          : checkoutTotal
+        : checkoutTotal;
     const changeAmountForOrder =
-      paymentMethod === "cash" ? Math.max(0, cashReceivedForOrder - safeTotal) : 0;
+      paymentMethod === "cash" ? Math.max(0, cashReceivedForOrder - checkoutTotal) : 0;
 
     const ojolCommission = computeOjolCommission(
-      safeTotal,
+      checkoutTotal,
       orderChannel,
       outletOperational.ojol_commission_config,
     );
@@ -7280,7 +7531,7 @@ function PosPage({
       discount_amount: safeDiscountAmount,
       service_amount: safeServiceCharge,
       tax_amount: safeTaxAmount,
-      total: safeTotal,
+      total: checkoutTotal,
       cash_received: cashReceivedForOrder,
       change_amount: changeAmountForOrder,
       payment_method: paymentMethod,
@@ -7322,6 +7573,23 @@ function PosPage({
       orderPayload.customer_id = effectiveCustomerId;
     }
 
+    if (checkoutExtras?.openBillId) {
+      orderPayload.open_bill_id = checkoutExtras.openBillId;
+    }
+    if (checkoutExtras?.splitGroupId) {
+      orderPayload.split_group_id = checkoutExtras.splitGroupId;
+      orderPayload.split_index = checkoutExtras.splitIndex ?? null;
+      orderPayload.split_total_parts = checkoutExtras.splitTotalParts ?? null;
+    }
+    orderPayload.bom_deducted = checkoutExtras?.bomDeduct !== false;
+    if (activeOpenBill?.id && !orderPayload.open_bill_id) {
+      orderPayload.open_bill_id = activeOpenBill.id;
+    }
+
+    const receiptOrderNumber = checkoutExtras?.receiptSuffix
+      ? `${orderNumber}${checkoutExtras.receiptSuffix}`
+      : orderNumber;
+
     // Dynamic QRIS Interception (Tahap 4)
     if (paymentMethod === "qris") {
       const merchantName = chosenOutlet?.name || "KEBABS CHOICE";
@@ -7331,7 +7599,7 @@ function PosPage({
           businessId: snapshot.businessId,
           outletId: chosenOutletId,
           orderNumber,
-          amount: safeTotal,
+          amount: checkoutTotal,
           customerName: effectiveCustomerName,
           merchantName,
           city: (chosenOutlet as any)?.city || "JAKARTA",
@@ -7350,7 +7618,7 @@ function PosPage({
           taxAmount: safeTaxAmount,
           orderType,
           tableNumber,
-          total: safeTotal,
+          total: checkoutTotal,
           cartItems: [...cart],
           orderPayload,
         });
@@ -7387,10 +7655,10 @@ function PosPage({
       paymentMethod === "cash"
         ? safeCashTendered > 0
           ? safeCashTendered
-          : safeTotal
-        : safeTotal;
+          : checkoutTotal
+        : checkoutTotal;
     const changeAmount =
-      paymentMethod === "cash" ? Math.max(0, cashReceived - safeTotal) : 0;
+      paymentMethod === "cash" ? Math.max(0, cashReceived - checkoutTotal) : 0;
 
     // Build comprehensive order item payload
     const orderItemsPayload = cart.map((item) => {
@@ -7458,7 +7726,7 @@ function PosPage({
           const corePayload: any = {
             business_id: snapshot.businessId,
             order_number: orderNumber,
-            total: safeTotal,
+            total: checkoutTotal,
             payment_method: paymentMethod.toLowerCase(),
             status: "paid",
             channel: orderChannel,
@@ -7711,7 +7979,7 @@ function PosPage({
         customer_id: effectiveCustomerId,
         customer_name: effectiveCustomerName,
         payment_method: paymentMethod,
-        total: safeTotal,
+        total: checkoutTotal,
         created_at: new Date().toISOString(),
         items: cart,
         status: "pending",
@@ -7779,7 +8047,7 @@ function PosPage({
     const receiptData: ReceiptData = {
       orderId: localOrderId,
       autoPrintEligible: true,
-      orderNumber,
+      orderNumber: receiptOrderNumber,
       outletName: resolvedCheckoutOutletName,
       outletId: chosenOutletId,
       businessId: snapshot.businessId,
@@ -7809,7 +8077,7 @@ function PosPage({
         price: c.unit_price || c.price,
         subtotal: (c.unit_price || c.price) * c.quantity,
       })),
-      total: safeTotal,
+      total: checkoutTotal,
       cashReceived,
       changeAmount,
     };
@@ -7823,8 +8091,8 @@ function PosPage({
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const newSalesOrder: SalesOrder & Record<string, any> = {
       id: localOrderId,
-      order_number: orderNumber,
-      total: safeTotal,
+      order_number: receiptOrderNumber,
+      total: checkoutTotal,
       payment_method: paymentMethod as any,
       status: "paid",
       channel: orderChannel,
@@ -7882,6 +8150,23 @@ function PosPage({
     }
 
     playPosSound("success");
+    if (checkoutExtras?.onCheckoutSuccess) {
+      try {
+        await checkoutExtras.onCheckoutSuccess({
+          paidAmount: checkoutTotal,
+          orderNumber: receiptOrderNumber,
+        });
+      } catch (obErr) {
+        console.warn("[POS] open bill post-checkout:", obErr);
+      }
+    } else if (activeOpenBill?.id) {
+      const settled = await applyOpenBillPayment(activeOpenBill, checkoutTotal, []);
+      if (settled?.status === "settled") {
+        setActiveOpenBill(null);
+        toast.success("Tagihan meja lunas");
+      }
+    }
+    posCheckoutExtrasRef.current = null;
     setCart([]);
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
@@ -7890,7 +8175,7 @@ function PosPage({
     setOrderType("take_away");
     setCustomerQueueName("");
     setOjolOrderCode("");
-    setTableNumber("");
+    if (!activeOpenBill) setTableNumber("");
     setSelectedCustomerId("");
     setMemberSearchQuery("");
     setNewCustomerName("");
@@ -7901,7 +8186,7 @@ function PosPage({
     setDiscountValue(0);
 
     if (paymentMethod === "cash") {
-      toast.success(`Pembayaran Tunai Berhasil (${formatRupiah(safeTotal)})`, {
+      toast.success(`Pembayaran Tunai Berhasil (${formatRupiah(checkoutTotal)})`, {
         description: `Diterima: ${formatRupiah(cashReceived)} • Kembalian: ${formatRupiah(changeAmount)}`,
       });
     } else {
@@ -7971,6 +8256,7 @@ function PosPage({
 
         // 3. Automated Recipe / BOM Inventory Depletion WITH UNIT CONVERSION & Products Stock
         (async () => {
+          if (checkoutExtras?.bomDeduct === false) return;
           try {
             let outletRecsQuery = supabase.from("outlets").select("settings");
             if (chosenOutletId) {
@@ -8210,6 +8496,26 @@ function PosPage({
                 : t("pos.shift_closed", "Shift Tutup")}
             </span>
           </Link>
+
+          {tableMgmtEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                playPosSound("option");
+                setCafeTablesOpen(true);
+              }}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[0.6875rem] font-bold shrink-0 cursor-pointer active:scale-95 transition-transform",
+                cafeTablesOpen || activeOpenBill
+                  ? "border-primary/50 bg-primary/10 text-primary"
+                  : "border-border bg-card text-foreground hover:bg-secondary",
+              )}
+              title="Manajemen meja & open bill"
+            >
+              <TableIcon className="size-3.5" />
+              Meja
+            </button>
+          )}
 
           {/* Input Cari Menu... yang Lebar */}
           <div className="relative flex-1 min-w-[110px]" title="Cari Menu / Barcode Scanner">
@@ -8812,7 +9118,21 @@ function PosPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-1.5">
+            {splitBillEnabled && (cart.length > 0 || activeOpenBill) && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-8 w-full rounded-md text-xs font-bold border-border"
+                onClick={() => {
+                  playPosSound("option");
+                  openSplitBillFlow();
+                }}
+              >
+                Split Bill
+              </Button>
+            )}
+            <div className="flex items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
@@ -8861,6 +9181,7 @@ function PosPage({
               )}
               <ChevronRight className="size-4 shrink-0" />
             </Button>
+            </div>
           </div>
         </div>
       </aside>
@@ -10198,6 +10519,48 @@ function PosPage({
           </div>
         </div>
       )}
+
+      {tableMgmtEnabled && cafeTablesOpen && snapshot.businessId && resolvePosOutletId() && (
+        <div className="fixed inset-0 z-[105] flex flex-col bg-background p-2 sm:p-3 animate-in fade-in">
+          <div className="flex items-center justify-between gap-2 shrink-0 px-1 pb-2 border-b border-border">
+            <p className="text-sm font-bold text-foreground">Meja & Open Bill</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-lg text-xs font-bold"
+              onClick={() => setCafeTablesOpen(false)}
+            >
+              Tutup
+            </Button>
+          </div>
+          <PosCafeTablesPanel
+            businessId={snapshot.businessId}
+            outletId={resolvePosOutletId()!}
+            cart={cart}
+            discountType={discountType}
+            discountValue={discountValue}
+            orderNotes={orderNotes}
+            customerQueueName={customerQueueName}
+            cashierName={activeCashierName || profile?.displayName}
+            cashierId={profile?.email || null}
+            onLoadCart={loadCartFromOpenBill}
+            onKitchenDelta={handleKitchenDeltaFromLines}
+            onRequestCheckout={(bill) => {
+              loadCartFromOpenBill(openBillLinesToCartItems(bill.items), bill);
+              setIsCustomerStepModalOpen(true);
+            }}
+          />
+        </div>
+      )}
+
+      <PosSplitBillModal
+        open={splitBillModalOpen}
+        onClose={() => setSplitBillModalOpen(false)}
+        source={splitBillSource}
+        onConfirmByItem={(extras, lines) => void handleSplitConfirmByItem(extras, lines)}
+        onConfirmNominal={(extras, amt) => void handleSplitConfirmNominal(extras, amt)}
+      />
 
       {/* HELD ORDERS (ANTREAN TERSIMPAN) MODAL */}
       {heldOrdersModalOpen && (

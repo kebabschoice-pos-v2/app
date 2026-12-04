@@ -4,22 +4,41 @@
  * Catatan kalibrasi (diukur dari produksi, 5 karyawan cabang):
  *   - Jarak antar-karyawan BERBEDA terdekat = 0.4210 (Nur <-> Mika)
  *   - Jarak antar-karyawan BERBEDA terjauh   = 0.6802 (Arfy <-> Nilam)
- * Threshold ketat 0.42 karena itu memisahkan semua pasangan karyawan yang
- * terdaftar saat ini, dengan margin sangat tipis (~0.001) terhadap pasangan
- * paling mirip. Karena margin itu tipis, verifikasi SELALU diikuti cross-check
- * antar karyawan (lihat `crossCheckFaceIdentity`) dan absensi ditolak bila
- * wajah di kamera ternyata lebih dekat ke karyawan lain.
+ *   - Wajah pemilik sendiri di lapangan (beda cahaya/sudut) = 0.35–0.47
+ * Threshold 0.48 (sebelumnya 0.42) dipilih karena 0.42 terlalu sering menolak
+ * wajah pemilik sendiri di tablet. Karena ambang absolut saja TIDAK cukup untuk
+ * memisahkan pasangan karyawan paling mirip, verifikasi SELALU diikuti
+ * cross-check antar karyawan (lihat `crossCheckFaceIdentity`): absensi ditolak
+ * bila wajah di kamera lebih dekat ke karyawan lain, ATAU selisih jaraknya ke
+ * karyawan lain kurang dari `FACE_CROSS_CHECK_MIN_MARGIN` (0.05).
  *
  * Vektor descriptor face-api TIDAK unit-normalized (norm L2 ~1.38-1.44 pada
- * data produksi). Karena threshold 0.42 dinyatakan dalam ruang vektor mentah
+ * data produksi). Karena threshold dinyatakan dalam ruang vektor mentah
  * tersebut, centroid enrollment dihitung sebagai rata-rata element-wise TANPA
  * re-normalisasi L2 — re-normalisasi akan memperkecil semua jarak (jarak
- * antar-karyawan ternormalisasi turun sampai 0.2945) dan membuat 0.42 terlalu
- * longgar sehingga wajah orang lain justru lolos.
+ * antar-karyawan ternormalisasi turun sampai 0.2945) dan membuat threshold
+ * terlalu longgar sehingga wajah orang lain justru lolos.
+ *
+ * Frame untuk descriptor 128D digambar APA ADANYA (tanpa filter CSS
+ * brightness/contrast): backlight 100% + Ring-Light sudah menerangi wajah
+ * secara alami, sedangkan filter buatan mendistorsi embedding.
  */
 
-/** Batas jarak Euclidean maksimum agar wajah dinyatakan cocok. Ketat: 0.42. */
-export const FACE_MATCH_THRESHOLD = 0.42;
+/** Batas jarak Euclidean maksimum agar wajah dinyatakan cocok (sweet-spot 128D). */
+export const FACE_MATCH_THRESHOLD = 0.48;
+/**
+ * Selisih jarak minimum antara karyawan lain terdekat dan karyawan terpilih.
+ * Bila `jarakLain - jarakTerpilih < 0.05`, wajah dianggap ambigu dan DITOLAK.
+ */
+export const FACE_CROSS_CHECK_MIN_MARGIN = 0.05;
+/** Batas waktu inferensi verifikasi wajah agar UI tidak macet selamanya. */
+export const FACE_VERIFY_TIMEOUT_MS = 4000;
+/** Maksimum frame cepat pada verifikasi best-of-N. */
+export const FACE_VERIFY_MAX_FRAMES = 3;
+/** Jeda antar frame cepat pada verifikasi best-of-N. */
+export const FACE_VERIFY_FRAME_GAP_MS = 180;
+/** Pesan ramah saat verifikasi melewati batas waktu. */
+export const FACE_VERIFY_TIMEOUT_MESSAGE = "Pindai ulang — posisikan wajah di tengah";
 export const FACE_DESCRIPTOR_LENGTH = 128;
 /** Jumlah sample frame yang wajib diambil saat pendaftaran (multi-sample enrollment). */
 export const FACE_ENROLL_SAMPLE_COUNT = 3;
@@ -67,17 +86,49 @@ async function getFaceApi(): Promise<FaceApiModule> {
   return faceApiPromise;
 }
 
-/** Rata-rata luminance frame video (0–255) dari canvas offscreen kecil. */
+// Canvas offscreen REUSABLE (dibuat sekali per sesi aplikasi). Membuat canvas
+// baru setiap 600ms / setiap pindaian membuat memori GPU tablet terus naik dan
+// pemindaian ke-2/ke-3 makin lambat.
+let sharedLumaCanvas: HTMLCanvasElement | null = null;
+let sharedLumaCtx: CanvasRenderingContext2D | null = null;
+let sharedDetectionCanvas: HTMLCanvasElement | null = null;
+
+function getSharedLumaContext(
+  sampleWidth: number,
+  sampleHeight: number,
+): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (!sharedLumaCanvas) {
+    sharedLumaCanvas = document.createElement("canvas");
+    sharedLumaCtx = sharedLumaCanvas.getContext("2d", { willReadFrequently: true });
+  }
+  if (sharedLumaCanvas.width !== sampleWidth) sharedLumaCanvas.width = sampleWidth;
+  if (sharedLumaCanvas.height !== sampleHeight) sharedLumaCanvas.height = sampleHeight;
+  return sharedLumaCtx;
+}
+
+/** Satu canvas offscreen reusable (maks lebar 320px) untuk ekstraksi descriptor 128D. */
+export function getSharedDetectionCanvas(): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  if (!sharedDetectionCanvas) {
+    sharedDetectionCanvas = document.createElement("canvas");
+  }
+  return sharedDetectionCanvas;
+}
+
+/** True bila video kamera sudah benar-benar mengalirkan frame (siap dideteksi). */
+export function isVideoFrameReady(video: HTMLVideoElement | null | undefined): video is HTMLVideoElement {
+  return Boolean(video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
+}
+
+/** Rata-rata luminance frame video (0–255) dari canvas offscreen kecil reusable. */
 export function computeAverageLuminance(
   source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
   sampleWidth = FACE_LUMA_SAMPLE_WIDTH,
   sampleHeight = FACE_LUMA_SAMPLE_HEIGHT,
 ): number {
   if (typeof document === "undefined") return 255;
-  const canvas = document.createElement("canvas");
-  canvas.width = sampleWidth;
-  canvas.height = sampleHeight;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const ctx = getSharedLumaContext(sampleWidth, sampleHeight);
   if (!ctx) return 255;
   try {
     ctx.drawImage(source, 0, 0, sampleWidth, sampleHeight);
@@ -116,37 +167,43 @@ export function resolveRingLightActive(luma: number | null, wasActive: boolean):
 
 export interface DetectionCanvasCaptureOptions {
   maxWidth?: number;
-  brightenWhenDark?: boolean;
   luma?: number;
 }
 
-/** Gambar frame video ke canvas deteksi (maks lebar 320px) dengan normalisasi cahaya opsional. */
+/**
+ * Gambar frame video ke canvas deteksi (maks lebar 320px) APA ADANYA.
+ * Sengaja TANPA `ctx.filter` brightness/contrast: filter buatan mendistorsi
+ * embedding 128D sehingga wajah pemilik sendiri bisa ditolak.
+ */
 export function captureVideoFrameToDetectionCanvas(
   video: HTMLVideoElement,
   targetCanvas: HTMLCanvasElement,
   options: DetectionCanvasCaptureOptions = {},
 ): { canvas: HTMLCanvasElement; luma: number } | null {
-  const rawW = video.videoWidth || 640;
-  const rawH = video.videoHeight || 480;
-  if (!rawW || !rawH) return null;
+  if (!isVideoFrameReady(video)) return null;
+  const rawW = video.videoWidth;
+  const rawH = video.videoHeight;
 
   const maxW = options.maxWidth ?? FACE_DETECT_MAX_WIDTH;
   const scale = Math.min(1, maxW / rawW);
-  targetCanvas.width = Math.round(rawW * scale);
-  targetCanvas.height = Math.round(rawH * scale);
+  const w = Math.round(rawW * scale);
+  const h = Math.round(rawH * scale);
+  // Hanya ubah ukuran bila berbeda: set width/height selalu mengalokasi ulang buffer.
+  if (targetCanvas.width !== w) targetCanvas.width = w;
+  if (targetCanvas.height !== h) targetCanvas.height = h;
 
   const ctx = targetCanvas.getContext("2d");
   if (!ctx) return null;
 
   const measuredLuma =
     typeof options.luma === "number" ? options.luma : computeAverageLuminance(video);
-  // Saat Ring-Light dipaksa manual/otomatis, frame tetap dinormalisasi walau
-  // luma sudah sedikit di atas ambang (mis. tepat setelah layar dinaikkan).
-  const shouldBrighten = Boolean(options.brightenWhenDark);
 
-  ctx.filter = shouldBrighten ? "brightness(1.25) contrast(1.08)" : "none";
-  ctx.drawImage(video, 0, 0, targetCanvas.width, targetCanvas.height);
   ctx.filter = "none";
+  try {
+    ctx.drawImage(video, 0, 0, w, h);
+  } catch {
+    return null;
+  }
 
   return { canvas: targetCanvas, luma: measuredLuma };
 }
@@ -361,14 +418,17 @@ export interface FaceCrossCheckResult {
 
 /**
  * Cross-check anti false-positive.
- * Wajib dipanggil setelah `verifyFaceMatch` lolos: bila jarak ke karyawan lain
- * lebih kecil daripada jarak ke karyawan yang dipilih, absensi DITOLAK.
+ * Wajib dipanggil setelah `verifyFaceMatch` lolos. Absensi DITOLAK bila:
+ *   1. jarak ke karyawan lain lebih kecil daripada jarak ke karyawan terpilih;
+ *   2. selisih (jarakLain - jarakTerpilih) < `FACE_CROSS_CHECK_MIN_MARGIN` (0.05);
+ *   3. karyawan lain juga lolos threshold dengan jarak < 125% jarak terpilih.
  */
 export function crossCheckFaceIdentity(
   liveDescriptor: number[],
   selected: FaceCandidate,
   others: FaceCandidate[],
   threshold = FACE_MATCH_THRESHOLD,
+  minMargin = FACE_CROSS_CHECK_MIN_MARGIN,
 ): FaceCrossCheckResult {
   const selectedDesc = parseFaceDescriptor(selected.descriptor);
   const selectedDistance = selectedDesc
@@ -384,6 +444,20 @@ export function crossCheckFaceIdentity(
 
   // Wajah di kamera lebih mirip karyawan lain -> tolak, walau keduanya di bawah threshold.
   if (closestOther.distance < selectedDistance) {
+    return {
+      rejected: true,
+      closestOther,
+      selectedDistance,
+      message: `Wajah tidak cocok dengan ${selected.fullName}. Pastikan yang absen adalah pemilik akun.`,
+    };
+  }
+
+  // Margin absolut: wajah harus jelas lebih dekat ke pemilik dibanding karyawan
+  // lain (selisih >= 0.05). Di bawah itu dianggap ambigu -> tolak.
+  if (
+    !Number.isFinite(selectedDistance) ||
+    closestOther.distance - selectedDistance < minMargin
+  ) {
     return {
       rejected: true,
       closestOther,
@@ -409,6 +483,138 @@ export function crossCheckFaceIdentity(
   }
 
   return { rejected: false, closestOther, selectedDistance };
+}
+
+/** Error khusus saat inferensi verifikasi melewati `FACE_VERIFY_TIMEOUT_MS`. */
+export class FaceVerifyTimeoutError extends Error {
+  constructor(message = FACE_VERIFY_TIMEOUT_MESSAGE) {
+    super(message);
+    this.name = "FaceVerifyTimeoutError";
+  }
+}
+
+export function isFaceVerifyTimeoutError(err: unknown): err is FaceVerifyTimeoutError {
+  return err instanceof FaceVerifyTimeoutError || (err as { name?: string } | null)?.name === "FaceVerifyTimeoutError";
+}
+
+/**
+ * Timeout guard: resolve hasil `task`, atau reject `FaceVerifyTimeoutError`
+ * setelah `timeoutMs`. Timer selalu dibersihkan agar tidak bocor.
+ * `onTimeout` dipanggil supaya pemanggil bisa membatalkan loop frame berjalan.
+ */
+export function withFaceVerifyTimeout<T>(
+  task: Promise<T>,
+  timeoutMs = FACE_VERIFY_TIMEOUT_MS,
+  onTimeout?: () => void,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      try {
+        onTimeout?.();
+      } finally {
+        reject(new FaceVerifyTimeoutError());
+      }
+    }, timeoutMs);
+  });
+  return Promise.race([task, timeout]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
+}
+
+export interface FaceFrameAttempt {
+  frameIndex: number;
+  descriptor: number[];
+  score: number;
+  match: FaceMatchResult;
+  identity: FaceCrossCheckResult;
+}
+
+export interface BestOfFramesResult {
+  /** matched = lolos threshold + cross-check; rejected = wajah terbaca tapi ditolak; no_face = tidak ada wajah. */
+  status: "matched" | "rejected" | "no_face";
+  /** Frame yang lolos (matched) atau frame terbaik untuk pesan penolakan. */
+  best: FaceFrameAttempt | null;
+  /** Frame ditolak cross-check (lebih mirip karyawan lain), bila ada. */
+  identityRejected: FaceFrameAttempt | null;
+  framesTried: number;
+}
+
+export interface BestOfFramesOptions {
+  /** Tangkap frame ke-i dan ekstrak descriptor (null bila wajah tidak terdeteksi). */
+  extractFrame: (frameIndex: number) => Promise<ExtractedFaceDescriptor | null>;
+  selected: FaceCandidate;
+  others: FaceCandidate[];
+  maxFrames?: number;
+  frameGapMs?: number;
+  threshold?: number;
+  minMargin?: number;
+  isCancelled?: () => boolean;
+  onFrame?: (frameIndex: number) => void;
+}
+
+/**
+ * Verifikasi best-of-N quick capture (default maks 3 frame, jeda ~180ms).
+ * Begitu SATU frame lolos threshold DAN cross-check antar karyawan, langsung
+ * dikembalikan tanpa menunggu frame berikutnya. Tiap frame diverifikasi penuh,
+ * jadi keamanan anti-wajah-orang-lain tidak dilonggarkan.
+ */
+export async function verifyFaceBestOfFrames(options: BestOfFramesOptions): Promise<BestOfFramesResult> {
+  const maxFrames = Math.max(1, Math.min(3, options.maxFrames ?? FACE_VERIFY_MAX_FRAMES));
+  const gapMs = options.frameGapMs ?? FACE_VERIFY_FRAME_GAP_MS;
+  const threshold = options.threshold ?? FACE_MATCH_THRESHOLD;
+  const minMargin = options.minMargin ?? FACE_CROSS_CHECK_MIN_MARGIN;
+  const registered = parseFaceDescriptor(options.selected.descriptor);
+
+  let best: FaceFrameAttempt | null = null;
+  let identityRejected: FaceFrameAttempt | null = null;
+  let framesTried = 0;
+
+  for (let i = 0; i < maxFrames; i++) {
+    if (options.isCancelled?.()) break;
+    if (i > 0 && gapMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, gapMs));
+      if (options.isCancelled?.()) break;
+    }
+    options.onFrame?.(i);
+    framesTried++;
+    const detection = await options.extractFrame(i);
+    if (options.isCancelled?.()) break;
+    if (!detection || !isValidFaceDescriptor(detection.descriptor) || !registered) continue;
+
+    const match = verifyFaceMatch(detection.descriptor, registered, threshold);
+    const identity = crossCheckFaceIdentity(
+      detection.descriptor,
+      options.selected,
+      options.others,
+      threshold,
+      minMargin,
+    );
+    const attempt: FaceFrameAttempt = {
+      frameIndex: i,
+      descriptor: detection.descriptor,
+      score: detection.score,
+      match,
+      identity,
+    };
+
+    if (match.matched && !identity.rejected) {
+      return { status: "matched", best: attempt, identityRejected, framesTried };
+    }
+    if (match.matched && identity.rejected && !identityRejected) {
+      identityRejected = attempt;
+    }
+    if (!best || match.distance < best.match.distance) {
+      best = attempt;
+    }
+  }
+
+  return {
+    status: best || identityRejected ? "rejected" : "no_face",
+    best: identityRejected ?? best,
+    identityRejected,
+    framesTried,
+  };
 }
 
 export interface ExtractedFaceDescriptor {

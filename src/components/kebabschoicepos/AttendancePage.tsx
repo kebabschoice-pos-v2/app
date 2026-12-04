@@ -43,20 +43,27 @@ import {
   ensureFaceModelsLoaded,
   extractFaceDescriptorFromElement,
   computeFaceCentroid,
-  crossCheckFaceIdentity,
   FACE_ENROLL_MIN_DETECTION_SCORE,
   FACE_ENROLL_SAMPLE_COUNT,
   FACE_FAST_DETECT_INPUT_SIZE,
   FACE_LUMA_DARK_THRESHOLD,
   FACE_MATCH_THRESHOLD,
+  FACE_VERIFY_FRAME_GAP_MS,
+  FACE_VERIFY_MAX_FRAMES,
   FACE_VERIFY_MIN_DETECTION_SCORE,
+  FACE_VERIFY_TIMEOUT_MESSAGE,
+  FACE_VERIFY_TIMEOUT_MS,
   getCachedFaceDescriptor,
+  getSharedDetectionCanvas,
   isDarkLuminance,
+  isFaceVerifyTimeoutError,
   isValidFaceDescriptor,
+  isVideoFrameReady,
   parseFaceDescriptor,
   resolveRingLightActive,
   saveCachedFaceDescriptor,
-  verifyFaceMatch,
+  verifyFaceBestOfFrames,
+  withFaceVerifyTimeout,
 } from "@/lib/face-biometrics";
 import { boostScreenBrightness, resetScreenBrightness } from "@/lib/screen-brightness";
 import {
@@ -193,7 +200,6 @@ export function AttendancePage({
   // Camera & Real Biometric Face Recognition State (Tanpa PIN Karyawan)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const detectCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -202,6 +208,17 @@ export function AttendancePage({
   // Status lampu pada mode Auto, memakai histeresis (nyala < 115, mati > 135)
   // supaya tidak berkedip saat kamera menyesuaikan eksposur otomatis.
   const [autoRingLightActive, setAutoRingLightActive] = useState(false);
+  // Ref cermin `autoRingLightActive` untuk interval luma (hindari closure basi).
+  const autoRingLightRef = useRef(false);
+  // Naik setiap siklus absensi selesai / ganti karyawan / kamera berhenti, agar
+  // interval luma dan efek backlight dijalankan ulang dari kondisi bersih.
+  const [ringLightCycle, setRingLightCycle] = useState(0);
+  // Lock pemindaian berbasis ref (tidak tergantung render) + id sesi pindai.
+  const scanLockRef = useRef(false);
+  const scanSessionRef = useRef(0);
+  const scanCancelledRef = useRef(false);
+  const startCameraPromiseRef = useRef<Promise<boolean> | null>(null);
+  const refreshInFlightRef = useRef(false);
   const [isEnrollingFace, setIsEnrollingFace] = useState(false);
   const [forceReEnrollMode, setForceReEnrollMode] = useState(false);
   const [faceModelsReady, setFaceModelsReady] = useState(false);
@@ -508,43 +525,115 @@ export function AttendancePage({
   }, [activeOutlet.id, snapshot?.businessId, snapshotOutletsCount]);
 
   // Camera Management
-  async function startCamera() {
-    try {
-      setCameraError(null);
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  function isStreamLive(video: HTMLVideoElement | null): boolean {
+    const stream = video?.srcObject as MediaStream | null | undefined;
+    if (!stream || typeof stream.getVideoTracks !== "function") return false;
+    return stream.getVideoTracks().some((track) => track.readyState === "live");
+  }
+
+  function releaseVideoStream() {
+    const video = videoRef.current;
+    if (video && video.srcObject) {
+      const stream = video.srcObject as MediaStream;
+      stream.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+    }
+  }
+
+  /**
+   * Nyalakan kamera dengan bersih. Panggilan paralel memakai promise yang sama
+   * (tidak membuka stream ganda), dan stream lama selalu dihentikan dulu.
+   */
+  function startCamera(): Promise<boolean> {
+    if (startCameraPromiseRef.current) return startCameraPromiseRef.current;
+    const run = (async () => {
+      try {
+        setCameraError(null);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setCameraError("Perangkat kamera tidak didukung pada browser ini.");
+          return false;
+        }
+        releaseVideoStream();
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
           audio: false,
         });
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setIsCameraActive(true);
+        const video = videoRef.current;
+        if (!video) {
+          stream.getTracks().forEach((track) => track.stop());
+          return false;
         }
-      } else {
-        setCameraError("Perangkat kamera tidak didukung pada browser ini.");
+        video.srcObject = stream;
+        await video.play();
+        setIsCameraActive(true);
+        return true;
+      } catch (err) {
+        console.warn("[startCamera] Camera access error:", err);
+        setCameraError("Kamera tidak dapat diakses atau izin kamera ditolak.");
+        setIsCameraActive(false);
+        return false;
+      } finally {
+        startCameraPromiseRef.current = null;
       }
-    } catch (err) {
-      console.warn("[startCamera] Camera access error:", err);
-      setCameraError("Kamera tidak dapat diakses atau izin kamera ditolak.");
-      setIsCameraActive(false);
+    })();
+    startCameraPromiseRef.current = run;
+    return run;
+  }
+
+  /**
+   * Pastikan video siap dideteksi (`readyState >= 2 && videoWidth > 0`).
+   * Stream hangat langsung dipakai; bila kamera sempat mati, dinyalakan ulang
+   * dengan bersih lalu ditunggu maksimal `waitMs`.
+   */
+  async function ensureVideoReady(waitMs = 2500): Promise<HTMLVideoElement | null> {
+    const current = videoRef.current;
+    if (isVideoFrameReady(current) && isStreamLive(current)) return current;
+    if (!isStreamLive(current)) {
+      const ok = await startCamera();
+      if (!ok) return null;
     }
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      const video = videoRef.current;
+      if (isVideoFrameReady(video)) return video;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return isVideoFrameReady(videoRef.current) ? videoRef.current : null;
+  }
+
+  /**
+   * Reset siklus Smart Ring-Light: `ringLightActive` (mode Auto) kembali ke
+   * false BERSAMAAN dengan backlight normal. Siklus dinaikkan sehingga interval
+   * luma langsung mengukur ulang dan efek backlight memanggil
+   * `boostScreenBrightness()` lagi bila cahaya masih redup / mode "Nyala".
+   */
+  function resetRingLightCycle() {
+    autoRingLightRef.current = false;
+    setAutoRingLightActive(false);
+    setAmbientLuma(null);
+    void resetScreenBrightness();
+    setRingLightCycle((c) => c + 1);
+  }
+
+  /** Lepas semua lock pemindaian dan batalkan sesi pindai yang sedang berjalan. */
+  function resetScanLocks() {
+    scanSessionRef.current += 1;
+    scanCancelledRef.current = true;
+    scanLockRef.current = false;
+    setIsScanning(false);
+    setScanProgress(0);
   }
 
   function stopCamera() {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
-    }
+    releaseVideoStream();
     setIsCameraActive(false);
-    // Kamera ditutup -> backlight tablet kembali normal.
-    void resetScreenBrightness();
+    // Kamera ditutup -> ringLightActive false + backlight tablet kembali normal.
+    resetRingLightCycle();
   }
 
   useEffect(() => {
     if (tab === "in" || tab === "out") {
-      startCamera();
+      void startCamera();
       ensureFaceModelsLoaded()
         .then((ok) => setFaceModelsReady(ok))
         .catch(() => setFaceModelsReady(false));
@@ -556,80 +645,88 @@ export function AttendancePage({
     };
   }, [tab]);
 
+  // Ganti karyawan: bersihkan lock pindai & siklus ring-light agar karyawan
+  // berikutnya mulai dari kondisi bersih (lampu diukur ulang, backlight di-boost ulang).
+  const prevStaffIdRef = useRef(selectedStaffId);
   useEffect(() => {
-    if (!isCameraActive || !videoRef.current) return;
-    let wasActive = autoRingLightActive;
+    if (prevStaffIdRef.current === selectedStaffId) return;
+    prevStaffIdRef.current = selectedStaffId;
+    resetScanLocks();
+    resetRingLightCycle();
+  }, [selectedStaffId]);
+
+  // Pengukuran luma tiap 600ms. Dijalankan ulang setiap kali stream video aktif
+  // kembali atau siklus ring-light di-reset (selesai absen / ganti karyawan).
+  useEffect(() => {
+    if (!isCameraActive) return;
     const measure = () => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2) return;
+      if (!isVideoFrameReady(video)) return;
       const luma = computeAverageLuminance(video);
       setAmbientLuma(luma);
-      const next = resolveRingLightActive(luma, wasActive);
-      if (next !== wasActive) {
-        wasActive = next;
+      const next = resolveRingLightActive(luma, autoRingLightRef.current);
+      if (next !== autoRingLightRef.current) {
+        autoRingLightRef.current = next;
         setAutoRingLightActive(next);
       }
     };
     measure();
     const timer = window.setInterval(measure, 600);
     return () => window.clearInterval(timer);
-    // autoRingLightActive sengaja tidak jadi dependency: nilai awalnya dibaca
-    // sekali saat kamera aktif, lalu dilacak lewat `wasActive` agar interval
-    // tidak dibuat ulang setiap kali status lampu berubah.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCameraActive]);
+  }, [isCameraActive, ringLightCycle]);
 
   // ---------------------------------------------------------------------
   // Hardware: naikkan backlight tablet ke 100% selama Smart Ring-Light aktif,
   // dan WAJIB kembalikan ke normal saat lampu mati, absensi selesai, kamera
   // ditutup, atau halaman Absensi ditinggalkan (hemat baterai & mata kasir).
+  // Dependency sengaja mencakup kamera, mode, karyawan & siklus supaya untuk
+  // karyawan ke-2, ke-3, dst. `boostScreenBrightness()` PASTI dipanggil ulang.
   // ---------------------------------------------------------------------
   useEffect(() => {
-    if (ringLightActive) {
+    if (isCameraActive && ringLightActive) {
       void boostScreenBrightness();
     } else {
       void resetScreenBrightness();
     }
-  }, [ringLightActive]);
+  }, [isCameraActive, ringLightActive, ringLightMode, selectedStaffId, ringLightCycle]);
 
   useEffect(() => {
     return () => {
+      scanCancelledRef.current = true;
+      scanLockRef.current = false;
       void resetScreenBrightness();
     };
   }, []);
 
-  function captureDetectionCanvasFrame(): { canvas: HTMLCanvasElement; dataUrl: string } | null {
-    if (!isCameraActive || !videoRef.current || !detectCanvasRef.current) return null;
-    const captured = captureVideoFrameToDetectionCanvas(
-      videoRef.current,
-      detectCanvasRef.current,
-      {
-        brightenWhenDark: ringLightActive,
-        luma: ambientLuma ?? undefined,
-      },
-    );
+  /** Tangkap frame ke 1 canvas offscreen reusable (maks 320px) untuk descriptor 128D. */
+  function captureDetectionCanvasFrame(): { canvas: HTMLCanvasElement } | null {
+    const video = videoRef.current;
+    const target = getSharedDetectionCanvas();
+    if (!isVideoFrameReady(video) || !target) return null;
+    const captured = captureVideoFrameToDetectionCanvas(video, target, {
+      luma: ambientLuma ?? undefined,
+    });
     if (!captured) return null;
-    return {
-      canvas: captured.canvas,
-      dataUrl: captured.canvas.toDataURL("image/jpeg", 0.45),
-    };
+    return { canvas: captured.canvas };
   }
 
   // Capture live frame into hidden canvas and return JPEG dataURL
   function captureLiveCanvasFrame(): { canvas: HTMLCanvasElement; dataUrl: string } | null {
-    if (!isCameraActive || !videoRef.current || !canvasRef.current) {
-      return null;
-    }
     const video = videoRef.current;
     const canvas = canvasRef.current;
+    if (!isVideoFrameReady(video) || !canvas) {
+      return null;
+    }
 
     // Ringankan resolusi foto selfie (lebar maksimal 320px) agar hemat kuota storage Supabase (~15-25 KB)
     const rawW = video.videoWidth || 640;
     const rawH = video.videoHeight || 480;
     const maxW = 320;
     const scale = Math.min(1, maxW / rawW);
-    canvas.width = Math.round(rawW * scale);
-    canvas.height = Math.round(rawH * scale);
+    const w = Math.round(rawW * scale);
+    const h = Math.round(rawH * scale);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
@@ -732,7 +829,7 @@ export function AttendancePage({
           scores.push(detection.score);
           // Simpan snapshot frame terbaik untuk avatar.
           if (scores.length === 1 || detection.score > Math.max(...scores.slice(0, -1))) {
-            setCapturedSnapshot(captured.dataUrl);
+            setCapturedSnapshot(captured.canvas.toDataURL("image/jpeg", 0.45));
           }
         }
       }
@@ -805,8 +902,29 @@ export function AttendancePage({
     }
   }
 
+  /**
+   * Muat ulang data absensi di latar belakang SETELAH lock pemindaian dilepas,
+   * supaya absen karyawan ke-2 tidak tertahan di "Memverifikasi wajah asli"
+   * menunggu refresh data/snapshot POS selesai.
+   */
+  function refreshAfterAttendance() {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
+    void (async () => {
+      try {
+        await loadData();
+        if (onRefresh) await onRefresh();
+      } catch (err) {
+        console.warn("[AttendancePage] Refresh pasca-absen gagal:", err);
+      } finally {
+        refreshInFlightRef.current = false;
+      }
+    })();
+  }
+
   // Trigger Real Biometric Face Descriptor Match & Record Attendance (Tanpa PIN)
   async function handleScanAndVerify() {
+    if (scanLockRef.current) return;
     const staff = selectedStaffProfile;
     if (!staff) {
       toast.error("Pilih karyawan terlebih dahulu");
@@ -821,57 +939,35 @@ export function AttendancePage({
       return;
     }
 
-    if (!isCameraActive) {
-      const msg = "Kamera belum aktif. Aktifkan kamera terlebih dahulu untuk verifikasi wajah asli.";
-      setFaceRejectMessage(msg);
-      toast.error(msg);
-      return;
-    }
+    // Kunci sesi pindai ini. Ganti karyawan / unmount menaikkan sessionId,
+    // sehingga hasil sesi basi tidak pernah mencatat absensi.
+    scanLockRef.current = true;
+    scanCancelledRef.current = false;
+    const sessionId = ++scanSessionRef.current;
+    const isStale = () => sessionId !== scanSessionRef.current;
 
     setFaceRejectMessage(null);
     setLastMatchDistance(null);
     setIsScanning(true);
-    setScanProgress(25);
+    setScanProgress(10);
 
+    let recorded = false;
     try {
-      setScanProgress(25);
-
-      const captured = captureDetectionCanvasFrame() || captureLiveCanvasFrame();
-      if (!captured) {
-        throw new Error("Kamera belum siap menangkap gambar.");
-      }
-
-      setScanProgress(60);
-      const liveDetection = await extractFaceDescriptorFromElement(captured.canvas, {
-        minScore: FACE_VERIFY_MIN_DETECTION_SCORE,
-        inputSize: FACE_FAST_DETECT_INPUT_SIZE,
-      });
-      if (!liveDetection || liveDetection.score < FACE_VERIFY_MIN_DETECTION_SCORE) {
-        const msg =
-          "Wajah tidak terdeteksi jelas di kamera. Posisikan wajah lurus di tengah frame dengan pencahayaan cukup.";
+      // Kamera hangat dipakai langsung; bila sempat mati, dinyalakan ulang bersih.
+      const video = await ensureVideoReady();
+      if (isStale()) return;
+      if (!video) {
+        const msg = "Kamera belum aktif. Aktifkan kamera terlebih dahulu untuk verifikasi wajah asli.";
         setFaceRejectMessage(msg);
         toast.error(msg);
         return;
       }
 
-      setScanProgress(85);
-      const matchResult = verifyFaceMatch(
-        liveDetection.descriptor,
-        registeredDesc,
-        FACE_MATCH_THRESHOLD,
-      );
-      setLastMatchDistance(matchResult.distance);
-
-      // Fail-closed: invalid descriptors/detection or distance > 0.42 means
-      // strictly no attendance write can happen.
-      if (!matchResult.matched) {
-        const rejectMsg = `Wajah tidak cocok dengan ${staff.full_name}. Pastikan yang absen adalah pemilik akun.`;
-        setFaceRejectMessage(rejectMsg);
-        toast.error(rejectMsg, {
-          description: `Jarak ${Number.isFinite(matchResult.distance) ? matchResult.distance.toFixed(3) : "tidak valid"} (batas ${FACE_MATCH_THRESHOLD.toFixed(2)}); skor kecocokan ${matchResult.similarityPct}%.`,
-        });
-        return;
-      }
+      // Model dimuat di luar timeout guard (hanya lambat pada pemakaian pertama).
+      const modelsOk = await ensureFaceModelsLoaded();
+      if (isStale()) return;
+      if (!modelsOk) throw new Error("Model biometrik wajah belum siap dimuat.");
+      setScanProgress(25);
 
       const otherCandidates = branchStaffProfiles
         .filter((candidate) => candidate.user_id !== staff.user_id)
@@ -882,16 +978,62 @@ export function AttendancePage({
             parseFaceDescriptor(candidate.face_descriptor) ||
             getCachedFaceDescriptor(candidate.user_id, candidate.full_name),
         }));
-      const identityCheck = crossCheckFaceIdentity(
-        liveDetection.descriptor,
-        {
-          userId: staff.user_id,
-          fullName: staff.full_name,
-          descriptor: registeredDesc,
+
+      // Best-of-3 quick capture + cross-check antar karyawan (via
+      // crossCheckFaceIdentity di dalam verifyFaceBestOfFrames), dijaga timeout 4 detik.
+      let cancelled = false;
+      const bestOf = await withFaceVerifyTimeout(
+        verifyFaceBestOfFrames({
+          selected: { userId: staff.user_id, fullName: staff.full_name, descriptor: registeredDesc },
+          others: otherCandidates,
+          maxFrames: FACE_VERIFY_MAX_FRAMES,
+          frameGapMs: FACE_VERIFY_FRAME_GAP_MS,
+          threshold: FACE_MATCH_THRESHOLD,
+          isCancelled: () => cancelled || scanCancelledRef.current || isStale(),
+          onFrame: (i) => {
+            if (!isStale()) setScanProgress(35 + Math.round((i / FACE_VERIFY_MAX_FRAMES) * 45));
+          },
+          extractFrame: async () => {
+            const frame = captureDetectionCanvasFrame();
+            if (!frame) return null;
+            return extractFaceDescriptorFromElement(frame.canvas, {
+              minScore: FACE_VERIFY_MIN_DETECTION_SCORE,
+              inputSize: FACE_FAST_DETECT_INPUT_SIZE,
+            });
+          },
+        }),
+        FACE_VERIFY_TIMEOUT_MS,
+        () => {
+          cancelled = true;
         },
-        otherCandidates,
-        FACE_MATCH_THRESHOLD,
       );
+      if (isStale()) return;
+
+      if (bestOf.status === "no_face" || !bestOf.best) {
+        const msg =
+          "Wajah tidak terdeteksi jelas di kamera. Posisikan wajah lurus di tengah frame dengan pencahayaan cukup.";
+        setFaceRejectMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
+      setScanProgress(85);
+      const matchResult = bestOf.best.match;
+      const identityCheck = bestOf.best.identity;
+      setLastMatchDistance(matchResult.distance);
+
+      // Fail-closed: invalid descriptors/detection or distance > 0.48 means
+      // strictly no attendance write can happen.
+      if (!matchResult.matched) {
+        const rejectMsg = `Wajah tidak cocok dengan ${staff.full_name}. Pastikan yang absen adalah pemilik akun.`;
+        setFaceRejectMessage(rejectMsg);
+        toast.error(rejectMsg, {
+          description: `Jarak ${Number.isFinite(matchResult.distance) ? matchResult.distance.toFixed(3) : "tidak valid"} (batas ${FACE_MATCH_THRESHOLD.toFixed(2)}); skor kecocokan ${matchResult.similarityPct}%.`,
+        });
+        return;
+      }
+
+      // Cross-check antar karyawan: lebih mirip karyawan lain, atau selisih < 0.05 -> tolak.
       if (identityCheck.rejected) {
         const closestName = identityCheck.closestOther?.fullName;
         const rejectMsg = closestName
@@ -907,8 +1049,16 @@ export function AttendancePage({
         return;
       }
 
+      if (bestOf.status !== "matched") return; // fail-closed
+
       setScanProgress(100);
-      setCapturedSnapshot(captured.dataUrl);
+      // Canvas reusable masih berisi frame yang lolos (loop langsung berhenti saat cocok).
+      const snapshotCanvas = getSharedDetectionCanvas();
+      const snapshotUrl =
+        snapshotCanvas && snapshotCanvas.width > 0
+          ? snapshotCanvas.toDataURL("image/jpeg", 0.45)
+          : captureLiveCanvasFrame()?.dataUrl || "";
+      setCapturedSnapshot(snapshotUrl);
 
       const result = await recordAttendance({
         userId: staff.user_id,
@@ -916,13 +1066,12 @@ export function AttendancePage({
         outletId: activeOutlet.id,
         outletName: activeOutlet.name || "Outlet Cabang",
         type: tab === "out" ? "out" : "in",
-        faceSnapshotUrl: captured.dataUrl,
+        faceSnapshotUrl: snapshotUrl,
       });
+      recorded = true;
 
       playPosSound("success");
       setSuccessRecord(result);
-      // Absensi selesai: layar tidak perlu lagi menjadi lampu ring-light.
-      void resetScreenBrightness();
       const statusLabel =
         result.status === "late"
           ? `Terlambat ${result.late_minutes ? `(${result.late_minutes} menit)` : ""}`
@@ -930,17 +1079,32 @@ export function AttendancePage({
       toast.success(
         `Absensi ${tab === "out" ? "Keluar" : "Masuk"} berhasil dicatat! Status: ${statusLabel}`,
       );
-
-      await loadData();
-      if (onRefresh) {
-        await onRefresh();
-      }
     } catch (err: any) {
-      console.error("[handleScanAndVerify] Error:", err);
-      toast.error(err?.message || "Gagal memverifikasi absensi wajah");
+      if (isFaceVerifyTimeoutError(err)) {
+        console.warn("[handleScanAndVerify] Verifikasi wajah melewati batas waktu 4 detik.");
+        if (!isStale()) {
+          setFaceRejectMessage(FACE_VERIFY_TIMEOUT_MESSAGE);
+          toast.error(FACE_VERIFY_TIMEOUT_MESSAGE);
+        }
+      } else {
+        console.error("[handleScanAndVerify] Error:", err);
+        if (!isStale()) toast.error(err?.message || "Gagal memverifikasi absensi wajah");
+      }
     } finally {
-      setIsScanning(false);
-      setScanProgress(0);
+      // Hanya sesi aktif yang boleh melepas lock (sesi basi sudah dibersihkan
+      // oleh resetScanLocks saat ganti karyawan).
+      if (!isStale()) {
+        scanCancelledRef.current = true;
+        scanLockRef.current = false;
+        setIsScanning(false);
+        setScanProgress(0);
+      }
+      if (recorded) {
+        // Absensi selesai: ringLightActive false + backlight normal, lalu siklus
+        // baru langsung mengukur ulang luma untuk karyawan berikutnya.
+        resetRingLightCycle();
+        refreshAfterAttendance();
+      }
     }
   }
 
@@ -948,7 +1112,6 @@ export function AttendancePage({
     <div className="space-y-3 pb-6">
       {/* Hidden canvas for image capture */}
       <canvas ref={canvasRef} className="hidden" />
-      <canvas ref={detectCanvasRef} className="hidden" />
 
       {/* Compact Top Bar: Title + Navigation Tabs */}
       <div className="rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
@@ -1132,7 +1295,7 @@ export function AttendancePage({
                   </p>
                   <Button
                     type="button"
-                    onClick={startCamera}
+                    onClick={() => void startCamera()}
                     size="sm"
                     className="h-7 rounded-lg text-xs font-bold gap-1 shadow-brand"
                   >
@@ -1168,7 +1331,7 @@ export function AttendancePage({
               <span>{t("att.no_pin_biometric", "Tanpa PIN · Verifikasi Biometrik")}</span>
               <button
                 type="button"
-                onClick={startCamera}
+                onClick={() => void startCamera()}
                 className="text-primary hover:underline font-bold flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className="size-3" />

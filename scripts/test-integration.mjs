@@ -4222,7 +4222,7 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
 
 // --- TEST 116: Bagian 3/3 — Biometric Face Attendance Without PIN (2-Col Compact Camera), Simple Shift Layout & Free WhatsApp Integration ---
 console.log("\n▶ 116. BAGIAN 3/3: BIOMETRIC FACE ATTENDANCE WITHOUT PIN, SIMPLE SHIFT LAYOUT & FREE WHATSAPP INTEGRATION");
-test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-check (plus attendance and existing integrations)", async () => {
+test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-check margin 0.05 (plus attendance and existing integrations)", async () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const faceBioCode = read("src/lib/face-biometrics.ts");
   const attendanceCode = read("src/components/kebabschoicepos/AttendancePage.tsx");
@@ -4242,7 +4242,8 @@ test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-
   );
   assert.ok(
     faceBioCode.includes("@vladmandic/face-api") &&
-      faceBioCode.includes("FACE_MATCH_THRESHOLD = 0.42") &&
+      faceBioCode.includes("FACE_MATCH_THRESHOLD = 0.48") &&
+      faceBioCode.includes("FACE_CROSS_CHECK_MIN_MARGIN = 0.05") &&
       faceBioCode.includes("FACE_DESCRIPTOR_LENGTH = 128") &&
       faceBioCode.includes("function isValidFaceDescriptor") &&
       faceBioCode.includes("function computeFaceCentroid") &&
@@ -4251,23 +4252,23 @@ test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-
       faceBioCode.includes("FACE_ENROLL_MIN_DETECTION_SCORE = 0.75") &&
       faceBioCode.includes("computeFaceEuclideanDistance") &&
       faceBioCode.includes("verifyFaceMatch"),
-    "face-biometrics.ts must use strict 128D validation, threshold 0.42, 3-sample centroid, and cross-check",
+    "face-biometrics.ts must use strict 128D validation, threshold 0.48 + margin 0.05, 3-sample centroid, and cross-check",
   );
 
-  // Validate Euclidean distance math with the strict 0.42 threshold (0.48 rejects).
+  // Validate Euclidean distance math with the 0.48 threshold (0.55 rejects).
   const descBase = Array.from({ length: 128 }, (_, i) => (i % 2 === 0 ? 0.1 : -0.1));
   const descSamePerson = descBase.map((v) => v + 0.02);
-  const descWithinThreshold = descBase.map((v, i) => (i === 0 ? v + 0.41 : v));
-  const descAt048 = descBase.map((v, i) => (i === 0 ? v + 0.48 : v));
+  const descWithinThreshold = descBase.map((v, i) => (i === 0 ? v + 0.47 : v));
+  const descAt055 = descBase.map((v, i) => (i === 0 ? v + 0.55 : v));
   const euclid = (a, b) => Math.sqrt(a.reduce((sum, v, idx) => sum + (v - b[idx]) ** 2, 0));
-  const verifyFace = (live, registered, threshold = 0.42) => {
+  const verifyFace = (live, registered, threshold = 0.48) => {
     if (!Array.isArray(live) || live.length !== 128 || !live.every(Number.isFinite)) return false;
     if (!Array.isArray(registered) || registered.length !== 128 || !registered.every(Number.isFinite)) return false;
     return euclid(live, registered) <= threshold;
   };
-  assert.ok(verifyFace(descBase, descSamePerson), "Same-person 128D descriptor distance must be <= 0.42");
-  assert.ok(verifyFace(descBase, descWithinThreshold), "Distance 0.41 must be accepted by threshold 0.42");
-  assert.ok(!verifyFace(descBase, descAt048), "Distance 0.48 must be rejected by threshold 0.42");
+  assert.ok(verifyFace(descBase, descSamePerson), "Same-person 128D descriptor distance must be <= 0.48");
+  assert.ok(verifyFace(descBase, descWithinThreshold), "Owner distance 0.47 (different light/angle) must be accepted by threshold 0.48");
+  assert.ok(!verifyFace(descBase, descAt055), "Different-person distance 0.55 must be rejected by threshold 0.48");
   assert.ok(!verifyFace([], descBase), "Empty descriptor must be rejected");
   assert.ok(!verifyFace([...descBase.slice(0, 127), Number.NaN], descBase), "Non-finite descriptor must be rejected");
   assert.ok(!verifyFace([...descBase, 0], descBase), "Descriptor with length other than 128 must be rejected");
@@ -4282,16 +4283,22 @@ test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-
   const otherDistance = euclid(liveB, staffB);
   assert.ok(otherDistance < selectedDistance, "Test fixture must be closer to employee B");
   assert.ok(
-    !(selectedDistance <= 0.42 && otherDistance >= selectedDistance),
+    !(selectedDistance <= 0.48 && otherDistance >= selectedDistance),
     "Cross-check must reject when live face is closer to employee B than selected A",
   );
 
   // Ensure actual source has fail-closed matching and real cross-check implementation.
   assert.ok(
-    attendanceCode.includes("crossCheckFaceIdentity") &&
+    faceBioCode.includes("function verifyFaceBestOfFrames") &&
+      faceBioCode.includes("function crossCheckFaceIdentity") &&
+      attendanceCode.includes("verifyFaceBestOfFrames") &&
+      attendanceCode.includes("withFaceVerifyTimeout") &&
+      attendanceCode.includes("FACE_VERIFY_TIMEOUT_MS") &&
+      attendanceCode.includes("getSharedDetectionCanvas") &&
+      attendanceCode.includes("resetRingLightCycle") &&
       attendanceCode.includes("if (!matchResult.matched)") &&
       attendanceCode.includes("if (identityCheck.rejected)"),
-    "AttendancePage must reject threshold failures and closer-other-employee matches before recording attendance",
+    "AttendancePage must use best-of-N + 4s timeout + reusable canvas, ring-light cycle reset, and reject threshold/cross-check failures before recording attendance",
   );
   assert.ok(
     faceBioCode.includes("FACE_ENROLL_SAMPLE_COUNT = 3") &&
@@ -7657,13 +7664,13 @@ test("server.ts wraps every /api/* response with CORS headers", () => {
 
 // --- TEST 117: Smart Ring-Light + Fingerprint USB Import ---
 console.log("\n▶ 117. SMART RING-LIGHT & FINGERPRINT USB IMPORT");
-test("Face biometrics keeps threshold 0.42, luma<115 ring-light with 135 hysteresis, and fast detect 224", () => {
+test("Face biometrics keeps threshold 0.48, luma<115 ring-light with 135 hysteresis, and fast detect 224", () => {
   const faceBio = fs.readFileSync(path.join(process.cwd(), "src/lib/face-biometrics.ts"), "utf8");
   const attendance = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"),
     "utf8",
   );
-  assert.ok(faceBio.includes("FACE_MATCH_THRESHOLD = 0.42"));
+  assert.ok(faceBio.includes("FACE_MATCH_THRESHOLD = 0.48"));
   assert.ok(faceBio.includes("FACE_LUMA_DARK_THRESHOLD = 115"));
   assert.ok(faceBio.includes("FACE_LUMA_BRIGHT_THRESHOLD = 135"));
   assert.ok(faceBio.includes("export function resolveRingLightActive"));

@@ -5,9 +5,16 @@ import { getOutletList, resolveCurrentBusinessIds, type OutletItem } from "./out
 import {
   clearCachedFaceDescriptor,
   getCachedFaceDescriptor,
-  isValidFaceDescriptor,
+  parseFaceDescriptor,
   saveCachedFaceDescriptor,
 } from "@/lib/face-biometrics";
+import {
+  clearPersistedFaceDescriptor,
+  FaceDescriptorPersistError,
+  loadFaceDescriptorsFromServer,
+  persistFaceDescriptor,
+  syncFaceCacheFromServer,
+} from "./face-descriptor.service";
 
 export interface StaffProfile {
   id: string;
@@ -300,6 +307,30 @@ export async function getHRStaffProfiles(businessId?: string): Promise<StaffProf
       if (resolvedBiz.allIds.length > 0) allBizIds = resolvedBiz.allIds;
     } catch {}
 
+    // Muat ULANG descriptor dari Supabase (sumber kebenaran) lebih dulu, sehingga
+    // update APK / ganti tablet / storage terhapus tidak pernah memaksa karyawan
+    // mendaftar wajah ulang. Hasilnya juga menyegarkan cache offline localStorage.
+    let serverDescriptors = new Map<string, number[]>();
+    try {
+      const activeOutletId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+            localStorage.getItem("kebabschoicepos_active_outlet_id")
+          : null;
+      const rows = await loadFaceDescriptorsFromServer({
+        businessIds: allBizIds,
+        outletId: activeOutletId,
+      });
+      if (rows.length > 0) {
+        for (const row of rows) {
+          serverDescriptors.set(row.userId, row.descriptor);
+        }
+        syncFaceCacheFromServer(rows, saveCachedFaceDescriptor);
+      }
+    } catch (err) {
+      console.warn("[getHRStaffProfiles] Gagal memuat descriptor dari server:", err);
+    }
+
     const [staffList, outlets] = await Promise.all([
       getStaffList().catch(() => [] as StaffItem[]),
       getOutletList().catch(() => [] as OutletItem[]),
@@ -355,24 +386,26 @@ export async function getHRStaffProfiles(businessId?: string): Promise<StaffProf
       const s = (out.settings && typeof out.settings === "object" ? out.settings : {}) as Record<string, any>;
       if (s.hr_profiles && typeof s.hr_profiles === "object") {
         for (const [uid, hp] of Object.entries(s.hr_profiles as Record<string, any>)) {
+          const hrDescriptor = parseFaceDescriptor(hp?.face_descriptor);
           if (uid && !profileMap.has(uid)) {
             profileMap.set(uid, hp);
-          } else if (uid && hp && isValidFaceDescriptor(hp.face_descriptor)) {
+          } else if (uid && hrDescriptor) {
             const cur = profileMap.get(uid) || {};
-            if (!isValidFaceDescriptor(cur.face_descriptor)) {
-              profileMap.set(uid, { ...cur, face_descriptor: hp.face_descriptor });
+            if (!parseFaceDescriptor(cur.face_descriptor)) {
+              profileMap.set(uid, { ...cur, face_descriptor: hrDescriptor });
             }
           }
-          if (hp?.full_name && isValidFaceDescriptor(hp.face_descriptor)) {
-            rosterDescriptorByName.set(String(hp.full_name).trim().toLowerCase(), hp.face_descriptor);
+          if (hp?.full_name && hrDescriptor) {
+            rosterDescriptorByName.set(String(hp.full_name).trim().toLowerCase(), hrDescriptor);
           }
         }
       }
       if (Array.isArray(s.outlet_staff_roster)) {
         for (const emp of s.outlet_staff_roster) {
           const nm = String(emp?.name || emp?.full_name || "").trim().toLowerCase();
-          if (nm && isValidFaceDescriptor(emp?.face_descriptor)) {
-            rosterDescriptorByName.set(nm, emp.face_descriptor);
+          const empDescriptor = parseFaceDescriptor(emp?.face_descriptor);
+          if (nm && empDescriptor) {
+            rosterDescriptorByName.set(nm, empDescriptor);
           }
         }
       }
@@ -482,6 +515,10 @@ export async function getHRStaffProfiles(businessId?: string): Promise<StaffProf
       .map((staff) => {
         const db = profileMap.get(staff.user_id) || {};
         const local = localSaved[staff.user_id] || {};
+        const remoteDescriptor = serverDescriptors.get(staff.user_id);
+        if (remoteDescriptor) {
+          saveCachedFaceDescriptor(staff.user_id, String(db.full_name || staff.name || ""), remoteDescriptor);
+        }
 
         const baseSalary = Number(db.base_salary ?? local.base_salary ?? 2000000);
         const dailyAllowance = Number(db.daily_allowance ?? local.daily_allowance ?? 25000);
@@ -510,13 +547,13 @@ export async function getHRStaffProfiles(businessId?: string): Promise<StaffProf
           phone: db.phone || local.phone || "081234567890",
           address: db.address || local.address || "Jl. Kebon Jeruk No. 12, Jakarta",
           avatar_url: db.avatar_url || local.avatar_url || staff.avatar_url || null,
-          face_descriptor: isValidFaceDescriptor(db.face_descriptor)
-            ? db.face_descriptor
-            : isValidFaceDescriptor(local.face_descriptor)
-              ? local.face_descriptor
-              : rosterDescriptorByName.get(String(db.full_name || staff.name || "").trim().toLowerCase()) ||
-                getCachedFaceDescriptor(staff.user_id, db.full_name || staff.name) ||
-                null,
+          face_descriptor:
+            serverDescriptors.get(staff.user_id) ||
+            parseFaceDescriptor(db.face_descriptor) ||
+            parseFaceDescriptor(local.face_descriptor) ||
+            rosterDescriptorByName.get(String(db.full_name || staff.name || "").trim().toLowerCase()) ||
+            getCachedFaceDescriptor(staff.user_id, db.full_name || staff.name) ||
+            null,
           job_title: jobTitle,
           role: staff.role,
           gender: db.gender || local.gender || staff.gender || "male",
@@ -539,29 +576,77 @@ export async function updateHRStaffProfile(
   userId: string,
   data: Partial<StaffProfile>,
 ): Promise<boolean> {
+  const hasFacePayload = data.face_descriptor !== undefined;
   try {
-    const businessId = await resolveBusinessId(data.business_id);
+    const hasFacePayload = data.face_descriptor !== undefined;
+    // Resolve berdasarkan outlet terlebih dahulu. `resolveBusinessId()` versi
+    // lama mengutamakan business owner pertama sehingga POS cabang bisa menulis
+    // descriptor ke tenant yang salah.
+    let businessId = "";
+    if (data.outlet_id && isValidUuid(data.outlet_id)) {
+      try {
+        const { data: outletRow } = await supabase
+          .from("outlets")
+          .select("business_id")
+          .eq("id", data.outlet_id)
+          .maybeSingle();
+        businessId = outletRow?.business_id || "";
+      } catch {}
+    }
+    if (!businessId) businessId = await resolveBusinessId(data.business_id);
     const nowIso = new Date().toISOString();
 
-    // 1. Save to localStorage cache
+    // 1. Save to localStorage cache. Cache TIDAK boleh dianggap bukti tersimpan:
+    //    sumber kebenaran tetap Supabase (lihat langkah 2 di bawah).
     if (typeof window !== "undefined") {
       const local = JSON.parse(localStorage.getItem(LOCAL_STORAGE_PROFILES_KEY) || "{}");
       local[userId] = { ...(local[userId] || {}), ...data, updated_at: nowIso };
       localStorage.setItem(LOCAL_STORAGE_PROFILES_KEY, JSON.stringify(local));
-      if (isValidFaceDescriptor(data.face_descriptor)) {
-        saveCachedFaceDescriptor(
-          userId,
-          data.full_name || local[userId]?.full_name || "",
-          data.face_descriptor,
-        );
-      } else if (data.face_descriptor === null) {
-        clearCachedFaceDescriptor(userId, data.full_name || local[userId]?.full_name || "");
-      }
     }
 
     let persistedToSupabase = false;
 
-    // 2. Persist directly to Supabase staff_profiles table (authoritative DB storage)
+    // 2. FAIL-CLOSED: bila payload ini membawa descriptor wajah, descriptor WAJIB
+    //    benar-benar tersimpan ke `staff_profiles.face_descriptor` di server.
+    //    Jalur tulis generik di bawah bisa mengenai baris `business_id` yang salah
+    //    (akun terminal cabang me-resolve business HQ), sehingga penulisan
+    //    descriptor ditangani khusus oleh persistFaceDescriptor yang menulis ke
+    //    SEMUA baris user_id tersebut + baris business outlet aktif, lalu membaca
+    //    ulang untuk verifikasi.
+    const faceDescriptor = parseFaceDescriptor(data.face_descriptor);
+
+    if (hasFacePayload && faceDescriptor) {
+      const persisted = await persistFaceDescriptor({
+        userId,
+        fullName: data.full_name,
+        descriptor: faceDescriptor,
+        businessId,
+        outletId: data.outlet_id,
+      });
+      saveCachedFaceDescriptor(
+        userId,
+        data.full_name || "",
+        persisted.descriptor,
+      );
+      // Sukses menulis profil di langkah generik bukan syarat lagi — descriptor
+      // sudah terverifikasi tersimpan.
+      persistedToSupabase = true;
+    } else if (hasFacePayload && data.face_descriptor === null) {
+      const cleared = await clearPersistedFaceDescriptor(userId);
+      clearCachedFaceDescriptor(userId, data.full_name || "");
+      if (cleared) persistedToSupabase = true;
+    } else if (hasFacePayload) {
+      // Descriptor dikirim tapi formatnya rusak. Jangan pernah lanjut diam-diam.
+      throw new FaceDescriptorPersistError(
+        "Vektor wajah tidak valid (harus tepat 128 angka). Wajah tidak tersimpan — silakan ambil ulang.",
+      );
+    }
+
+    // 3. Persist profil non-biometrik ke Supabase staff_profiles.
+    //    `face_descriptor` SENGAJA tidak ikut di payload generik: kolom itu hanya
+    //    ditulis lewat persistFaceDescriptor, yang mengenai baris yang benar dan
+    //    memverifikasi hasilnya. Percobaan lama yang "retry tanpa face_descriptor"
+    //    adalah penyebab kegagalan simpan wajah tertutup diam-diam.
     if (businessId && isValidUuid(userId)) {
       const dbPayload: Record<string, any> = {
         user_id: userId,
@@ -581,10 +666,6 @@ export async function updateHRStaffProfile(
         ...(data.absence_deduction !== undefined ? { absence_deduction: Number(data.absence_deduction) } : {}),
         updated_at: nowIso,
       };
-      const dbPayloadWithFace =
-        data.face_descriptor !== undefined
-          ? { ...dbPayload, face_descriptor: data.face_descriptor }
-          : dbPayload;
 
       const { data: existingProf, error: findErr } = await supabase
         .from("staff_profiles" as any)
@@ -594,34 +675,20 @@ export async function updateHRStaffProfile(
         .maybeSingle();
 
       if (!findErr && (existingProf as any)?.id) {
-        let { error: updErr } = await supabase
+        const { error: updErr } = await supabase
           .from("staff_profiles" as any)
-          .update(dbPayloadWithFace)
+          .update(dbPayload)
           .eq("id", (existingProf as any).id)
           .eq("business_id", businessId);
-        if (updErr && data.face_descriptor !== undefined) {
-          const retryUpd = await supabase
-            .from("staff_profiles" as any)
-            .update(dbPayload)
-            .eq("id", (existingProf as any).id)
-            .eq("business_id", businessId);
-          updErr = retryUpd.error;
-        }
         if (updErr) {
           console.error("[updateHRStaffProfile] staff_profiles update error:", updErr.message);
         } else {
           persistedToSupabase = true;
         }
       } else {
-        let { error: insErr } = await supabase
+        const { error: insErr } = await supabase
           .from("staff_profiles" as any)
-          .insert({ ...dbPayloadWithFace, created_at: nowIso });
-        if (insErr && data.face_descriptor !== undefined) {
-          const retryIns = await supabase
-            .from("staff_profiles" as any)
-            .insert({ ...dbPayload, created_at: nowIso });
-          insErr = retryIns.error;
-        }
+          .insert({ ...dbPayload, created_at: nowIso });
         if (insErr) {
           console.error("[updateHRStaffProfile] staff_profiles insert error:", insErr.message);
         } else {
@@ -665,9 +732,11 @@ export async function updateHRStaffProfile(
               avatar_url:
                 data.avatar_url !== undefined ? data.avatar_url : updatedRoster[idx].avatar_url,
               face_descriptor:
-                data.face_descriptor !== undefined
-                  ? data.face_descriptor
-                  : updatedRoster[idx].face_descriptor,
+                faceDescriptor ??
+                (data.face_descriptor === null
+                  ? null
+                  : parseFaceDescriptor(updatedRoster[idx].face_descriptor) ??
+                    updatedRoster[idx].face_descriptor),
               employment_status: data.employment_status || updatedRoster[idx].employment_status,
               base_salary: data.base_salary ?? updatedRoster[idx].base_salary,
               daily_allowance: data.daily_allowance ?? updatedRoster[idx].daily_allowance,
@@ -684,6 +753,13 @@ export async function updateHRStaffProfile(
             [userId]: {
               ...(existingHR[userId] || {}),
               ...data,
+              // Jangan pernah menimpa descriptor tersimpan dengan null/rusak di
+              // jalur cadangan settings (sumber kebenaran tetap staff_profiles).
+              ...(faceDescriptor
+                ? { face_descriptor: faceDescriptor }
+                : data.face_descriptor === null
+                  ? { face_descriptor: null }
+                  : {}),
               updated_at: nowIso,
             },
           };
@@ -735,6 +811,14 @@ export async function updateHRStaffProfile(
     return persistedToSupabase;
   } catch (err) {
     console.error("[updateHRStaffProfile] Failed to persist staff profile:", err);
+    if (hasFacePayload) {
+      if (err instanceof FaceDescriptorPersistError) throw err;
+      throw new FaceDescriptorPersistError(
+        err instanceof Error && err.message
+          ? `Gagal menyimpan wajah permanen ke server: ${err.message}`
+          : "Wajah gagal disimpan permanen ke server. Periksa koneksi internet lalu coba lagi.",
+      );
+    }
     return false;
   }
 }

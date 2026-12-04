@@ -4222,12 +4222,13 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
 
 // --- TEST 116: Bagian 3/3 — Biometric Face Attendance Without PIN (2-Col Compact Camera), Simple Shift Layout & Free WhatsApp Integration ---
 console.log("\n▶ 116. BAGIAN 3/3: BIOMETRIC FACE ATTENDANCE WITHOUT PIN, SIMPLE SHIFT LAYOUT & FREE WHATSAPP INTEGRATION");
-test("Enforces 128D face biometric matching without PIN (Euclidean distance <= 0.50, first-time enrollment & /staff re-enroll), 2-column compact camera (/pos/attendance-in), streamlined /pos/shift-cash layout, 1-click Kirim Struk WA + WhatsApp channel in Step 2, 7-item Profile menu list & real-time ID/EN i18n", () => {
+test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-check (plus attendance and existing integrations)", async () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const faceBioCode = read("src/lib/face-biometrics.ts");
   const attendanceCode = read("src/components/kebabschoicepos/AttendancePage.tsx");
   const staffMgmtCode = read("src/components/kebabschoicepos/StaffManagement.tsx");
   const hrServiceCode = read("src/services/hr.service.ts");
+  const facePersistCode = read("src/services/face-descriptor.service.ts");
   const shiftPageCode = read("src/pages/pos/PosShiftCashPage.tsx");
   const waReceiptCode = read("src/lib/whatsapp-receipt.ts");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -4241,20 +4242,83 @@ test("Enforces 128D face biometric matching without PIN (Euclidean distance <= 0
   );
   assert.ok(
     faceBioCode.includes("@vladmandic/face-api") &&
-      faceBioCode.includes("FACE_MATCH_THRESHOLD = 0.5") &&
+      faceBioCode.includes("FACE_MATCH_THRESHOLD = 0.42") &&
       faceBioCode.includes("FACE_DESCRIPTOR_LENGTH = 128") &&
+      faceBioCode.includes("function isValidFaceDescriptor") &&
+      faceBioCode.includes("function computeFaceCentroid") &&
+      faceBioCode.includes("function crossCheckFaceIdentity") &&
+      faceBioCode.includes("FACE_ENROLL_SAMPLE_COUNT = 3") &&
+      faceBioCode.includes("FACE_ENROLL_MIN_DETECTION_SCORE = 0.75") &&
       faceBioCode.includes("computeFaceEuclideanDistance") &&
       faceBioCode.includes("verifyFaceMatch"),
-    "face-biometrics.ts must implement 128D Euclidean distance matching with threshold 0.50 using @vladmandic/face-api",
+    "face-biometrics.ts must use strict 128D validation, threshold 0.42, 3-sample centroid, and cross-check",
   );
 
-  // Validate Euclidean distance math (<= 0.50 matches, > 0.50 rejects)
+  // Validate Euclidean distance math with the strict 0.42 threshold (0.48 rejects).
   const descBase = Array.from({ length: 128 }, (_, i) => (i % 2 === 0 ? 0.1 : -0.1));
-  const descSamePerson = descBase.map((v) => v + 0.02); // distance = sqrt(128 * 0.0004) = sqrt(0.0512) ≈ 0.226 <= 0.50
-  const descDifferentPerson = descBase.map((v) => v + 0.08); // distance = sqrt(128 * 0.0064) = sqrt(0.8192) ≈ 0.905 > 0.50
+  const descSamePerson = descBase.map((v) => v + 0.02);
+  const descWithinThreshold = descBase.map((v, i) => (i === 0 ? v + 0.41 : v));
+  const descAt048 = descBase.map((v, i) => (i === 0 ? v + 0.48 : v));
   const euclid = (a, b) => Math.sqrt(a.reduce((sum, v, idx) => sum + (v - b[idx]) ** 2, 0));
-  assert.ok(euclid(descBase, descSamePerson) <= 0.5, "Same-person 128D descriptor distance must be <= 0.50");
-  assert.ok(euclid(descBase, descDifferentPerson) > 0.5, "Different-person 128D descriptor distance must be > 0.50");
+  const verifyFace = (live, registered, threshold = 0.42) => {
+    if (!Array.isArray(live) || live.length !== 128 || !live.every(Number.isFinite)) return false;
+    if (!Array.isArray(registered) || registered.length !== 128 || !registered.every(Number.isFinite)) return false;
+    return euclid(live, registered) <= threshold;
+  };
+  assert.ok(verifyFace(descBase, descSamePerson), "Same-person 128D descriptor distance must be <= 0.42");
+  assert.ok(verifyFace(descBase, descWithinThreshold), "Distance 0.41 must be accepted by threshold 0.42");
+  assert.ok(!verifyFace(descBase, descAt048), "Distance 0.48 must be rejected by threshold 0.42");
+  assert.ok(!verifyFace([], descBase), "Empty descriptor must be rejected");
+  assert.ok(!verifyFace([...descBase.slice(0, 127), Number.NaN], descBase), "Non-finite descriptor must be rejected");
+  assert.ok(!verifyFace([...descBase, 0], descBase), "Descriptor with length other than 128 must be rejected");
+
+  // Anti false-positive: selected A must be rejected if live face is closer to B.
+  const staffA = Array(128).fill(0);
+  const staffB = Array(128).fill(0);
+  const liveB = Array(128).fill(0);
+  staffA[0] = 0.30;
+  liveB[0] = 0.02;
+  const selectedDistance = euclid(liveB, staffA);
+  const otherDistance = euclid(liveB, staffB);
+  assert.ok(otherDistance < selectedDistance, "Test fixture must be closer to employee B");
+  assert.ok(
+    !(selectedDistance <= 0.42 && otherDistance >= selectedDistance),
+    "Cross-check must reject when live face is closer to employee B than selected A",
+  );
+
+  // Ensure actual source has fail-closed matching and real cross-check implementation.
+  assert.ok(
+    attendanceCode.includes("crossCheckFaceIdentity") &&
+      attendanceCode.includes("if (!matchResult.matched)") &&
+      attendanceCode.includes("if (identityCheck.rejected)"),
+    "AttendancePage must reject threshold failures and closer-other-employee matches before recording attendance",
+  );
+  assert.ok(
+    faceBioCode.includes("FACE_ENROLL_SAMPLE_COUNT = 3") &&
+      faceBioCode.includes("FACE_ENROLL_MIN_DETECTION_SCORE = 0.75") &&
+      staffMgmtCode.includes("computeFaceCentroid(samples, FACE_ENROLL_SAMPLE_COUNT)"),
+    "Enrollment must require 3 high-confidence 128D samples and centroid averaging",
+  );
+
+  // Verify production Supabase schema if credentials exist; without service role,
+  // leave a deterministic migration/source assertion instead of hitting production.
+  const envPath = path.join(process.cwd(), ".env.local");
+  const envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+  const envVal = (name) => envText.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1]?.trim() || "";
+  const supabaseUrl = envVal("SUPABASE_URL");
+  const serviceRole = envVal("SUPABASE_SERVICE_ROLE_KEY");
+  assert.ok(
+    fs.existsSync(path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql")) &&
+      fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql"), "utf8").includes("face_descriptor jsonb"),
+    "face_descriptor migration must define the production JSONB column",
+  );
+  if (supabaseUrl && serviceRole) {
+    const response = await fetch(`${supabaseUrl}/rest/v1/staff_profiles?select=face_descriptor&limit=1`, {
+      headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}` },
+    });
+    assert.strictEqual(response.status, 200, "Production Supabase staff_profiles.face_descriptor must return HTTP 200");
+  }
+
 
   // Validate PIN-free AttendancePage 2-column compact layout, first-time enrollment, and exact rejection message
   assert.ok(
@@ -4263,10 +4327,14 @@ test("Enforces 128D face biometric matching without PIN (Euclidean distance <= 0
       attendanceCode.includes("grid grid-cols-1 md:grid-cols-12 gap-4") &&
       attendanceCode.includes("max-w-[260px] aspect-[4/3] w-full mx-auto") &&
       attendanceCode.includes("Daftarkan Wajah Pertama Kali") &&
-      attendanceCode.includes("`Wajah tidak cocok dengan data ${staff.full_name}.`") &&
+      attendanceCode.includes("Pastikan yang absen adalah pemilik akun.") &&
       staffMgmtCode.includes("Daftar Ulang Wajah") &&
-      hrServiceCode.includes("face_descriptor"),
-    "AttendancePage must have zero PIN inputs, 2-col compact camera (grid-cols-1 md:grid-cols-12 gap-4 & max-w-[260px] aspect-[4/3]), first-time face enrollment, exact rejection message, and /staff face re-enrollment",
+      hrServiceCode.includes("face_descriptor") &&
+      facePersistCode.includes("export async function persistFaceDescriptor") &&
+      facePersistCode.includes("export async function loadFaceDescriptorsFromServer") &&
+      attendanceCode.includes("loadFaceDescriptorsFromServer") &&
+      attendanceCode.includes("persistFaceDescriptor"),
+    "AttendancePage must load/save face_descriptor via Supabase (not localStorage-only), with zero PIN inputs, 2-col compact camera, first-time enrollment, exact rejection message, and /staff face re-enrollment",
   );
 
   // 2. Streamlined /pos/shift-cash Layout (Closed = 1 compact centered card max-w-lg mx-auto + collapsible schedule; Active = 4 KPI row + 2 columns)

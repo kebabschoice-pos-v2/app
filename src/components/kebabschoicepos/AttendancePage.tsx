@@ -40,12 +40,24 @@ import { getStaffList, isOutletDeviceAccount, isOwnerAccount, type StaffItem } f
 import {
   ensureFaceModelsLoaded,
   extractFaceDescriptorFromElement,
+  computeFaceCentroid,
+  crossCheckFaceIdentity,
+  FACE_ENROLL_MIN_DETECTION_SCORE,
+  FACE_ENROLL_SAMPLE_COUNT,
   FACE_MATCH_THRESHOLD,
+  FACE_VERIFY_MIN_DETECTION_SCORE,
   getCachedFaceDescriptor,
   isValidFaceDescriptor,
+  parseFaceDescriptor,
   saveCachedFaceDescriptor,
   verifyFaceMatch,
 } from "@/lib/face-biometrics";
+import {
+  loadFaceDescriptorsFromServer,
+  persistFaceDescriptor,
+  syncFaceCacheFromServer,
+} from "@/services/face-descriptor.service";
+import { resolveCurrentBusinessIds } from "@/services/outlet.service";
 import { playPosSound } from "@/lib/pos-sound";
 import { useTranslation } from "@/lib/i18n";
 
@@ -224,6 +236,25 @@ export function AttendancePage({
         }
       } catch {}
 
+      // Muat ulang seluruh descriptor dari Supabase pada business + outlet aktif.
+      // Ini wajib dilakukan pada setiap open/reload halaman; cache localStorage
+      // hanya fallback offline dan tidak lagi jadi sumber kebenaran.
+      const { allIds: branchBusinessIds } = await resolveCurrentBusinessIds(
+        snapshot?.businessId || undefined,
+        targetOutletId,
+      ).catch(() => ({ primaryId: snapshot?.businessId || "", allIds: [] as string[] }));
+      const faceDescriptorRows = await loadFaceDescriptorsFromServer({
+        businessIds: branchBusinessIds.length > 0 ? branchBusinessIds : [snapshot?.businessId || ""],
+        outletId: targetOutletId,
+      }).catch((error) => {
+        console.warn("[AttendancePage] Descriptor Supabase tidak dapat dimuat; mencoba cache offline:", error);
+        return [];
+      });
+      const faceDescriptorsByUser = new Map(
+        faceDescriptorRows.map((row) => [row.userId, row.descriptor]),
+      );
+      syncFaceCacheFromServer(faceDescriptorRows, saveCachedFaceDescriptor);
+
       const [profiles, rawStaffList, shiftList, attList, roster, rawTodayRoster] = await Promise.all([
         getHRStaffProfiles(snapshot?.businessId).catch(() => [] as StaffProfile[]),
         getStaffList().catch(() => [] as StaffItem[]),
@@ -260,6 +291,11 @@ export function AttendancePage({
         }
         seenKeys.add(key);
         seenNames.add(cleanName.toLowerCase());
+        const db = profiles.find((p) => p.user_id === key);
+        const faceDescriptor =
+          faceDescriptorsByUser.get(key) ||
+          db?.face_descriptor ||
+          getCachedFaceDescriptor(key, cleanName);
         mergedProfiles.push({
           id: `hr-prof-${key}`,
           user_id: key,
@@ -269,7 +305,7 @@ export function AttendancePage({
           phone: "-",
           address: "-",
           avatar_url: st.avatar_url || null,
-          face_descriptor: getCachedFaceDescriptor(key, cleanName) || null,
+          face_descriptor: faceDescriptor || null,
           job_title:
             st.role === "manager"
               ? "Store Manager"
@@ -302,19 +338,22 @@ export function AttendancePage({
           if (seenKeys.has(key) || seenNames.has(cleanName.toLowerCase())) continue;
           seenKeys.add(key);
           seenNames.add(cleanName.toLowerCase());
-          mergedProfiles.push({
-            id: `hr-prof-${key}`,
-            user_id: key,
-            outlet_id: out.id || null,
-            outlet_name: out.name || targetOutletName,
-            full_name: cleanName,
-            phone: emp.phone || "-",
-            address: emp.address || "-",
-            avatar_url: emp.avatar_url || null,
-            face_descriptor: isValidFaceDescriptor(emp.face_descriptor)
-              ? emp.face_descriptor
-              : getCachedFaceDescriptor(key, cleanName) || null,
-            job_title: emp.job_title || "Kasir POS",
+            const faceDescriptor =
+              faceDescriptorsByUser.get(key) ||
+              profiles.find((p) => p.user_id === key)?.face_descriptor ||
+              (isValidFaceDescriptor(emp.face_descriptor) ? emp.face_descriptor : null) ||
+              getCachedFaceDescriptor(key, cleanName);
+            mergedProfiles.push({
+              id: `hr-prof-${key}`,
+              user_id: key,
+              outlet_id: out.id || null,
+              outlet_name: out.name || targetOutletName,
+              full_name: cleanName,
+              phone: emp.phone || "-",
+              address: emp.address || "-",
+              avatar_url: emp.avatar_url || null,
+              face_descriptor: faceDescriptor || null,
+              job_title: emp.job_title || "Kasir POS",
             role: (emp.role as any) || "cashier",
             employment_status: emp.employment_status || "Tetap",
             join_date: "2026-01-01",
@@ -578,43 +617,88 @@ export function AttendancePage({
     setScanProgress(30);
 
     try {
-      const captured = captureLiveCanvasFrame();
-      if (!captured) {
-        toast.error("Kamera belum siap menangkap gambar wajah.");
-        return;
+      setScanProgress(10);
+      const samples: number[][] = [];
+      const scores: number[] = [];
+      let attempts = 0;
+      // Capture minimum 3 frame terpisah, tiap frame wajib detection score >= 0.75.
+      for (let i = 0; i < FACE_ENROLL_SAMPLE_COUNT; i++) {
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 400));
+        const captured = captureLiveCanvasFrame();
+        if (!captured) continue;
+        attempts++;
+        setScanProgress(20 + Math.round(((i + 1) / FACE_ENROLL_SAMPLE_COUNT) * 55));
+        const detection = await extractFaceDescriptorFromElement(captured.canvas, {
+          minScore: FACE_ENROLL_MIN_DETECTION_SCORE,
+        });
+        if (detection && detection.score >= FACE_ENROLL_MIN_DETECTION_SCORE) {
+          samples.push(detection.descriptor);
+          scores.push(detection.score);
+          // Simpan snapshot frame terbaik untuk avatar.
+          if (scores.length === 1 || detection.score > Math.max(...scores.slice(0, -1))) {
+            setCapturedSnapshot(captured.dataUrl);
+          }
+        }
       }
-      setScanProgress(65);
-      const detection = await extractFaceDescriptorFromElement(captured.canvas);
-      if (!detection) {
-        const msg = `Wajah ${staff.full_name} belum terdeteksi jelas di kamera. Hadapkan wajah lurus ke kamera dengan cahaya cukup.`;
+
+      if (samples.length < FACE_ENROLL_SAMPLE_COUNT) {
+        const msg = `Pendaftaran gagal: hanya ${samples.length}/${FACE_ENROLL_SAMPLE_COUNT} frame memenuhi skor deteksi minimal ${FACE_ENROLL_MIN_DETECTION_SCORE}. Hadapkan wajah lurus dan pastikan cahaya cukup, lalu coba lagi.`;
         setFaceRejectMessage(msg);
         toast.error(msg);
         return;
       }
-
-      setScanProgress(90);
-      saveCachedFaceDescriptor(staff.user_id, staff.full_name, detection.descriptor);
-      await updateHRStaffProfile(staff.user_id, {
+      const centroid = computeFaceCentroid(samples, FACE_ENROLL_SAMPLE_COUNT);
+      if (!centroid) {
+        const msg = "Pendaftaran gagal: centroid wajah 128D tidak valid.";
+        setFaceRejectMessage(msg);
+        toast.error(msg);
+        return;
+      }
+      const captured = captureLiveCanvasFrame();
+      if (!captured) {
+        toast.error("Kamera belum siap mengambil foto profil.");
+        return;
+      }
+      setScanProgress(85);
+      // Tulis descriptor ke server dulu; cache baru diperbarui setelah server
+      // mengonfirmasi berhasil membaca ulang data yang ditulis.
+      const outletBusinessId =
+        (snapshot?.outlets as any[])?.find((o: any) => o.id === activeOutlet.id)?.business_id ||
+        snapshot?.businessId;
+      const persisted = await persistFaceDescriptor({
+        userId: staff.user_id,
+        fullName: staff.full_name,
+        descriptor: centroid,
+        businessId: outletBusinessId,
+        outletId: activeOutlet.id,
+      });
+      saveCachedFaceDescriptor(staff.user_id, staff.full_name, persisted.descriptor);
+      const profileSaved = await updateHRStaffProfile(staff.user_id, {
         full_name: staff.full_name,
-        outlet_id: staff.outlet_id,
+        business_id: outletBusinessId,
+        outlet_id: staff.outlet_id || activeOutlet.id,
         role: staff.role,
         job_title: staff.job_title,
         employment_status: staff.employment_status,
         avatar_url: captured.dataUrl,
-        face_descriptor: detection.descriptor,
+        face_descriptor: centroid,
       });
+      if (!profileSaved) {
+        // Descriptor telah terverifikasi tersimpan; hanya update profil biasa gagal.
+        console.warn("[handleEnrollFaceDescriptor] Descriptor tersimpan, update profil non-biometrik gagal.");
+      }
 
       setStaffList((prev) =>
         prev.map((s) =>
           s.user_id === staff.user_id
-            ? { ...s, avatar_url: captured.dataUrl, face_descriptor: detection.descriptor }
+            ? { ...s, avatar_url: captured.dataUrl, face_descriptor: centroid }
             : s,
         ),
       );
       setForceReEnrollMode(false);
       playPosSound("success");
       toast.success(`Wajah biometrik ${staff.full_name} berhasil didaftarkan!`, {
-        description: "Sekarang silakan ketuk tombol Absen untuk verifikasi kehadiran.",
+        description: `${FACE_ENROLL_SAMPLE_COUNT} frame valid (skor ${Math.min(...scores).toFixed(2)}–${Math.max(...scores).toFixed(2)}); descriptor tersimpan permanen di Supabase dan cache offline.`,
       });
     } catch (err: any) {
       console.error("[handleEnrollFaceDescriptor] Error:", err);
@@ -654,14 +738,18 @@ export function AttendancePage({
     setScanProgress(25);
 
     try {
+      setScanProgress(25);
+
       const captured = captureLiveCanvasFrame();
       if (!captured) {
         throw new Error("Kamera belum siap menangkap gambar.");
       }
 
       setScanProgress(60);
-      const liveDetection = await extractFaceDescriptorFromElement(captured.canvas);
-      if (!liveDetection) {
+      const liveDetection = await extractFaceDescriptorFromElement(captured.canvas, {
+        minScore: FACE_VERIFY_MIN_DETECTION_SCORE,
+      });
+      if (!liveDetection || liveDetection.score < FACE_VERIFY_MIN_DETECTION_SCORE) {
         const msg =
           "Wajah tidak terdeteksi jelas di kamera. Posisikan wajah lurus di tengah frame dengan pencahayaan cukup.";
         setFaceRejectMessage(msg);
@@ -677,11 +765,47 @@ export function AttendancePage({
       );
       setLastMatchDistance(matchResult.distance);
 
+      // Fail-closed: invalid descriptors/detection or distance > 0.42 means
+      // strictly no attendance write can happen.
       if (!matchResult.matched) {
-        const rejectMsg = `Wajah tidak cocok dengan data ${staff.full_name}.`;
+        const rejectMsg = `Wajah tidak cocok dengan ${staff.full_name}. Pastikan yang absen adalah pemilik akun.`;
         setFaceRejectMessage(rejectMsg);
         toast.error(rejectMsg, {
-          description: `Pastikan memilih nama sendiri (Euclidean distance ${matchResult.distance.toFixed(2)} > ${FACE_MATCH_THRESHOLD.toFixed(2)}).`,
+          description: `Jarak ${Number.isFinite(matchResult.distance) ? matchResult.distance.toFixed(3) : "tidak valid"} (batas ${FACE_MATCH_THRESHOLD.toFixed(2)}); skor kecocokan ${matchResult.similarityPct}%.`,
+        });
+        return;
+      }
+
+      const otherCandidates = branchStaffProfiles
+        .filter((candidate) => candidate.user_id !== staff.user_id)
+        .map((candidate) => ({
+          userId: candidate.user_id,
+          fullName: candidate.full_name,
+          descriptor:
+            parseFaceDescriptor(candidate.face_descriptor) ||
+            getCachedFaceDescriptor(candidate.user_id, candidate.full_name),
+        }));
+      const identityCheck = crossCheckFaceIdentity(
+        liveDetection.descriptor,
+        {
+          userId: staff.user_id,
+          fullName: staff.full_name,
+          descriptor: registeredDesc,
+        },
+        otherCandidates,
+        FACE_MATCH_THRESHOLD,
+      );
+      if (identityCheck.rejected) {
+        const closestName = identityCheck.closestOther?.fullName;
+        const rejectMsg = closestName
+          ? `Wajah tidak cocok dengan ${staff.full_name}. Lebih mirip ${closestName}. Pastikan yang absen adalah pemilik akun.`
+          : identityCheck.message || `Wajah tidak cocok dengan ${staff.full_name}.`;
+        setFaceRejectMessage(rejectMsg);
+        if (identityCheck.closestOther) {
+          setLastMatchDistance(identityCheck.closestOther.distance);
+        }
+        toast.error(rejectMsg, {
+          description: `Jarak ${matchResult.distance.toFixed(3)} · skor kecocokan ${matchResult.similarityPct}%.`,
         });
         return;
       }
@@ -1170,10 +1294,12 @@ export function AttendancePage({
                 <AlertTriangle className="size-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                 <div className="space-y-0.5">
                   <p>{faceRejectMessage}</p>
-                  {lastMatchDistance !== null && Number.isFinite(lastMatchDistance) && (
+                  {lastMatchDistance !== null && (
                     <p className="text-[11px] font-medium opacity-85">
-                      Selisih vektor wajah: {lastMatchDistance.toFixed(2)} (Batas cocok maksimal{" "}
-                      {FACE_MATCH_THRESHOLD.toFixed(2)})
+                      Jarak vektor: {Number.isFinite(lastMatchDistance) ? lastMatchDistance.toFixed(3) : "tidak valid"}
+                      {" · "}Skor kecocokan: {Number.isFinite(lastMatchDistance)
+                        ? Math.max(0, Math.min(99, Math.round((1 - lastMatchDistance) * 100)))
+                        : 0}% (batas {FACE_MATCH_THRESHOLD.toFixed(2)})
                     </p>
                   )}
                 </div>

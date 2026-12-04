@@ -1,5 +1,34 @@
-export const FACE_MATCH_THRESHOLD = 0.5;
+/**
+ * Biometrik Wajah 128D — verifikasi ketat tanpa PIN.
+ *
+ * Catatan kalibrasi (diukur dari produksi, 5 karyawan cabang):
+ *   - Jarak antar-karyawan BERBEDA terdekat = 0.4210 (Nur <-> Mika)
+ *   - Jarak antar-karyawan BERBEDA terjauh   = 0.6802 (Arfy <-> Nilam)
+ * Threshold ketat 0.42 karena itu memisahkan semua pasangan karyawan yang
+ * terdaftar saat ini, dengan margin sangat tipis (~0.001) terhadap pasangan
+ * paling mirip. Karena margin itu tipis, verifikasi SELALU diikuti cross-check
+ * antar karyawan (lihat `crossCheckFaceIdentity`) dan absensi ditolak bila
+ * wajah di kamera ternyata lebih dekat ke karyawan lain.
+ *
+ * Vektor descriptor face-api TIDAK unit-normalized (norm L2 ~1.38-1.44 pada
+ * data produksi). Karena threshold 0.42 dinyatakan dalam ruang vektor mentah
+ * tersebut, centroid enrollment dihitung sebagai rata-rata element-wise TANPA
+ * re-normalisasi L2 — re-normalisasi akan memperkecil semua jarak (jarak
+ * antar-karyawan ternormalisasi turun sampai 0.2945) dan membuat 0.42 terlalu
+ * longgar sehingga wajah orang lain justru lolos.
+ */
+
+/** Batas jarak Euclidean maksimum agar wajah dinyatakan cocok. Ketat: 0.42. */
+export const FACE_MATCH_THRESHOLD = 0.42;
 export const FACE_DESCRIPTOR_LENGTH = 128;
+/** Jumlah sample frame yang wajib diambil saat pendaftaran (multi-sample enrollment). */
+export const FACE_ENROLL_SAMPLE_COUNT = 3;
+/** Skor deteksi minimum per frame saat pendaftaran. */
+export const FACE_ENROLL_MIN_DETECTION_SCORE = 0.75;
+/** Skor deteksi minimum saat verifikasi absensi (sedikit lebih longgar dari enrollment). */
+export const FACE_VERIFY_MIN_DETECTION_SCORE = 0.5;
+/** Jarak acuan untuk mengubah jarak Euclidean menjadi persentase kecocokan yang terbaca manusia. */
+export const FACE_DISTANCE_SCALE = 1.0;
 export const STORAGE_FACE_DESCRIPTORS_KEY = "kebabschoicepos_face_descriptors_v1";
 
 type FaceApiModule = typeof import("@vladmandic/face-api");
@@ -39,6 +68,10 @@ export async function ensureFaceModelsLoaded(modelBaseUrl = "/models"): Promise<
   return modelsLoadedPromise;
 }
 
+/**
+ * Validasi ketat: harus array, panjang persis 128, dan SEMUA elemen number finite.
+ * Vektor kosong, null, string, atau berisi NaN/Infinity ditolak.
+ */
 export function isValidFaceDescriptor(desc: unknown): desc is number[] {
   return (
     Array.isArray(desc) &&
@@ -47,49 +80,232 @@ export function isValidFaceDescriptor(desc: unknown): desc is number[] {
   );
 }
 
+/**
+ * Normalisasi nilai dari berbagai bentuk penyimpanan Supabase (jsonb array,
+ * string JSON, float8[] berbentuk string "{0.1,-0.2,...}") menjadi number[] 128
+ * yang valid, atau null bila rusak/kosong.
+ */
+export function parseFaceDescriptor(raw: unknown): number[] | null {
+  if (raw === null || raw === undefined) return null;
+  if (isValidFaceDescriptor(raw)) return raw;
+
+  let candidate: unknown = raw;
+
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return null;
+    try {
+      candidate = JSON.parse(text);
+    } catch {
+      // Postgres float8[] text form: {0.1,-0.2,-0.3}
+      if (text.startsWith("{") && text.endsWith("}")) {
+        candidate = text
+          .slice(1, -1)
+          .split(",")
+          .map((tok) => tok.trim().replace(/^"(.*)"$/, "$1"))
+          .map((tok) => (tok === "" || tok === "NULL" ? Number.NaN : Number(tok)));
+      } else {
+        return null;
+      }
+    }
+  }
+
+  if (Array.isArray(candidate)) {
+    if (candidate.length !== FACE_DESCRIPTOR_LENGTH) return null;
+    const nums = candidate.map((n) => (typeof n === "number" ? n : Number(n)));
+    if (!nums.every((n) => Number.isFinite(n))) return null;
+    return nums;
+  }
+
+  return null;
+}
+
 export function computeFaceEuclideanDistance(descA: number[], descB: number[]): number {
   if (!isValidFaceDescriptor(descA) || !isValidFaceDescriptor(descB)) {
     return Number.POSITIVE_INFINITY;
   }
   let sumSq = 0;
   for (let i = 0; i < FACE_DESCRIPTOR_LENGTH; i++) {
-    const diff = (descA[i] ?? 0) - (descB[i] ?? 0);
+    const diff = descA[i]! - descB[i]!;
     sumSq += diff * diff;
   }
   return Math.sqrt(sumSq);
+}
+
+/** Pembulatan descriptor ke 6 desimal (ukuran penyimpanan stabil). */
+function roundDescriptor(vec: number[]): number[] {
+  return vec.map((n) => Number(n.toFixed(6)));
+}
+
+/**
+ * Centroid enrollment: rata-rata element-wise dari >= 3 sample frame.
+ * Tidak di-L2-renormalisasi agar ruang jarak cocok dengan threshold produksi.
+ * Mengembalikan null bila sample kurang dari batas atau ada sample rusak.
+ */
+export function computeFaceCentroid(
+  samples: number[][],
+  minSamples = FACE_ENROLL_SAMPLE_COUNT,
+): number[] | null {
+  const valid = samples.filter(isValidFaceDescriptor);
+  if (valid.length < Math.max(1, minSamples)) return null;
+
+  const centroid = new Array<number>(FACE_DESCRIPTOR_LENGTH).fill(0);
+  for (const sample of valid) {
+    for (let i = 0; i < FACE_DESCRIPTOR_LENGTH; i++) {
+      centroid[i] = centroid[i]! + sample[i]!;
+    }
+  }
+  for (let i = 0; i < FACE_DESCRIPTOR_LENGTH; i++) {
+    centroid[i] = centroid[i]! / valid.length;
+  }
+
+  const rounded = roundDescriptor(centroid);
+  return isValidFaceDescriptor(rounded) ? rounded : null;
+}
+
+export interface FaceMatchResult {
+  matched: boolean;
+  distance: number;
+  similarityPct: number;
+  threshold: number;
 }
 
 export function verifyFaceMatch(
   liveDescriptor: number[],
   registeredDescriptor: number[],
   threshold = FACE_MATCH_THRESHOLD,
-): {
-  matched: boolean;
-  distance: number;
-  similarityPct: number;
-} {
+): FaceMatchResult {
   const distance = computeFaceEuclideanDistance(liveDescriptor, registeredDescriptor);
   const matched = Number.isFinite(distance) && distance <= threshold;
   const similarityPct = Number.isFinite(distance)
-    ? Math.max(0, Math.min(99, Math.round((1 - distance / 1.0) * 100)))
+    ? Math.max(0, Math.min(99, Math.round((1 - distance / FACE_DISTANCE_SCALE) * 100)))
     : 0;
-  return { matched, distance, similarityPct };
+  return { matched, distance, similarityPct, threshold };
+}
+
+export interface FaceCandidate {
+  userId: string;
+  fullName: string;
+  descriptor: number[] | null | undefined;
+}
+
+export interface FaceCandidateDistance {
+  userId: string;
+  fullName: string;
+  distance: number;
+}
+
+/**
+ * Hitung jarak live descriptor ke semua karyawan terdaftar di cabang,
+ * diurutkan dari yang paling mirip. Karyawan tanpa descriptor valid dilewati.
+ */
+export function rankFaceCandidates(
+  liveDescriptor: number[],
+  candidates: FaceCandidate[],
+  excludeUserId?: string | null,
+): FaceCandidateDistance[] {
+  if (!isValidFaceDescriptor(liveDescriptor)) return [];
+  const out: FaceCandidateDistance[] = [];
+  for (const c of candidates) {
+    if (!c || (excludeUserId && c.userId === excludeUserId)) continue;
+    const desc = parseFaceDescriptor(c.descriptor);
+    if (!desc) continue;
+    const distance = computeFaceEuclideanDistance(liveDescriptor, desc);
+    if (!Number.isFinite(distance)) continue;
+    out.push({ userId: c.userId, fullName: c.fullName, distance });
+  }
+  out.sort((a, b) => a.distance - b.distance);
+  return out;
+}
+
+export interface FaceCrossCheckResult {
+  /** True bila wajah di kamera ternyata lebih mirip karyawan lain. */
+  rejected: boolean;
+  /** Karyawan lain yang paling mirip (null bila tidak ada pembanding). */
+  closestOther: FaceCandidateDistance | null;
+  selectedDistance: number;
+  message?: string;
+}
+
+/**
+ * Cross-check anti false-positive.
+ * Wajib dipanggil setelah `verifyFaceMatch` lolos: bila jarak ke karyawan lain
+ * lebih kecil daripada jarak ke karyawan yang dipilih, absensi DITOLAK.
+ */
+export function crossCheckFaceIdentity(
+  liveDescriptor: number[],
+  selected: FaceCandidate,
+  others: FaceCandidate[],
+  threshold = FACE_MATCH_THRESHOLD,
+): FaceCrossCheckResult {
+  const selectedDesc = parseFaceDescriptor(selected.descriptor);
+  const selectedDistance = selectedDesc
+    ? computeFaceEuclideanDistance(liveDescriptor, selectedDesc)
+    : Number.POSITIVE_INFINITY;
+
+  const ranked = rankFaceCandidates(liveDescriptor, others, selected.userId);
+  const closestOther = ranked.length > 0 ? ranked[0] : null;
+
+  if (!closestOther) {
+    return { rejected: false, closestOther: null, selectedDistance };
+  }
+
+  // Wajah di kamera lebih mirip karyawan lain -> tolak, walau keduanya di bawah threshold.
+  if (closestOther.distance < selectedDistance) {
+    return {
+      rejected: true,
+      closestOther,
+      selectedDistance,
+      message: `Wajah tidak cocok dengan ${selected.fullName}. Pastikan yang absen adalah pemilik akun.`,
+    };
+  }
+
+  // Kasus batas: pemilik terpilih cocok, tapi wajah orang lain juga lolos threshold
+  // dengan jarak yang sangat berdekatan (< 25% margin) -> tetap tolak demi keamanan.
+  if (
+    closestOther.distance <= threshold &&
+    Number.isFinite(selectedDistance) &&
+    selectedDistance > 0 &&
+    closestOther.distance < selectedDistance * 1.25
+  ) {
+    return {
+      rejected: true,
+      closestOther,
+      selectedDistance,
+      message: `Wajah tidak cocok dengan ${selected.fullName}. Pastikan yang absen adalah pemilik akun.`,
+    };
+  }
+
+  return { rejected: false, closestOther, selectedDistance };
+}
+
+export interface ExtractedFaceDescriptor {
+  descriptor: number[];
+  score: number;
+}
+
+export interface ExtractFaceOptions {
+  /** Skor deteksi minimum; deteksi di bawah nilai ini dianggap gagal. */
+  minScore?: number;
+  inputSize?: number;
 }
 
 export async function extractFaceDescriptorFromElement(
   source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
-): Promise<{ descriptor: number[]; score: number } | null> {
+  options: ExtractFaceOptions = {},
+): Promise<ExtractedFaceDescriptor | null> {
   const ready = await ensureFaceModelsLoaded();
   if (!ready) {
     throw new Error("Model biometrik wajah belum siap dimuat.");
   }
   const faceapi = await getFaceApi();
-  const options = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 320,
-    scoreThreshold: 0.4,
+  const minScore = options.minScore ?? FACE_VERIFY_MIN_DETECTION_SCORE;
+  const detectorOptions = new faceapi.TinyFaceDetectorOptions({
+    inputSize: options.inputSize ?? 320,
+    scoreThreshold: Math.min(0.9, Math.max(0.3, minScore - 0.1)),
   });
   const detection = await faceapi
-    .detectSingleFace(source, options)
+    .detectSingleFace(source, detectorOptions)
     .withFaceLandmarks(true)
     .withFaceDescriptor();
 
@@ -97,7 +313,11 @@ export async function extractFaceDescriptorFromElement(
     return null;
   }
 
-  const descriptor = Array.from(detection.descriptor).map((n) => Number(n.toFixed(6)));
+  if (Number(detection.detection.score) < minScore) {
+    return null;
+  }
+
+  const descriptor = roundDescriptor(Array.from(detection.descriptor));
   if (!isValidFaceDescriptor(descriptor)) {
     return null;
   }
@@ -109,7 +329,8 @@ export async function extractFaceDescriptorFromElement(
 
 export async function extractFaceDescriptorFromDataUrl(
   dataUrl: string,
-): Promise<{ descriptor: number[]; score: number } | null> {
+  options: ExtractFaceOptions = {},
+): Promise<ExtractedFaceDescriptor | null> {
   if (typeof window === "undefined" || !dataUrl) return null;
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
@@ -118,7 +339,40 @@ export async function extractFaceDescriptorFromDataUrl(
     el.onerror = (e) => reject(e);
     el.src = dataUrl;
   });
-  return extractFaceDescriptorFromElement(img);
+  return extractFaceDescriptorFromElement(img, options);
+}
+
+/**
+ * Ambil `count` sample frame berurutan dari elemen video (dengan jeda supaya
+ * frame benar-benar berbeda), saring yang skor deteksinya memenuhi batas, lalu
+ * kembalikan daftar descriptor valid.
+ */
+export async function collectFaceSamples(
+  captureFrame: () => HTMLCanvasElement | null,
+  count = FACE_ENROLL_SAMPLE_COUNT,
+  options: { delayMs?: number; minScore?: number } = {},
+): Promise<{ samples: number[][]; scores: number[]; attempts: number }> {
+  const delayMs = options.delayMs ?? 350;
+  const minScore = options.minScore ?? FACE_ENROLL_MIN_DETECTION_SCORE;
+  const samples: number[][] = [];
+  const scores: number[] = [];
+  let attempts = 0;
+
+  for (let i = 0; i < count; i++) {
+    if (i > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    const canvas = captureFrame();
+    if (!canvas) continue;
+    attempts++;
+    const detection = await extractFaceDescriptorFromElement(canvas, { minScore });
+    if (detection && isValidFaceDescriptor(detection.descriptor)) {
+      samples.push(detection.descriptor);
+      scores.push(detection.score);
+    }
+  }
+
+  return { samples, scores, attempts };
 }
 
 function normalizeStaffKey(key?: string | null): string {
@@ -134,10 +388,10 @@ export function getCachedFaceDescriptor(
     const raw = localStorage.getItem(STORAGE_FACE_DESCRIPTORS_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw) as Record<string, number[]>;
-    const byId = userId ? map[`id:${normalizeStaffKey(userId)}`] : undefined;
-    if (isValidFaceDescriptor(byId)) return byId;
-    const byName = fullName ? map[`name:${normalizeStaffKey(fullName)}`] : undefined;
-    if (isValidFaceDescriptor(byName)) return byName;
+    const byId = userId ? parseFaceDescriptor(map[`id:${normalizeStaffKey(userId)}`]) : null;
+    if (byId) return byId;
+    const byName = fullName ? parseFaceDescriptor(map[`name:${normalizeStaffKey(fullName)}`]) : null;
+    if (byName) return byName;
   } catch {}
   return null;
 }

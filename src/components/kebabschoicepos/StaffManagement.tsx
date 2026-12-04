@@ -49,11 +49,15 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   clearCachedFaceDescriptor,
+  computeFaceCentroid,
   extractFaceDescriptorFromDataUrl,
+  FACE_ENROLL_MIN_DETECTION_SCORE,
+  FACE_ENROLL_SAMPLE_COUNT,
   getCachedFaceDescriptor,
   isValidFaceDescriptor,
   saveCachedFaceDescriptor,
 } from "@/lib/face-biometrics";
+import { persistFaceDescriptor, clearPersistedFaceDescriptor } from "@/services/face-descriptor.service";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import {
   getManagerPermissions,
@@ -1513,7 +1517,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
         setFaceCapturedPhoto(dataUrl);
-        stopFaceCamera();
+        // Keep camera active; save handler needs 3 independent live frames.
       }
     }
   }
@@ -1525,6 +1529,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
     reader.onload = () => {
       if (typeof reader.result === "string") {
         setFaceCapturedPhoto(reader.result);
+        setFaceCameraError("Pendaftaran wajah membutuhkan 3 frame live. Gunakan Ambil Foto dari kamera; unggahan foto tunggal tidak dapat dipakai untuk enrollment multi-sample.");
         stopFaceCamera();
       }
     };
@@ -1535,23 +1540,70 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
     if (!faceModalStaff || !faceCapturedPhoto) return;
     try {
       setSavingFace(true);
-      const extracted = await extractFaceDescriptorFromDataUrl(faceCapturedPhoto);
-      if (!extracted) {
-        toast.error("Wajah tidak terdeteksi jelas pada foto. Pastikan wajah menghadap kamera dengan cahaya cukup lalu ambil ulang.");
+      const video = faceVideoRef.current;
+      if (!isFaceCameraActive || !video || !faceCanvasRef.current) {
+        toast.error("Pendaftaran wajah memerlukan 3 frame live dari kamera. Unggahan foto tunggal tidak memenuhi syarat.");
         return;
       }
-      saveCachedFaceDescriptor(faceModalStaff.user_id, faceModalStaff.name, extracted.descriptor);
-      await updateHRStaffProfile(faceModalStaff.user_id, {
-        full_name: faceModalStaff.name,
-        avatar_url: faceCapturedPhoto,
-        face_descriptor: extracted.descriptor,
+      const samples: number[][] = [];
+      const scores: number[] = [];
+      for (let i = 0; i < FACE_ENROLL_SAMPLE_COUNT; i++) {
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 400));
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const extracted = await extractFaceDescriptorFromDataUrl(
+          canvas.toDataURL("image/jpeg", 0.9),
+          { minScore: FACE_ENROLL_MIN_DETECTION_SCORE },
+        );
+        if (extracted && extracted.score >= FACE_ENROLL_MIN_DETECTION_SCORE) {
+          samples.push(extracted.descriptor);
+          scores.push(extracted.score);
+        }
+      }
+      if (samples.length < FACE_ENROLL_SAMPLE_COUNT) {
+        toast.error(`Pendaftaran gagal: hanya ${samples.length}/${FACE_ENROLL_SAMPLE_COUNT} frame memenuhi skor deteksi minimal ${FACE_ENROLL_MIN_DETECTION_SCORE}.`);
+        return;
+      }
+      const centroid = computeFaceCentroid(samples, FACE_ENROLL_SAMPLE_COUNT);
+      if (!centroid) {
+        toast.error("Pendaftaran gagal: centroid wajah 128D tidak valid.");
+        return;
+      }
+      const finalCanvas = document.createElement("canvas");
+      finalCanvas.width = video.videoWidth || 640;
+      finalCanvas.height = video.videoHeight || 480;
+      finalCanvas.getContext("2d")?.drawImage(video, 0, 0, finalCanvas.width, finalCanvas.height);
+      const photo = finalCanvas.toDataURL("image/jpeg", 0.9);
+      const outletId = faceModalProfile?.outlet_id || faceModalStaff.outlet_id;
+      const selectedOutlet = outlets.find((outlet) => outlet.id === outletId);
+      const targetBusinessId = selectedOutlet?.business_id || snapshot?.businessId;
+      const persisted = await persistFaceDescriptor({
+        userId: faceModalStaff.user_id,
+        fullName: faceModalStaff.name,
+        descriptor: centroid,
+        businessId: targetBusinessId,
+        outletId,
       });
-      toast.success(`Wajah biometrik ${faceModalStaff.name} berhasil didaftarkan!`);
+      saveCachedFaceDescriptor(faceModalStaff.user_id, faceModalStaff.name, persisted.descriptor);
+      const profileSaved = await updateHRStaffProfile(faceModalStaff.user_id, {
+        full_name: faceModalStaff.name,
+        business_id: targetBusinessId,
+        outlet_id: outletId,
+        avatar_url: photo,
+      });
+      if (!profileSaved) {
+        console.warn("[handleSaveFaceRegistration] Descriptor tersimpan permanen; update profil tambahan gagal.");
+      }
+      toast.success(`Wajah biometrik ${faceModalStaff.name} berhasil didaftarkan dengan ${FACE_ENROLL_SAMPLE_COUNT} frame (skor ${Math.min(...scores).toFixed(2)}–${Math.max(...scores).toFixed(2)}) dan tersimpan permanen di Supabase.`);
       if (editingProfile && editingProfile.user_id === faceModalStaff.user_id) {
         setEditingProfile({
           ...editingProfile,
-          avatar_url: faceCapturedPhoto,
-          face_descriptor: extracted.descriptor,
+          avatar_url: photo,
+          face_descriptor: centroid,
         });
       }
       stopFaceCamera();
@@ -1560,7 +1612,8 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       setFaceCapturedPhoto(null);
       await loadData();
     } catch (err) {
-      toast.error("Gagal menyimpan wajah biometrik");
+      console.error("[handleSaveFaceRegistration] Gagal menyimpan descriptor:", err);
+      toast.error(err instanceof Error ? err.message : "Gagal menyimpan wajah permanen ke server.");
     } finally {
       setSavingFace(false);
     }
@@ -1570,10 +1623,13 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
     if (!faceModalStaff) return;
     try {
       setSavingFace(true);
+      const cleared = await clearPersistedFaceDescriptor(faceModalStaff.user_id);
+      if (!cleared) {
+        throw new Error("Gagal menghapus descriptor wajah dari server.");
+      }
       clearCachedFaceDescriptor(faceModalStaff.user_id, faceModalStaff.name);
       await updateHRStaffProfile(faceModalStaff.user_id, {
         full_name: faceModalStaff.name,
-        face_descriptor: null,
       });
       toast.success(`Biometrik wajah ${faceModalStaff.name} direset. Silakan daftar ulang wajah.`);
       if (editingProfile && editingProfile.user_id === faceModalStaff.user_id) {
@@ -1587,8 +1643,9 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       setFaceModalProfile(null);
       setFaceCapturedPhoto(null);
       await loadData();
-    } catch {
-      toast.error("Gagal mereset data wajah biometrik");
+    } catch (err) {
+      console.error("[handleResetFaceRegistration] Reset failed:", err);
+      toast.error(err instanceof Error ? err.message : "Gagal mereset data wajah biometrik");
     } finally {
       setSavingFace(false);
     }

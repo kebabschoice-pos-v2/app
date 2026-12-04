@@ -7778,6 +7778,60 @@ await (async () => {
   });
 })();
 
+// --- TEST 120: Shopee Partner 1-Tap Launcher (com.shopeepay.merchant.id) ---
+console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id)");
+(() => {
+  const read = (p) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
+  const manifest = read("android/app/src/main/AndroidManifest.xml");
+  const pluginJava = read("android/app/src/main/java/com/kebabschoice/pos/ShopeePartnerLauncherPlugin.java");
+  const mainJava = read("android/app/src/main/java/com/kebabschoice/pos/MainActivity.java");
+  const helperTs = read("src/lib/shopee-partner-launcher.ts");
+  const posApp = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+
+  test("AndroidManifest declares com.shopeepay.merchant.id inside <queries>", () => {
+    const queries = manifest.slice(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
+    assert.ok(queries.includes('<package android:name="com.shopeepay.merchant.id" />'));
+    assert.ok(queries.includes('<package android:name="com.whatsapp" />'), "WhatsApp query must remain");
+  });
+
+  test("ShopeePartnerLauncherPlugin opens launch intent with NEW_TASK and returns not_installed fallback", () => {
+    assert.ok(pluginJava.includes('@CapacitorPlugin(name = "ShopeePartnerLauncher")'));
+    assert.ok(pluginJava.includes("public void openShopeePartner(PluginCall call)"));
+    assert.ok(pluginJava.includes("getLaunchIntentForPackage(SHOPEE_PARTNER)"));
+    assert.ok(pluginJava.includes('"com.shopeepay.merchant.id"'));
+    assert.ok(pluginJava.includes("Intent.FLAG_ACTIVITY_NEW_TASK"));
+    assert.ok(pluginJava.includes('ret.put("reason", "not_installed")'));
+    assert.ok(pluginJava.includes("market://details?id="));
+  });
+
+  test("MainActivity registers ShopeePartnerLauncherPlugin before super.onCreate without dropping other plugins", () => {
+    const idx = mainJava.indexOf("registerPlugin(ShopeePartnerLauncherPlugin.class);");
+    const idxSuper = mainJava.indexOf("super.onCreate(savedInstanceState);");
+    assert.ok(idx > 0 && idx < idxSuper);
+    for (const p of ["WhatsAppLauncherPlugin", "BluetoothPrinterPlugin", "PaymentAutoConfirmPlugin", "AppUpdatePlugin", "ScreenBrightnessPlugin"]) {
+      assert.ok(mainJava.includes(`registerPlugin(${p}.class);`), `${p} must stay registered`);
+    }
+  });
+
+  test("shopee-partner-launcher.ts: native plugin call + toast, web opens Play Store", () => {
+    assert.ok(helperTs.includes("export async function openShopeePartnerApp"));
+    assert.ok(helperTs.includes("Capacitor.isNativePlatform()"));
+    assert.ok(helperTs.includes('registerPlugin<ShopeePartnerLauncherPlugin>("ShopeePartnerLauncher")'));
+    assert.ok(helperTs.includes("openShopeePartner("));
+    assert.ok(helperTs.includes("Aplikasi Shopee Partner belum terinstal di tablet ini"));
+    assert.ok(helperTs.includes("https://play.google.com/store/apps/details?id=${SHOPEE_PARTNER_PACKAGE}"));
+  });
+
+  test("POS sidebar has 1-tap Shopee button above WhatsApp, plus QRIS modal shortcut", () => {
+    assert.ok(posApp.includes('from "@/lib/shopee-partner-launcher"'));
+    const idxShopee = posApp.indexOf('title="Buka Aplikasi Shopee Partner"');
+    const idxWa = posApp.indexOf('t("rail.whatsapp_title"');
+    assert.ok(idxShopee > 0 && idxWa > 0 && idxShopee < idxWa, "Shopee button must sit right above WhatsApp");
+    assert.ok(posApp.includes('<span className="leading-none">Shopee</span>'));
+    assert.ok(posApp.includes("Buka Shopee Partner"));
+  });
+})();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

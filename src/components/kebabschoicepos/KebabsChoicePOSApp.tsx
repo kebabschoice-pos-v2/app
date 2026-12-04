@@ -274,6 +274,7 @@ import { shareReceiptImage } from "@/lib/receipt-image";
 import { getSmartCashSuggestions } from "@/lib/cash-suggestions";
 import { normalizeQrisPayload, validateQrisPayload } from "@/lib/qris-emv";
 import { isCapacitorAndroid, openWhatsAppHomeNative } from "@/lib/native-whatsapp";
+import { openShopeePartnerApp } from "@/lib/shopee-partner-launcher";
 import {
   isNativeApkEnvironment,
   subscribePaymentNotifications,
@@ -2248,6 +2249,21 @@ function Sidebar({
 
         {/* Bottom Utility Stack: Profil + Owner-only 1-Click HQ */}
         <div className="flex w-full flex-col items-center gap-1 border-t border-border/60 pt-1.5">
+          {/* Pintasan Cepat Shopee Partner: 1 tap buka app com.shopeepay.merchant.id (cek mutasi QRIS) */}
+          <button
+            type="button"
+            title="Buka Aplikasi Shopee Partner"
+            aria-label="Buka Aplikasi Shopee Partner"
+            onClick={() => {
+              playPosSound("tap");
+              void openShopeePartnerApp();
+            }}
+            className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer active:scale-95 transition-transform duration-100"
+          >
+            <Store className="size-4 sm:size-5 shrink-0" />
+            <span className="leading-none">Shopee</span>
+          </button>
+
           {/* Pintasan Cepat WhatsApp: app WA di Android/iOS, WhatsApp Web di desktop (tab baru, POS tetap terbuka) */}
           <button
             type="button"
@@ -9984,6 +10000,21 @@ function PosPage({
                     </Button>
                   </div>
                 )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  title="Buka Aplikasi Shopee Partner"
+                  className="w-full h-9 rounded-xl text-xs font-semibold gap-1.5 text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    playPosSound("tap");
+                    void openShopeePartnerApp();
+                  }}
+                >
+                  <Store className="size-3.5" />
+                  Buka Shopee Partner
+                </Button>
 
                 <Button
                   type="button"

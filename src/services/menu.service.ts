@@ -237,6 +237,7 @@ export interface MenuItem {
   price: number;
   cost_price: number;
   promo_price?: number | null;
+  channel_prices?: Record<string, number> | null;
   tax_rate?: number;
   sku?: string | null;
   barcode?: string | null;
@@ -274,6 +275,7 @@ export interface MenuItemInput {
   price: number;
   cost_price?: number;
   promo_price?: number | null;
+  channel_prices?: Record<string, number> | null;
   tax_rate?: number;
   sku?: string | null;
   barcode?: string | null;

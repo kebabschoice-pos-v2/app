@@ -15,6 +15,10 @@ import {
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
 import { formatTwoColumn, wrapWordBoundaryText } from "../lib/receipt-text-tools.ts";
 import { generateQrDataUrl } from "../lib/qr-tools.ts";
+import {
+  buildKitchenTicketText,
+  type KitchenTicketInput,
+} from "../lib/kitchen-ticket.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -2776,6 +2780,217 @@ export async function autoPrintReceiptForOrder(params: {
       error: err?.message || String(err || ""),
     };
   }
+}
+
+const kitchenPrintedOrderIds = new Set<string>();
+
+export function resetKitchenPrintedOrdersForTesting(): void {
+  kitchenPrintedOrderIds.clear();
+}
+
+export function hasKitchenTicketPrinted(orderId?: string | null): boolean {
+  const key = String(orderId || "").trim();
+  return key ? kitchenPrintedOrderIds.has(key) : false;
+}
+
+function encodeEscPosKitchenTicketFastText(text: string): Uint8Array {
+  const bytes: number[] = [];
+  const encoder = new TextEncoder();
+  const append = (arr: number[] | Uint8Array) => {
+    for (let i = 0; i < arr.length; i++) bytes.push(arr[i]!);
+  };
+  const appendLine = (line: string, opts?: { bold?: boolean; large?: boolean }) => {
+    append(ESC_POS.ALIGN_LEFT);
+    if (opts?.large) append(ESC_POS.TEXT_DOUBLE_SIZE);
+    if (opts?.bold) append(ESC_POS.BOLD_ON);
+    const enc = encoder.encode(line + "\n");
+    for (let i = 0; i < enc.length; i++) bytes.push(enc[i]!);
+    if (opts?.bold) append(ESC_POS.BOLD_OFF);
+    if (opts?.large) append(ESC_POS.TEXT_NORMAL);
+  };
+
+  append(ESC_POS.INIT);
+  append(ESC_POS.ALIGN_CENTER);
+  append(ESC_POS.TEXT_DOUBLE_SIZE);
+  append(ESC_POS.BOLD_ON);
+  appendLine("TIKET DAPUR", { bold: true, large: true });
+  append(ESC_POS.TEXT_NORMAL);
+  append(ESC_POS.BOLD_OFF);
+  append(ESC_POS.ALIGN_LEFT);
+
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (!line || line === "TIKET DAPUR") continue;
+    const isItem = /^\d+x\s/i.test(line.trim());
+    appendLine(line, isItem ? { bold: true, large: true } : line.trim().startsWith("   ") ? { bold: true } : {});
+  }
+
+  append(ESC_POS.FEED_5_LINES);
+  append(ESC_POS.PAPER_CUT_PARTIAL);
+  return new Uint8Array(bytes);
+}
+
+async function renderKitchenTicketWysiwygRaster(
+  text: string,
+  paperSize: PaperSize,
+): Promise<Uint8Array> {
+  if (!isClient()) return encodeEscPosKitchenTicketFastText(text);
+  const canvasWidth = paperSize === "80mm" ? 576 : 384;
+  const PAD = 8;
+  const fontStack = "ui-sans-serif, system-ui, sans-serif";
+  const headerPx = paperSize === "80mm" ? 32 : 28;
+  const metaPx = paperSize === "80mm" ? 18 : 16;
+  const itemPx = paperSize === "80mm" ? 26 : 22;
+
+  const measureCanvas = document.createElement("canvas");
+  measureCanvas.width = canvasWidth;
+  const mctx = measureCanvas.getContext("2d");
+  if (!mctx) return encodeEscPosKitchenTicketFastText(text);
+
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  let y = PAD;
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    if (!trimmed) continue;
+    const isHeader = trimmed === "TIKET DAPUR";
+    const isItem = /^\d+x\s/i.test(trimmed.trim());
+    const px = isHeader ? headerPx : isItem ? itemPx : metaPx;
+    mctx.font = `${isHeader || isItem ? "900" : "600"} ${px}px ${fontStack}`;
+    y += Math.round(px * 1.35) + 4;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = canvasWidth;
+  canvas.height = Math.max(48, y + PAD);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return encodeEscPosKitchenTicketFastText(text);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000000";
+  y = PAD;
+  for (const line of lines) {
+    const trimmed = line.trimEnd();
+    if (!trimmed) continue;
+    const isHeader = trimmed === "TIKET DAPUR";
+    const isItem = /^\d+x\s/i.test(trimmed.trim());
+    const px = isHeader ? headerPx : isItem ? itemPx : metaPx;
+    ctx.font = `${isHeader || isItem ? "900" : "600"} ${px}px ${fontStack}`;
+    ctx.textAlign = isHeader ? "center" : "left";
+    ctx.fillText(trimmed, isHeader ? canvasWidth / 2 : PAD, y + px);
+    y += Math.round(px * 1.35) + 4;
+  }
+
+  return canvasToEscPosBandedRaster(canvas, { autoCut: true, feedLines: 2 });
+}
+
+async function dispatchThermalBuffer(
+  buffer: Uint8Array,
+  options?: { skipBrowserFallback?: boolean },
+): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
+  const cfg = getSavedPrinterConfig();
+
+  if (isClient() && (window as any).Capacitor?.isNativePlatform?.()) {
+    if (activeUsbDevice) {
+      await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
+      return { success: true, mode: "thermal" };
+    }
+    let targetPrinter = hydrateNativeBluetoothPrinterIfSaved();
+    if (!targetPrinter?.address) {
+      const paired = await discoverPairedBluetoothPrinters();
+      if (paired.length === 1 && paired[0]) {
+        selectPairedBluetoothPrinter(paired[0]);
+        targetPrinter = paired[0];
+      }
+    }
+    if (!targetPrinter?.address) {
+      if (options?.skipBrowserFallback) return { success: false, mode: "browser" };
+      throw new Error("Printer Bluetooth belum dipilih.");
+    }
+    await sendToNativeBluetoothPrinter(buffer, targetPrinter.address);
+    return { success: true, mode: "thermal" };
+  }
+
+  if (currentPrinterInfo.status === "connected" || cfg.connectionType === "rawbt") {
+    try {
+      if (activeBtCharacteristic) {
+        await sendToBtCharacteristic(activeBtCharacteristic, buffer);
+        return { success: true, mode: "thermal" };
+      }
+      if (activeUsbDevice) {
+        await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
+        return { success: true, mode: "thermal" };
+      }
+      if (currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") {
+        if (sendToRawBT(buffer)) return { success: true, mode: "thermal" };
+      }
+    } catch (err) {
+      if (options?.skipBrowserFallback) throw err;
+      console.warn("[ThermalPrinter] Kitchen ticket direct print failed:", err);
+    }
+  }
+
+  if (options?.skipBrowserFallback) return { success: false, mode: "browser" };
+  return { success: false, mode: "browser" };
+}
+
+export async function printKitchenTicket(
+  input: KitchenTicketInput,
+  options?: {
+    businessId?: string;
+    outletId?: string;
+    skipBrowserFallback?: boolean;
+  },
+): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
+  return withGlobalPrintMutex(async () => {
+    const text = buildKitchenTicketText(input);
+    const settings = isClient()
+      ? getActiveReceiptSettings(options?.businessId, options?.outletId)
+      : ({} as ReceiptSettings);
+    const paperSize: PaperSize = settings.paper_size === "80mm" ? "80mm" : "58mm";
+    const printMode = settings.print_mode || "wysiwyg_image";
+    let buffer: Uint8Array;
+    if (printMode === "wysiwyg_image" && isClient()) {
+      try {
+        buffer = await renderKitchenTicketWysiwygRaster(text, paperSize);
+      } catch {
+        buffer = encodeEscPosKitchenTicketFastText(text);
+      }
+    } else {
+      buffer = encodeEscPosKitchenTicketFastText(text);
+    }
+    return dispatchThermalBuffer(buffer, {
+      skipBrowserFallback: options?.skipBrowserFallback ?? true,
+    });
+  });
+}
+
+export async function printKitchenTicketForOrder(params: {
+  orderId: string;
+  orderNumber?: string;
+  input: KitchenTicketInput;
+  businessId?: string;
+  outletId?: string;
+  trackerSet?: Set<string>;
+}): Promise<{ printed: boolean; reason?: string }> {
+  const cleanId = String(params.orderId || params.orderNumber || "").trim();
+  if (!cleanId) return { printed: false, reason: "missing_order_id" };
+  if (
+    kitchenPrintedOrderIds.has(cleanId) ||
+    (params.trackerSet && params.trackerSet.has(cleanId))
+  ) {
+    return { printed: false, reason: "already_printed" };
+  }
+  kitchenPrintedOrderIds.add(cleanId);
+  params.trackerSet?.add(cleanId);
+  if (!isThermalPrinterConnected()) {
+    return { printed: false, reason: "printer_disconnected" };
+  }
+  const res = await printKitchenTicket(params.input, {
+    businessId: params.businessId,
+    outletId: params.outletId,
+    skipBrowserFallback: true,
+  });
+  return res.success ? { printed: true } : { printed: false, reason: "print_error" };
 }
 
 /**

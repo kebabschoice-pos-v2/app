@@ -48,6 +48,7 @@ import {
   GripVertical,
   Hand,
   ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -203,6 +204,10 @@ export function MenuManagement() {
   const [price, setPrice] = useState<number>(0);
   const [costPrice, setCostPrice] = useState<number>(0);
   const [promoPrice, setPromoPrice] = useState<number | null>(null);
+  const [channelGofood, setChannelGofood] = useState<number | null>(null);
+  const [channelGrabfood, setChannelGrabfood] = useState<number | null>(null);
+  const [channelShopeefood, setChannelShopeefood] = useState<number | null>(null);
+  const [ojolPriceOpen, setOjolPriceOpen] = useState(false);
   const [taxRate, setTaxRate] = useState<number>(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageCropPosition, setImageCropPosition] = useState<{ x: number; y: number }>({
@@ -553,6 +558,10 @@ export function MenuManagement() {
     setPrice(0);
     setCostPrice(0);
     setPromoPrice(null);
+    setChannelGofood(null);
+    setChannelGrabfood(null);
+    setChannelShopeefood(null);
+    setOjolPriceOpen(false);
     setTaxRate(0);
     setImageUrl(null);
     setImageCropPosition({ x: 50, y: 50 });
@@ -606,6 +615,10 @@ export function MenuManagement() {
     setPrice(initialPrice);
     setCostPrice(item.cost_price || 0);
     setPromoPrice(item.promo_price ?? null);
+    const cp = (item as any).channel_prices || {};
+    setChannelGofood(cp.gofood != null ? Number(cp.gofood) : null);
+    setChannelGrabfood(cp.grabfood != null ? Number(cp.grabfood) : null);
+    setChannelShopeefood(cp.shopeefood != null ? Number(cp.shopeefood) : null);
     setTaxRate(item.tax_rate ?? 0);
     setImageUrl(item.image_url || null);
     const cropPos =
@@ -1254,6 +1267,13 @@ export function MenuManagement() {
         price: finalPrice,
         cost_price: finalCostPrice,
         promo_price: promoPrice !== null && promoPrice !== undefined ? Number(promoPrice) : null,
+        channel_prices: {
+          ...(channelGofood && channelGofood > 0 ? { gofood: Number(channelGofood) } : {}),
+          ...(channelGrabfood && channelGrabfood > 0 ? { grabfood: Number(channelGrabfood) } : {}),
+          ...(channelShopeefood && channelShopeefood > 0
+            ? { shopeefood: Number(channelShopeefood) }
+            : {}),
+        },
         tax_rate: Number(taxRate) || 0,
         image_url: imageUrl,
         image_crop_position: imageCropPosition,
@@ -2676,6 +2696,49 @@ export function MenuManagement() {
                             ? `Diskon Rp ${(price - promoPrice).toLocaleString("id-ID")} (${Math.round(((price - promoPrice) / price) * 100)}%) aktif di POS!`
                             : "Jika diisi, kasir POS akan menampilkan harga coret dan badge PROMO."}
                         </p>
+                      </div>
+
+                      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setOjolPriceOpen((v) => !v)}
+                          className="w-full flex items-center justify-between px-4 py-3 text-left text-xs font-bold text-foreground"
+                        >
+                          <span>Harga Khusus Ojol (Opsional)</span>
+                          <ChevronRight
+                            className={cn(
+                              "size-4 transition-transform",
+                              ojolPriceOpen ? "rotate-90" : "",
+                            )}
+                          />
+                        </button>
+                        {ojolPriceOpen && (
+                          <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-border">
+                            {(
+                              [
+                                ["GoFood", channelGofood, setChannelGofood],
+                                ["GrabFood", channelGrabfood, setChannelGrabfood],
+                                ["ShopeeFood", channelShopeefood, setChannelShopeefood],
+                              ] as const
+                            ).map(([label, val, setter]) => (
+                              <div key={label}>
+                                <label className="text-[0.65rem] font-bold text-muted-foreground">
+                                  {label}
+                                </label>
+                                <IndonesianPriceInput
+                                  value={val}
+                                  onChange={(n) => setter(n)}
+                                  allowNull
+                                  placeholder="Pakai harga normal"
+                                  className="mt-1 rounded-xl text-sm font-bold"
+                                />
+                              </div>
+                            ))}
+                            <p className="sm:col-span-3 text-[0.65rem] text-muted-foreground">
+                              Kosongkan untuk memakai harga normal/promo di POS channel ojol.
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       {/* Pajak / Tax Rate (%) */}

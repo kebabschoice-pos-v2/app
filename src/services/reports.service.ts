@@ -6,6 +6,10 @@ import {
   estimateOrdersBomMetrics,
 } from "@/lib/bom-analytics";
 import { formatRupiah } from "@/components/kebabschoicepos/data";
+import {
+  computeNetRevenueAfterOjolCommission,
+  resolveOrderPlatformCommissionAmount,
+} from "@/lib/channel-pricing";
 
 export interface OutletMetric {
   id: string;
@@ -17,6 +21,9 @@ export interface OutletMetric {
   revenue: number;
   cashRevenue: number;
   digitalRevenue: number;
+  ojolGrossRevenue?: number;
+  ojolCommissionTotal?: number;
+  netRevenueAfterOjol?: number;
   cpmEstimate: number;
   operationalCashOut: number;
   netProfit: number;
@@ -101,11 +108,14 @@ export interface BusinessAnalyticsSummary {
   totalProfitEstimate: number;
   marginPercentage: number;
   averageAov: number;
+  ojolCommissionTotal?: number;
+  netRevenueAfterOjol?: number;
   paymentMethods: {
     cash: number;
     qris: number;
     ewallet: number;
     card: number;
+    ojol?: number;
   };
   stockHealthScore: number;
   lowStockItemsCount: number;
@@ -387,7 +397,7 @@ export async function getComprehensiveAnalytics(
     const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
     let ordersQuery = (supabase.from("sales_orders" as any) as any)
       .select(
-        "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id",
+        "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount",
       )
       .in("business_id", targetBizIds);
 
@@ -870,6 +880,15 @@ export async function getComprehensiveAnalytics(
 
       const cashRevenue = pMethods.cash;
       const digitalRevenue = outletRevenue - cashRevenue;
+      const ojolGrossRevenue = pMethods.ojol || 0;
+      let ojolCommissionTotal = 0;
+      for (const ord of outletOrders) {
+        ojolCommissionTotal += resolveOrderPlatformCommissionAmount(ord);
+      }
+      const netRevenueAfterOjol = computeNetRevenueAfterOjolCommission(
+        outletRevenue,
+        ojolCommissionTotal,
+      );
 
       // HPP / BOM actual calculation synchronized with MoneyAllocation & Dashboard
       const cpmEstimate = outletBom.totalBomCost;
@@ -1003,6 +1022,9 @@ export async function getComprehensiveAnalytics(
         revenue: outletRevenue,
         cashRevenue,
         digitalRevenue,
+        ojolGrossRevenue,
+        ojolCommissionTotal,
+        netRevenueAfterOjol,
         cpmEstimate,
         operationalCashOut,
         netProfit,
@@ -1215,16 +1237,30 @@ export async function getComprehensiveAnalytics(
       }
     }
 
-    // Overall payment methods breakdown
-    const overallPaymentMethods = { cash: 0, qris: 0, ewallet: 0, card: 0 };
+    // Overall payment methods breakdown (termasuk channel ojol)
+    const overallPaymentMethods = { cash: 0, qris: 0, ewallet: 0, card: 0, ojol: 0 };
+    let overallOjolCommission = 0;
     for (const ord of orders) {
       const pm = (ord.payment_method || "cash").toLowerCase();
+      const ch = (ord.channel || "").toLowerCase();
       const amt = Number(ord.total) || 0;
-      if (pm.includes("qris")) overallPaymentMethods.qris += amt;
+      overallOjolCommission += resolveOrderPlatformCommissionAmount(ord);
+      if (
+        ch.includes("gofood") ||
+        ch.includes("grab") ||
+        ch.includes("shopee") ||
+        pm.includes("ojol")
+      ) {
+        overallPaymentMethods.ojol = (overallPaymentMethods.ojol || 0) + amt;
+      } else if (pm.includes("qris")) overallPaymentMethods.qris += amt;
       else if (pm.includes("wallet")) overallPaymentMethods.ewallet += amt;
       else if (pm.includes("card")) overallPaymentMethods.card += amt;
       else overallPaymentMethods.cash += amt;
     }
+    const overallNetAfterOjol = computeNetRevenueAfterOjolCommission(
+      totalRevenue,
+      overallOjolCommission,
+    );
 
     // Health Score
     const avgHealth =
@@ -1262,6 +1298,8 @@ export async function getComprehensiveAnalytics(
       totalProfitEstimate,
       marginPercentage,
       averageAov: totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0,
+      ojolCommissionTotal: overallOjolCommission,
+      netRevenueAfterOjol: overallNetAfterOjol,
       paymentMethods: overallPaymentMethods,
       stockHealthScore: avgHealth,
       lowStockItemsCount: lowStockItems.length,

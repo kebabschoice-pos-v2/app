@@ -1,7 +1,20 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import type { Json } from "@/integrations/supabase/types";
+import {
+  buildOperationalSettingsPatch,
+  cacheOutletOperationalMap,
+  parseOjolCommissionConfig,
+  parseOutletMode,
+  parseOutletOperationalConfig,
+  type OjolCommissionConfig,
+  type OutletMode,
+  type OutletOperationalConfig,
+} from "@/lib/outlet-operational-config";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
+
+export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig };
+export { parseOutletOperationalConfig, cacheOutletOperationalMap };
 
 export interface OutletMemberSummary {
   id: string;
@@ -45,6 +58,12 @@ export interface OutletInput {
   business_id?: string;
   manager_user_id?: string | null;
   staff_user_ids?: string[];
+  outlet_mode?: OutletMode;
+  enable_blind_close?: boolean;
+  enable_kitchen_ticket?: boolean;
+  enable_table_management?: boolean;
+  enable_split_bill?: boolean;
+  ojol_commission_config?: OjolCommissionConfig;
 }
 
 export function isOutletDeletedOrArchived(o: any): boolean {
@@ -221,9 +240,11 @@ function mapOutletRow(
   const name = row.name ?? row.outlet_name ?? "Outlet";
   const active = typeof row.active === "boolean" ? row.active : row.status !== "inactive";
   const status: "active" | "inactive" = active ? "active" : "inactive";
+  const operational = parseOutletOperationalConfig(row);
 
   return {
     ...row,
+    ...operational,
     id: row.id,
     business_id: row.business_id,
     outlet_name: name,
@@ -240,6 +261,52 @@ function mapOutletRow(
     staff_count: staffList.length,
     staff_list: staffList,
   };
+}
+
+function extractOperationalPatch(payload: Partial<OutletInput>): Partial<OutletOperationalConfig> {
+  const patch: Partial<OutletOperationalConfig> = {};
+  if (payload.outlet_mode !== undefined) patch.outlet_mode = parseOutletMode(payload.outlet_mode);
+  if (payload.enable_blind_close !== undefined) patch.enable_blind_close = Boolean(payload.enable_blind_close);
+  if (payload.enable_kitchen_ticket !== undefined)
+    patch.enable_kitchen_ticket = Boolean(payload.enable_kitchen_ticket);
+  if (payload.enable_table_management !== undefined)
+    patch.enable_table_management = Boolean(payload.enable_table_management);
+  if (payload.enable_split_bill !== undefined) patch.enable_split_bill = Boolean(payload.enable_split_bill);
+  if (payload.ojol_commission_config !== undefined)
+    patch.ojol_commission_config = parseOjolCommissionConfig(payload.ojol_commission_config);
+  return patch;
+}
+
+async function persistOutletOperationalConfig(
+  outletId: string,
+  operational: Partial<OutletOperationalConfig>,
+): Promise<void> {
+  if (!outletId || Object.keys(operational).length === 0) return;
+
+  const columnPayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+    ...operational,
+  };
+
+  const { error: colErr } = await supabase.from("outlets").update(columnPayload as any).eq("id", outletId);
+  if (!colErr) return;
+
+  const msg = String(colErr.message || "").toLowerCase();
+  const missingColumn =
+    msg.includes("column") || msg.includes("schema cache") || colErr.code === "PGRST204";
+  if (!missingColumn) {
+    console.warn("[outlet.service] operational column update failed:", colErr);
+  }
+
+  const { data: row } = await supabase.from("outlets").select("settings").eq("id", outletId).maybeSingle();
+  const mergedSettings = buildOperationalSettingsPatch(
+    (row?.settings as Record<string, unknown>) || {},
+    operational,
+  );
+  await supabase
+    .from("outlets")
+    .update({ settings: mergedSettings as Json, updated_at: new Date().toISOString() })
+    .eq("id", outletId);
 }
 
 /**
@@ -480,11 +547,13 @@ export async function getOutletList(businessId?: string): Promise<OutletItem[]> 
       } catch {}
     }
 
-    return uniqueOutlets.map((row) => {
+    const mapped = uniqueOutlets.map((row) => {
       const manager = outletManagerMap.get(row.id) || null;
       const staffList = outletStaffMap.get(row.id) || [];
       return mapOutletRow(row, manager, staffList);
     });
+    cacheOutletOperationalMap(mapped);
+    return mapped;
   } catch (err) {
     console.error("[getOutletList] Failed:", err);
     throw err;
@@ -691,6 +760,11 @@ export async function createOutlet(payload: OutletInput): Promise<OutletItem> {
     throw error || new Error("Gagal membuat cabang outlet");
   }
 
+  const operationalPatch = extractOperationalPatch(payload);
+  if (Object.keys(operationalPatch).length > 0) {
+    await persistOutletOperationalConfig(newOutlet.id, operationalPatch);
+  }
+
   // Assign manager if selected
   if (payload.manager_user_id) {
     await assignOutletManager(newOutlet.id, payload.manager_user_id);
@@ -744,6 +818,11 @@ export async function updateOutlet(id: string, payload: Partial<OutletInput>): P
   if (error) {
     console.error("[updateOutlet] Error:", error);
     throw error;
+  }
+
+  const operationalPatch = extractOperationalPatch(payload);
+  if (Object.keys(operationalPatch).length > 0) {
+    await persistOutletOperationalConfig(id, operationalPatch);
   }
 
   // If manager assignment is explicitly changed

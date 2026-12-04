@@ -1129,6 +1129,10 @@ export const Route = createFileRoute("/api/menu")({
               image_aspect_ratio: resolvedAspectRatio,
               has_variants: hasVariants,
               has_recipe: hasRecipe,
+              channel_prices:
+                body.channel_prices && typeof body.channel_prices === "object"
+                  ? body.channel_prices
+                  : {},
             };
 
             let { data: prodData, error: prodErr } = await supabaseAdmin
@@ -1576,6 +1580,10 @@ export const Route = createFileRoute("/api/menu")({
               has_recipe: hasRecipe,
               active,
               updated_at: new Date().toISOString(),
+              channel_prices:
+                body.channel_prices && typeof body.channel_prices === "object"
+                  ? body.channel_prices
+                  : {},
             };
 
             const updRes = await supabaseAdmin.from("products").update(updatePayload).eq("id", id);

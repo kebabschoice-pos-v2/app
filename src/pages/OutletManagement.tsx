@@ -48,7 +48,15 @@ import {
   type OutletItem,
   type OutletInput,
   type OutletMemberSummary,
+  type OutletMode,
+  type OjolCommissionConfig,
 } from "@/services/outlet.service";
+import {
+  cafeDineInPresetOverrides,
+  DEFAULT_OJOL_COMMISSION,
+  parseOjolCommissionConfig,
+  parseOutletOperationalConfig,
+} from "@/lib/outlet-operational-config";
 import { isOutletDeviceAccount } from "@/services/staff.service";
 import { cloneMasterInventoryToOutlet } from "@/services/inventory.service";
 
@@ -89,7 +97,25 @@ export function OutletManagement({
     timezone: "Asia/Jakarta",
     status: "active",
     manager_user_id: "",
+    outlet_mode: "quick_service",
+    enable_blind_close: false,
+    enable_kitchen_ticket: false,
+    enable_table_management: false,
+    enable_split_bill: false,
+    ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
   });
+
+  const ojolCommission = parseOjolCommissionConfig(form.ojol_commission_config);
+
+  function patchOjolCommission(patch: Partial<OjolCommissionConfig>) {
+    setForm((prev) => ({
+      ...prev,
+      ojol_commission_config: {
+        ...parseOjolCommissionConfig(prev.ojol_commission_config),
+        ...patch,
+      },
+    }));
+  }
   const [cloneMasterInventory, setCloneMasterInventory] = useState(true);
 
   // Modal 2: Detail Modal
@@ -183,6 +209,12 @@ export function OutletManagement({
       timezone: "Asia/Jakarta",
       status: "active",
       manager_user_id: "",
+      outlet_mode: "quick_service",
+      enable_blind_close: false,
+      enable_kitchen_ticket: false,
+      enable_table_management: false,
+      enable_split_bill: false,
+      ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
     });
     setModalOpen(true);
   }
@@ -193,6 +225,7 @@ export function OutletManagement({
       return;
     }
     setEditingId(outlet.id);
+    const op = parseOutletOperationalConfig(outlet);
     setForm({
       outlet_name: outlet.outlet_name || outlet.name || "",
       code: outlet.code || "",
@@ -201,6 +234,12 @@ export function OutletManagement({
       timezone: outlet.timezone || "Asia/Jakarta",
       status: outlet.status,
       manager_user_id: outlet.manager?.user_id || "",
+      outlet_mode: op.outlet_mode,
+      enable_blind_close: op.enable_blind_close,
+      enable_kitchen_ticket: op.enable_kitchen_ticket,
+      enable_table_management: op.enable_table_management,
+      enable_split_bill: op.enable_split_bill,
+      ojol_commission_config: op.ojol_commission_config,
     });
     setModalOpen(true);
   }
@@ -1416,6 +1455,118 @@ export function OutletManagement({
                 <span className="text-xs text-muted-foreground mt-0.5 block">
                   Karyawan yang dipilih akan diberikan hak akses manajer cabang.
                 </span>
+              </div>
+
+              {/* Mode Operasional & Fitur Cabang */}
+              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+                <div>
+                  <h3 className="text-sm font-black text-foreground">
+                    Mode Operasional &amp; Fitur Cabang
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Default cabang kebab: Quick Service — semua saklar nonaktif hingga Anda menyalakannya.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-foreground/80">Mode Outlet</label>
+                  <select
+                    className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={form.outlet_mode || "quick_service"}
+                    onChange={(e) => {
+                      const mode = e.target.value as OutletMode;
+                      if (mode === "cafe_dine_in") {
+                        setForm((prev) => ({
+                          ...prev,
+                          ...cafeDineInPresetOverrides(),
+                          outlet_mode: mode,
+                        }));
+                      } else {
+                        setForm((prev) => ({ ...prev, outlet_mode: mode }));
+                      }
+                    }}
+                  >
+                    <option value="quick_service">Quick Service / Counter</option>
+                    <option value="cafe_dine_in">Cafe / Dine-In</option>
+                  </select>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      {
+                        key: "enable_blind_close" as const,
+                        label: "Blind Close Shift",
+                        hint: "Kasir tidak melihat target kas sistem sebelum tutup shift.",
+                      },
+                      {
+                        key: "enable_kitchen_ticket" as const,
+                        label: "Cetak Tiket Dapur",
+                        hint: "Tombol & auto-cetak struk dapur di POS.",
+                      },
+                      {
+                        key: "enable_table_management" as const,
+                        label: "Manajemen Meja & Open Bill",
+                        hint: "Aktif di Gelombang 2",
+                      },
+                      {
+                        key: "enable_split_bill" as const,
+                        label: "Split Bill",
+                        hint: "Aktif di Gelombang 2",
+                      },
+                    ] as const
+                  ).map((toggle) => (
+                    <label
+                      key={toggle.key}
+                      className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-card p-3 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(form[toggle.key])}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, [toggle.key]: e.target.checked }))
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-input text-primary focus:ring-primary"
+                      />
+                      <span className="text-xs">
+                        <span className="font-bold text-foreground block">{toggle.label}</span>
+                        <span className="text-muted-foreground">{toggle.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-foreground/80 block mb-2">
+                    Komisi Ojol (%)
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        ["gofood", "GoFood"],
+                        ["grabfood", "GrabFood"],
+                        ["shopeefood", "ShopeeFood"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <div key={key}>
+                        <span className="text-[0.65rem] font-bold text-muted-foreground">{label}</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          className="mt-1 h-9 rounded-lg text-xs font-mono"
+                          value={ojolCommission[key]}
+                          onChange={(e) =>
+                            patchOjolCommission({
+                              [key]: Number(e.target.value) || 0,
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* Section 4: Operational Status */}

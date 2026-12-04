@@ -46,6 +46,12 @@ import { getTodayOutletRoster, getStaffShifts, type StaffShift } from "@/service
 import { getStaffList, isOwnerAccount, isOutletDeviceAccount, type StaffItem } from "@/services/staff.service";
 import { formatRupiahInput, parseNumberFromDots } from "@/lib/input-formatters";
 import { cn } from "@/lib/utils";
+import { getCachedOutletOperationalConfig } from "@/lib/outlet-operational-config";
+import {
+  shouldAllowCashCountReveal,
+  shouldShowCashDifferenceInCloseModal,
+  shouldShowExpectedCashInCloseModal,
+} from "@/lib/blind-close-shift";
 
 interface CashMovement {
   id: string;
@@ -379,6 +385,15 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   // Load shifts and user details on mount and whenever active POS branch changes
   const [outletReloadTick, setOutletReloadTick] = useState(0);
   const [outletNameMap, setOutletNameMap] = useState<Record<string, string>>({});
+
+  const outletOperational = useMemo(
+    () => getCachedOutletOperationalConfig(outletId),
+    [outletId, outletReloadTick],
+  );
+  const enableBlindClose = outletOperational.enable_blind_close;
+  const showExpectedCash = shouldShowExpectedCashInCloseModal(enableBlindClose);
+  const showCashDifference = shouldShowCashDifferenceInCloseModal(enableBlindClose);
+  const allowCashReveal = shouldAllowCashCountReveal(enableBlindClose);
 
   useEffect(() => {
     const handleOutletChanged = (e: any) => {
@@ -2127,6 +2142,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
               </Button>
             </div>
 
+            {showExpectedCash && (
             <div className="rounded-xl bg-secondary/60 p-3.5 space-y-1.5 text-xs font-semibold">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Modal Awal:</span>
@@ -2159,12 +2175,20 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                 </span>
               </div>
             </div>
+            )}
+
+            {!showExpectedCash && (
+              <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted/30 p-3">
+                Mode blind close aktif: hitung uang fisik di laci tanpa melihat target kas sistem.
+                Selisih tetap dicatat setelah konfirmasi tutup shift.
+              </p>
+            )}
 
             <div className="space-y-3">
               <div>
                 <Label className="text-xs font-bold text-foreground flex items-center justify-between">
                   <span>Uang Fisik Aktual di Laci Kasir</span>
-                  {isCountRevealed && (
+                  {allowCashReveal && isCountRevealed && (
                     <button
                       type="button"
                       onClick={() => setIsCountRevealed(false)}
@@ -2190,9 +2214,16 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                     autoFocus
                   />
                 </div>
-                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                <div
+                  className={cn(
+                    "mt-2 grid gap-1.5",
+                    showExpectedCash ? "grid-cols-4" : "grid-cols-3",
+                  )}
+                >
                   {[
-                    { label: "Sesuai Sistem", val: expectedEndingCash },
+                    ...(showExpectedCash
+                      ? [{ label: "Sesuai Sistem", val: expectedEndingCash }]
+                      : []),
                     { label: "100.000", val: 100000 },
                     { label: "200.000", val: 200000 },
                     { label: "500.000", val: 500000 },
@@ -2216,7 +2247,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                 </div>
               </div>
 
-              {actualCashInput !== "" && (
+              {showCashDifference && actualCashInput !== "" && (
                 <div
                   className={`p-3 rounded-xl border text-xs font-bold space-y-0.5 ${
                     parseNumberFromDots(actualCashInput) - expectedEndingCash === 0

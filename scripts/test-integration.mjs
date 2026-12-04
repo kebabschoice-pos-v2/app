@@ -7839,6 +7839,64 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
   });
 })();
 
+{
+  const outletOpPath = path.join(process.cwd(), "src/lib/outlet-operational-config.ts");
+  const outletOp = fs.readFileSync(outletOpPath, "utf8");
+  test("Wave 1: default outlet_mode quick_service and feature flags false", () => {
+    assert.ok(outletOp.includes('outlet_mode: "quick_service"'));
+    assert.ok(outletOp.includes("enable_blind_close: false"));
+    assert.ok(outletOp.includes("enable_kitchen_ticket: false"));
+    assert.ok(outletOp.includes("parseOutletOperationalConfig"));
+  });
+
+  test("Wave 1: blind close shift UI guard helpers", () => {
+    const blind = fs.readFileSync(path.join(process.cwd(), "src/lib/blind-close-shift.ts"), "utf8");
+    assert.ok(blind.includes("shouldShowExpectedCashInCloseModal"));
+    assert.ok(blind.includes("return !enableBlindClose"));
+  });
+
+  const channelMod = await import("../src/lib/channel-pricing.ts");
+  test("Wave 1: channel price fallback to standard menu price", () => {
+    const price = channelMod.resolveChannelUnitPrice(
+      { price: 20000, promo_price: null, channel_prices: { gofood: 24000 } },
+      "gofood",
+    );
+    assert.strictEqual(price, 24000);
+    const fallback = channelMod.resolveChannelUnitPrice(
+      { price: 20000, promo_price: null, channel_prices: {} },
+      "gofood",
+    );
+    assert.strictEqual(fallback, 20000);
+  });
+
+  test("Wave 1: ojol commission rate from outlet config", () => {
+    const commission = channelMod.computeOjolCommission(100000, "gofood", {
+      gofood: 20,
+      grabfood: 20,
+      shopeefood: 20,
+    });
+    assert.strictEqual(commission.platform_commission_rate, 20);
+    assert.strictEqual(commission.platform_commission_amount, 20000);
+  });
+
+  const kitchenMod = await import("../src/lib/kitchen-ticket.ts");
+  test("Wave 1: kitchen ticket has qty and channel, no price/total", () => {
+    const text = kitchenMod.buildKitchenTicketText({
+      orderNumber: "ORD-1",
+      createdAt: "2026-12-05T10:00:00.000Z",
+      channelLabel: "GOFOOD",
+      cashierName: "Kasir",
+      items: [
+        { quantity: 2, name: "Kebab Original", variantLines: ["Level: Pedas"], notes: "Tanpa bawang" },
+      ],
+    });
+    assert.ok(text.includes("2x Kebab Original"));
+    assert.ok(text.includes("GOFOOD"));
+    assert.ok(!kitchenMod.kitchenTicketContainsForbiddenPricing(text));
+    assert.ok(!/rp\s*\d/i.test(text));
+  });
+}
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

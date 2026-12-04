@@ -146,6 +146,8 @@ import {
   isPrintMutexLocked,
   subscribePrintMutex,
   printReceipt,
+  printKitchenTicket,
+  printKitchenTicketForOrder,
   kickCashDrawer,
   getSavedPrinterConfig,
   subscribePrinterStatus,
@@ -230,7 +232,23 @@ import {
   isDateWithinFilter,
   type AnalyticsFilter,
 } from "@/services/reports.service";
-import { getActiveOutlets, getOutletList, isOutletDeletedOrArchived } from "@/services/outlet.service";
+import {
+  getActiveOutlets,
+  getOutletList,
+  isOutletDeletedOrArchived,
+  cacheOutletOperationalMap,
+  parseOutletOperationalConfig,
+} from "@/services/outlet.service";
+import { getCachedOutletOperationalConfig } from "@/lib/outlet-operational-config";
+import { computeOjolCommission, parseChannelPrices } from "@/lib/channel-pricing";
+import {
+  repriceCartLineForOrderChannel,
+  resolveCatalogBaseForOrderChannel,
+} from "@/lib/pos-cart-channel";
+import {
+  cartLinesFromReceiptItems,
+  formatKitchenChannelLabel,
+} from "@/lib/kitchen-ticket";
 import { verifySupervisorPin } from "@/services/supervisor.service";
 import { InventoryManagement } from "@/pages/inventory/InventoryManagement";
 import { StockOpnamePage } from "@/pages/inventory/StockOpnamePage";
@@ -433,6 +451,9 @@ function productFromRow(
   }
 
   const promoPrice = (row as any).promo_price ?? customization?.promo_price ?? null;
+  const channelPrices = parseChannelPrices(
+    (row as any).channel_prices ?? customization?.channel_prices ?? {},
+  );
   const taxRate = (row as any).tax_rate ?? customization?.tax_rate ?? 0;
   const imageCrop = (row as any).image_crop_position ?? customization?.image_crop_position ?? null;
   const cropX = Number((row as any).image_position_x ?? (row as any).crop_x ?? imageCrop?.x ?? 50);
@@ -497,6 +518,7 @@ function productFromRow(
     price: resolvedPrice,
     cost_price: costPrice,
     promo_price: promoPrice ? Number(promoPrice) : null,
+    channel_prices: channelPrices,
     tax_rate: Number(taxRate) || 0,
     stock: Number(row.stock),
     ai_badge: row.ai_badge,
@@ -1040,15 +1062,20 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
 
   const rawOutlets: OutletItem[] = (outletsResult.data || [])
     .filter((o: any) => !isOutletDeletedOrArchived(o))
-    .map((o: any) => ({
-      id: o.id,
-      name: o.name,
-      code: o.code || "",
-      address: o.address || "",
-      active: !isOutletDeletedOrArchived(o),
-      settings: (o.settings as any) || {},
-    }));
+    .map((o: any) => {
+      const operational = parseOutletOperationalConfig(o);
+      return {
+        id: o.id,
+        name: o.name,
+        code: o.code || "",
+        address: o.address || "",
+        active: !isOutletDeletedOrArchived(o),
+        settings: (o.settings as any) || {},
+        ...operational,
+      };
+    });
   const mappedOutlets: OutletItem[] = deduplicateEntitiesById(rawOutlets);
+  cacheOutletOperationalMap(mappedOutlets);
 
   let relationalGroups: Record<string, MenuVariantGroup[]> = {};
   try {
@@ -3851,7 +3878,9 @@ function ReceiptModal({
   businessName,
   businessLogo,
   enableAutoPrint,
+  enableKitchenTicket,
   autoPrintTrackerSet,
+  kitchenPrintTrackerSet,
   onClose,
 }: {
   data: ReceiptData | null;
@@ -3860,7 +3889,9 @@ function ReceiptModal({
   businessName?: string;
   businessLogo?: string;
   enableAutoPrint?: boolean;
+  enableKitchenTicket?: boolean;
   autoPrintTrackerSet?: Set<string>;
+  kitchenPrintTrackerSet?: Set<string>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -3942,7 +3973,7 @@ function ReceiptModal({
       payload,
       customSettings: effectiveSettings,
       trackerSet: autoPrintTrackerSet,
-    }).then((res) => {
+    }).then(async (res) => {
       if (res.printed && res.mode === "thermal") {
         toast.success("Struk otomatis dicetak ke printer thermal!");
       } else if (
@@ -3950,6 +3981,27 @@ function ReceiptModal({
         (res.reason === "printer_disconnected" || res.reason === "print_error")
       ) {
         toast.info("Printer belum terhubung, silakan cetak manual");
+      }
+      if (res.printed && enableKitchenTicket && data) {
+        await printKitchenTicketForOrder({
+          orderId: targetOrderId,
+          orderNumber: data.orderNumber,
+          businessId: effectiveBizId || undefined,
+          outletId: effectiveOutId || undefined,
+          trackerSet: kitchenPrintTrackerSet,
+          input: {
+            orderNumber: data.orderNumber,
+            createdAt: data.createdAt,
+            channelLabel: formatKitchenChannelLabel({
+              orderType: data.orderType,
+              channel: data.orderType,
+              tableNumber: data.tableNumber,
+            }),
+            cashierName: data.cashierName,
+            tableNumber: data.tableNumber,
+            items: cartLinesFromReceiptItems(data.items as any),
+          },
+        });
       }
     });
   }, [enableAutoPrint, data?.orderId, data?.orderNumber, data?.autoPrintEligible]);
@@ -4267,6 +4319,55 @@ function ReceiptModal({
               )}
               <span>{isPrintBusy ? "Mencetak..." : t("common.print", "Cetak")}</span>
             </Button>
+            {enableKitchenTicket && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPrintBusy}
+                className="flex-1 rounded-xl text-xs font-bold gap-1.5 border-border"
+                onClick={async () => {
+                  if (!data) return;
+                  const targetOrderId = data.orderId || data.orderNumber;
+                  if (!targetOrderId) return;
+                  setIsPrintingReceipt(true);
+                  try {
+                    const kitchenRes = await printKitchenTicketForOrder({
+                      orderId: targetOrderId,
+                      orderNumber: data.orderNumber,
+                      businessId: effectiveBizId || undefined,
+                      outletId: effectiveOutId || undefined,
+                      trackerSet: kitchenPrintTrackerSet,
+                      input: {
+                        orderNumber: data.orderNumber,
+                        createdAt: data.createdAt,
+                        channelLabel: formatKitchenChannelLabel({
+                          orderType: data.orderType,
+                          channel: data.orderType,
+                          tableNumber: data.tableNumber,
+                        }),
+                        cashierName: data.cashierName,
+                        tableNumber: data.tableNumber,
+                        items: cartLinesFromReceiptItems(data.items as any),
+                      },
+                    });
+                    if (kitchenRes.printed) {
+                      toast.success("Tiket dapur berhasil dicetak.");
+                    } else if (kitchenRes.reason === "printer_disconnected") {
+                      toast.error("Printer belum terhubung.");
+                    } else if (kitchenRes.reason === "already_printed") {
+                      toast.info("Tiket dapur untuk order ini sudah pernah dicetak.");
+                    } else {
+                      toast.error("Gagal mencetak tiket dapur.");
+                    }
+                  } finally {
+                    setIsPrintingReceipt(false);
+                  }
+                }}
+              >
+                <Receipt className="size-3.5" />
+                Cetak Tiket Dapur
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -5403,10 +5504,15 @@ function PosPage({
   }, [displayedProducts, selectedOutletId, snapshot.businessId]);
 
   const [cart, setCart] = useState<CartItem[]>([]);
+  const outletOperational = useMemo(
+    () => getCachedOutletOperationalConfig(selectedOutletId),
+    [selectedOutletId, snapshot.outlets],
+  );
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "qris" | "ewallet" | "card">("cash");
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
   // Session-scoped anti-double-print tracker per orderId
   const lastAutoPrintedOrderId = useRef<Set<string>>(new Set());
+  const lastAutoPrintedKitchenOrderId = useRef<Set<string>>(new Set());
 
   const triggerAutoPrintAfterCheckout = (orderId: string, receiptPayload: ReceiptData) => {
     if (!getAutoPrintReceipt()) return;
@@ -5425,7 +5531,7 @@ function PosPage({
       payload,
       customSettings: receiptSettings,
       trackerSet: lastAutoPrintedOrderId.current,
-    }).then((res) => {
+    }).then(async (res) => {
       if (res.printed && res.mode === "thermal") {
         toast.success("Struk otomatis dicetak ke printer thermal!");
       } else if (
@@ -5433,6 +5539,35 @@ function PosPage({
         (res.reason === "printer_disconnected" || res.reason === "print_error")
       ) {
         toast.info("Printer belum terhubung, silakan cetak manual");
+      }
+
+      if (
+        res.printed &&
+        outletOperational.enable_kitchen_ticket &&
+        getAutoPrintReceipt()
+      ) {
+        const kitchenRes = await printKitchenTicketForOrder({
+          orderId: cleanOrderId,
+          orderNumber: receiptPayload.orderNumber,
+          businessId: snapshot.businessId || undefined,
+          outletId: selectedOutletId || undefined,
+          trackerSet: lastAutoPrintedKitchenOrderId.current,
+          input: {
+            orderNumber: receiptPayload.orderNumber,
+            createdAt: receiptPayload.createdAt,
+            channelLabel: formatKitchenChannelLabel({
+              orderType: receiptPayload.orderType,
+              channel: receiptPayload.orderType,
+              tableNumber: receiptPayload.tableNumber,
+            }),
+            cashierName: receiptPayload.cashierName,
+            tableNumber: receiptPayload.tableNumber,
+            items: cartLinesFromReceiptItems(receiptPayload.items as any),
+          },
+        });
+        if (kitchenRes.printed) {
+          toast.success("Tiket dapur otomatis dicetak.");
+        }
       }
     });
   };
@@ -5595,6 +5730,15 @@ function PosPage({
 
   // Order Type, Channels, and Queue Antrean State (Default: Take Away)
   const [orderType, setOrderType] = useState<PosOrderType>("take_away");
+
+  useEffect(() => {
+    setCart((current) =>
+      current.map((item) => {
+        const unit = repriceCartLineForOrderChannel(item, orderType);
+        return { ...item, unit_price: unit, price: unit };
+      }),
+    );
+  }, [orderType]);
   const [tableNumber, setTableNumber] = useState<string>("");
   const [customerQueueName, setCustomerQueueName] = useState<string>("");
   const [ojolOrderCode, setOjolOrderCode] = useState<string>("");
@@ -6135,10 +6279,7 @@ function PosPage({
   // Real-time Dynamic Price calculation inside modal (Base + sum of chosen Variant Groups + sum of chosen Add-ons)
   const calculatedUnitPrice = useMemo(() => {
     if (!customizingProduct) return 0;
-    let price =
-      customizingProduct.promo_price && customizingProduct.promo_price < customizingProduct.price
-        ? customizingProduct.promo_price
-        : customizingProduct.price;
+    let price = resolveCatalogBaseForOrderChannel(customizingProduct, orderType);
 
     const vGroups =
       customizingProduct.variant_groups && customizingProduct.variant_groups.length > 0
@@ -6164,7 +6305,7 @@ function PosPage({
       price += Number(addon.price_adjustment) || 0;
     }
     return price;
-  }, [customizingProduct, selectedGroupOptions, selectedVariant, selectedLevel, selectedAddons]);
+  }, [customizingProduct, selectedGroupOptions, selectedVariant, selectedLevel, selectedAddons, orderType]);
 
   const calculatedItemTotal = calculatedUnitPrice * customizeQuantity;
 
@@ -6324,10 +6465,7 @@ function PosPage({
       });
     } else {
       // Menu tidak memiliki varian wajib -> langsung tambahkan ke keranjang (+1 qty)
-      const price =
-        matchedProduct.promo_price && matchedProduct.promo_price < matchedProduct.price
-          ? matchedProduct.promo_price
-          : matchedProduct.price;
+      const price = resolveCatalogBaseForOrderChannel(matchedProduct, orderType);
 
       setCart((current) => {
         const existingIdx = current.findIndex(
@@ -7130,6 +7268,12 @@ function PosPage({
     const changeAmountForOrder =
       paymentMethod === "cash" ? Math.max(0, cashReceivedForOrder - safeTotal) : 0;
 
+    const ojolCommission = computeOjolCommission(
+      safeTotal,
+      orderChannel,
+      outletOperational.ojol_commission_config,
+    );
+
     const orderPayload: any = {
       business_id: snapshot.businessId,
       order_number: orderNumber,
@@ -7145,6 +7289,8 @@ function PosPage({
       status: "paid",
       channel: orderChannel,
       paid_at: paidAtIso,
+      platform_commission_rate: ojolCommission.platform_commission_rate,
+      platform_commission_amount: ojolCommission.platform_commission_amount,
       metadata: {
         subtotal: safeSubtotal,
         discount_amount: safeDiscountAmount,
@@ -7156,6 +7302,8 @@ function PosPage({
         outlet_name: chosenOutlet?.name || null,
         cashier_name: effectiveCashierName,
         customer_name: effectiveCustomerName || null,
+        platform_commission_rate: ojolCommission.platform_commission_rate,
+        platform_commission_amount: ojolCommission.platform_commission_amount,
       },
     };
     if (trimmedQueueName || ojolOrderCode) {
@@ -8891,9 +9039,17 @@ function PosPage({
                     <button
                       key={ojol.id}
                       type="button"
-                      disabled
-                      title={`${ojol.label} ${t("pos.coming_soon", "segera hadir")}`}
-                      className="h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1.5 bg-slate-700 text-slate-300 border-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 cursor-not-allowed opacity-85"
+                      onClick={() => {
+                        playPosSound("option");
+                        setOrderType(ojol.id);
+                      }}
+                      className={cn(
+                        "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1.5 active:scale-95 transition-transform duration-100",
+                        orderType === ojol.id
+                          ? (channelMetaMap[ojol.id].activeClass ||
+                              "bg-primary text-primary-foreground border-primary")
+                          : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                      )}
                     >
                       {ojol.label}
                     </button>
@@ -10154,7 +10310,9 @@ function PosPage({
         selectedOutletId={selectedOutletId !== "all" ? selectedOutletId : (completedReceipt as any)?.outletId || null}
         businessLogo={snapshot.logo || undefined}
         enableAutoPrint
+        enableKitchenTicket={outletOperational.enable_kitchen_ticket}
         autoPrintTrackerSet={lastAutoPrintedOrderId.current}
+        kitchenPrintTrackerSet={lastAutoPrintedKitchenOrderId.current}
         onClose={() => setCompletedReceipt(null)}
       />
     </div>
@@ -10850,6 +11008,7 @@ function OrdersPage({
   );
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
   const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
+  const historyKitchenPrintTracker = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
@@ -13212,6 +13371,11 @@ function OrdersPage({
             : (receiptModalData as any)?.outletId || null
         }
         businessLogo={snapshot.logo || undefined}
+        enableKitchenTicket={getCachedOutletOperationalConfig(
+          (receiptModalData as any)?.outletId ||
+            (selectedOutletFilter !== "all" ? selectedOutletFilter : null),
+        ).enable_kitchen_ticket}
+        kitchenPrintTrackerSet={historyKitchenPrintTracker.current}
         onClose={() => setReceiptModalData(null)}
       />
     </div>

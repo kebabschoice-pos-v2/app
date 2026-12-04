@@ -553,6 +553,27 @@ export function PerformanceOutletPage() {
               </p>
             </div>
 
+            {selectedOutlet && (selectedOutlet.ojolCommissionTotal || 0) > 0 && (
+              <div className="rounded-xl border border-border bg-muted/30 p-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-muted-foreground">Potongan Komisi Ojol</p>
+                  <p className="text-[0.65rem] text-muted-foreground">Omzet ojol tetap di breakdown pembayaran</p>
+                </div>
+                <p className="text-sm font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                  -{formatRupiah(selectedOutlet.ojolCommissionTotal || 0)}
+                </p>
+              </div>
+            )}
+            {selectedOutlet && (selectedOutlet.netRevenueAfterOjol || 0) > 0 && (
+              <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-foreground">Omzet Bersih setelah Komisi Ojol</p>
+                </div>
+                <p className="text-sm font-black text-primary tabular-nums">
+                  {formatRupiah(selectedOutlet.netRevenueAfterOjol || 0)}
+                </p>
+              </div>
+            )}
             {paymentBreakdown.ojol > 0 && (
               <div className="flex items-center justify-between rounded-xl border border-border/50 bg-muted/30 px-3 py-2">
                 <div className="flex items-center gap-2">

@@ -1,29 +1,31 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { toast } from "sonner";
 
 /**
  * Jembatan ke plugin native Android `ShopeePartnerLauncher` (aktif di dalam .apk Capacitor).
- * Membuka layar utama aplikasi Shopee Partner (com.shopeepay.merchant.id) dalam 1 tap.
+ * Di web/PWA: buka Play Store. Pesan toast jika tidak terinstal: {@link SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE}
  */
 
-export const SHOPEE_PARTNER_PACKAGE = "com.shopeepay.merchant.id";
-export const SHOPEE_PARTNER_PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${SHOPEE_PARTNER_PACKAGE}`;
-export const SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE = "Aplikasi Shopee Partner belum terinstal di tablet ini";
+export const SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE =
+  "Aplikasi Shopee Partner belum terinstal di tablet ini";
 
 export interface OpenShopeePartnerResult {
   opened: boolean;
-  package?: string;
-  reason?: "not_installed" | "unavailable" | "web";
-  storeOpened?: boolean;
+  reason?: string;
+  playStoreOpened?: boolean;
 }
 
 interface ShopeePartnerLauncherPlugin {
-  openShopeePartner(options?: { fallbackToStore?: boolean }): Promise<OpenShopeePartnerResult>;
+  openShopeePartner(): Promise<OpenShopeePartnerResult>;
   isInstalled(): Promise<{ installed: boolean }>;
 }
 
+const SHOPEE_PARTNER_PACKAGE = "com.shopeepay.merchant.id";
+const SHOPEE_PARTNER_PLAY_URL = `https://play.google.com/store/apps/details?id=${SHOPEE_PARTNER_PACKAGE}`;
+
 type CapacitorWindow = {
   Capacitor?: {
+    isNativePlatform?: () => boolean;
+    getPlatform?: () => string;
     Plugins?: {
       ShopeePartnerLauncher?: ShopeePartnerLauncherPlugin;
     };
@@ -32,29 +34,28 @@ type CapacitorWindow = {
 
 const ShopeePartnerLauncher = registerPlugin<ShopeePartnerLauncherPlugin>("ShopeePartnerLauncher");
 
-/**
- * Native APK: buka aplikasi Shopee Partner via plugin native (tanpa crash jika belum terinstal).
- * Web biasa: buka halaman Play Store Shopee Partner di tab baru.
- */
+function getPlugin(): ShopeePartnerLauncherPlugin {
+  const directPlugin =
+    typeof window !== "undefined"
+      ? (window as unknown as CapacitorWindow).Capacitor?.Plugins?.ShopeePartnerLauncher
+      : undefined;
+  return directPlugin ?? ShopeePartnerLauncher;
+}
+
+/** Buka aplikasi Shopee Partner Merchant (1 tap) di APK native; Play Store di browser. */
 export async function openShopeePartnerApp(): Promise<OpenShopeePartnerResult> {
-  if (Capacitor.isNativePlatform()) {
+  const isNative = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+
+  if (isNative) {
     try {
-      const directPlugin =
-        typeof window !== "undefined"
-          ? (window as unknown as CapacitorWindow).Capacitor?.Plugins?.ShopeePartnerLauncher
-          : undefined;
-      const plugin = directPlugin ?? ShopeePartnerLauncher;
-      const res = await plugin.openShopeePartner({ fallbackToStore: false });
-      if (!res.opened) toast.error(SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE);
-      return res;
+      return await getPlugin().openShopeePartner();
     } catch {
-      toast.error(SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE);
-      return { opened: false, reason: "unavailable" };
+      return { opened: false, reason: "not_installed" };
     }
   }
 
   if (typeof window !== "undefined") {
-    window.open(SHOPEE_PARTNER_PLAY_STORE_URL, "_blank", "noopener,noreferrer");
+    window.open(SHOPEE_PARTNER_PLAY_URL, "_blank", "noopener,noreferrer");
   }
-  return { opened: false, reason: "web" };
+  return { opened: false, reason: "web_play_store" };
 }

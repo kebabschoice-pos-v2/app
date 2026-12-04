@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // WAJIB di Capacitor Android: semua registerPlugin(...) harus dipanggil SEBELUM super.onCreate(savedInstanceState)
         registerPlugin(WhatsAppLauncherPlugin.class);
+        registerPlugin(ShopeePartnerLauncherPlugin.class);
         registerPlugin(BluetoothPrinterPlugin.class);
         registerPlugin(PaymentAutoConfirmPlugin.class);
         registerPlugin(AppUpdatePlugin.class);

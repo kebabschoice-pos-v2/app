@@ -274,7 +274,10 @@ import { shareReceiptImage } from "@/lib/receipt-image";
 import { getSmartCashSuggestions } from "@/lib/cash-suggestions";
 import { normalizeQrisPayload, validateQrisPayload } from "@/lib/qris-emv";
 import { isCapacitorAndroid, openWhatsAppHomeNative } from "@/lib/native-whatsapp";
-import { openShopeePartnerApp } from "@/lib/shopee-partner-launcher";
+import {
+  openShopeePartnerApp,
+  SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE,
+} from "@/lib/shopee-partner-launcher";
 import {
   isNativeApkEnvironment,
   subscribePaymentNotifications,
@@ -2256,7 +2259,11 @@ function Sidebar({
             aria-label="Buka Aplikasi Shopee Partner"
             onClick={() => {
               playPosSound("tap");
-              void openShopeePartnerApp();
+              void openShopeePartnerApp().then((res) => {
+                if (!res.opened && res.reason === "not_installed" && !res.playStoreOpened) {
+                  toast.error(SHOPEE_PARTNER_NOT_INSTALLED_MESSAGE);
+                }
+              });
             }}
             className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer active:scale-95 transition-transform duration-100"
           >

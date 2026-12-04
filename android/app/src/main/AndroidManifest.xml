@@ -75,6 +75,7 @@
         <package android:name="com.whatsapp.w4b" />
         <package android:name="ru.a402d.rawbtprinter" />
         <package android:name="com.shopeepay.merchant.id" />
+        <package android:name="com.shopeepay.merchant.id" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="rawbt" />

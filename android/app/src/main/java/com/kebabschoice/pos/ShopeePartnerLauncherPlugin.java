@@ -12,12 +12,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * ShopeePartnerLauncher - 1 tap langsung membuka layar utama aplikasi Shopee Partner
- * (com.shopeepay.merchant.id) untuk cek mutasi QRIS masuk.
+ * ShopeePartnerLauncher — 1 tap langsung membuka HALAMAN UTAMA aplikasi Shopee Partner Merchant.
  *
- * JS: ShopeePartnerLauncher.openShopeePartner({ fallbackToStore?: boolean })
- *   -> { opened: true, package: "com.shopeepay.merchant.id" }
- *   -> { opened: false, reason: "not_installed", storeOpened: boolean }
+ * JS: ShopeePartnerLauncher.openShopeePartner()
+ *   -> { opened: true } atau { opened: false, reason: "not_installed" }
  */
 @CapacitorPlugin(name = "ShopeePartnerLauncher")
 public class ShopeePartnerLauncherPlugin extends Plugin {
@@ -26,9 +24,7 @@ public class ShopeePartnerLauncherPlugin extends Plugin {
 
     @PluginMethod
     public void openShopeePartner(PluginCall call) {
-        boolean fallbackToStore = Boolean.TRUE.equals(call.getBoolean("fallbackToStore", false));
         PackageManager pm = getContext().getPackageManager();
-
         Intent intent = pm.getLaunchIntentForPackage(SHOPEE_PARTNER);
         if (intent != null) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -36,19 +32,43 @@ public class ShopeePartnerLauncherPlugin extends Plugin {
                 getContext().startActivity(intent);
                 JSObject ret = new JSObject();
                 ret.put("opened", true);
-                ret.put("package", SHOPEE_PARTNER);
                 call.resolve(ret);
                 return;
             } catch (Exception ignored) {
-                // Lanjut ke fallback di bawah
+                // Lanjut ke fallback Play Store
             }
         }
 
-        JSObject ret = new JSObject();
-        ret.put("opened", false);
-        ret.put("reason", "not_installed");
-        ret.put("storeOpened", fallbackToStore && openPlayStore());
-        call.resolve(ret);
+        try {
+            Intent market = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + SHOPEE_PARTNER));
+            market.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(market);
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            ret.put("reason", "not_installed");
+            ret.put("playStoreOpened", true);
+            call.resolve(ret);
+            return;
+        } catch (ActivityNotFoundException e) {
+            try {
+                Intent web = new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=" + SHOPEE_PARTNER)
+                );
+                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(web);
+                JSObject ret = new JSObject();
+                ret.put("opened", false);
+                ret.put("reason", "not_installed");
+                ret.put("playStoreOpened", true);
+                call.resolve(ret);
+            } catch (Exception ignored) {
+                JSObject ret = new JSObject();
+                ret.put("opened", false);
+                ret.put("reason", "not_installed");
+                call.resolve(ret);
+            }
+        }
     }
 
     @PluginMethod
@@ -57,27 +77,5 @@ public class ShopeePartnerLauncherPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("installed", pm.getLaunchIntentForPackage(SHOPEE_PARTNER) != null);
         call.resolve(ret);
-    }
-
-    private boolean openPlayStore() {
-        try {
-            startView("market://details?id=" + SHOPEE_PARTNER);
-            return true;
-        } catch (ActivityNotFoundException e) {
-            try {
-                startView("https://play.google.com/store/apps/details?id=" + SHOPEE_PARTNER);
-                return true;
-            } catch (Exception ignored) {
-                return false;
-            }
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private void startView(String url) {
-        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        getContext().startActivity(view);
     }
 }

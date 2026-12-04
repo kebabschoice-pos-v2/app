@@ -12,6 +12,7 @@
 import fs from "fs";
 import path from "path";
 import assert from "assert";
+import ts from "typescript";
 
 let passedTests = 0;
 let totalTests = 0;
@@ -31,6 +32,125 @@ function test(name, fn) {
 console.log("\n==================================================");
 console.log("KEBABSCHOICEPOS V2.0 - INTEGRATION TEST SUITE");
 console.log("==================================================\n");
+
+async function loadTypeScriptModule(relativePath) {
+  const source = fs.readFileSync(path.resolve(process.cwd(), relativePath), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+}
+
+const [kdsTicketLogic, loyaltyVoucherLogic] = await Promise.all([
+  loadTypeScriptModule("src/lib/kds-ticket.ts"),
+  loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
+]);
+
+// --- TEST 0: KDS Station Routing & Status Transitions ---
+console.log("▶ KDS STATION ROUTING & STATUS TRANSITIONS");
+test("Splits kitchen and bar items into separate station tickets", () => {
+  const lookup = kdsTicketLogic.buildCategoryStationMap([
+    { id: "cat-food", name: "Makanan", kds_station: "kitchen" },
+    { id: "cat-drink", name: "Minuman", kds_station: "bar" },
+  ]);
+  const split = kdsTicketLogic.splitLinesByStation(
+    [
+      { name: "Kebab", quantity: 1, categoryId: "cat-food" },
+      { name: "Teh", quantity: 2, categoryName: "Minuman" },
+    ],
+    lookup,
+  );
+
+  assert.deepStrictEqual(split.kitchen.map((line) => line.name), ["Kebab"]);
+  assert.deepStrictEqual(split.bar.map((line) => line.name), ["Teh"]);
+});
+
+test("Advances and undoes KDS tickets through all valid states", () => {
+  const { nextKdsStatus, prevKdsStatus } = kdsTicketLogic;
+  assert.strictEqual(nextKdsStatus("new"), "preparing");
+  assert.strictEqual(nextKdsStatus("preparing"), "ready");
+  assert.strictEqual(nextKdsStatus("ready"), "served");
+  assert.strictEqual(nextKdsStatus("served"), null);
+  assert.strictEqual(prevKdsStatus("served"), "ready");
+});
+
+// --- TEST 0: Voucher Validation & Loyalty Calculations ---
+console.log("\n▶ VOUCHER VALIDATION & LOYALTY CALCULATIONS");
+const fixedNow = new Date("2026-12-05T12:00:00.000Z");
+const baseVoucher = {
+  code: "HEMAT20",
+  name: "Promo Hemat",
+  discount_type: "percent",
+  discount_value: 20,
+  min_order_amount: 0,
+  max_discount_amount: 5000,
+  is_active: true,
+  used_count: 0,
+  usage_limit: 10,
+};
+
+test("Accepts a valid voucher and caps percentage discount", () => {
+  const result = loyaltyVoucherLogic.validateVoucherForOrder(baseVoucher, {
+    subtotalAfterManualDiscount: 50000,
+    outletId: "outlet-1",
+    now: fixedNow,
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.discountAmount, 5000);
+});
+
+test("Rejects expired vouchers", () => {
+  const result = loyaltyVoucherLogic.validateVoucherForOrder(
+    { ...baseVoucher, valid_until: "2026-12-05T11:59:59.999Z" },
+    { subtotalAfterManualDiscount: 50000, now: fixedNow },
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, "EXPIRED");
+});
+
+test("Rejects orders below a voucher's minimum spend", () => {
+  const result = loyaltyVoucherLogic.validateVoucherForOrder(
+    { ...baseVoucher, min_order_amount: 60000 },
+    { subtotalAfterManualDiscount: 50000, now: fixedNow },
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, "MIN_ORDER");
+});
+
+test("Rejects vouchers after the usage quota is exhausted", () => {
+  const result = loyaltyVoucherLogic.validateVoucherForOrder(
+    { ...baseVoucher, usage_limit: 2, used_count: 2 },
+    { subtotalAfterManualDiscount: 50000, now: fixedNow },
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, "QUOTA");
+});
+
+test("Rejects redemptions below the configured minimum points", () => {
+  const result = loyaltyVoucherLogic.computeLoyaltyRedemption(
+    loyaltyVoucherLogic.DEFAULT_LOYALTY_CONFIG,
+    { customerPoints: 100, pointsToRedeem: 9, payableBeforeLoyalty: 5000 },
+  );
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, "MIN_POINTS");
+});
+
+test("Caps loyalty discount at the payable total and updates points from net spend", () => {
+  const config = loyaltyVoucherLogic.DEFAULT_LOYALTY_CONFIG;
+  const result = loyaltyVoucherLogic.computeLoyaltyCheckout(config, {
+    customerPoints: 30,
+    pointsToRedeem: 10,
+    payableBeforeLoyalty: 1000,
+    netPaidAfterDiscount: 25000,
+  });
+  assert.strictEqual(result.discountAmount, 1000);
+  assert.strictEqual(result.pointsUsed, 2);
+  assert.strictEqual(result.pointsEarned, 2);
+  assert.strictEqual(result.newBalance, 30);
+});
 
 // --- TEST 1: Recipe BOM Unit Conversion ---
 console.log("▶ 1. RECIPE BOM UNIT CONVERSION");

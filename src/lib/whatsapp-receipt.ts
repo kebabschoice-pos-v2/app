@@ -31,6 +31,9 @@ export interface WhatsAppReceiptPayload {
   items: WhatsAppReceiptItem[];
   subtotal?: number;
   discountAmount?: number;
+  voucherDiscount?: number;
+  loyaltyDiscount?: number;
+  voucherCode?: string | null;
   serviceChargeAmount?: number;
   taxAmount?: number;
   taxName?: string;
@@ -175,6 +178,14 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   }
   if (showDiscount !== false && payload.discountAmount && payload.discountAmount > 0) {
     lines.push(`Diskon: -${formatIdr(payload.discountAmount)}`);
+  }
+  if (payload.voucherDiscount && payload.voucherDiscount > 0) {
+    lines.push(
+      `Voucher${payload.voucherCode ? ` (${payload.voucherCode})` : ""}: -${formatIdr(payload.voucherDiscount)}`,
+    );
+  }
+  if (payload.loyaltyDiscount && payload.loyaltyDiscount > 0) {
+    lines.push(`Tukar Poin: -${formatIdr(payload.loyaltyDiscount)}`);
   }
   if (payload.serviceChargeAmount && payload.serviceChargeAmount > 0) {
     lines.push(`Layanan: +${formatIdr(payload.serviceChargeAmount)}`);

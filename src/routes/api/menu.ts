@@ -863,6 +863,7 @@ export const Route = createFileRoute("/api/menu")({
             }
 
             const categoryUuid = ensureCategoryUuid(body.id);
+            const kdsStation = body.kds_station === "bar" ? "bar" : "kitchen";
             const newCategory = {
               id: categoryUuid,
               business_id: businessId,
@@ -870,6 +871,7 @@ export const Route = createFileRoute("/api/menu")({
               description: body.description?.trim() || null,
               active: true,
               is_system: false,
+              kds_station: kdsStation,
               created_at: new Date().toISOString(),
             };
 
@@ -884,6 +886,7 @@ export const Route = createFileRoute("/api/menu")({
                   description: newCategory.description,
                   active: true,
                   is_system: newCategory.is_system,
+                  kds_station: kdsStation,
                 })
                 .select()
                 .single();
@@ -937,8 +940,16 @@ export const Route = createFileRoute("/api/menu")({
             for (const o of outlets || []) {
               const cur = (o.settings as any) || {};
               if (Array.isArray(cur.menu_categories)) {
+                const kdsStation = body.kds_station === "bar" ? "bar" : "kitchen";
                 const updated = cur.menu_categories.map((c: any) =>
-                  c.id === id ? { ...c, name, description: body.description?.trim() || null } : c,
+                  c.id === id
+                    ? {
+                        ...c,
+                        name,
+                        description: body.description?.trim() || null,
+                        kds_station: body.kds_station ? kdsStation : c.kds_station,
+                      }
+                    : c,
                 );
                 await supabaseAdmin
                   .from("outlets")
@@ -950,7 +961,26 @@ export const Route = createFileRoute("/api/menu")({
               }
             }
 
-            return Response.json({ success: true, data: { id, name } });
+            try {
+              await (supabaseAdmin as any)
+                .from("menu_categories")
+                .update({
+                  name,
+                  description: body.description?.trim() || null,
+                  ...(body.kds_station
+                    ? { kds_station: body.kds_station === "bar" ? "bar" : "kitchen" }
+                    : {}),
+                })
+                .eq("id", id)
+                .eq("business_id", businessId);
+            } catch {
+              // Older schemas keep category metadata in outlets.settings.
+            }
+
+            return Response.json({
+              success: true,
+              data: { id, name, kds_station: body.kds_station === "bar" ? "bar" : "kitchen" },
+            });
           }
 
           // 3. DELETE CATEGORY

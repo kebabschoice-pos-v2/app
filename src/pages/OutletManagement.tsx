@@ -58,6 +58,11 @@ import {
   parseOjolCommissionConfig,
   parseOutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
+import {
+  DEFAULT_LOYALTY_CONFIG,
+  parseLoyaltyConfig,
+  type LoyaltyConfig,
+} from "@/lib/loyalty-voucher";
 import { isOutletDeviceAccount } from "@/services/staff.service";
 import { cloneMasterInventoryToOutlet } from "@/services/inventory.service";
 
@@ -103,10 +108,14 @@ export function OutletManagement({
     enable_kitchen_ticket: false,
     enable_table_management: false,
     enable_split_bill: false,
+    enable_kds: false,
+    enable_loyalty_vouchers: false,
+    loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
     ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
   });
 
   const ojolCommission = parseOjolCommissionConfig(form.ojol_commission_config);
+  const loyaltyConfig = parseLoyaltyConfig(form.loyalty_config);
 
   function patchOjolCommission(patch: Partial<OjolCommissionConfig>) {
     setForm((prev) => ({
@@ -217,6 +226,9 @@ export function OutletManagement({
       enable_kitchen_ticket: false,
       enable_table_management: false,
       enable_split_bill: false,
+      enable_kds: false,
+      enable_loyalty_vouchers: false,
+      loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
       ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
     });
     setModalOpen(true);
@@ -242,6 +254,9 @@ export function OutletManagement({
       enable_kitchen_ticket: op.enable_kitchen_ticket,
       enable_table_management: op.enable_table_management,
       enable_split_bill: op.enable_split_bill,
+      enable_kds: op.enable_kds,
+      enable_loyalty_vouchers: op.enable_loyalty_vouchers,
+      loyalty_config: op.loyalty_config,
       ojol_commission_config: op.ojol_commission_config,
     });
     setModalOpen(true);
@@ -1529,6 +1544,16 @@ export function OutletManagement({
                         label: "Split Bill",
                         hint: "Pecah tagihan per item atau bagi nominal di kasir cafe.",
                       },
+                      {
+                        key: "enable_kds" as const,
+                        label: "Layar Dapur / Bar (KDS)",
+                        hint: "Tablet dapur/bar real-time; tiket otomatis dari POS.",
+                      },
+                      {
+                        key: "enable_loyalty_vouchers" as const,
+                        label: "Tukar Poin & Voucher Promo",
+                        hint: "Input kode promo dan tukar poin pelanggan di kasir.",
+                      },
                     ] as const
                   ).map((toggle) => (
                     <label
@@ -1550,6 +1575,74 @@ export function OutletManagement({
                     </label>
                   ))}
                 </div>
+
+                {form.enable_loyalty_vouchers && (
+                  <div className="rounded-lg border border-border/60 bg-card p-3 space-y-2">
+                    <p className="text-xs font-bold text-foreground">Konfigurasi Loyalitas</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <span className="text-[0.65rem] font-bold text-muted-foreground">
+                          Belanja per 1 Poin (Rp)
+                        </span>
+                        <Input
+                          type="number"
+                          min={1}
+                          className="mt-1 h-9 text-xs font-mono"
+                          value={loyaltyConfig.earn_per_amount}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              loyalty_config: {
+                                ...parseLoyaltyConfig(prev.loyalty_config),
+                                earn_per_amount: Number(e.target.value) || 10000,
+                              },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[0.65rem] font-bold text-muted-foreground">
+                          Nilai Tukar 1 Poin (Rp)
+                        </span>
+                        <Input
+                          type="number"
+                          min={1}
+                          className="mt-1 h-9 text-xs font-mono"
+                          value={loyaltyConfig.redeem_point_value}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              loyalty_config: {
+                                ...parseLoyaltyConfig(prev.loyalty_config),
+                                redeem_point_value: Number(e.target.value) || 500,
+                              },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[0.65rem] font-bold text-muted-foreground">
+                          Minimal Tukar Poin
+                        </span>
+                        <Input
+                          type="number"
+                          min={1}
+                          className="mt-1 h-9 text-xs font-mono"
+                          value={loyaltyConfig.min_redeem_points}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              loyalty_config: {
+                                ...parseLoyaltyConfig(prev.loyalty_config),
+                                min_redeem_points: Number(e.target.value) || 10,
+                              },
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-foreground/80 block mb-2">

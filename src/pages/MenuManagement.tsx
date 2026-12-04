@@ -348,10 +348,12 @@ export function MenuManagement() {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatDesc, setNewCatDesc] = useState("");
+  const [newCatStation, setNewCatStation] = useState<"kitchen" | "bar">("kitchen");
   const [catSubmitting, setCatSubmitting] = useState(false);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editCatName, setEditCatName] = useState("");
   const [editCatDesc, setEditCatDesc] = useState("");
+  const [editCatStation, setEditCatStation] = useState<"kitchen" | "bar">("kitchen");
 
   // Modal 3: Quick Outlet Availability Modal
   const [quickOutletModalOpen, setQuickOutletModalOpen] = useState(false);
@@ -1429,6 +1431,7 @@ export function MenuManagement() {
       const created = await createCategory({
         name: newCatName.trim(),
         description: newCatDesc.trim() || undefined,
+        kds_station: newCatStation,
       });
 
       // Optimistic update
@@ -1442,6 +1445,7 @@ export function MenuManagement() {
       toast.success(`Kategori "${newCatName}" berhasil dibuat dan disimpan!`);
       setNewCatName("");
       setNewCatDesc("");
+      setNewCatStation("kitchen");
 
       // Background fresh sync with safe deduplication
       const fresh = await getCategories();
@@ -1472,6 +1476,7 @@ export function MenuManagement() {
       await updateCategory(id, {
         name: editCatName.trim(),
         description: editCatDesc.trim() || undefined,
+        kds_station: editCatStation,
       });
       toast.success("Kategori berhasil diperbarui");
       setEditingCatId(null);
@@ -4311,6 +4316,15 @@ export function MenuManagement() {
                     className="rounded-xl text-xs"
                     required
                   />
+                  <select
+                    value={newCatStation}
+                    onChange={(e) => setNewCatStation(e.target.value === "bar" ? "bar" : "kitchen")}
+                    aria-label="Stasiun KDS kategori"
+                    className="h-9 shrink-0 rounded-xl border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="kitchen">Dapur / Kitchen</option>
+                    <option value="bar">Bar / Minuman</option>
+                  </select>
                   <Button
                     type="submit"
                     disabled={catSubmitting}
@@ -4345,6 +4359,17 @@ export function MenuManagement() {
                                 className="rounded-xl text-xs h-8"
                                 autoFocus
                               />
+                              <select
+                                value={editCatStation}
+                                onChange={(e) =>
+                                  setEditCatStation(e.target.value === "bar" ? "bar" : "kitchen")
+                                }
+                                aria-label="Stasiun KDS kategori"
+                                className="h-8 rounded-xl border border-input bg-background px-2 text-xs"
+                              >
+                                <option value="kitchen">Dapur</option>
+                                <option value="bar">Bar</option>
+                              </select>
                               <Button
                                 size="sm"
                                 onClick={() => handleUpdateCategory(cat.id)}
@@ -4366,6 +4391,9 @@ export function MenuManagement() {
                               <div>
                                 <div className="flex items-center gap-1.5">
                                   <p className="font-bold text-xs">{cat.name}</p>
+                                  <span className="text-[0.625rem] text-muted-foreground">
+                                    {cat.kds_station === "bar" ? "Bar" : "Dapur"}
+                                  </span>
                                   {isSystemCategory(cat) ? (
                                     <span className="rounded-md bg-muted text-foreground/75 border border-border px-1.5 py-0.5 text-xs font-bold">
                                       System
@@ -4390,6 +4418,7 @@ export function MenuManagement() {
                                     setEditingCatId(cat.id);
                                     setEditCatName(cat.name);
                                     setEditCatDesc(cat.description || "");
+                                    setEditCatStation(cat.kds_station === "bar" ? "bar" : "kitchen");
                                   }}
                                   className="h-7 w-7 p-0 rounded-lg text-muted-foreground hover:text-foreground"
                                   title="Edit Kategori"

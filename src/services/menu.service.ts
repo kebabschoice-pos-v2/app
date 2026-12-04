@@ -12,6 +12,7 @@ export interface MenuCategory {
   image_url?: string | null;
   sort_order?: number;
   active: boolean;
+  kds_station?: "kitchen" | "bar";
   item_count?: number;
   is_system?: boolean;
   created_at?: string;
@@ -441,7 +442,7 @@ export async function getCategories(businessId?: string): Promise<MenuCategory[]
   try {
     const { data: dbCats } = await supabase
       .from("menu_categories" as any)
-      .select("id, name, description, active")
+      .select("id, name, description, active, kds_station")
       .eq("business_id", bid);
 
     if (dbCats) {
@@ -454,6 +455,7 @@ export async function getCategories(businessId?: string): Promise<MenuCategory[]
             name: c.name,
             description: c.description || null,
             active: c.active !== false,
+            kds_station: c.kds_station === "bar" ? "bar" : "kitchen",
             is_system: false,
           });
         }
@@ -474,6 +476,7 @@ export async function getCategories(businessId?: string): Promise<MenuCategory[]
               name: c.name,
               description: c.description || null,
               active: c.active !== false,
+              kds_station: c.kds_station === "bar" ? "bar" : "kitchen",
               is_system: false,
             });
           }
@@ -495,6 +498,7 @@ export async function createCategory(data: {
   description?: string;
   business_id?: string;
   is_system?: boolean;
+  kds_station?: "kitchen" | "bar";
 }): Promise<MenuCategory> {
   const bid = await resolveActiveBusinessId(data.business_id);
   const headers = await getAuthHeader();
@@ -512,6 +516,7 @@ export async function createCategory(data: {
       business_id: bid,
       name: data.name,
       description: data.description,
+      kds_station: data.kds_station === "bar" ? "bar" : "kitchen",
       is_system: false,
     }),
   });
@@ -525,6 +530,7 @@ export async function createCategory(data: {
     ...json.data,
     id: ensureCategoryUuid(json.data?.id || categoryUuid),
     is_system: false,
+    kds_station: json.data?.kds_station === "bar" ? "bar" : "kitchen",
   };
 }
 
@@ -533,7 +539,7 @@ export async function createCategory(data: {
  */
 export async function updateCategory(
   id: string,
-  data: { name: string; description?: string },
+  data: { name: string; description?: string; kds_station?: "kitchen" | "bar" },
 ): Promise<MenuCategory> {
   const bid = await resolveActiveBusinessId();
   const headers = await getAuthHeader();

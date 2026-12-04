@@ -348,6 +348,16 @@ function layoutReceipt(
   if (showDiscount !== false && payload.discountAmount && payload.discountAmount > 0) {
     row("Diskon", `-${formatIdr(payload.discountAmount)}`, { valueColor: "#B91C1C" });
   }
+  if (payload.voucherDiscount && payload.voucherDiscount > 0) {
+    row(
+      `Voucher${payload.voucherCode ? ` (${payload.voucherCode})` : ""}`,
+      `-${formatIdr(payload.voucherDiscount)}`,
+      { valueColor: "#B91C1C" },
+    );
+  }
+  if (payload.loyaltyDiscount && payload.loyaltyDiscount > 0) {
+    row("Tukar Poin", `-${formatIdr(payload.loyaltyDiscount)}`, { valueColor: "#B91C1C" });
+  }
   if (payload.serviceChargeAmount && payload.serviceChargeAmount > 0) {
     row("Layanan", `+${formatIdr(payload.serviceChargeAmount)}`);
   }

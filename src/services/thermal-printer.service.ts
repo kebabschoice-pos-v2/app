@@ -84,6 +84,9 @@ export interface ThermalReceiptPayload {
   subtotal?: number;
   discount?: number;
   discountAmount?: number;
+  voucherDiscount?: number;
+  loyaltyDiscount?: number;
+  voucherCode?: string | null;
   serviceCharge?: number;
   serviceChargeAmount?: number;
   tax?: number;
@@ -1837,6 +1840,17 @@ export function encodeEscPosReceipt(
   }
   if (showDiscount !== false && discountVal && discountVal > 0) {
     appendLine(formatTwoColumn("Diskon Promosi", `-${formatCurrency(discountVal)}`, maxChars));
+  }
+  if (payload.voucherDiscount && payload.voucherDiscount > 0) {
+    const voucherLabel = payload.voucherCode ? `Voucher ${payload.voucherCode}` : "Voucher";
+    appendLine(
+      formatTwoColumn(voucherLabel, `-${formatCurrency(payload.voucherDiscount)}`, maxChars),
+    );
+  }
+  if (payload.loyaltyDiscount && payload.loyaltyDiscount > 0) {
+    appendLine(
+      formatTwoColumn("Tukar Poin", `-${formatCurrency(payload.loyaltyDiscount)}`, maxChars),
+    );
   }
   if (serviceChargeVal && serviceChargeVal > 0) {
     appendLine(formatTwoColumn("Biaya Layanan", formatCurrency(serviceChargeVal), maxChars));

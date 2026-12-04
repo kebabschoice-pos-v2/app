@@ -22,6 +22,7 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedInsightAnalyticsRouteImport } from './routes/_authenticated/insight-analytics'
 import { Route as AuthenticatedIntegrationRouteImport } from './routes/_authenticated/integration'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
+import { Route as AuthenticatedKdsRouteImport } from './routes/_authenticated/kds'
 import { Route as AuthenticatedLanguageSettingsRouteImport } from './routes/_authenticated/language-settings'
 import { Route as AuthenticatedLoginActivityRouteImport } from './routes/_authenticated/login-activity'
 import { Route as AuthenticatedMenuRouteImport } from './routes/_authenticated/menu'
@@ -45,6 +46,7 @@ import { Route as AuthenticatedStockOpnameRouteImport } from './routes/_authenti
 import { Route as AuthenticatedStockTransferRouteImport } from './routes/_authenticated/stock-transfer'
 import { Route as AuthenticatedSuppliersRouteImport } from './routes/_authenticated/suppliers'
 import { Route as AuthenticatedTaxRouteImport } from './routes/_authenticated/tax'
+import { Route as AuthenticatedVouchersRouteImport } from './routes/_authenticated/vouchers'
 import { Route as AuthenticatedWasteRouteImport } from './routes/_authenticated/waste'
 import { Route as ApiApkVersionRouteImport } from './routes/api/apk-version'
 import { Route as ApiCreateStaffRouteImport } from './routes/api/create-staff'
@@ -137,6 +139,11 @@ const AuthenticatedIntegrationRoute =
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
   id: '/inventory',
   path: '/inventory',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedKdsRoute = AuthenticatedKdsRouteImport.update({
+  id: '/kds',
+  path: '/kds',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedLanguageSettingsRoute =
@@ -262,6 +269,11 @@ const AuthenticatedSuppliersRoute = AuthenticatedSuppliersRouteImport.update({
 const AuthenticatedTaxRoute = AuthenticatedTaxRouteImport.update({
   id: '/tax',
   path: '/tax',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedVouchersRoute = AuthenticatedVouchersRouteImport.update({
+  id: '/vouchers',
+  path: '/vouchers',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedWasteRoute = AuthenticatedWasteRouteImport.update({
@@ -410,6 +422,7 @@ export interface FileRoutesByFullPath {
   '/insight-analytics': typeof AuthenticatedInsightAnalyticsRoute
   '/integration': typeof AuthenticatedIntegrationRoute
   '/inventory': typeof AuthenticatedInventoryRoute
+  '/kds': typeof AuthenticatedKdsRoute
   '/language-settings': typeof AuthenticatedLanguageSettingsRoute
   '/login-activity': typeof AuthenticatedLoginActivityRoute
   '/menu': typeof AuthenticatedMenuRoute
@@ -433,6 +446,7 @@ export interface FileRoutesByFullPath {
   '/stock-transfer': typeof AuthenticatedStockTransferRoute
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/tax': typeof AuthenticatedTaxRoute
+  '/vouchers': typeof AuthenticatedVouchersRoute
   '/waste': typeof AuthenticatedWasteRoute
   '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
@@ -472,6 +486,7 @@ export interface FileRoutesByTo {
   '/insight-analytics': typeof AuthenticatedInsightAnalyticsRoute
   '/integration': typeof AuthenticatedIntegrationRoute
   '/inventory': typeof AuthenticatedInventoryRoute
+  '/kds': typeof AuthenticatedKdsRoute
   '/language-settings': typeof AuthenticatedLanguageSettingsRoute
   '/login-activity': typeof AuthenticatedLoginActivityRoute
   '/menu': typeof AuthenticatedMenuRoute
@@ -495,6 +510,7 @@ export interface FileRoutesByTo {
   '/stock-transfer': typeof AuthenticatedStockTransferRoute
   '/suppliers': typeof AuthenticatedSuppliersRoute
   '/tax': typeof AuthenticatedTaxRoute
+  '/vouchers': typeof AuthenticatedVouchersRoute
   '/waste': typeof AuthenticatedWasteRoute
   '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
@@ -536,6 +552,7 @@ export interface FileRoutesById {
   '/_authenticated/insight-analytics': typeof AuthenticatedInsightAnalyticsRoute
   '/_authenticated/integration': typeof AuthenticatedIntegrationRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
+  '/_authenticated/kds': typeof AuthenticatedKdsRoute
   '/_authenticated/language-settings': typeof AuthenticatedLanguageSettingsRoute
   '/_authenticated/login-activity': typeof AuthenticatedLoginActivityRoute
   '/_authenticated/menu': typeof AuthenticatedMenuRoute
@@ -559,6 +576,7 @@ export interface FileRoutesById {
   '/_authenticated/stock-transfer': typeof AuthenticatedStockTransferRoute
   '/_authenticated/suppliers': typeof AuthenticatedSuppliersRoute
   '/_authenticated/tax': typeof AuthenticatedTaxRoute
+  '/_authenticated/vouchers': typeof AuthenticatedVouchersRoute
   '/_authenticated/waste': typeof AuthenticatedWasteRoute
   '/api/apk-version': typeof ApiApkVersionRoute
   '/api/create-staff': typeof ApiCreateStaffRoute
@@ -600,6 +618,7 @@ export interface FileRouteTypes {
     | '/insight-analytics'
     | '/integration'
     | '/inventory'
+    | '/kds'
     | '/language-settings'
     | '/login-activity'
     | '/menu'
@@ -623,6 +642,7 @@ export interface FileRouteTypes {
     | '/stock-transfer'
     | '/suppliers'
     | '/tax'
+    | '/vouchers'
     | '/waste'
     | '/api/apk-version'
     | '/api/create-staff'
@@ -662,6 +682,7 @@ export interface FileRouteTypes {
     | '/insight-analytics'
     | '/integration'
     | '/inventory'
+    | '/kds'
     | '/language-settings'
     | '/login-activity'
     | '/menu'
@@ -685,6 +706,7 @@ export interface FileRouteTypes {
     | '/stock-transfer'
     | '/suppliers'
     | '/tax'
+    | '/vouchers'
     | '/waste'
     | '/api/apk-version'
     | '/api/create-staff'
@@ -725,6 +747,7 @@ export interface FileRouteTypes {
     | '/_authenticated/insight-analytics'
     | '/_authenticated/integration'
     | '/_authenticated/inventory'
+    | '/_authenticated/kds'
     | '/_authenticated/language-settings'
     | '/_authenticated/login-activity'
     | '/_authenticated/menu'
@@ -748,6 +771,7 @@ export interface FileRouteTypes {
     | '/_authenticated/stock-transfer'
     | '/_authenticated/suppliers'
     | '/_authenticated/tax'
+    | '/_authenticated/vouchers'
     | '/_authenticated/waste'
     | '/api/apk-version'
     | '/api/create-staff'
@@ -887,6 +911,13 @@ declare module '@tanstack/react-router' {
       path: '/inventory'
       fullPath: '/inventory'
       preLoaderRoute: typeof AuthenticatedInventoryRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/kds': {
+      id: '/_authenticated/kds'
+      path: '/kds'
+      fullPath: '/kds'
+      preLoaderRoute: typeof AuthenticatedKdsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/language-settings': {
@@ -1048,6 +1079,13 @@ declare module '@tanstack/react-router' {
       path: '/tax'
       fullPath: '/tax'
       preLoaderRoute: typeof AuthenticatedTaxRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/vouchers': {
+      id: '/_authenticated/vouchers'
+      path: '/vouchers'
+      fullPath: '/vouchers'
+      preLoaderRoute: typeof AuthenticatedVouchersRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/waste': {
@@ -1237,6 +1275,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedInsightAnalyticsRoute: typeof AuthenticatedInsightAnalyticsRoute
   AuthenticatedIntegrationRoute: typeof AuthenticatedIntegrationRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
+  AuthenticatedKdsRoute: typeof AuthenticatedKdsRoute
   AuthenticatedLanguageSettingsRoute: typeof AuthenticatedLanguageSettingsRoute
   AuthenticatedLoginActivityRoute: typeof AuthenticatedLoginActivityRoute
   AuthenticatedMenuRoute: typeof AuthenticatedMenuRoute
@@ -1260,6 +1299,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedStockTransferRoute: typeof AuthenticatedStockTransferRoute
   AuthenticatedSuppliersRoute: typeof AuthenticatedSuppliersRoute
   AuthenticatedTaxRoute: typeof AuthenticatedTaxRoute
+  AuthenticatedVouchersRoute: typeof AuthenticatedVouchersRoute
   AuthenticatedWasteRoute: typeof AuthenticatedWasteRoute
   AuthenticatedPosAttendanceRoute: typeof AuthenticatedPosAttendanceRoute
   AuthenticatedPosAttendanceHistoryRoute: typeof AuthenticatedPosAttendanceHistoryRoute
@@ -1283,6 +1323,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedInsightAnalyticsRoute: AuthenticatedInsightAnalyticsRoute,
   AuthenticatedIntegrationRoute: AuthenticatedIntegrationRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
+  AuthenticatedKdsRoute: AuthenticatedKdsRoute,
   AuthenticatedLanguageSettingsRoute: AuthenticatedLanguageSettingsRoute,
   AuthenticatedLoginActivityRoute: AuthenticatedLoginActivityRoute,
   AuthenticatedMenuRoute: AuthenticatedMenuRoute,
@@ -1306,6 +1347,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedStockTransferRoute: AuthenticatedStockTransferRoute,
   AuthenticatedSuppliersRoute: AuthenticatedSuppliersRoute,
   AuthenticatedTaxRoute: AuthenticatedTaxRoute,
+  AuthenticatedVouchersRoute: AuthenticatedVouchersRoute,
   AuthenticatedWasteRoute: AuthenticatedWasteRoute,
   AuthenticatedPosAttendanceRoute: AuthenticatedPosAttendanceRoute,
   AuthenticatedPosAttendanceHistoryRoute:

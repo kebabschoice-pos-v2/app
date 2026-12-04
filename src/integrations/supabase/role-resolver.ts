@@ -23,6 +23,7 @@ export type HQRouteKey =
   | "performance-menu"
   | "insight-analytics"
   | "customers"
+  | "vouchers"
   | "money-allocation"
   | "inventory"
   | "purchase-orders"
@@ -211,6 +212,7 @@ export function canManagerAccessHQRoute(
     case "performance-menu":
     case "insight-analytics":
     case "customers":
+    case "vouchers":
       return permissions.can_view_branch_reports === true;
 
     // Money Allocation / Ingredient Pockets

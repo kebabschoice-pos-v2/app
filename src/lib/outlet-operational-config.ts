@@ -1,3 +1,11 @@
+import {
+  DEFAULT_LOYALTY_CONFIG,
+  parseLoyaltyConfig,
+  type LoyaltyConfig,
+} from "@/lib/loyalty-voucher";
+
+export type { LoyaltyConfig };
+
 export type OutletMode = "quick_service" | "cafe_dine_in";
 
 export type OjolCommissionConfig = {
@@ -12,6 +20,9 @@ export type OutletOperationalConfig = {
   enable_kitchen_ticket: boolean;
   enable_table_management: boolean;
   enable_split_bill: boolean;
+  enable_kds: boolean;
+  enable_loyalty_vouchers: boolean;
+  loyalty_config: LoyaltyConfig;
   ojol_commission_config: OjolCommissionConfig;
 };
 
@@ -27,6 +38,9 @@ export const DEFAULT_OUTLET_OPERATIONAL_CONFIG: OutletOperationalConfig = {
   enable_kitchen_ticket: false,
   enable_table_management: false,
   enable_split_bill: false,
+  enable_kds: false,
+  enable_loyalty_vouchers: false,
+  loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
   ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
 };
 
@@ -94,6 +108,9 @@ export function parseOutletOperationalConfig(row: unknown): OutletOperationalCon
     enable_kitchen_ticket: toBool(pick("enable_kitchen_ticket"), false),
     enable_table_management: toBool(pick("enable_table_management"), false),
     enable_split_bill: toBool(pick("enable_split_bill"), false),
+    enable_kds: toBool(pick("enable_kds"), false),
+    enable_loyalty_vouchers: toBool(pick("enable_loyalty_vouchers"), false),
+    loyalty_config: parseLoyaltyConfig(pick("loyalty_config") ?? settings.loyalty_config),
     ojol_commission_config: parseOjolCommissionConfig(
       pick("ojol_commission_config") ?? settings.ojol_commission_config,
     ),
@@ -132,6 +149,10 @@ export function buildOperationalSettingsPatch(
     enable_kitchen_ticket: config.enable_kitchen_ticket ?? operational.enable_kitchen_ticket,
     enable_table_management: config.enable_table_management ?? operational.enable_table_management,
     enable_split_bill: config.enable_split_bill ?? operational.enable_split_bill,
+    enable_kds: config.enable_kds ?? operational.enable_kds,
+    enable_loyalty_vouchers:
+      config.enable_loyalty_vouchers ?? operational.enable_loyalty_vouchers,
+    loyalty_config: config.loyalty_config ?? operational.loyalty_config ?? base.loyalty_config,
     ojol_commission_config:
       config.ojol_commission_config ??
       operational.ojol_commission_config ??
@@ -169,9 +190,23 @@ export function getCachedOutletOperationalConfig(outletId: string | null | undef
       ...DEFAULT_OUTLET_OPERATIONAL_CONFIG,
       ...hit,
       ojol_commission_config: parseOjolCommissionConfig(hit.ojol_commission_config),
+      loyalty_config: parseLoyaltyConfig(hit.loyalty_config),
       outlet_mode: parseOutletMode(hit.outlet_mode),
     };
   } catch {
     return { ...DEFAULT_OUTLET_OPERATIONAL_CONFIG };
+  }
+}
+
+/** True bila minimal satu cabang di cache lokal mengaktifkan KDS (untuk pintasan HQ). */
+export function anyCachedOutletHasKds(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(OUTLET_OPERATIONAL_CACHE_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, Partial<OutletOperationalConfig>>;
+    return Object.values(map).some((c) => c?.enable_kds === true);
+  } catch {
+    return false;
   }
 }

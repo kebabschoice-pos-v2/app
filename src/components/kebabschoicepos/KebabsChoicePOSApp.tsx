@@ -88,6 +88,8 @@ import {
   List,
   MessageSquare,
   MessageCircle,
+  TicketPercent,
+  ChefHat,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -240,7 +242,10 @@ import {
   cacheOutletOperationalMap,
   parseOutletOperationalConfig,
 } from "@/services/outlet.service";
-import { getCachedOutletOperationalConfig } from "@/lib/outlet-operational-config";
+import {
+  anyCachedOutletHasKds,
+  getCachedOutletOperationalConfig,
+} from "@/lib/outlet-operational-config";
 import { computeOjolCommission, parseChannelPrices } from "@/lib/channel-pricing";
 import {
   repriceCartLineForOrderChannel,
@@ -264,6 +269,26 @@ import {
   applyOpenBillPayment,
   saveOpenBill,
 } from "@/services/table-bill.service";
+import {
+  cartItemsToKdsLines,
+  loadCategoryStationLookup,
+  pushKdsFromOpenBillDelta,
+  pushKdsTicketsFromLines,
+} from "@/services/kds.service";
+import {
+  fetchVoucherByCode,
+  incrementVoucherUsedCountByCode,
+} from "@/services/voucher.service";
+import {
+  computeLoyaltyRedemption,
+  computeLoyaltyCheckout,
+  computePointsEarned,
+  computeVoucherDiscountAmount,
+  parseLoyaltyConfig,
+  validateVoucherForOrder,
+  type VoucherRecord,
+} from "@/lib/loyalty-voucher";
+import { VoucherManagementPage } from "@/pages/VoucherManagementPage";
 import { verifySupervisorPin } from "@/services/supervisor.service";
 import { InventoryManagement } from "@/pages/inventory/InventoryManagement";
 import { StockOpnamePage } from "@/pages/inventory/StockOpnamePage";
@@ -355,6 +380,7 @@ type AppPage =
   | "purchase-orders"
   | "stock-transfer"
   | "customers"
+  | "vouchers"
   | "analytics"
   | "performance-menu"
   | "insight-analytics"
@@ -576,16 +602,23 @@ function customerFromRow(row: {
   visits: number;
   total_spend: number;
   points?: number;
+  loyalty_points?: number;
   favorite_product: string | null;
   ai_insight: string | null;
 }): Customer {
+  const loyaltyPts =
+    row.loyalty_points != null
+      ? Number(row.loyalty_points)
+      : row.points != null
+        ? Number(row.points)
+        : Math.floor(toNumber(row.total_spend) / 10000);
   return {
     id: row.id,
     name: row.name,
     phone: row.phone || null,
     visits: Number(row.visits),
     total_spend: toNumber(row.total_spend),
-    points: Number(row.points) || Math.floor(toNumber(row.total_spend) / 10000),
+    points: loyaltyPts,
     favorite_product: row.favorite_product,
     ai_insight: row.ai_insight,
   };
@@ -930,7 +963,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("created_at", { ascending: true }),
     supabase
       .from("customers")
-      .select("id, name, phone, visits, total_spend, favorite_product, ai_insight")
+      .select("id, name, phone, visits, total_spend, loyalty_points, favorite_product, ai_insight")
       .in("business_id", allUserBusinessIds)
       .order("total_spend", { ascending: false }),
     supabase
@@ -966,10 +999,22 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     }),
   ]);
 
+  let resolvedCustomersResult: { data: any; error: any } = customersResult as any;
+  if (
+    customersResult.error &&
+    /loyalty_points|schema cache|column .* does not exist/i.test(customersResult.error.message || "")
+  ) {
+    resolvedCustomersResult = (await supabase
+      .from("customers")
+      .select("id, name, phone, visits, total_spend, favorite_product, ai_insight")
+      .in("business_id", allUserBusinessIds)
+      .order("total_spend", { ascending: false })) as any;
+  }
+
   if (productsResult.error)
     console.warn("[loadSnapshot] products query warning:", productsResult.error);
-  if (customersResult.error)
-    console.warn("[loadSnapshot] customers query warning:", customersResult.error);
+  if (resolvedCustomersResult.error)
+    console.warn("[loadSnapshot] customers query warning:", resolvedCustomersResult.error);
   if (inventoryResult.error)
     console.warn("[loadSnapshot] inventory query warning:", inventoryResult.error);
   if (ordersResult.error) console.warn("[loadSnapshot] orders query warning:", ordersResult.error);
@@ -1153,7 +1198,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   });
   const mappedProducts = deduplicateEntitiesById(rawProducts);
   const mappedCustomers = deduplicateEntitiesById(
-    (customersResult.data ?? []).map(customerFromRow),
+    ((resolvedCustomersResult.data ?? []) as any[]).map(customerFromRow),
   );
   const mappedInventory = deduplicateEntitiesById(
     (inventoryResult.data ?? []).map(inventoryFromRow),
@@ -1994,6 +2039,12 @@ function getNavLabel(key: NavKey, defaultLabel: string, t: any): string {
   return defaultLabel;
 }
 
+function hqAnyOutletKds(snapshot?: Snapshot | null): boolean {
+  const outlets = (snapshot?.outlets || []) as Array<{ enable_kds?: boolean }>;
+  if (outlets.some((o) => o?.enable_kds === true)) return true;
+  return anyCachedOutletHasKds();
+}
+
 function Sidebar({
   active,
   role,
@@ -2105,7 +2156,7 @@ function Sidebar({
     "purchase-orders",
     "stock-transfer",
   ].includes(active);
-  const isBranchTeamActive = ["outlets", "outlet", "staff", "customers"].includes(active);
+  const isBranchTeamActive = ["outlets", "outlet", "staff", "customers", "vouchers"].includes(active);
   const isSettingsActive = [
     "business",
     "business-profile",
@@ -2610,6 +2661,18 @@ function Sidebar({
                 <span>Pelanggan CRM</span>
               </Link>
             )}
+            {canSeeReports && (
+              <Link to="/vouchers" className={hqLinkClass(active === "vouchers")}>
+                <TicketPercent className="size-3.5 shrink-0" />
+                <span>Voucher &amp; Promo</span>
+              </Link>
+            )}
+            {canSeeReports && hqAnyOutletKds(snapshot) && (
+              <Link to="/kds" className={hqLinkClass(false)}>
+                <ChefHat className="size-3.5 shrink-0" />
+                <span>Buka KDS</span>
+              </Link>
+            )}
           </AccordionGroup>
         )}
 
@@ -2866,7 +2929,8 @@ function MobileHqDrawer({
     active === "outlets" ||
     active === "outlet" ||
     active === "staff" ||
-    active === "customers";
+    active === "customers" ||
+    active === "vouchers";
 
   const isSettingsActive =
     active === "business-profile" ||
@@ -3113,6 +3177,18 @@ function MobileHqDrawer({
                   <Link to="/customers" className={hqLinkClass(active === "customers")}>
                     <UsersRound className="size-3.5 shrink-0" />
                     <span>Pelanggan CRM</span>
+                  </Link>
+                )}
+                {canSeeReports && (
+                  <Link to="/vouchers" className={hqLinkClass(active === "vouchers")}>
+                    <TicketPercent className="size-3.5 shrink-0" />
+                    <span>Voucher &amp; Promo</span>
+                  </Link>
+                )}
+                {canSeeReports && hqAnyOutletKds(snapshot) && (
+                  <Link to="/kds" className={hqLinkClass(false)}>
+                    <ChefHat className="size-3.5 shrink-0" />
+                    <span>Buka KDS</span>
                   </Link>
                 )}
               </AccordionGroup>
@@ -3760,6 +3836,9 @@ interface ReceiptData {
   }>;
   subtotal?: number;
   discountAmount?: number;
+  voucherDiscount?: number;
+  loyaltyDiscount?: number;
+  voucherCode?: string | null;
   serviceChargeAmount?: number;
   taxAmount?: number;
   taxName?: string;
@@ -3850,6 +3929,9 @@ function buildThermalPayloadFromReceiptData(
     })),
     subtotal: data.subtotal,
     discount: data.discountAmount,
+    voucherDiscount: data.voucherDiscount,
+    loyaltyDiscount: data.loyaltyDiscount,
+    voucherCode: data.voucherCode,
     serviceCharge: data.serviceChargeAmount,
     tax: data.taxAmount,
     taxName: data.taxName,
@@ -4112,6 +4194,9 @@ function ReceiptModal({
               subtotal: data.subtotal,
               discount: data.discountAmount,
               discountAmount: data.discountAmount,
+              voucherDiscount: data.voucherDiscount,
+              loyaltyDiscount: data.loyaltyDiscount,
+              voucherCode: data.voucherCode,
               serviceCharge: data.serviceChargeAmount,
               serviceChargeAmount: data.serviceChargeAmount,
               tax: data.taxAmount,
@@ -4198,6 +4283,9 @@ function ReceiptModal({
                     items: data.items,
                     subtotal: data.subtotal,
                     discountAmount: data.discountAmount,
+                    voucherDiscount: data.voucherDiscount,
+                    loyaltyDiscount: data.loyaltyDiscount,
+                    voucherCode: data.voucherCode,
                     serviceChargeAmount: data.serviceChargeAmount,
                     taxAmount: data.taxAmount,
                     taxName: data.taxName,
@@ -4276,6 +4364,9 @@ function ReceiptModal({
                     })),
                     subtotal: data.subtotal,
                     discount: data.discountAmount,
+                    voucherDiscount: data.voucherDiscount,
+                    loyaltyDiscount: data.loyaltyDiscount,
+                    voucherCode: data.voucherCode,
                     serviceCharge: data.serviceChargeAmount,
                     tax: data.taxAmount,
                     taxName: data.taxName,
@@ -5923,6 +6014,24 @@ function PosPage({
         outletId: resolvePosOutletId() || undefined,
       },
     ).catch(() => {});
+
+    if (kdsEnabled) {
+      const outletId = resolvePosOutletId();
+      const businessId = snapshot.businessId || "";
+      if (outletId && businessId) {
+        void pushKdsFromOpenBillDelta({
+          businessId,
+          outletId,
+          orderLabel,
+          orderChannel: orderType,
+          tableNumber: orderLabel,
+          cashierName: activeCashierName || profile?.displayName || null,
+          openBillId: activeOpenBill?.id ?? null,
+          deltaLines,
+          lookup: kdsStationLookupRef.current,
+        });
+      }
+    }
   };
 
   const loadCartFromOpenBill = (items: CartItem[], bill: OpenBillRecord | null) => {
@@ -6168,6 +6277,97 @@ function PosPage({
   const [discountType, setDiscountType] = useState<"nominal" | "percent">("nominal");
   const [discountValue, setDiscountValue] = useState<number>(0);
 
+  const loyaltyVouchersEnabled = outletOperational.enable_loyalty_vouchers;
+  const kdsEnabled = outletOperational.enable_kds;
+  const [voucherCodeInput, setVoucherCodeInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] = useState<VoucherRecord | null>(null);
+  const [loyaltyRedeemInput, setLoyaltyRedeemInput] = useState(0);
+
+  async function persistCustomerLoyaltyCheckout(params: {
+    customerId?: string | null;
+    businessId: string;
+    pointsToRedeem: number;
+    payableBeforeLoyalty: number;
+    netPaidAfterDiscount: number;
+  }) {
+    const customerId = params.customerId;
+    if (!customerId || !params.businessId) return null;
+    const customer = snapshot.customers.find((entry) => entry.id === customerId);
+    if (!customer) return null;
+
+    const currentBalance = Math.max(
+      0,
+      Math.floor(Number((customer as any).loyalty_points ?? customer.points) || 0),
+    );
+    const config = parseLoyaltyConfig(outletOperational.loyalty_config);
+    let result = computeLoyaltyCheckout(config, {
+      customerPoints: currentBalance,
+      pointsToRedeem: loyaltyVouchersEnabled ? params.pointsToRedeem : 0,
+      payableBeforeLoyalty: params.payableBeforeLoyalty,
+      netPaidAfterDiscount: params.netPaidAfterDiscount,
+    });
+    if (!loyaltyVouchersEnabled) {
+      const pointsEarned = Math.max(1, Math.floor(params.netPaidAfterDiscount / 10000));
+      result = {
+        pointsUsed: 0,
+        discountAmount: 0,
+        pointsEarned,
+        newBalance: currentBalance + pointsEarned,
+      };
+    }
+    const persistBalance = async () => {
+      const { error } = await supabase
+        .from("customers")
+        .update({ loyalty_points: result.newBalance } as any)
+        .eq("id", customerId)
+        .eq("business_id", params.businessId);
+      if (error) throw error;
+      return result.newBalance;
+    };
+
+    let updatedBalance = result.newBalance;
+    try {
+      if (loyaltyVouchersEnabled) {
+        const { data, error } = await (supabase as any).rpc("apply_loyalty_points", {
+          p_business_id: params.businessId,
+          p_customer_id: params.customerId,
+          p_points_to_redeem: result.pointsUsed,
+          p_points_earned: result.pointsEarned,
+        });
+        if (error) {
+          const missingRpc =
+            error.code === "PGRST202" ||
+            /apply_loyalty_points|schema cache|function .* does not exist/i.test(error.message || "");
+          if (!missingRpc) throw error;
+          updatedBalance = await persistBalance();
+        } else if (Number.isFinite(Number(data))) {
+          updatedBalance = Number(data);
+        }
+      } else {
+        updatedBalance = await persistBalance();
+      }
+    } catch (error) {
+      console.warn("[Loyalty] Gagal memperbarui saldo poin:", error);
+      return { ...result, updated: false };
+    }
+
+    snapshot.customers = snapshot.customers.map((entry) =>
+      entry.id === customerId
+        ? ({ ...entry, loyalty_points: updatedBalance, points: updatedBalance } as any)
+        : entry,
+    );
+    return { ...result, newBalance: updatedBalance, updated: true };
+  }
+
+  const kdsStationLookupRef = useRef<Awaited<ReturnType<typeof loadCategoryStationLookup>>>({});
+
+  useEffect(() => {
+    if (!kdsEnabled || !snapshot.businessId) return;
+    void loadCategoryStationLookup(snapshot.businessId).then((map) => {
+      kdsStationLookupRef.current = map;
+    });
+  }, [kdsEnabled, snapshot.businessId, snapshot.outlets]);
+
   // Tax & Service Charge Settings State (default matches TaxSettingsPage PB1 10% Exclusive)
   const DEFAULT_TAX_CONFIG = {
     taxEnabled: true,
@@ -6383,26 +6583,63 @@ function PosPage({
 
   const afterDiscount = Math.max(0, subtotal - discountAmount);
 
+  const voucherDiscountAmount = useMemo(() => {
+    if (!loyaltyVouchersEnabled || !appliedVoucher) return 0;
+    const validated = validateVoucherForOrder(appliedVoucher, {
+      subtotalAfterManualDiscount: afterDiscount,
+      outletId: selectedOutletId !== "all" ? selectedOutletId : null,
+    });
+    return validated.ok ? validated.discountAmount : 0;
+  }, [loyaltyVouchersEnabled, appliedVoucher, afterDiscount, selectedOutletId]);
+
+  const payableBeforeLoyalty = Math.max(0, afterDiscount - voucherDiscountAmount);
+
+  const loyaltyRedeemComputed = useMemo(() => {
+    if (!loyaltyVouchersEnabled || !selectedCustomerId || loyaltyRedeemInput <= 0) {
+      return { pointsUsed: 0, discountAmount: 0 };
+    }
+    const cust = snapshot.customers.find((c) => c.id === selectedCustomerId);
+    if (!cust) return { pointsUsed: 0, discountAmount: 0 };
+    const res = computeLoyaltyRedemption(outletOperational.loyalty_config, {
+      customerPoints: cust.points || 0,
+      pointsToRedeem: loyaltyRedeemInput,
+      payableBeforeLoyalty,
+    });
+    if (!res.ok) return { pointsUsed: 0, discountAmount: 0 };
+    return { pointsUsed: res.pointsUsed, discountAmount: res.discountAmount };
+  }, [
+    loyaltyVouchersEnabled,
+    selectedCustomerId,
+    loyaltyRedeemInput,
+    payableBeforeLoyalty,
+    snapshot.customers,
+    outletOperational.loyalty_config,
+  ]);
+
+  const loyaltyDiscountAmount = loyaltyRedeemComputed.discountAmount;
+  const loyaltyPointsUsed = loyaltyRedeemComputed.pointsUsed;
+  const afterPromo = Math.max(0, afterDiscount - voucherDiscountAmount - loyaltyDiscountAmount);
+
   const serviceChargeAmount = useMemo(() => {
     if (!taxSettings.serviceEnabled || !taxSettings.serviceRate || taxSettings.serviceRate <= 0) return 0;
-    return Math.round((afterDiscount * taxSettings.serviceRate) / 100);
-  }, [afterDiscount, taxSettings.serviceEnabled, taxSettings.serviceRate]);
+    return Math.round((afterPromo * taxSettings.serviceRate) / 100);
+  }, [afterPromo, taxSettings.serviceEnabled, taxSettings.serviceRate]);
 
   const taxAmount = useMemo(() => {
     if (!taxSettings.taxEnabled || !taxSettings.taxRate || taxSettings.taxRate <= 0) return 0;
-    const taxableBase = afterDiscount + serviceChargeAmount;
+    const taxableBase = afterPromo + serviceChargeAmount;
     if (taxSettings.taxMode === "inclusive") {
       return Math.round(taxableBase * (taxSettings.taxRate / (100 + taxSettings.taxRate)));
     }
     return Math.round((taxableBase * taxSettings.taxRate) / 100);
-  }, [afterDiscount, serviceChargeAmount, taxSettings.taxEnabled, taxSettings.taxRate, taxSettings.taxMode]);
+  }, [afterPromo, serviceChargeAmount, taxSettings.taxEnabled, taxSettings.taxRate, taxSettings.taxMode]);
 
   const total = useMemo(() => {
     if (taxSettings.taxMode === "inclusive") {
-      return afterDiscount + serviceChargeAmount;
+      return afterPromo + serviceChargeAmount;
     }
-    return afterDiscount + serviceChargeAmount + taxAmount;
-  }, [afterDiscount, serviceChargeAmount, taxAmount, taxSettings.taxMode]);
+    return afterPromo + serviceChargeAmount + taxAmount;
+  }, [afterPromo, serviceChargeAmount, taxAmount, taxSettings.taxMode]);
 
   // Fast 1-click Add to Cart (when product has no variants/modifiers; opens Variant Modal if product has variants/modifiers)
   const handleFastAddToCart = (product: Product) => {
@@ -6828,6 +7065,17 @@ function PosPage({
     const safeQrisTotal = parseNumberFromDots(orderTotal);
     const safeQrisSubtotal = parseNumberFromDots(pendingOrder?.subtotal ?? safeQrisTotal);
     const safeQrisDiscount = parseNumberFromDots(pendingOrder?.discountAmount ?? 0);
+    const safeQrisVoucherDiscount = parseNumberFromDots(
+      pendingOrder?.voucherDiscountAmount ?? orderPayload?.voucher_discount ?? 0,
+    );
+    const safeQrisLoyaltyDiscount = parseNumberFromDots(
+      pendingOrder?.loyaltyDiscountAmount ?? orderPayload?.loyalty_discount ?? 0,
+    );
+    const safeQrisLoyaltyPointsRedeemed = Math.max(
+      0,
+      Number(pendingOrder?.loyaltyPointsRedeemed ?? orderPayload?.loyalty_points_redeemed) || 0,
+    );
+    const safeQrisVoucherCode = pendingOrder?.voucherCode ?? orderPayload?.voucher_code ?? null;
     const safeQrisService = parseNumberFromDots(pendingOrder?.serviceChargeAmount ?? 0);
     const safeQrisTax = parseNumberFromDots(pendingOrder?.taxAmount ?? 0);
 
@@ -7009,6 +7257,50 @@ function PosPage({
 
     setQrisPersistError(null);
 
+    if (kdsEnabled && chosenOutletId && order?.id) {
+      void pushKdsTicketsFromLines({
+        businessId,
+        outletId: chosenOutletId,
+        orderNumber,
+        orderChannel: pendingOrder?.orderType || "dine_in",
+        tableNumber: pendingOrder?.tableNumber || null,
+        cashierName: effectiveCashierName,
+        orderId: order.id,
+        lines: cartItemsToKdsLines(cartItems),
+        lookup: kdsStationLookupRef.current,
+      });
+    }
+    if (loyaltyVouchersEnabled && safeQrisVoucherCode) {
+      void incrementVoucherUsedCountByCode(safeQrisVoucherCode, businessId);
+    }
+    if (effectiveCustomerId) {
+      void (async () => {
+        const netPaidAfterDiscount = Math.max(0, safeQrisTotal - safeQrisService - safeQrisTax);
+        const loyaltyResult = await persistCustomerLoyaltyCheckout({
+          customerId: effectiveCustomerId,
+          businessId,
+          pointsToRedeem: safeQrisLoyaltyPointsRedeemed,
+          payableBeforeLoyalty: Math.max(
+            0,
+            safeQrisSubtotal - safeQrisDiscount - safeQrisVoucherDiscount,
+          ),
+          netPaidAfterDiscount,
+        });
+        const customer = snapshot.customers.find((entry) => entry.id === effectiveCustomerId);
+        const { error } = await supabase
+          .from("customers")
+          .update({
+            visits: (customer?.visits || 0) + 1,
+            total_spend: (customer?.total_spend || 0) + safeQrisTotal,
+            favorite_product: cartItems[0]?.name || customer?.favorite_product,
+            ai_insight: `Loyalty Member: +${loyaltyResult?.pointsEarned || 0} Poin (Total: ${loyaltyResult?.newBalance ?? customer?.points ?? 0} Poin). Transaksi ${formatRupiah(safeQrisTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
+          })
+          .eq("id", effectiveCustomerId)
+          .eq("business_id", businessId);
+        if (error) console.warn("[Background QRIS] Customer CRM warning:", error.message);
+      })().catch((error) => console.warn("[Background QRIS] Loyalty warning:", error));
+    }
+
     // Fast Checkout: Calculate local stock deduction in memory instantly
     const deductedInventory: Record<string, number> = {};
     const deductedProducts: Record<string, number> = {};
@@ -7046,6 +7338,9 @@ function PosPage({
       createdAt: new Date().toISOString(),
       subtotal: safeQrisSubtotal,
       discountAmount: safeQrisDiscount,
+      voucherDiscount: safeQrisVoucherDiscount,
+      loyaltyDiscount: safeQrisLoyaltyDiscount,
+      voucherCode: safeQrisVoucherCode,
       serviceChargeAmount: safeQrisService,
       taxAmount: safeQrisTax,
       taxName: taxSettings.taxName,
@@ -7087,6 +7382,10 @@ function PosPage({
       notes: orderPayload?.notes || null,
       subtotal: safeQrisSubtotal,
       discount_amount: safeQrisDiscount,
+      voucher_discount: safeQrisVoucherDiscount,
+      loyalty_discount: safeQrisLoyaltyDiscount,
+      loyalty_points_redeemed: safeQrisLoyaltyPointsRedeemed,
+      voucher_code: safeQrisVoucherCode,
     };
 
     if (snapshot.orders) {
@@ -7438,6 +7737,9 @@ function PosPage({
     // Sanitize all monetary numbers via parseNumberFromDots to prevent any NaN or dotted string misparse
     const safeSubtotal = parseNumberFromDots(subtotal);
     const safeDiscountAmount = parseNumberFromDots(discountAmount);
+    const safeVoucherDiscount = parseNumberFromDots(voucherDiscountAmount);
+    const safeLoyaltyDiscount = parseNumberFromDots(loyaltyDiscountAmount);
+    const safeLoyaltyPointsRedeemed = loyaltyPointsUsed;
     const safeServiceCharge = parseNumberFromDots(serviceChargeAmount);
     const safeTaxAmount = parseNumberFromDots(taxAmount);
     const safeTotal = parseNumberFromDots(total);
@@ -7497,10 +7799,10 @@ function PosPage({
               favorite_product: cart[0]?.name || null,
               ai_insight: `Pelanggan POS: Transaksi ${formatRupiah(checkoutTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
             })
-            .select("id, name, phone, visits, total_spend, favorite_product, ai_insight")
+            .select("id, name, phone, visits, total_spend, loyalty_points, favorite_product, ai_insight")
             .maybeSingle();
           if (createdCust) {
-            effectiveCustomerId = createdCust.id;
+            effectiveCustomerId = (createdCust as any).id;
             snapshot.customers = [customerFromRow(createdCust as any), ...(snapshot.customers || [])];
           }
         }
@@ -7542,9 +7844,15 @@ function PosPage({
       paid_at: paidAtIso,
       platform_commission_rate: ojolCommission.platform_commission_rate,
       platform_commission_amount: ojolCommission.platform_commission_amount,
+      voucher_code: loyaltyVouchersEnabled && appliedVoucher?.code ? appliedVoucher.code : null,
+      voucher_discount: safeVoucherDiscount,
+      loyalty_points_redeemed: safeLoyaltyPointsRedeemed,
+      loyalty_discount: safeLoyaltyDiscount,
       metadata: {
         subtotal: safeSubtotal,
         discount_amount: safeDiscountAmount,
+        voucher_discount: safeVoucherDiscount,
+        loyalty_discount: safeLoyaltyDiscount,
         service_amount: safeServiceCharge,
         tax_amount: safeTaxAmount,
         tax_rate: taxSettings.taxRate,
@@ -7614,6 +7922,10 @@ function PosPage({
           ojolOrderCode,
           subtotal: safeSubtotal,
           discountAmount: safeDiscountAmount,
+          voucherDiscountAmount: safeVoucherDiscount,
+          loyaltyDiscountAmount: safeLoyaltyDiscount,
+          loyaltyPointsRedeemed: safeLoyaltyPointsRedeemed,
+          voucherCode: loyaltyVouchersEnabled ? appliedVoucher?.code ?? null : null,
           serviceChargeAmount: safeServiceCharge,
           taxAmount: safeTaxAmount,
           orderType,
@@ -7813,6 +8125,29 @@ function PosPage({
           });
           return;
         }
+      }
+
+      if (
+        kdsEnabled &&
+        !checkoutExtras?.openBillId &&
+        chosenOutletId &&
+        snapshot.businessId
+      ) {
+        void pushKdsTicketsFromLines({
+          businessId: snapshot.businessId,
+          outletId: chosenOutletId,
+          orderNumber,
+          orderChannel,
+          tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : null,
+          cashierName: effectiveCashierName,
+          orderId: order.id,
+          lines: cartItemsToKdsLines(cart),
+          lookup: kdsStationLookupRef.current,
+        });
+      }
+
+      if (loyaltyVouchersEnabled && appliedVoucher?.code) {
+        void incrementVoucherUsedCountByCode(appliedVoucher.code, snapshot.businessId || undefined);
       }
     }
 
@@ -8064,6 +8399,9 @@ function PosPage({
       createdAt: new Date().toISOString(),
       subtotal: safeSubtotal,
       discountAmount: safeDiscountAmount,
+      voucherDiscount: safeVoucherDiscount,
+      loyaltyDiscount: safeLoyaltyDiscount,
+      voucherCode: appliedVoucher?.code ?? null,
       serviceChargeAmount: safeServiceCharge,
       taxAmount: safeTaxAmount,
       taxName: taxSettings.taxName,
@@ -8234,20 +8572,41 @@ function PosPage({
             try {
               const currentCust = snapshot.customers.find((c) => c.id === selectedCustomerId);
               const topItemName = cart[0]?.name || null;
-              const pointsEarned = Math.max(1, Math.floor(total / 10000));
-              const newPoints = (currentCust?.points || 0) + pointsEarned;
-              const newSpend = (currentCust?.total_spend || 0) + total;
+              const netForEarn = Math.max(
+                0,
+                checkoutTotal -
+                  safeServiceCharge -
+                  safeTaxAmount,
+              );
+              const loyaltyResult = await persistCustomerLoyaltyCheckout({
+                customerId: selectedCustomerId,
+                businessId: snapshot.businessId || "",
+                pointsToRedeem: safeLoyaltyPointsRedeemed,
+                payableBeforeLoyalty: Math.max(
+                  0,
+                  safeSubtotal - safeDiscountAmount - safeVoucherDiscount,
+                ),
+                netPaidAfterDiscount: netForEarn,
+              });
+              const pointsEarned = loyaltyResult?.pointsEarned ?? 0;
+              const newPoints =
+                loyaltyResult?.newBalance ??
+                Math.max(0, Number((currentCust as any)?.loyalty_points ?? currentCust?.points) || 0);
+              const newSpend = (currentCust?.total_spend || 0) + checkoutTotal;
               const newVisits = (currentCust?.visits || 0) + 1;
 
-              await supabase
+              const custPatch: Record<string, unknown> = {
+                visits: newVisits,
+                total_spend: newSpend,
+                favorite_product: topItemName || currentCust?.favorite_product,
+                ai_insight: `Loyalty Member: +${pointsEarned} Poin (Total: ${newPoints} Poin). Transaksi ${formatRupiah(checkoutTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
+              };
+
+              const custRes = await supabase
                 .from("customers")
-                .update({
-                  visits: newVisits,
-                  total_spend: newSpend,
-                  favorite_product: topItemName || currentCust?.favorite_product,
-                  ai_insight: `Loyalty Member: +${pointsEarned} Poin (Total: ${newPoints} Poin). Transaksi ${formatRupiah(total)} pada ${new Date().toLocaleDateString("id-ID")}`,
-                })
+                .update(custPatch as any)
                 .eq("id", selectedCustomerId);
+              if (custRes.error) throw custRes.error;
             } catch (custErr) {
               console.warn("[Background CRM] Customer update warning:", custErr);
             }
@@ -9067,6 +9426,85 @@ function PosPage({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {loyaltyVouchersEnabled && (
+            <div className="rounded-lg border border-border bg-secondary/30 p-2 space-y-2">
+              <div className="flex gap-1.5">
+                <Input
+                  value={voucherCodeInput}
+                  onChange={(e) => setVoucherCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Kode Voucher"
+                  className="h-8 text-xs font-mono uppercase"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 shrink-0 font-bold bg-[#1B7F4E] hover:bg-[#166B41]"
+                  onClick={() => {
+                    void (async () => {
+                      if (!voucherCodeInput.trim()) {
+                        toast.error("Masukkan kode voucher");
+                        return;
+                      }
+                      const row = await fetchVoucherByCode(
+                        voucherCodeInput,
+                        snapshot.businessId || undefined,
+                      );
+                      const validated = validateVoucherForOrder(row, {
+                        subtotalAfterManualDiscount: afterDiscount,
+                        outletId: selectedOutletId !== "all" ? selectedOutletId : null,
+                      });
+                      if (!validated.ok) {
+                        toast.error(validated.message);
+                        setAppliedVoucher(null);
+                        return;
+                      }
+                      setAppliedVoucher(validated.voucher);
+                      toast.success(`Voucher aktif: -${formatRupiah(validated.discountAmount)}`);
+                    })();
+                  }}
+                >
+                  Pakai
+                </Button>
+              </div>
+              {appliedVoucher && voucherDiscountAmount > 0 && (
+                <p className="text-[0.65rem] font-bold text-[#1B7F4E]">
+                  {appliedVoucher.code}: -{formatRupiah(voucherDiscountAmount)}
+                  <button
+                    type="button"
+                    className="ml-2 text-rose-600"
+                    onClick={() => {
+                      setAppliedVoucher(null);
+                      setVoucherCodeInput("");
+                    }}
+                  >
+                    Hapus
+                  </button>
+                </p>
+              )}
+              {selectedCustomerId && (
+                <div className="flex gap-1.5 items-center">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={loyaltyRedeemInput || ""}
+                    onChange={(e) => setLoyaltyRedeemInput(Number(e.target.value) || 0)}
+                    placeholder={`Tukar poin (min ${outletOperational.loyalty_config.min_redeem_points})`}
+                    className="h-8 text-xs font-mono"
+                  />
+                  <span className="text-[0.65rem] text-muted-foreground whitespace-nowrap">
+                    Saldo{" "}
+                    {snapshot.customers.find((c) => c.id === selectedCustomerId)?.points ?? 0}
+                  </span>
+                </div>
+              )}
+              {loyaltyDiscountAmount > 0 && (
+                <p className="text-[0.65rem] font-bold text-[#1B7F4E]">
+                  Tukar {loyaltyPointsUsed} poin: -{formatRupiah(loyaltyDiscountAmount)}
+                </p>
+              )}
             </div>
           )}
 

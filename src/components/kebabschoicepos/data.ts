@@ -43,6 +43,7 @@ export type NavKey =
   | "purchase-orders"
   | "stock-transfer"
   | "customers"
+  | "vouchers"
   | "analytics"
   | "business-summary"
   | "performance-outlet"

@@ -63,6 +63,9 @@ export interface OutletInput {
   enable_kitchen_ticket?: boolean;
   enable_table_management?: boolean;
   enable_split_bill?: boolean;
+  enable_kds?: boolean;
+  enable_loyalty_vouchers?: boolean;
+  loyalty_config?: import("@/lib/outlet-operational-config").LoyaltyConfig;
   ojol_commission_config?: OjolCommissionConfig;
 }
 
@@ -272,6 +275,10 @@ function extractOperationalPatch(payload: Partial<OutletInput>): Partial<OutletO
   if (payload.enable_table_management !== undefined)
     patch.enable_table_management = Boolean(payload.enable_table_management);
   if (payload.enable_split_bill !== undefined) patch.enable_split_bill = Boolean(payload.enable_split_bill);
+  if (payload.enable_kds !== undefined) patch.enable_kds = Boolean(payload.enable_kds);
+  if (payload.enable_loyalty_vouchers !== undefined)
+    patch.enable_loyalty_vouchers = Boolean(payload.enable_loyalty_vouchers);
+  if (payload.loyalty_config !== undefined) patch.loyalty_config = payload.loyalty_config;
   if (payload.ojol_commission_config !== undefined)
     patch.ojol_commission_config = parseOjolCommissionConfig(payload.ojol_commission_config);
   return patch;

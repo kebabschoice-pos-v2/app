@@ -30,6 +30,9 @@ export interface ReceiptPaperData {
   subtotal?: number;
   discount?: number;
   discountAmount?: number;
+  voucherDiscount?: number;
+  loyaltyDiscount?: number;
+  voucherCode?: string | null;
   serviceCharge?: number;
   serviceChargeAmount?: number;
   tax?: number;
@@ -385,6 +388,20 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             <div className="flex justify-between text-zinc-900 font-medium">
               <span>Diskon Promosi</span>
               <span>-{formatRupiah(discountVal)}</span>
+            </div>
+          )}
+
+          {Number(data.voucherDiscount) > 0 && (
+            <div className="flex justify-between text-zinc-900 font-medium">
+              <span>Voucher{data.voucherCode ? ` (${data.voucherCode})` : ""}</span>
+              <span>-{formatRupiah(Number(data.voucherDiscount))}</span>
+            </div>
+          )}
+
+          {Number(data.loyaltyDiscount) > 0 && (
+            <div className="flex justify-between text-zinc-900 font-medium">
+              <span>Tukar Poin</span>
+              <span>-{formatRupiah(Number(data.loyaltyDiscount))}</span>
             </div>
           )}
 

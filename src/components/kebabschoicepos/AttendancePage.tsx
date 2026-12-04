@@ -38,15 +38,20 @@ import {
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import { getStaffList, isOutletDeviceAccount, isOwnerAccount, type StaffItem } from "@/services/staff.service";
 import {
+  captureVideoFrameToDetectionCanvas,
+  computeAverageLuminance,
   ensureFaceModelsLoaded,
   extractFaceDescriptorFromElement,
   computeFaceCentroid,
   crossCheckFaceIdentity,
   FACE_ENROLL_MIN_DETECTION_SCORE,
   FACE_ENROLL_SAMPLE_COUNT,
+  FACE_FAST_DETECT_INPUT_SIZE,
+  FACE_LUMA_DARK_THRESHOLD,
   FACE_MATCH_THRESHOLD,
   FACE_VERIFY_MIN_DETECTION_SCORE,
   getCachedFaceDescriptor,
+  isDarkLuminance,
   isValidFaceDescriptor,
   parseFaceDescriptor,
   saveCachedFaceDescriptor,
@@ -186,9 +191,12 @@ export function AttendancePage({
   // Camera & Real Biometric Face Recognition State (Tanpa PIN Karyawan)
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const detectCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [ringLightMode, setRingLightMode] = useState<"auto" | "on" | "off">("auto");
+  const [ambientLuma, setAmbientLuma] = useState<number | null>(null);
   const [isEnrollingFace, setIsEnrollingFace] = useState(false);
   const [forceReEnrollMode, setForceReEnrollMode] = useState(false);
   const [faceModelsReady, setFaceModelsReady] = useState(false);
@@ -217,6 +225,25 @@ export function AttendancePage({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    ensureFaceModelsLoaded()
+      .then((ok) => setFaceModelsReady(ok))
+      .catch(() => setFaceModelsReady(false));
+  }, []);
+
+  const ringLightActive = useMemo(() => {
+    if (ringLightMode === "on") return true;
+    if (ringLightMode === "off") return false;
+    return ambientLuma !== null && isDarkLuminance(ambientLuma, FACE_LUMA_DARK_THRESHOLD);
+  }, [ambientLuma, ringLightMode]);
+
+  const scanStatusLabel = useMemo(() => {
+    if (isScanning || isEnrollingFace) return "Memverifikasi...";
+    if (!isCameraActive) return "Menyiapkan kamera...";
+    if (!faceModelsReady) return "Menyiapkan kamera...";
+    return "Siap Pindai";
+  }, [faceModelsReady, isCameraActive, isEnrollingFace, isScanning]);
 
   async function loadData() {
     try {
@@ -520,6 +547,35 @@ export function AttendancePage({
     };
   }, [tab]);
 
+  useEffect(() => {
+    if (!isCameraActive || !videoRef.current) return;
+    const measure = () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) return;
+      setAmbientLuma(computeAverageLuminance(video));
+    };
+    measure();
+    const timer = window.setInterval(measure, 600);
+    return () => window.clearInterval(timer);
+  }, [isCameraActive]);
+
+  function captureDetectionCanvasFrame(): { canvas: HTMLCanvasElement; dataUrl: string } | null {
+    if (!isCameraActive || !videoRef.current || !detectCanvasRef.current) return null;
+    const captured = captureVideoFrameToDetectionCanvas(
+      videoRef.current,
+      detectCanvasRef.current,
+      {
+        brightenWhenDark: ringLightActive,
+        luma: ambientLuma ?? undefined,
+      },
+    );
+    if (!captured) return null;
+    return {
+      canvas: captured.canvas,
+      dataUrl: captured.canvas.toDataURL("image/jpeg", 0.45),
+    };
+  }
+
   // Capture live frame into hidden canvas and return JPEG dataURL
   function captureLiveCanvasFrame(): { canvas: HTMLCanvasElement; dataUrl: string } | null {
     if (!isCameraActive || !videoRef.current || !canvasRef.current) {
@@ -624,12 +680,13 @@ export function AttendancePage({
       // Capture minimum 3 frame terpisah, tiap frame wajib detection score >= 0.75.
       for (let i = 0; i < FACE_ENROLL_SAMPLE_COUNT; i++) {
         if (i > 0) await new Promise((resolve) => setTimeout(resolve, 400));
-        const captured = captureLiveCanvasFrame();
+        const captured = captureDetectionCanvasFrame() || captureLiveCanvasFrame();
         if (!captured) continue;
         attempts++;
         setScanProgress(20 + Math.round(((i + 1) / FACE_ENROLL_SAMPLE_COUNT) * 55));
         const detection = await extractFaceDescriptorFromElement(captured.canvas, {
           minScore: FACE_ENROLL_MIN_DETECTION_SCORE,
+          inputSize: FACE_FAST_DETECT_INPUT_SIZE,
         });
         if (detection && detection.score >= FACE_ENROLL_MIN_DETECTION_SCORE) {
           samples.push(detection.descriptor);
@@ -740,7 +797,7 @@ export function AttendancePage({
     try {
       setScanProgress(25);
 
-      const captured = captureLiveCanvasFrame();
+      const captured = captureDetectionCanvasFrame() || captureLiveCanvasFrame();
       if (!captured) {
         throw new Error("Kamera belum siap menangkap gambar.");
       }
@@ -748,6 +805,7 @@ export function AttendancePage({
       setScanProgress(60);
       const liveDetection = await extractFaceDescriptorFromElement(captured.canvas, {
         minScore: FACE_VERIFY_MIN_DETECTION_SCORE,
+        inputSize: FACE_FAST_DETECT_INPUT_SIZE,
       });
       if (!liveDetection || liveDetection.score < FACE_VERIFY_MIN_DETECTION_SCORE) {
         const msg =
@@ -849,6 +907,7 @@ export function AttendancePage({
     <div className="space-y-3 pb-6">
       {/* Hidden canvas for image capture */}
       <canvas ref={canvasRef} className="hidden" />
+      <canvas ref={detectCanvasRef} className="hidden" />
 
       {/* Compact Top Bar: Title + Navigation Tabs */}
       <div className="rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
@@ -943,14 +1002,66 @@ export function AttendancePage({
                     : t("att.cam_out", "Kamera Pulang Shift")}
                 </h3>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                {faceModelsReady ? t("att.ai_ready", "128D Siap") : t("att.ai_loading", "Memuat AI...")}
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                  scanStatusLabel === "Siap Pindai"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    scanStatusLabel === "Siap Pindai" ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground",
+                  )}
+                />
+                {scanStatusLabel}
               </span>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+              <span className="font-semibold text-muted-foreground">Lampu Layar</span>
+              <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
+                {(
+                  [
+                    { id: "auto", label: "Auto" },
+                    { id: "on", label: "Nyala" },
+                    { id: "off", label: "Mati" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRingLightMode(opt.id)}
+                    className={cn(
+                      "rounded-md px-2 py-0.5 font-bold transition-colors",
+                      ringLightMode === opt.id
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {ringLightActive && (
+              <div className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-foreground">
+                Cahaya Redup · Lampu Layar Aktif
+              </div>
+            )}
+
             {/* Compact Camera Frame (max-w-[260px] aspect-[4/3] mx-auto) */}
-            <div className="relative max-w-[260px] aspect-[4/3] w-full mx-auto overflow-hidden rounded-xl bg-slate-950 border border-border/80 shadow-inner flex items-center justify-center">
+            <div
+              className={cn(
+                "relative max-w-[260px] aspect-[4/3] w-full mx-auto overflow-hidden rounded-xl bg-slate-950 border shadow-inner flex items-center justify-center transition-all",
+                ringLightActive
+                  ? "border-white ring-4 ring-white/95 shadow-[0_0_28px_rgba(255,255,255,0.45)]"
+                  : "border-border/80",
+              )}
+            >
               <video
                 ref={videoRef}
                 autoPlay

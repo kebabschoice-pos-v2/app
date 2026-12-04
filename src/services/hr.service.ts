@@ -1178,6 +1178,191 @@ export async function recordAttendance(input: RecordAttendanceInput): Promise<St
   return record;
 }
 
+export interface FingerprintUsbAttendanceInput {
+  userId: string;
+  staffName: string;
+  outletId: string;
+  outletName: string;
+  date: string;
+  clockIn?: Date | null;
+  clockOut?: Date | null;
+  lateMinutes?: number;
+}
+
+export interface FingerprintUsbMergeResult {
+  inserted: number;
+  updated: number;
+  skipped: number;
+}
+
+function pickEarlierCheckin(existing: string | null, incoming: Date | null | undefined): string | null {
+  if (!incoming) return existing;
+  if (!existing) return incoming.toISOString();
+  const ex = new Date(existing).getTime();
+  const inc = incoming.getTime();
+  if (!Number.isFinite(ex)) return incoming.toISOString();
+  return inc < ex ? incoming.toISOString() : existing;
+}
+
+function pickLaterCheckout(existing: string | null, incoming: Date | null | undefined): string | null {
+  if (!incoming) return existing;
+  if (!existing) return incoming.toISOString();
+  const ex = new Date(existing).getTime();
+  const inc = incoming.getTime();
+  if (!Number.isFinite(ex)) return incoming.toISOString();
+  return inc > ex ? incoming.toISOString() : existing;
+}
+
+/** Merge import fingerprint USB tanpa baris dobel per (staff_id, tanggal). */
+export async function mergeFingerprintUsbAttendances(
+  rows: FingerprintUsbAttendanceInput[],
+  existingList?: StaffAttendance[],
+): Promise<FingerprintUsbMergeResult> {
+  const existing = existingList || [];
+  const businessId = await resolveBusinessId();
+  const result: FingerprintUsbMergeResult = { inserted: 0, updated: 0, skipped: 0 };
+
+  const byKey = new Map<string, StaffAttendance>();
+  for (const row of existing) {
+    byKey.set(`${row.user_id}::${row.date}`, row);
+  }
+
+  for (const row of rows) {
+    if (!row.userId || !row.date) {
+      result.skipped += 1;
+      continue;
+    }
+
+    const key = `${row.userId}::${row.date}`;
+    const found = byKey.get(key);
+
+    if (!found) {
+      const checkIn = row.clockIn ? row.clockIn.toISOString() : null;
+      const checkOut = row.clockOut ? row.clockOut.toISOString() : null;
+      const lateMinutes = Number(row.lateMinutes) || 0;
+      const record: StaffAttendance = {
+        id: `att-fp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        business_id: businessId || undefined,
+        outlet_id: row.outletId,
+        outlet_name: row.outletName,
+        user_id: row.userId,
+        staff_name: row.staffName,
+        date: row.date,
+        check_in_time: checkIn,
+        check_out_time: checkOut,
+        type: checkOut && !checkIn ? "out" : "in",
+        status: lateMinutes > 0 ? "late" : "on_time",
+        late_minutes: lateMinutes,
+        device: "Fingerprint USB Import",
+        face_snapshot_url: null,
+        notes: "Import log fingerprint USB (HQ)",
+        created_at: new Date().toISOString(),
+      };
+
+      if (businessId) {
+        try {
+          const safeOutletUuid = isValidUuid(row.outletId) ? row.outletId : null;
+          let { data: insertedAtt, error: attErr } = await supabase
+            .from("staff_attendances" as any)
+            .insert(buildAttendanceInsertRow(record, safeOutletUuid, "clock"))
+            .select("id")
+            .maybeSingle();
+          if (attErr) {
+            const retryRes = await supabase
+              .from("staff_attendances" as any)
+              .insert(buildAttendanceInsertRow(record, safeOutletUuid, "check_in"))
+              .select("id")
+              .maybeSingle();
+            insertedAtt = retryRes.data;
+            attErr = retryRes.error;
+          }
+          if (!attErr && (insertedAtt as any)?.id) {
+            record.id = (insertedAtt as any).id;
+          }
+        } catch (err) {
+          console.warn("[mergeFingerprintUsbAttendances] insert warning:", err);
+        }
+      }
+
+      if (typeof window !== "undefined") {
+        const saved = JSON.parse(localStorage.getItem(LOCAL_STORAGE_ATTENDANCES_KEY) || "[]");
+        saved.unshift(record);
+        localStorage.setItem(LOCAL_STORAGE_ATTENDANCES_KEY, JSON.stringify(saved));
+      }
+
+      byKey.set(key, record);
+      result.inserted += 1;
+      continue;
+    }
+
+    const mergedIn = pickEarlierCheckin(found.check_in_time, row.clockIn);
+    const mergedOut = pickLaterCheckout(found.check_out_time, row.clockOut);
+    const mergedLate = Math.max(Number(found.late_minutes) || 0, Number(row.lateMinutes) || 0);
+    const changed =
+      mergedIn !== found.check_in_time ||
+      mergedOut !== found.check_out_time ||
+      mergedLate !== (found.late_minutes || 0);
+
+    if (!changed) {
+      result.skipped += 1;
+      continue;
+    }
+
+    const updated: StaffAttendance = {
+      ...found,
+      check_in_time: mergedIn,
+      check_out_time: mergedOut,
+      late_minutes: mergedLate,
+      status: mergedLate > 0 ? "late" : found.status,
+      notes: found.notes || "Lengkapi via import fingerprint USB",
+    };
+
+    if (businessId) {
+      try {
+        const payloadClock = {
+          clock_in: updated.check_in_time,
+          clock_out: updated.check_out_time,
+          late_minutes: updated.late_minutes,
+          status: updated.status,
+          notes: updated.notes,
+        };
+        let { error } = await supabase.from("staff_attendances" as any).update(payloadClock).eq("id", found.id);
+        if (error) {
+          await supabase
+            .from("staff_attendances" as any)
+            .update({
+              check_in_time: updated.check_in_time,
+              check_out_time: updated.check_out_time,
+              late_minutes: updated.late_minutes,
+              status: updated.status,
+              notes: updated.notes,
+            })
+            .eq("id", found.id);
+        }
+      } catch (err) {
+        console.warn("[mergeFingerprintUsbAttendances] update warning:", err);
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_STORAGE_ATTENDANCES_KEY) || "[]");
+      const idx = saved.findIndex((s: StaffAttendance) => s.id === found.id);
+      if (idx >= 0) saved[idx] = updated;
+      else saved.unshift(updated);
+      localStorage.setItem(LOCAL_STORAGE_ATTENDANCES_KEY, JSON.stringify(saved));
+    }
+
+    byKey.set(key, updated);
+    result.updated += 1;
+  }
+
+  if (typeof window !== "undefined" && (result.inserted > 0 || result.updated > 0)) {
+    window.dispatchEvent(new CustomEvent("hr:attendance-recorded", { detail: { source: "fingerprint-usb" } }));
+  }
+
+  return result;
+}
+
 export async function getAttendanceList(filter?: {
   date?: string;
   userId?: string;

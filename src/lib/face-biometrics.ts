@@ -27,6 +27,15 @@ export const FACE_ENROLL_SAMPLE_COUNT = 3;
 export const FACE_ENROLL_MIN_DETECTION_SCORE = 0.75;
 /** Skor deteksi minimum saat verifikasi absensi (sedikit lebih longgar dari enrollment). */
 export const FACE_VERIFY_MIN_DETECTION_SCORE = 0.5;
+/** Batas rata-rata luminance (0–255) untuk mengaktifkan Smart Ring-Light. */
+export const FACE_LUMA_DARK_THRESHOLD = 85;
+/** Ukuran input TinyFaceDetector untuk verifikasi cepat (< 1 detik). */
+export const FACE_FAST_DETECT_INPUT_SIZE = 224;
+/** Lebar maksimum canvas deteksi (rasio aspek dipertahankan). */
+export const FACE_DETECT_MAX_WIDTH = 320;
+/** Resolusi sampling luminance ringan. */
+export const FACE_LUMA_SAMPLE_WIDTH = 64;
+export const FACE_LUMA_SAMPLE_HEIGHT = 48;
 /** Jarak acuan untuk mengubah jarak Euclidean menjadi persentase kecocokan yang terbaca manusia. */
 export const FACE_DISTANCE_SCALE = 1.0;
 export const STORAGE_FACE_DESCRIPTORS_KEY = "kebabschoicepos_face_descriptors_v1";
@@ -35,6 +44,7 @@ type FaceApiModule = typeof import("@vladmandic/face-api");
 
 let faceApiPromise: Promise<FaceApiModule> | null = null;
 let modelsLoadedPromise: Promise<boolean> | null = null;
+let faceWarmUpPromise: Promise<void> | null = null;
 
 async function getFaceApi(): Promise<FaceApiModule> {
   if (typeof window === "undefined") {
@@ -44,6 +54,101 @@ async function getFaceApi(): Promise<FaceApiModule> {
     faceApiPromise = import("@vladmandic/face-api");
   }
   return faceApiPromise;
+}
+
+/** Rata-rata luminance frame video (0–255) dari canvas offscreen kecil. */
+export function computeAverageLuminance(
+  source: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
+  sampleWidth = FACE_LUMA_SAMPLE_WIDTH,
+  sampleHeight = FACE_LUMA_SAMPLE_HEIGHT,
+): number {
+  if (typeof document === "undefined") return 255;
+  const canvas = document.createElement("canvas");
+  canvas.width = sampleWidth;
+  canvas.height = sampleHeight;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return 255;
+  try {
+    ctx.drawImage(source, 0, 0, sampleWidth, sampleHeight);
+  } catch {
+    return 255;
+  }
+  const { data } = ctx.getImageData(0, 0, sampleWidth, sampleHeight);
+  let sum = 0;
+  const pixels = data.length / 4;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    sum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  return pixels > 0 ? sum / pixels : 255;
+}
+
+export function isDarkLuminance(luma: number, threshold = FACE_LUMA_DARK_THRESHOLD): boolean {
+  return Number.isFinite(luma) && luma < threshold;
+}
+
+export interface DetectionCanvasCaptureOptions {
+  maxWidth?: number;
+  brightenWhenDark?: boolean;
+  luma?: number;
+}
+
+/** Gambar frame video ke canvas deteksi (maks lebar 320px) dengan normalisasi cahaya opsional. */
+export function captureVideoFrameToDetectionCanvas(
+  video: HTMLVideoElement,
+  targetCanvas: HTMLCanvasElement,
+  options: DetectionCanvasCaptureOptions = {},
+): { canvas: HTMLCanvasElement; luma: number } | null {
+  const rawW = video.videoWidth || 640;
+  const rawH = video.videoHeight || 480;
+  if (!rawW || !rawH) return null;
+
+  const maxW = options.maxWidth ?? FACE_DETECT_MAX_WIDTH;
+  const scale = Math.min(1, maxW / rawW);
+  targetCanvas.width = Math.round(rawW * scale);
+  targetCanvas.height = Math.round(rawH * scale);
+
+  const ctx = targetCanvas.getContext("2d");
+  if (!ctx) return null;
+
+  const measuredLuma =
+    typeof options.luma === "number" ? options.luma : computeAverageLuminance(video);
+  const shouldBrighten =
+    Boolean(options.brightenWhenDark) && isDarkLuminance(measuredLuma, FACE_LUMA_DARK_THRESHOLD);
+
+  ctx.filter = shouldBrighten ? "brightness(1.25) contrast(1.08)" : "none";
+  ctx.drawImage(video, 0, 0, targetCanvas.width, targetCanvas.height);
+  ctx.filter = "none";
+
+  return { canvas: targetCanvas, luma: measuredLuma };
+}
+
+async function warmUpFaceModels(faceapi: FaceApiModule): Promise<void> {
+  if (faceWarmUpPromise) return faceWarmUpPromise;
+  faceWarmUpPromise = (async () => {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 48;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.fillStyle = "#888";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const detectorOptions = new faceapi.TinyFaceDetectorOptions({
+        inputSize: FACE_FAST_DETECT_INPUT_SIZE,
+        scoreThreshold: 0.5,
+      });
+      await faceapi
+        .detectSingleFace(canvas, detectorOptions)
+        .withFaceLandmarks(true)
+        .withFaceDescriptor();
+    } catch {
+      // Warm-up hanya untuk inisialisasi tensor; kegagalan deteksi diabaikan.
+    }
+  })();
+  return faceWarmUpPromise;
 }
 
 export async function ensureFaceModelsLoaded(modelBaseUrl = "/models"): Promise<boolean> {
@@ -57,6 +162,7 @@ export async function ensureFaceModelsLoaded(modelBaseUrl = "/models"): Promise<
           faceapi.nets.faceLandmark68TinyNet.loadFromUri(modelBaseUrl),
           faceapi.nets.faceRecognitionNet.loadFromUri(modelBaseUrl),
         ]);
+        await warmUpFaceModels(faceapi);
         return true;
       } catch (err) {
         modelsLoadedPromise = null;
@@ -301,7 +407,7 @@ export async function extractFaceDescriptorFromElement(
   const faceapi = await getFaceApi();
   const minScore = options.minScore ?? FACE_VERIFY_MIN_DETECTION_SCORE;
   const detectorOptions = new faceapi.TinyFaceDetectorOptions({
-    inputSize: options.inputSize ?? 320,
+    inputSize: options.inputSize ?? FACE_FAST_DETECT_INPUT_SIZE,
     scoreThreshold: Math.min(0.9, Math.max(0.3, minScore - 0.1)),
   });
   const detection = await faceapi

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
+import type { Json } from "@/integrations/supabase/types";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
 
 export interface OutletMemberSummary {
@@ -1642,3 +1643,30 @@ export async function resolveActiveStaffOutlet(
     source: "fallback",
   };
 }
+
+export async function patchOutletSettings(
+  outletId: string,
+  patch: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!outletId) throw new Error("Outlet ID wajib disertakan");
+  const { data: row, error: readErr } = await supabase
+    .from("outlets")
+    .select("settings")
+    .eq("id", outletId)
+    .maybeSingle();
+  if (readErr) throw readErr;
+
+  const curr: Record<string, unknown> =
+    row?.settings && typeof row.settings === "object" && !Array.isArray(row.settings)
+      ? { ...(row.settings as Record<string, unknown>) }
+      : {};
+  const merged = { ...curr, ...patch };
+
+  const { error: updErr } = await supabase
+    .from("outlets")
+    .update({ settings: merged as Json, updated_at: new Date().toISOString() })
+    .eq("id", outletId);
+  if (updErr) throw updErr;
+  return merged;
+}
+

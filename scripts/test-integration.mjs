@@ -4333,8 +4333,8 @@ test("Enforces 128D biometric threshold <= 0.42, multi-frame enrollment & cross-
       facePersistCode.includes("export async function persistFaceDescriptor") &&
       facePersistCode.includes("export async function loadFaceDescriptorsFromServer") &&
       attendanceCode.includes("loadFaceDescriptorsFromServer") &&
-      attendanceCode.includes("persistFaceDescriptor"),
-    "AttendancePage must load/save face_descriptor via Supabase (not localStorage-only), with zero PIN inputs, 2-col compact camera, first-time enrollment, exact rejection message, and /staff face re-enrollment",
+      attendanceCode.includes("persistFaceDescriptor") && attendanceCode.includes("ringLightActive") && attendanceCode.includes("isDarkLuminance") && attendanceCode.includes("FACE_FAST_DETECT_INPUT_SIZE") && attendanceCode.includes("scanStatusLabel"),
+    "AttendancePage must preload descriptors, Smart Ring-Light (luma<85), fast detect inputSize 224, scan status labels, Supabase face_descriptor, zero PIN, compact camera",
   );
 
   // 2. Streamlined /pos/shift-cash Layout (Closed = 1 compact centered card max-w-lg mx-auto + collapsible schedule; Active = 4 KPI row + 2 columns)
@@ -7654,6 +7654,79 @@ test("server.ts wraps every /api/* response with CORS headers", () => {
     "src/server.ts must handle OPTIONS and attach CORS on all /api/* responses",
   );
 });
+
+// --- TEST 117: Smart Ring-Light + Fingerprint USB Import ---
+console.log("\n▶ 117. SMART RING-LIGHT & FINGERPRINT USB IMPORT");
+test("Face biometrics keeps threshold 0.42, luma<85 ring-light, and fast detect 224", () => {
+  const faceBio = fs.readFileSync(path.join(process.cwd(), "src/lib/face-biometrics.ts"), "utf8");
+  const attendance = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"),
+    "utf8",
+  );
+  assert.ok(faceBio.includes("FACE_MATCH_THRESHOLD = 0.42"));
+  assert.ok(faceBio.includes("FACE_LUMA_DARK_THRESHOLD = 85"));
+  assert.ok(faceBio.includes("FACE_FAST_DETECT_INPUT_SIZE = 224"));
+  assert.ok(faceBio.includes("warmUpFaceModels"));
+  assert.ok(attendance.includes("ringLightActive"));
+  assert.ok(attendance.includes("Cahaya Redup"));
+  assert.ok(attendance.includes("setInterval(measure, 600)"));
+});
+
+test("Fingerprint import parser, HQ UI, and merge-without-duplicate helpers exist", () => {
+  const fp = fs.readFileSync(path.join(process.cwd(), "src/lib/fingerprint-import.ts"), "utf8");
+  const staff = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"),
+    "utf8",
+  );
+  const hr = fs.readFileSync(path.join(process.cwd(), "src/services/hr.service.ts"), "utf8");
+  assert.ok(fp.includes("parseFingerprintLogContent"));
+  assert.ok(fp.includes("groupFingerprintScansByPinDate"));
+  assert.ok(fp.includes("pairFingerprintScansForDay"));
+  assert.ok(staff.includes("Import Log Fingerprint (USB)"));
+  assert.ok(staff.includes("mergeFingerprintUsbAttendances"));
+  assert.ok(hr.includes("tanpa baris dobel"));
+});
+
+await (async () => {
+  const { spawnSync } = await import("child_process");
+  const runTs = (body) => {
+    const result = spawnSync(process.execPath, ["--experimental-strip-types", "-e", body], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+    });
+    if (result.status !== 0) throw new Error(result.stderr || result.stdout || "harness failed");
+    return result.stdout.trim();
+  };
+
+  test("Parses attlog.dat + CSV and pairs clock_out when gap > 30 minutes", () => {
+    const out = runTs(
+      "import { parseFingerprintLogContent, groupFingerprintScansByPinDate } from './src/lib/fingerprint-import.ts';" +
+        "const attlog = parseFingerprintLogContent('101\\t2025-12-01 08:02:15\\t1\\t0\\n101\\t2025-12-01 17:05:42\\t1\\t0');" +
+        "const g1 = groupFingerprintScansByPinDate(attlog)[0];" +
+        "const csv = parseFingerprintLogContent('PIN,Waktu\\n101,2025-12-02 08:00:00', 'staff.csv');" +
+        "const g2 = groupFingerprintScansByPinDate(csv)[0];" +
+        "console.log(JSON.stringify({ attlogPin: g1.pin, attlogScans: g1.scanCount, hasOut: Boolean(g1.clockOut), csvPin: g2.pin }));",
+    );
+    const data = JSON.parse(out);
+    assert.strictEqual(data.attlogPin, "101");
+    assert.strictEqual(data.attlogScans, 2);
+    assert.strictEqual(data.hasOut, true);
+    assert.strictEqual(data.csvPin, "101");
+  });
+
+  test("Classifies merge preview: update_clock_out vs exists (anti-dobel)", () => {
+    const out = runTs(
+      "import { groupFingerprintScansByPinDate, parseFingerprintLogContent, classifyFingerprintMergeStatus } from './src/lib/fingerprint-import.ts';" +
+        "const g = groupFingerprintScansByPinDate(parseFingerprintLogContent('101\\t2025-12-01 08:00:00\\t1\\t0\\n101\\t2025-12-01 17:00:00\\t1\\t0'))[0];" +
+        "const update = classifyFingerprintMergeStatus(g, 'staff-1', [{ userId: 'staff-1', date: g.date, checkInTime: g.clockIn.toISOString(), checkOutTime: null }]);" +
+        "const exists = classifyFingerprintMergeStatus(g, 'staff-1', [{ userId: 'staff-1', date: g.date, checkInTime: g.clockIn.toISOString(), checkOutTime: g.clockOut.toISOString() }]);" +
+        "console.log(JSON.stringify({ update, exists }));",
+    );
+    const data = JSON.parse(out);
+    assert.strictEqual(data.update, "update_clock_out");
+    assert.strictEqual(data.exists, "exists");
+  });
+})();
 
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);

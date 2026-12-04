@@ -75,7 +75,7 @@ import {
   type StaffItem,
   type CreateStaffInput,
 } from "@/services/staff.service";
-import { getOutletList, transferStaffToOutlet, type OutletItem } from "@/services/outlet.service";
+import { getOutletList, patchOutletSettings, transferStaffToOutlet, type OutletItem } from "@/services/outlet.service";
 import {
   getHRStaffProfiles,
   updateHRStaffProfile,
@@ -89,6 +89,8 @@ import {
   generateAutomaticRoster,
   cleanupOldAttendancePhotos,
   exportAttendanceToCsv,
+  mergeFingerprintUsbAttendances,
+  type FingerprintUsbAttendanceInput,
   type StaffProfile,
   type StaffAttendance,
   type StaffShift,
@@ -100,6 +102,14 @@ import {
 } from "@/services/hr.service";
 import { supabase } from "@/integrations/supabase/client";
 import { getUserRole } from "@/integrations/supabase/role-resolver";
+import {
+  buildFingerprintImportPreview,
+  FINGERPRINT_PIN_MAP_SETTINGS_KEY,
+  resolveFingerprintPinMap,
+  saveFingerprintPinMapLocal,
+  type FingerprintImportPreviewRow,
+  type FingerprintPinMap,
+} from "@/lib/fingerprint-import";
 
 function withTimeout<T>(promise: PromiseLike<T>, ms = 5000, fallback: T): Promise<T> {
   const safeMs = Math.min(Math.max(500, ms), 5000);
@@ -200,6 +210,15 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
   const [importRawText, setImportRawText] = useState("");
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [isFpImportOpen, setIsFpImportOpen] = useState(false);
+  const [fpImportFileName, setFpImportFileName] = useState("");
+  const [fpImportContent, setFpImportContent] = useState("");
+  const [fpImportOutletId, setFpImportOutletId] = useState("");
+  const [fpPreviewRows, setFpPreviewRows] = useState<FingerprintImportPreviewRow[]>([]);
+  const [fpPinMapDraft, setFpPinMapDraft] = useState<FingerprintPinMap>({});
+  const [fpImportBusy, setFpImportBusy] = useState(false);
+  const fpImportFileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Delete Modal State
   const [deleteTarget, setDeleteTarget] = useState<StaffItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -230,6 +249,177 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       toast.success("Rekap absensi berhasil diekspor ke CSV!");
     } else {
       toast.error("Gagal mengekspor data absensi.");
+    }
+  }
+
+  function resolveFpImportOutletId(): string {
+    if (fpImportOutletId) return fpImportOutletId;
+    if (outletFilter !== "all") return outletFilter;
+    return outlets[0]?.id || "";
+  }
+
+  function refreshFingerprintImportPreview(content: string, fileName?: string) {
+    const outletId = resolveFpImportOutletId();
+    if (!outletId || !content.trim()) {
+      setFpPreviewRows([]);
+      return;
+    }
+    const outlet = outlets.find((o) => o.id === outletId);
+    const staffForOutlet = staffList.filter(
+      (s) =>
+        s.outlet_id === outletId &&
+        !isOutletDeviceAccount(s, outlets) &&
+        !isOwnerAccount(s),
+    );
+    const existingDays = attendances
+      .filter((a) => !a.outlet_id || a.outlet_id === outletId)
+      .map((a) => ({
+        userId: a.user_id,
+        date: a.date,
+        checkInTime: a.check_in_time,
+        checkOutTime: a.check_out_time,
+        device: a.device,
+      }));
+    const basePinMap = resolveFingerprintPinMap(
+      (outlet?.settings as Record<string, unknown>) || null,
+      outletId,
+    );
+    const mergedPinMap = { ...basePinMap, ...fpPinMapDraft };
+    const rows = buildFingerprintImportPreview(content, {
+      outletId,
+      outletSettings: {
+        ...(typeof outlet?.settings === "object" && outlet?.settings
+          ? (outlet.settings as Record<string, unknown>)
+          : {}),
+        [FINGERPRINT_PIN_MAP_SETTINGS_KEY]: mergedPinMap,
+      },
+      staffList: staffForOutlet.map((s) => ({
+        userId: s.user_id || s.id,
+        fullName: s.name,
+      })),
+      existingDays,
+      fileName,
+    });
+    setFpPreviewRows(rows);
+  }
+
+  function openFingerprintImportModal() {
+    const defaultOutlet =
+      outletFilter !== "all" ? outletFilter : outlets[0]?.id || "";
+    setFpImportOutletId(defaultOutlet);
+    setFpImportFileName("");
+    setFpImportContent("");
+    setFpPinMapDraft({});
+    setFpPreviewRows([]);
+    setIsFpImportOpen(true);
+  }
+
+  function handleFingerprintPinStaffChange(pin: string, staffUserId: string) {
+    setFpPinMapDraft((prev) => {
+      const next = { ...prev };
+      if (!staffUserId) delete next[pin];
+      else next[pin] = staffUserId;
+      return next;
+    });
+  }
+
+  function fingerprintMergeStatusLabel(
+    status: FingerprintImportPreviewRow["mergeStatus"],
+  ): string {
+    if (status === "new") return "Baru";
+    if (status === "update_clock_out") return "Update Jam Pulang";
+    return "Sudah Ada di POS";
+  }
+
+  async function handleApplyFingerprintImport() {
+    const outletId = resolveFpImportOutletId();
+    if (!outletId) {
+      toast.error("Pilih cabang outlet untuk import log fingerprint");
+      return;
+    }
+    if (!fpImportContent.trim()) {
+      toast.error("Unggah atau tempel file log fingerprint terlebih dahulu");
+      return;
+    }
+
+    const outlet = outlets.find((o) => o.id === outletId);
+    const outletName = outlet?.name || outlet?.outlet_name || "Cabang";
+    const staffForOutlet = staffList.filter(
+      (s) =>
+        s.outlet_id === outletId &&
+        !isOutletDeviceAccount(s, outlets) &&
+        !isOwnerAccount(s),
+    );
+    const staffNameById = new Map(
+      staffForOutlet.map((s) => [s.user_id || s.id, s.name] as const),
+    );
+
+    const applicable = fpPreviewRows.filter(
+      (row) => row.staffUserId && row.mergeStatus !== "exists",
+    );
+    if (applicable.length === 0) {
+      toast.error(
+        "Tidak ada baris baru untuk diimpor. Pastikan ID Mesin sudah dipetakan ke karyawan.",
+      );
+      return;
+    }
+
+    const unmappedPins = fpPreviewRows.filter((r) => !r.staffUserId).length;
+    if (unmappedPins > 0) {
+      const ok = window.confirm(
+        `${unmappedPins} baris belum dipetakan ke karyawan dan akan dilewati. Lanjutkan import ${applicable.length} baris?`,
+      );
+      if (!ok) return;
+    }
+
+    try {
+      setFpImportBusy(true);
+      const payload: FingerprintUsbAttendanceInput[] = applicable.map((row) => ({
+        userId: row.staffUserId!,
+        staffName: staffNameById.get(row.staffUserId!) || row.staffName || "Karyawan",
+        outletId,
+        outletName,
+        date: row.date,
+        clockIn: row.clockIn,
+        clockOut: row.clockOut,
+        lateMinutes: row.lateMinutes,
+      }));
+
+      const mergeResult = await mergeFingerprintUsbAttendances(payload, attendances);
+
+      const nextPinMap = {
+        ...resolveFingerprintPinMap(
+          (outlet?.settings as Record<string, unknown>) || null,
+          outletId,
+        ),
+        ...fpPinMapDraft,
+      };
+      for (const row of applicable) {
+        if (row.staffUserId) nextPinMap[row.pin] = row.staffUserId;
+      }
+      saveFingerprintPinMapLocal(outletId, nextPinMap);
+      try {
+        await patchOutletSettings(outletId, {
+          [FINGERPRINT_PIN_MAP_SETTINGS_KEY]: nextPinMap,
+        });
+      } catch (err) {
+        console.warn("[handleApplyFingerprintImport] Gagal menyimpan pin map ke outlets.settings:", err);
+      }
+
+      toast.success(
+        `Import fingerprint selesai: ${mergeResult.inserted} baru, ${mergeResult.updated} diperbarui, ${mergeResult.skipped} dilewati`,
+      );
+      setIsFpImportOpen(false);
+      setFpImportContent("");
+      setFpImportFileName("");
+      setFpPreviewRows([]);
+      setFpPinMapDraft({});
+      await loadData();
+    } catch (err: any) {
+      console.error("[handleApplyFingerprintImport]", err);
+      toast.error(err?.message || "Gagal mengimpor log fingerprint");
+    } finally {
+      setFpImportBusy(false);
     }
   }
 
@@ -805,6 +995,23 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       loadRosterData(rosterOutletId, rosterMonth, rosterYear);
     }
   }, [activeTab, rosterOutletId, rosterMonth, rosterYear, staffList.length, outlets.length]);
+
+  useEffect(() => {
+    if (!isFpImportOpen || !fpImportContent.trim()) {
+      if (!fpImportContent.trim()) setFpPreviewRows([]);
+      return;
+    }
+    refreshFingerprintImportPreview(fpImportContent, fpImportFileName || undefined);
+  }, [
+    isFpImportOpen,
+    fpImportContent,
+    fpImportFileName,
+    fpImportOutletId,
+    fpPinMapDraft,
+    attendances.length,
+    staffList.length,
+    outlets.length,
+  ]);
 
   async function handleGenerateRoster() {
     const targetOutlet = outlets.find((o) => o.id === rosterOutletId);
@@ -2686,6 +2893,15 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={openFingerprintImportModal}
+                className="rounded-xl text-xs gap-1.5 border-primary/30 text-primary hover:bg-primary/5"
+                title="Import attlog.dat / CSV dari mesin fingerprint USB"
+              >
+                <FileUp className="size-3.5" /> Import Log Fingerprint (USB)
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -4796,7 +5012,214 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       )}
 
       {/* ======================================================== */}
-      {/* MODAL 6: IMPORT JADWAL SHIFT (PDF / CSV / TEKS)          */}
+      {/* MODAL 6: IMPORT LOG FINGERPRINT USB (ATTLOG / CSV)       */}
+      {/* ======================================================== */}
+      {isFpImportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-[2rem] border border-border bg-card shadow-2xl flex flex-col animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-border px-6 py-4 shrink-0">
+              <div>
+                <h3 className="font-bold text-base text-foreground">
+                  Import Log Fingerprint (USB)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  File attlog.dat, .txt (ZKTeco/Solution/Fingerspot), atau .csv — preview sebelum
+                  disimpan ke absensi cabang.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFpImportOpen(false);
+                  setFpImportContent("");
+                  setFpImportFileName("");
+                  setFpPreviewRows([]);
+                  setFpPinMapDraft({});
+                }}
+                className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-4 space-y-4 overflow-y-auto flex-1">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[180px] flex-1">
+                  <label className="text-xs font-bold text-foreground block mb-1">Cabang</label>
+                  <select
+                    value={fpImportOutletId || resolveFpImportOutletId()}
+                    onChange={(e) => setFpImportOutletId(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-input bg-card px-3 text-xs font-bold"
+                  >
+                    {outlets.map((o) => (
+                      <option key={`fp-out-${o.id}`} value={o.id}>
+                        {o.name || o.outlet_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex-1 min-w-[220px]">
+                  <input
+                    ref={fpImportFileInputRef}
+                    type="file"
+                    accept=".dat,.txt,.csv,.tsv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = (ev) => {
+                        const content = String(ev.target?.result || "");
+                        if (!content.trim()) {
+                          toast.error("File log kosong atau tidak terbaca");
+                          return;
+                        }
+                        setFpImportFileName(file.name);
+                        setFpImportContent(content);
+                        toast.success(`File "${file.name}" siap dipreview`);
+                      };
+                      reader.readAsText(file);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => fpImportFileInputRef.current?.click()}
+                    className="w-full rounded-xl text-xs font-bold h-10 gap-2 border-dashed border-2"
+                  >
+                    <FileUp className="size-4" />
+                    Browse File (.dat / .txt / .csv)
+                  </Button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-foreground block mb-1">
+                  atau tempel isi log:
+                </label>
+                <textarea
+                  rows={4}
+                  value={fpImportContent}
+                  onChange={(e) => setFpImportContent(e.target.value)}
+                  placeholder={`101\t2025-12-01 08:02:15\t1\t0\n101\t2025-12-01 17:05:42\t1\t0`}
+                  className="w-full rounded-xl border border-input bg-card p-3 text-xs font-mono shadow-xs resize-none"
+                />
+                {fpImportFileName ? (
+                  <p className="text-xs text-muted-foreground mt-1">Sumber: {fpImportFileName}</p>
+                ) : null}
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-border">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-muted/40 font-bold text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="px-3 py-2">ID Mesin</th>
+                      <th className="px-3 py-2 min-w-[180px]">Karyawan</th>
+                      <th className="px-3 py-2">Tanggal</th>
+                      <th className="px-3 py-2">Jam Masuk</th>
+                      <th className="px-3 py-2">Jam Pulang</th>
+                      <th className="px-3 py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {fpPreviewRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
+                          Unggah log fingerprint untuk melihat preview pemetaan absensi.
+                        </td>
+                      </tr>
+                    ) : (
+                      fpPreviewRows.slice(0, 200).map((row, idx) => {
+                        const outletId = resolveFpImportOutletId();
+                        const staffOptions = staffList.filter(
+                          (s) =>
+                            s.outlet_id === outletId &&
+                            !isOutletDeviceAccount(s, outlets) &&
+                            !isOwnerAccount(s),
+                        );
+                        const selectedStaffId =
+                          fpPinMapDraft[row.pin] || row.staffUserId || "";
+                        return (
+                          <tr key={`fp-prev-${row.pin}-${row.date}-${idx}`} className="hover:bg-muted/20">
+                            <td className="px-3 py-2 font-mono font-bold">{row.pin}</td>
+                            <td className="px-3 py-2">
+                              <select
+                                value={selectedStaffId}
+                                onChange={(e) =>
+                                  handleFingerprintPinStaffChange(row.pin, e.target.value)
+                                }
+                                className="w-full h-8 rounded-lg border border-input bg-card px-2 text-[11px] font-semibold"
+                              >
+                                <option value="">— Pilih karyawan —</option>
+                                {staffOptions.map((s) => (
+                                  <option key={`fp-st-${row.pin}-${s.id}`} value={s.user_id || s.id}>
+                                    {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 font-mono">{row.date}</td>
+                            <td className="px-3 py-2 font-mono">{row.clockInLabel}</td>
+                            <td className="px-3 py-2 font-mono">{row.clockOutLabel}</td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={cn(
+                                  "inline-flex rounded-md px-2 py-0.5 font-bold text-xs",
+                                  row.mergeStatus === "new"
+                                    ? "bg-primary/10 text-primary"
+                                    : row.mergeStatus === "update_clock_out"
+                                      ? "bg-primary/15 text-primary"
+                                      : "bg-muted text-muted-foreground",
+                                )}
+                              >
+                                {fingerprintMergeStatusLabel(row.mergeStatus)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+                {fpPreviewRows.length > 200 ? (
+                  <p className="px-3 py-2 text-xs text-muted-foreground border-t border-border">
+                    Menampilkan 200 baris pertama dari {fpPreviewRows.length} baris.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-border px-6 py-4 shrink-0">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setIsFpImportOpen(false);
+                  setFpImportContent("");
+                  setFpImportFileName("");
+                  setFpPreviewRows([]);
+                  setFpPinMapDraft({});
+                }}
+                className="rounded-xl text-xs font-bold"
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={fpImportBusy || !fpImportContent.trim() || fpPreviewRows.length === 0}
+                onClick={() => handleApplyFingerprintImport()}
+                className="rounded-xl text-xs font-bold shadow-brand gap-1.5"
+              >
+                <CheckCircle2 className="size-3.5" />
+                {fpImportBusy ? "Menyimpan..." : "Simpan ke Absensi"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL 7: IMPORT JADWAL SHIFT (PDF / CSV / TEKS)          */}
       {/* ======================================================== */}
       {isImportModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">

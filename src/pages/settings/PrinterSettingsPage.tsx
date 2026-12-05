@@ -30,10 +30,15 @@ import {
   subscribePrinterStatus,
   kickCashDrawer,
   testThermalPrint,
+  getDrinkLabelPrinterConfig,
+  setDrinkLabelPrinterConfig,
+  subscribeDrinkLabelPrinterConfig,
+  printDrinkLabels,
   isBluetoothSupported,
   isUsbSupported,
   type ConnectedPrinterInfo,
   type PairedBluetoothPrinter,
+  type DrinkLabelPrinterConfig,
 } from "@/services/thermal-printer.service";
 
 export function PrinterSettingsPage() {
@@ -56,6 +61,12 @@ export function PrinterSettingsPage() {
   const [isConnecting, setIsConnecting] = useState(false);
   const [pairedPrinters, setPairedPrinters] = useState<PairedBluetoothPrinter[]>([]);
   const [showPairedPrinters, setShowPairedPrinters] = useState(false);
+  const [drinkLabelConfig, setDrinkLabelConfig] = useState<DrinkLabelPrinterConfig>(() =>
+    getDrinkLabelPrinterConfig(),
+  );
+  const [drinkLabelPrinters, setDrinkLabelPrinters] = useState<PairedBluetoothPrinter[]>([]);
+  const [showDrinkLabelPrinters, setShowDrinkLabelPrinters] = useState(false);
+  const [isTestingDrinkLabel, setIsTestingDrinkLabel] = useState(false);
   const [printerInfo, setPrinterInfo] = useState<ConnectedPrinterInfo>({
     type: "none",
     name: "Belum Terhubung",
@@ -131,12 +142,18 @@ export function PrinterSettingsPage() {
     const unsubAutoPrint = subscribeAutoPrintReceipt((enabled) => {
       setAutoPrint(enabled);
     });
+    const unsubDrinkLabelConfig = subscribeDrinkLabelPrinterConfig(setDrinkLabelConfig);
 
     return () => {
       unsub();
       unsubAutoPrint();
+      unsubDrinkLabelConfig();
     };
   }, []);
+
+  const updateDrinkLabelConfig = (changes: Partial<DrinkLabelPrinterConfig>) => {
+    setDrinkLabelConfig(setDrinkLabelPrinterConfig(changes));
+  };
 
   const handleSave = async () => {
     let prevSaved: Record<string, any> = {};
@@ -231,6 +248,65 @@ export function PrinterSettingsPage() {
     toast.success(`Printer ${device.name} terhubung!`, {
       description: `MAC ${device.address} tersimpan untuk auto-connect & cetak langsung tanpa RawBT.`,
     });
+  };
+
+  const handleScanDrinkLabelPrinter = async () => {
+    if (!isNativeCapacitorPlatform()) {
+      toast.info("Pemilihan printer label Bluetooth tersedia di aplikasi Android POS.");
+      return;
+    }
+    setIsConnecting(true);
+    try {
+      const devices = await discoverPairedBluetoothPrinters();
+      setDrinkLabelPrinters(devices);
+      setShowDrinkLabelPrinters(true);
+      if (devices.length === 0) {
+        toast.info("Belum ada perangkat Bluetooth ter-pair di tablet.", {
+          description: "Pair Printer #2 melalui Pengaturan Bluetooth Android, lalu segarkan daftar.",
+        });
+      }
+    } catch (err: any) {
+      toast.error("Gagal memindai perangkat Printer #2: " + (err?.message || "Bluetooth tidak tersedia."));
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleTestDrinkLabel = async () => {
+    setIsTestingDrinkLabel(true);
+    try {
+      const result = await printDrinkLabels(
+        {
+          orderNumber: "TEST-001",
+          orderType: "take_away",
+          createdAt: new Date(),
+          items: [
+            {
+              name: "Es Kopi Susu",
+              quantity: 1,
+              category: "Minuman",
+              selected_modifiers: ["Less Ice", "Less Sugar"],
+            },
+          ],
+        },
+        [{ name: "Minuman", kds_station: "bar" }],
+        { ...drinkLabelConfig, enabled: true },
+        { allowDisabled: true },
+      );
+      if (result.printed) {
+        toast.success("Tes cetak label terkirim ke Printer #2.");
+      } else {
+        toast.warning("Tes cetak label gagal.", {
+          description: result.error || result.reason || "Periksa koneksi Bluetooth Printer #2.",
+        });
+      }
+    } catch (err: any) {
+      toast.warning("Tes cetak label gagal.", {
+        description: err?.message || "Periksa koneksi Bluetooth Printer #2.",
+      });
+    } finally {
+      setIsTestingDrinkLabel(false);
+    }
   };
 
   const handleConnectUsb = async () => {
@@ -528,6 +604,197 @@ export function PrinterSettingsPage() {
               )}
             </div>
           )}
+        </div>
+
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-soft space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-base font-black">Printer #2 — Label Minuman (Stiker Gelas)</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Printer Bluetooth terpisah untuk label minuman; struk pelanggan tetap memakai Printer #1.
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-sm font-bold">
+              <input
+                type="checkbox"
+                checked={drinkLabelConfig.enabled}
+                onChange={(event) => updateDrinkLabelConfig({ enabled: event.target.checked })}
+                className="size-4 accent-primary"
+              />
+              Aktifkan Printer Label Minuman
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isConnecting}
+                onClick={handleScanDrinkLabelPrinter}
+                className="w-full justify-start rounded-xl text-xs font-bold gap-2"
+              >
+                <Bluetooth className="size-4" />
+                {isConnecting ? "Memindai..." : "Pilih / Scan Perangkat Bluetooth"}
+              </Button>
+              <div className="rounded-xl bg-muted/50 px-3 py-2">
+                <p className="truncate text-xs font-bold">
+                  {drinkLabelConfig.deviceName || "Printer #2 belum dipilih"}
+                </p>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                  {drinkLabelConfig.deviceAddress || "Pair perangkat melalui Bluetooth Android"}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-bold text-foreground/80">
+                Protokol
+                <select
+                  value={drinkLabelConfig.protocol}
+                  onChange={(event) => {
+                    const protocol = event.target.value as DrinkLabelPrinterConfig["protocol"];
+                    updateDrinkLabelConfig({
+                      protocol,
+                      ...(protocol === "tspl" && drinkLabelConfig.labelSize === "58mm"
+                        ? { labelSize: "40x30" }
+                        : {}),
+                    });
+                  }}
+                  className="mt-1.5 h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  <option value="tspl">TSPL — Stiker Label</option>
+                  <option value="escpos">ESC/POS — Thermal 58 mm</option>
+                </select>
+              </label>
+              <label className="text-xs font-bold text-foreground/80">
+                Ukuran Stiker
+                <select
+                  value={drinkLabelConfig.labelSize}
+                  onChange={(event) => {
+                    const labelSize = event.target.value as DrinkLabelPrinterConfig["labelSize"];
+                    updateDrinkLabelConfig({
+                      labelSize,
+                      ...(labelSize === "58mm" ? { protocol: "escpos" } : {}),
+                    });
+                  }}
+                  className="mt-1.5 h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  <option value="40x30">40 x 30 mm</option>
+                  <option value="50x30">50 x 30 mm</option>
+                  <option value="40x60">40 x 60 mm</option>
+                  <option value="58mm">58 mm</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-[1fr_auto] sm:items-center">
+            {drinkLabelConfig.protocol === "tspl" && drinkLabelConfig.labelSize !== "58mm" ? (
+              <label className="max-w-xs text-xs font-bold text-foreground/80">
+                Gap antar stiker (mm)
+                <Input
+                  type="number"
+                  min={0}
+                  max={20}
+                  step={0.5}
+                  value={drinkLabelConfig.gapMm}
+                  onChange={(event) => updateDrinkLabelConfig({ gapMm: Number(event.target.value) })}
+                  className="mt-1.5 h-10 rounded-xl"
+                />
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground">ESC/POS menggunakan feed minimal tanpa pengaturan gap.</p>
+            )}
+            <label className="flex items-center justify-between gap-4 rounded-xl bg-muted/40 px-3 py-2 text-xs font-bold sm:min-w-64">
+              Auto-Cetak Label Minuman saat Lunas
+              <input
+                type="checkbox"
+                checked={drinkLabelConfig.autoPrintOnCheckout}
+                onChange={(event) =>
+                  updateDrinkLabelConfig({ autoPrintOnCheckout: event.target.checked })
+                }
+                className="size-4 accent-primary"
+              />
+            </label>
+          </div>
+
+          {showDrinkLabelPrinters && (
+            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold">Perangkat Bluetooth ter-pair</p>
+                <div className="flex gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleScanDrinkLabelPrinter}
+                    className="h-8 rounded-lg text-xs"
+                  >
+                    <RefreshCw className="mr-1 size-3" /> Segarkan
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowDrinkLabelPrinters(false)}
+                    className="h-8 rounded-lg text-xs"
+                  >
+                    Tutup
+                  </Button>
+                </div>
+              </div>
+              {drinkLabelPrinters.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+                  Tidak ada perangkat ter-pair. Pair printer di Pengaturan Bluetooth Android lalu segarkan.
+                </p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {drinkLabelPrinters.map((device) => {
+                    const selected =
+                      drinkLabelConfig.deviceAddress.toUpperCase() === device.address.toUpperCase();
+                    return (
+                      <button
+                        key={device.address}
+                        type="button"
+                        onClick={() => {
+                          updateDrinkLabelConfig({
+                            deviceAddress: device.address,
+                            deviceName: device.name,
+                          });
+                          setShowDrinkLabelPrinters(false);
+                        }}
+                        className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-left ${
+                          selected ? "border-primary bg-primary/5" : "border-border bg-background"
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-bold">{device.name}</span>
+                          <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                            {device.address}
+                          </span>
+                        </span>
+                        {selected && <Check className="size-4 shrink-0 text-primary" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isTestingDrinkLabel || !drinkLabelConfig.deviceAddress}
+              onClick={handleTestDrinkLabel}
+              className="rounded-xl text-xs font-bold gap-2"
+            >
+              <Printer className="size-3.5" />
+              {isTestingDrinkLabel ? "Mencetak..." : "Tes Cetak Label"}
+            </Button>
+          </div>
         </div>
 
         {/* Tipe Koneksi */}

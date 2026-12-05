@@ -19,6 +19,15 @@ import {
   buildKitchenTicketText,
   type KitchenTicketInput,
 } from "../lib/kitchen-ticket.ts";
+import {
+  buildDrinkLabels,
+  encodeEscPosDrinkLabels,
+  encodeTsplDrinkLabels,
+  type DrinkLabelCategory,
+  type DrinkLabelOrder,
+  type DrinkLabelProtocol,
+  type DrinkLabelSize,
+} from "../lib/drink-label-printer.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -27,6 +36,16 @@ export type PrinterConnectionStatus = "disconnected" | "connecting" | "connected
 export interface PairedBluetoothPrinter {
   name: string;
   address: string;
+}
+
+export interface DrinkLabelPrinterConfig {
+  enabled: boolean;
+  deviceAddress: string;
+  deviceName: string;
+  protocol: DrinkLabelProtocol;
+  labelSize: DrinkLabelSize;
+  gapMm: number;
+  autoPrintOnCheckout: boolean;
 }
 
 export interface BluetoothPrinterPluginInterface {
@@ -208,6 +227,86 @@ export function getNativeBluetoothPrinterPlugin(): BluetoothPrinterPluginInterfa
 export const NATIVE_BT_PRINTER_STORAGE_KEY = "kebabschoicepos_native_bt_printer";
 export const AUTO_PRINT_RECEIPT_STORAGE_KEY = "auto_print_receipt";
 export const AUTO_PRINT_RECEIPT_UPDATED_EVENT = "pos:auto-print-receipt-changed";
+export const DRINK_LABEL_PRINTER_STORAGE_KEY = "drinkLabelPrinterConfig";
+export const DRINK_LABEL_PRINTER_UPDATED_EVENT = "pos:drink-label-printer-changed";
+const DRINK_LABEL_PRINTED_ORDERS_STORAGE_KEY = "drinkLabelPrinterPrintedOrders";
+
+export function getDrinkLabelPrinterConfig(): DrinkLabelPrinterConfig {
+  const defaults: DrinkLabelPrinterConfig = {
+    enabled: false,
+    deviceAddress: "",
+    deviceName: "",
+    protocol: "tspl",
+    labelSize: "40x30",
+    gapMm: 2,
+    autoPrintOnCheckout: true,
+  };
+  if (!isClient()) return defaults;
+  try {
+    const raw = localStorage.getItem(DRINK_LABEL_PRINTER_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      enabled: parsed?.enabled === true,
+      deviceAddress: String(parsed?.deviceAddress || "").trim(),
+      deviceName: String(parsed?.deviceName || "").trim(),
+      protocol: parsed?.protocol === "escpos" ? "escpos" : "tspl",
+      labelSize: ["40x30", "50x30", "40x60", "58mm"].includes(parsed?.labelSize)
+        ? parsed.labelSize
+        : "40x30",
+      gapMm: Number.isFinite(Number(parsed?.gapMm))
+        ? Math.min(20, Math.max(0, Number(parsed.gapMm)))
+        : 2,
+      autoPrintOnCheckout: parsed?.autoPrintOnCheckout !== false,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function setDrinkLabelPrinterConfig(
+  config: Partial<DrinkLabelPrinterConfig>,
+): DrinkLabelPrinterConfig {
+  const current = getDrinkLabelPrinterConfig();
+  const next: DrinkLabelPrinterConfig = {
+    ...current,
+    ...config,
+    enabled: config.enabled ?? current.enabled,
+    deviceAddress: String(config.deviceAddress ?? current.deviceAddress).trim(),
+    deviceName: String(config.deviceName ?? current.deviceName).trim(),
+    protocol: config.protocol === "escpos" ? "escpos" : config.protocol === "tspl" ? "tspl" : current.protocol,
+    labelSize: ["40x30", "50x30", "40x60", "58mm"].includes(String(config.labelSize))
+      ? (config.labelSize as DrinkLabelSize)
+      : current.labelSize,
+    gapMm: Number.isFinite(Number(config.gapMm))
+      ? Math.min(20, Math.max(0, Number(config.gapMm)))
+      : current.gapMm,
+    autoPrintOnCheckout: config.autoPrintOnCheckout ?? current.autoPrintOnCheckout,
+  };
+  if (isClient()) {
+    try {
+      localStorage.setItem(DRINK_LABEL_PRINTER_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent(DRINK_LABEL_PRINTER_UPDATED_EVENT, { detail: next }));
+    } catch (err) {
+      console.warn("[ThermalPrinter] Failed to save drink label printer config:", err);
+    }
+  }
+  return next;
+}
+
+export function subscribeDrinkLabelPrinterConfig(
+  callback: (config: DrinkLabelPrinterConfig) => void,
+): () => void {
+  if (!isClient()) return () => {};
+  const sync = () => callback(getDrinkLabelPrinterConfig());
+  window.addEventListener(DRINK_LABEL_PRINTER_UPDATED_EVENT, sync);
+  window.addEventListener("storage", sync);
+  sync();
+  return () => {
+    window.removeEventListener(DRINK_LABEL_PRINTER_UPDATED_EVENT, sync);
+    window.removeEventListener("storage", sync);
+  };
+}
 
 /**
  * Resolve `auto_print_receipt` preference (default `false` so printer never surprises before connected).
@@ -3005,6 +3104,98 @@ export async function printKitchenTicketForOrder(params: {
     skipBrowserFallback: true,
   });
   return res.success ? { printed: true } : { printed: false, reason: "print_error" };
+}
+
+const drinkLabelPrintedOrderIds = new Set<string>();
+
+function hasPrintedDrinkLabelOrder(orderId: string): boolean {
+  if (drinkLabelPrintedOrderIds.has(orderId)) return true;
+  if (!isClient()) return false;
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(DRINK_LABEL_PRINTED_ORDERS_STORAGE_KEY) || "[]",
+    );
+    return Array.isArray(saved) && saved.includes(orderId);
+  } catch {
+    return false;
+  }
+}
+
+function markDrinkLabelOrderPrinted(orderId: string): void {
+  drinkLabelPrintedOrderIds.add(orderId);
+  if (!isClient()) return;
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(DRINK_LABEL_PRINTED_ORDERS_STORAGE_KEY) || "[]",
+    );
+    const orderIds = Array.isArray(saved) ? saved.filter((value) => typeof value === "string") : [];
+    const updated = [...new Set([...orderIds, orderId])].slice(-2000);
+    localStorage.setItem(DRINK_LABEL_PRINTED_ORDERS_STORAGE_KEY, JSON.stringify(updated));
+  } catch (error) {
+    console.warn("[ThermalPrinter] Failed to save drink label print marker:", error);
+  }
+}
+
+export function resetDrinkLabelPrintedOrdersForTesting(): void {
+  drinkLabelPrintedOrderIds.clear();
+  if (isClient()) {
+    try {
+      localStorage.removeItem(DRINK_LABEL_PRINTED_ORDERS_STORAGE_KEY);
+    } catch {}
+  }
+}
+
+export async function printDrinkLabels(
+  order: DrinkLabelOrder,
+  categories: DrinkLabelCategory[] = [],
+  config: DrinkLabelPrinterConfig = getDrinkLabelPrinterConfig(),
+  options: { dedupeKey?: string; allowDisabled?: boolean } = {},
+): Promise<{ success: boolean; printed: boolean; labels?: number; reason?: string; error?: string }> {
+  if (!config.enabled && !options.allowDisabled) {
+    return { success: false, printed: false, reason: "disabled" };
+  }
+  if (!config.deviceAddress.trim()) {
+    return { success: false, printed: false, reason: "printer_not_selected" };
+  }
+  const labels = buildDrinkLabels(order, categories);
+  if (labels.length === 0) {
+    return { success: false, printed: false, labels: 0, reason: "no_drink_items" };
+  }
+
+  const dedupeKey = String(options.dedupeKey || "").trim();
+  if (dedupeKey && hasPrintedDrinkLabelOrder(dedupeKey)) {
+    return { success: false, printed: false, reason: "already_printed" };
+  }
+  if (dedupeKey) markDrinkLabelOrderPrinted(dedupeKey);
+
+  try {
+    return await withGlobalPrintMutex(async () => {
+      if (!isNativeCapacitorPlatform()) {
+        return { success: false, printed: false, reason: "native_bluetooth_required" };
+      }
+      const buffer =
+        config.protocol === "tspl"
+          ? new TextEncoder().encode(
+              encodeTsplDrinkLabels(labels, {
+                labelSize: config.labelSize,
+                gapMm: config.gapMm,
+              }),
+            )
+          : encodeEscPosDrinkLabels(labels);
+      const sent = await sendToNativeBluetoothPrinter(buffer, config.deviceAddress);
+      if (!sent) throw new Error("Pengiriman ke Printer Label Minuman gagal.");
+      return { success: true, printed: true, labels: labels.length };
+    });
+  } catch (error: any) {
+    console.warn("[ThermalPrinter] Drink label print warning:", error);
+    return {
+      success: false,
+      printed: false,
+      labels: labels.length,
+      reason: "print_error",
+      error: error?.message || String(error || ""),
+    };
+  }
 }
 
 /**

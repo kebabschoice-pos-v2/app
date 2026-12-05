@@ -145,12 +145,15 @@ import { getStaffList, type StaffItem } from "@/services/staff.service";
 import {
   autoPrintReceiptForOrder,
   getAutoPrintReceipt,
+  getDrinkLabelPrinterConfig,
+  subscribeDrinkLabelPrinterConfig,
   isThermalPrinterConnected,
   isPrintMutexLocked,
   subscribePrintMutex,
   printReceipt,
   printKitchenTicket,
   printKitchenTicketForOrder,
+  printDrinkLabels,
   kickCashDrawer,
   getSavedPrinterConfig,
   subscribePrinterStatus,
@@ -160,7 +163,14 @@ import {
   testThermalPrint,
   type ConnectedPrinterInfo,
   type ThermalReceiptPayload,
+  type DrinkLabelPrinterConfig,
 } from "@/services/thermal-printer.service";
+import {
+  buildDrinkLabels,
+  type DrinkLabelCategory,
+  type DrinkLabelOrder,
+  type DrinkLabelOrderItem,
+} from "@/lib/drink-label-printer";
 import {
   getActiveReceiptSettings,
   loadActiveReceiptSettings,
@@ -286,6 +296,7 @@ import {
 } from "@/services/table-bill.service";
 import {
   cartItemsToKdsLines,
+  loadDrinkLabelCategories,
   loadCategoryStationLookup,
   pushKdsFromOpenBillDelta,
   pushKdsTicketsFromLines,
@@ -4002,10 +4013,11 @@ interface ReceiptData {
   createdAt: string;
   items: Array<{
     name: string;
+    productName?: string | null;
     quantity: number;
     price: number;
     subtotal: number;
-  }>;
+  } & DrinkLabelOrderItem>;
   subtotal?: number;
   discountAmount?: number;
   voucherDiscount?: number;
@@ -4018,9 +4030,28 @@ interface ReceiptData {
   taxMode?: "inclusive" | "exclusive";
   orderType?: string;
   tableNumber?: string;
+  channel?: string;
   total: number;
   cashReceived?: number;
   changeAmount?: number;
+}
+
+function cartItemToReceiptLine(item: CartItem): ReceiptData["items"][number] {
+  return {
+    name: item.variant_name ? `${item.name} (${item.variant_name})` : item.name,
+    productName: item.name,
+    quantity: item.quantity,
+    price: item.unit_price || item.price,
+    subtotal: (item.unit_price || item.price) * item.quantity,
+    category: item.category || null,
+    category_id: (item as any).category_id || (item as any).categoryId || null,
+    variant_name: item.variant_name || null,
+    selected_variant: item.selected_variant || null,
+    selected_variant_groups: (item as any).selected_variant_groups || [],
+    selected_modifiers: item.selected_modifiers || [],
+    selected_addons: item.selected_addons || [],
+    notes: item.notes || null,
+  };
 }
 
 function buildThermalPayloadFromReceiptData(
@@ -4150,6 +4181,7 @@ function ReceiptModal({
   enableKitchenTicket,
   autoPrintTrackerSet,
   kitchenPrintTrackerSet,
+  drinkLabelCategories = [],
   onClose,
 }: {
   data: ReceiptData | null;
@@ -4161,19 +4193,50 @@ function ReceiptModal({
   enableKitchenTicket?: boolean;
   autoPrintTrackerSet?: Set<string>;
   kitchenPrintTrackerSet?: Set<string>;
+  drinkLabelCategories?: DrinkLabelCategory[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [waPhoneInput, setWaPhoneInput] = useState(data?.customerPhone || "");
   const [isPrintingReceipt, setIsPrintingReceipt] = useState(false);
+  const [isPrintingDrinkLabel, setIsPrintingDrinkLabel] = useState(false);
+  const [drinkPrinterConfig, setDrinkPrinterConfig] = useState<DrinkLabelPrinterConfig>(() =>
+    getDrinkLabelPrinterConfig(),
+  );
   const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
   const isPrintingRef = useRef(false);
   const isPrintBusy = isPrintingReceipt || isMutexLocked;
 
   useEffect(() => {
     const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
-    return () => unsubMutex();
+    const unsubDrinkPrinter = subscribeDrinkLabelPrinterConfig(setDrinkPrinterConfig);
+    return () => {
+      unsubMutex();
+      unsubDrinkPrinter();
+    };
   }, []);
+
+  const hasDrinkLabels = Boolean(data && buildDrinkLabels(data, drinkLabelCategories).length > 0);
+  const handlePrintDrinkLabels = async () => {
+    if (!data || isPrintingDrinkLabel || isPrintMutexLocked()) return;
+    setIsPrintingDrinkLabel(true);
+    try {
+      const result = await printDrinkLabels(data, drinkLabelCategories, drinkPrinterConfig);
+      if (result.printed) {
+        toast.success(`Label minuman berhasil dicetak (${result.labels || 0} gelas).`);
+      } else {
+        toast.warning("Label minuman tidak berhasil dicetak.", {
+          description: result.error || result.reason || "Periksa Printer #2 dan koneksi Bluetooth.",
+        });
+      }
+    } catch (error: any) {
+      toast.warning("Label minuman tidak berhasil dicetak.", {
+        description: error?.message || "Periksa Printer #2 dan koneksi Bluetooth.",
+      });
+    } finally {
+      setIsPrintingDrinkLabel(false);
+    }
+  };
 
   const effectiveBizId = businessId || (data as any)?.businessId;
   const effectiveOutId =
@@ -4500,6 +4563,18 @@ function ReceiptModal({
               <Send className="size-3.5" />
               {t("pos.send_wa_receipt", "Kirim Struk WA")}
             </Button>
+            {drinkPrinterConfig.enabled && hasDrinkLabels && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isPrintBusy || isPrintingDrinkLabel}
+                className="h-8 sm:h-9 rounded-lg text-xs font-bold px-2.5"
+                onClick={handlePrintDrinkLabels}
+              >
+                {isPrintingDrinkLabel ? "Mencetak label..." : "Cetak Label Minuman"}
+              </Button>
+            )}
             <Button
               type="button"
               disabled={isPrintBusy}
@@ -5799,61 +5874,85 @@ function PosPage({
   const lastAutoPrintedKitchenOrderId = useRef<Set<string>>(new Set());
 
   const triggerAutoPrintAfterCheckout = (orderId: string, receiptPayload: ReceiptData) => {
-    if (!getAutoPrintReceipt()) return;
     const cleanOrderId = String(orderId || receiptPayload.orderId || receiptPayload.orderNumber || "").trim();
     if (!cleanOrderId) return;
 
-    const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
-      receiptPayload,
-      undefined,
-      snapshot.logo || null,
-    );
+    let receiptPrintPromise: Promise<void> = Promise.resolve();
+    if (getAutoPrintReceipt()) {
+      const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
+        receiptPayload,
+        undefined,
+        snapshot.logo || null,
+      );
 
-    void autoPrintReceiptForOrder({
-      orderId: cleanOrderId,
-      orderNumber: receiptPayload.orderNumber,
-      payload,
-      customSettings: receiptSettings,
-      trackerSet: lastAutoPrintedOrderId.current,
-    }).then(async (res) => {
-      if (res.printed && res.mode === "thermal") {
-        toast.success("Struk otomatis dicetak ke printer thermal!");
-      } else if (
-        !res.printed &&
-        (res.reason === "printer_disconnected" || res.reason === "print_error")
-      ) {
-        toast.info("Printer belum terhubung, silakan cetak manual");
-      }
-
-      if (
-        res.printed &&
-        outletOperational.enable_kitchen_ticket &&
-        getAutoPrintReceipt()
-      ) {
-        const kitchenRes = await printKitchenTicketForOrder({
-          orderId: cleanOrderId,
-          orderNumber: receiptPayload.orderNumber,
-          businessId: snapshot.businessId || undefined,
-          outletId: selectedOutletId || undefined,
-          trackerSet: lastAutoPrintedKitchenOrderId.current,
-          input: {
-            orderNumber: receiptPayload.orderNumber,
-            createdAt: receiptPayload.createdAt,
-            channelLabel: formatKitchenChannelLabel({
-              orderType: receiptPayload.orderType,
-              channel: receiptPayload.orderType,
-              tableNumber: receiptPayload.tableNumber,
-            }),
-            cashierName: receiptPayload.cashierName,
-            tableNumber: receiptPayload.tableNumber,
-            items: cartLinesFromReceiptItems(receiptPayload.items as any),
-          },
-        });
-        if (kitchenRes.printed) {
-          toast.success("Tiket dapur otomatis dicetak.");
+      receiptPrintPromise = autoPrintReceiptForOrder({
+        orderId: cleanOrderId,
+        orderNumber: receiptPayload.orderNumber,
+        payload,
+        customSettings: receiptSettings,
+        trackerSet: lastAutoPrintedOrderId.current,
+      }).then(async (res) => {
+        if (res.printed && res.mode === "thermal") {
+          toast.success("Struk otomatis dicetak ke printer thermal!");
+        } else if (
+          !res.printed &&
+          (res.reason === "printer_disconnected" || res.reason === "print_error")
+        ) {
+          toast.info("Printer belum terhubung, silakan cetak manual");
         }
-      }
-    });
+
+        if (res.printed && outletOperational.enable_kitchen_ticket && getAutoPrintReceipt()) {
+          const kitchenRes = await printKitchenTicketForOrder({
+            orderId: cleanOrderId,
+            orderNumber: receiptPayload.orderNumber,
+            businessId: snapshot.businessId || undefined,
+            outletId: selectedOutletId || undefined,
+            trackerSet: lastAutoPrintedKitchenOrderId.current,
+            input: {
+              orderNumber: receiptPayload.orderNumber,
+              createdAt: receiptPayload.createdAt,
+              channelLabel: formatKitchenChannelLabel({
+                orderType: receiptPayload.orderType,
+                channel: receiptPayload.orderType,
+                tableNumber: receiptPayload.tableNumber,
+              }),
+              cashierName: receiptPayload.cashierName,
+              tableNumber: receiptPayload.tableNumber,
+              items: cartLinesFromReceiptItems(receiptPayload.items as any),
+            },
+          });
+          if (kitchenRes.printed) toast.success("Tiket dapur otomatis dicetak.");
+        }
+      });
+    }
+
+    const drinkConfig = getDrinkLabelPrinterConfig();
+    if (drinkConfig.enabled && drinkConfig.autoPrintOnCheckout) {
+      void receiptPrintPromise
+        .then(async () => {
+          const result = await printDrinkLabels(
+            receiptPayload,
+            getDrinkLabelCategories(),
+            drinkConfig,
+            { dedupeKey: cleanOrderId },
+          );
+          if (
+            !result.printed &&
+            result.reason !== "no_drink_items" &&
+            result.reason !== "already_printed"
+          ) {
+            toast.warning("Printer label minuman tidak tersedia.", {
+              description: result.error || result.reason || "Periksa koneksi Printer #2.",
+            });
+          }
+        })
+        .catch((error) => {
+          console.warn("[POS] Drink label auto-print warning:", error);
+          toast.warning("Printer label minuman tidak tersedia.", {
+            description: "Transaksi dan struk tetap berhasil.",
+          });
+        });
+    }
   };
   const [lastReceiptNotice, setLastReceiptNotice] = useState<ReceiptData | null>(() => {
     if (typeof window !== "undefined") {
@@ -6572,13 +6671,29 @@ function PosPage({
   }
 
   const kdsStationLookupRef = useRef<Awaited<ReturnType<typeof loadCategoryStationLookup>>>({});
+  const drinkLabelCategoriesRef = useRef<DrinkLabelCategory[]>([]);
 
   useEffect(() => {
-    if (!kdsEnabled || !snapshot.businessId) return;
+    if (!snapshot.businessId) return;
     void loadCategoryStationLookup(snapshot.businessId).then((map) => {
       kdsStationLookupRef.current = map;
-    });
-  }, [kdsEnabled, snapshot.businessId, snapshot.outlets]);
+    }).catch((error) => console.warn("[POS] Category station lookup warning:", error));
+    void loadDrinkLabelCategories(snapshot.businessId).then((categories) => {
+      drinkLabelCategoriesRef.current = categories;
+    }).catch((error) => console.warn("[POS] Drink label category lookup warning:", error));
+  }, [snapshot.businessId, snapshot.outlets]);
+
+  const getDrinkLabelCategories = (): DrinkLabelCategory[] => drinkLabelCategoriesRef.current;
+  const resolveDrinkLabelStationForCartItem = (item: CartItem): string | null => {
+    const categoryId = String((item as any).category_id || (item as any).categoryId || "").trim();
+    const categoryName = String(item.category || "").trim().toLowerCase();
+    const category = drinkLabelCategoriesRef.current.find(
+      (entry) =>
+        (categoryId && entry.id === categoryId) ||
+        (categoryName && entry.name?.trim().toLowerCase() === categoryName),
+    );
+    return (item as any).kds_station || category?.kds_station || null;
+  };
 
   // Tax & Service Charge Settings State (default matches TaxSettingsPage PB1 10% Exclusive)
   const DEFAULT_TAX_CONFIG = {
@@ -7317,6 +7432,9 @@ function PosPage({
         variant_name: item.variant_name || item.selected_variant?.name || null,
         notes: item.notes || null,
         selected_options: {
+          category: item.category || null,
+          category_id: (item as any).category_id || (item as any).categoryId || null,
+          kds_station: resolveDrinkLabelStationForCartItem(item),
           variant: item.selected_variant || null,
           variant_groups: item.selected_variant_groups || [],
           modifiers: item.selected_modifiers || [],
@@ -7573,13 +7691,9 @@ function PosPage({
       taxRate: effectiveTaxRate,
       taxMode: taxSettings.taxMode,
       orderType: qrisPendingOrder?.orderType ?? "dine_in",
+      channel: orderPayload?.channel || qrisPendingOrder?.orderType || "dine_in",
       tableNumber: qrisPendingOrder?.tableNumber || undefined,
-      items: cartItems.map((c: CartItem) => ({
-        name: c.variant_name ? `${c.name} (${c.variant_name})` : c.name,
-        quantity: c.quantity,
-        price: c.unit_price || c.price,
-        subtotal: (c.unit_price || c.price) * c.quantity,
-      })),
+      items: cartItems.map((item: CartItem) => cartItemToReceiptLine(item)),
       total: safeQrisTotal,
     };
 
@@ -8223,6 +8337,9 @@ function PosPage({
         variant_name: item.variant_name || item.selected_variant?.name || null,
         notes: item.notes || null,
         selected_options: {
+          category: item.category || null,
+          category_id: (item as any).category_id || (item as any).categoryId || null,
+          kds_station: resolveDrinkLabelStationForCartItem(item),
           variant: item.selected_variant || null,
           variant_groups: item.selected_variant_groups || [],
           modifiers: item.selected_modifiers || [],
@@ -8638,13 +8755,9 @@ function PosPage({
       taxRate: effectiveTaxRate,
       taxMode: taxSettings.taxMode,
       orderType,
+      channel: orderChannel,
       tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : undefined,
-      items: cart.map((c) => ({
-        name: c.variant_name ? `${c.name} (${c.variant_name})` : c.name,
-        quantity: c.quantity,
-        price: c.unit_price || c.price,
-        subtotal: (c.unit_price || c.price) * c.quantity,
-      })),
+      items: cart.map((item) => cartItemToReceiptLine(item)),
       total: checkoutTotal,
       cashReceived,
       changeAmount,
@@ -11349,6 +11462,7 @@ function PosPage({
         enableKitchenTicket={outletOperational.enable_kitchen_ticket}
         autoPrintTrackerSet={lastAutoPrintedOrderId.current}
         kitchenPrintTrackerSet={lastAutoPrintedKitchenOrderId.current}
+        drinkLabelCategories={getDrinkLabelCategories()}
         onClose={() => setCompletedReceipt(null)}
       />
     </div>
@@ -12054,11 +12168,38 @@ function OrdersPage({
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
   const [isMutexLocked, setIsMutexLocked] = useState(() => isPrintMutexLocked());
   const historyKitchenPrintTracker = useRef<Set<string>>(new Set());
+  const [drinkLabelCategories, setDrinkLabelCategories] = useState<DrinkLabelCategory[]>([]);
+  const [historyDrinkPrinterConfig, setHistoryDrinkPrinterConfig] =
+    useState<DrinkLabelPrinterConfig>(() => getDrinkLabelPrinterConfig());
+  const [isPrintingHistoryDrinkLabels, setIsPrintingHistoryDrinkLabels] = useState(false);
 
   useEffect(() => {
     const unsubMutex = subscribePrintMutex((locked) => setIsMutexLocked(locked));
     return () => unsubMutex();
   }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeDrinkLabelPrinterConfig(setHistoryDrinkPrinterConfig);
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!snapshot.businessId) {
+      setDrinkLabelCategories([]);
+      return;
+    }
+    let cancelled = false;
+    void loadDrinkLabelCategories(snapshot.businessId)
+      .then((categories) => {
+        if (!cancelled) {
+          setDrinkLabelCategories(categories);
+        }
+      })
+      .catch((error) => console.warn("[Orders] Category station lookup warning:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.businessId]);
 
   const syncActiveOutletsFromDb = async () => {
     try {
@@ -12724,6 +12865,78 @@ function OrdersPage({
     }
   };
 
+  const mapHistoryItemToReceiptLine = (item: any): ReceiptData["items"][number] => {
+    const selectedOptions = item.selected_options || {};
+    const product = (snapshot.products || []).find(
+      (entry: any) => entry.id === item.product_id,
+    ) as any;
+    return {
+      name: item.name || `Order POS #${selectedDetailOrder?.order_number || ""}`,
+      productName: product?.name || item.product_name || selectedOptions.product_name || item.name,
+      quantity: Number(item.quantity) || 1,
+      price: Number(item.unit_price ?? item.price) || 0,
+      subtotal:
+        Number(item.subtotal) ||
+        (Number(item.unit_price ?? item.price) || 0) * (Number(item.quantity) || 1),
+      category: selectedOptions.category || product?.category || item.category || item.category_name || null,
+      category_id:
+        selectedOptions.category_id || product?.category_id || item.category_id || null,
+      kds_station:
+        selectedOptions.kds_station || product?.kds_station || item.kds_station || null,
+      variant_name: item.variant_name || null,
+      selected_variant: selectedOptions.variant || item.variant_name || null,
+      selected_variant_groups: selectedOptions.variant_groups || [],
+      selected_modifiers: selectedOptions.modifiers || [],
+      selected_addons: selectedOptions.addons || [],
+      notes: item.notes || selectedOptions.notes || null,
+    };
+  };
+
+  const buildHistoryDrinkLabelOrder = (order: SalesOrder, rows: any[]): DrinkLabelOrder => {
+    const metadata = orderMetadataMap[order.id] || {};
+    const channel = String((order as any).channel || metadata.order_type || "dine_in");
+    return {
+      orderNumber: order.order_number,
+      channel,
+      orderType: metadata.order_type || channel,
+      tableNumber: (order as any).table_number || metadata.table_number || null,
+      createdAt: order.created_at,
+      items: rows.map(mapHistoryItemToReceiptLine),
+    };
+  };
+
+  const detailDrinkLabelOrder = selectedDetailOrder
+    ? buildHistoryDrinkLabelOrder(selectedDetailOrder, detailItems)
+    : null;
+  const detailHasDrinkLabels = Boolean(
+    detailDrinkLabelOrder && buildDrinkLabels(detailDrinkLabelOrder, drinkLabelCategories).length > 0,
+  );
+
+  const handlePrintHistoryDrinkLabels = async () => {
+    if (!selectedDetailOrder || !detailDrinkLabelOrder || isPrintingHistoryDrinkLabels) return;
+    setIsPrintingHistoryDrinkLabels(true);
+    try {
+      const result = await printDrinkLabels(
+        detailDrinkLabelOrder,
+        drinkLabelCategories,
+        historyDrinkPrinterConfig,
+      );
+      if (result.printed) {
+        toast.success(`Label minuman berhasil dicetak (${result.labels || 0} gelas).`);
+      } else {
+        toast.warning("Label minuman tidak berhasil dicetak.", {
+          description: result.error || result.reason || "Periksa Printer #2 dan koneksi Bluetooth.",
+        });
+      }
+    } catch (error: any) {
+      toast.warning("Label minuman tidak berhasil dicetak.", {
+        description: error?.message || "Periksa Printer #2 dan koneksi Bluetooth.",
+      });
+    } finally {
+      setIsPrintingHistoryDrinkLabels(false);
+    }
+  };
+
   // Open Receipt Preview / Print Modal directly (mutually exclusive with Detail Transaksi modal)
   const handleOpenOrderReceipt = async (order: SalesOrder) => {
     setSelectedDetailOrder(null);
@@ -12731,14 +12944,7 @@ function OrdersPage({
     const snapshotItems = (snapshot.orderItems || []).filter((it: any) => it.order_id === order.id);
     const buildReceiptItems = (rows: any[]) =>
       rows.length > 0
-        ? rows.map((it: any) => ({
-            name: it.name || `Order POS #${order.order_number}`,
-            quantity: Number(it.quantity) || 1,
-            price: Number(it.unit_price ?? it.price) || 0,
-            subtotal:
-              Number(it.subtotal) ||
-              (Number(it.unit_price ?? it.price) || 0) * (Number(it.quantity) || 1),
-          }))
+        ? rows.map(mapHistoryItemToReceiptLine)
         : [
             {
               name: `Order POS #${order.order_number}`,
@@ -12759,6 +12965,9 @@ function OrdersPage({
       customerQueueName: displayMeta.queueName,
       customerPhone: displayMeta.customerPhone || undefined,
       createdAt: order.created_at || new Date().toISOString(),
+      channel: String((order as any).channel || orderMetadataMap[order.id]?.order_type || "dine_in"),
+      orderType: orderMetadataMap[order.id]?.order_type || String((order as any).channel || "dine_in"),
+      tableNumber: orderMetadataMap[order.id]?.table_number || (order as any).table_number || undefined,
       subtotal: displayMeta.subtotal,
       discountAmount: displayMeta.discountAmount,
       taxAmount: displayMeta.taxAmount,
@@ -14207,15 +14416,21 @@ function OrdersPage({
                               resolveOrderDisplayMeta(selectedDetailOrder as any).customerPhone ||
                               undefined,
                             createdAt: selectedDetailOrder.created_at || new Date().toISOString(),
+                            channel: String(
+                              (selectedDetailOrder as any).channel ||
+                                orderMetadataMap[selectedDetailOrder.id]?.order_type ||
+                                "dine_in",
+                            ),
+                            orderType: orderMetadataMap[selectedDetailOrder.id]?.order_type ||
+                              String((selectedDetailOrder as any).channel || "dine_in"),
+                            tableNumber:
+                              orderMetadataMap[selectedDetailOrder.id]?.table_number ||
+                              (selectedDetailOrder as any).table_number ||
+                              undefined,
                             subtotal: detailSubtotal,
                             discountAmount: detailDiscount,
                             taxAmount: detailTax,
-                            items: detailItems.map((it) => ({
-                              name: it.name,
-                              quantity: it.quantity,
-                              price: it.unit_price,
-                              subtotal: it.subtotal || it.unit_price * it.quantity,
-                            })),
+                            items: detailItems.map(mapHistoryItemToReceiptLine),
                             total: selectedDetailOrder.total,
                           });
                           setSelectedDetailOrder(null);
@@ -14249,6 +14464,18 @@ function OrdersPage({
                         <Send className="size-3.5" />
                         Kirim Struk WA
                       </Button>
+                      {historyDrinkPrinterConfig.enabled && detailHasDrinkLabels && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isMutexLocked || isPrintingHistoryDrinkLabels}
+                          className="rounded-xl font-bold text-xs gap-1.5"
+                          onClick={handlePrintHistoryDrinkLabels}
+                        >
+                          <Printer className="size-3.5" />
+                          {isPrintingHistoryDrinkLabels ? "Mencetak label..." : "Cetak Label Minuman"}
+                        </Button>
+                      )}
                     </div>
 
               <div className="flex items-center gap-2">

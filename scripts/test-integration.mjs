@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -58,6 +58,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/app-changelog.ts"),
   loadTypeScriptModule("src/lib/brand-splash.ts"),
   loadTypeScriptModule("src/lib/android-back-handler.ts"),
+  loadTypeScriptModule("src/lib/drink-label-printer.ts"),
 ]);
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
@@ -8611,6 +8612,100 @@ test("KDS tiket aktif tidak berbagi limit 300 dengan riwayat served", () => {
   assert.ok(!activeQuerySource.includes(".limit("));
   assert.ok(historyQuerySource.includes('.eq("status", "served")'));
   assert.ok(historyQuerySource.includes(".limit(300)"));
+});
+
+test("Printer label hanya memilih kategori station bar dan fallback kategori Minuman", () => {
+  const categories = [
+    { id: "bar", name: "Minuman", kds_station: "bar" },
+    { id: "kitchen", name: "Kebab", kds_station: "kitchen" },
+    { id: "old-drinks", name: "Minuman Lama" },
+  ];
+  const labels = drinkLabelLogic.buildDrinkLabels(
+    {
+      orderNumber: "042",
+      items: [
+        { name: "Es Kopi Susu", quantity: 1, category_id: "bar" },
+        { name: "Kebab Original", quantity: 2, category_id: "kitchen" },
+        { name: "Thai Tea", quantity: 1, category: "Minuman Lama" },
+      ],
+    },
+    categories,
+  );
+
+  assert.deepStrictEqual(labels.map((label) => label.drinkName), ["Es Kopi Susu", "Thai Tea"]);
+});
+
+test("Qty minuman dipecah menjadi stiker individual dengan penomoran berurutan", () => {
+  const labels = drinkLabelLogic.buildDrinkLabels(
+    {
+      orderNumber: "042",
+      channel: "take_away",
+      items: [
+        { name: "Es Kopi Susu", quantity: 2, category: "Minuman" },
+        { name: "Thai Tea", quantity: 1, category: "Minuman" },
+      ],
+    },
+    [],
+  );
+
+  assert.strictEqual(labels.length, 3);
+  assert.deepStrictEqual(labels.map((label) => label.cupNumber), ["1/3", "2/3", "3/3"]);
+  assert.strictEqual(labels[0].channelLabel, "TAKE AWAY");
+});
+
+test("Encoder TSPL menghasilkan ukuran, gap, sanitasi, wrap, dan konten tanpa harga", () => {
+  const labels = drinkLabelLogic.buildDrinkLabels(
+    {
+      orderNumber: "042",
+      channel: "gofood",
+      createdAt: "2026-12-05T10:30:00.000Z",
+      items: [
+        {
+          name: 'Es Kopi "Susu" ☕ dengan Gula Aren',
+          quantity: 1,
+          category: "Minuman",
+          selected_modifiers: ["Less Ice", "Less Sugar"],
+          selected_addons: [{ name: "Boba" }],
+          price: 25000,
+        },
+      ],
+    },
+    [],
+  );
+  const tspl = drinkLabelLogic.encodeTsplDrinkLabels(labels, { labelSize: "40x30", gapMm: 2 });
+
+  assert.ok(tspl.includes("SIZE 40 mm,30 mm"));
+  assert.ok(tspl.includes("GAP 2 mm,0 mm"));
+  assert.ok(tspl.includes("DIRECTION 1\r\nCLS"));
+  assert.ok(tspl.includes("PRINT 1,1"));
+  assert.ok(tspl.includes("Less Ice"));
+  assert.ok(tspl.includes("Less Sugar"));
+  assert.ok(tspl.includes("Boba"));
+  assert.ok(tspl.includes("GOFOOD"));
+  assert.ok(tspl.includes("1/1"));
+  assert.ok(!tspl.includes('"Susu"'));
+  assert.ok(!tspl.includes("☕"));
+  assert.ok(!tspl.includes("25000"));
+  assert.ok(drinkLabelLogic.encodeTsplDrinkLabels(labels, { labelSize: "50x30", gapMm: 2 }).includes("SIZE 50 mm,30 mm"));
+  assert.ok(drinkLabelLogic.encodeTsplDrinkLabels(labels, { labelSize: "40x60", gapMm: 2 }).includes("SIZE 40 mm,60 mm"));
+});
+
+test("Encoder ESC/POS menghasilkan tiket gelas ringkas dengan feed minimal", () => {
+  const labels = drinkLabelLogic.buildDrinkLabels(
+    {
+      orderNumber: "042",
+      items: [{ name: "Es Kopi Susu", quantity: 1, category: "Minuman", notes: "Less Ice" }],
+    },
+    [],
+  );
+  const bytes = drinkLabelLogic.encodeEscPosDrinkLabels(labels);
+  const output = new TextDecoder().decode(bytes);
+
+  assert.ok(output.includes("Es Kopi Susu"));
+  assert.ok(output.includes("Less Ice"));
+  assert.ok(output.includes("1/1"));
+  assert.deepStrictEqual(Array.from(bytes.slice(-3)), [0x1b, 0x64, 0x02]);
+  assert.ok(!output.includes("Rp"));
 });
 
 console.log("\n==================================================");

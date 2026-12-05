@@ -91,6 +91,21 @@ export async function loadCategoryStationLookup(businessId: string): Promise<Cat
   }
 }
 
+export async function loadDrinkLabelCategories(
+  businessId: string,
+): Promise<Array<{ id: string; name: string; kds_station: string | null }>> {
+  try {
+    const categories = await getCategories(businessId);
+    return categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      kds_station: (category as { kds_station?: string | null }).kds_station ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function pushKdsTicketsFromLines(params: {
   businessId: string;
   outletId: string;

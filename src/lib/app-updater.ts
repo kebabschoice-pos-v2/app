@@ -133,6 +133,10 @@ export interface ApkVersionManifest {
   tagName?: string;
   apkUrl?: string;
   publishedAt?: string;
+  releaseNotes?: string;
+  release_notes?: string;
+  changelog?: string;
+  notes?: string;
 }
 
 export interface AppUpdateState {
@@ -147,6 +151,7 @@ export interface AppUpdateState {
   downloadUrl: string;
   releaseName: string;
   publishedAt: string;
+  releaseNotes?: string;
   downloading: boolean;
   downloadProgress: number;
   downloadedBytes: number;
@@ -167,6 +172,7 @@ const initialUpdateState: AppUpdateState = {
   downloadUrl: "",
   releaseName: "",
   publishedAt: "",
+  releaseNotes: "",
   downloading: false,
   downloadProgress: 0,
   downloadedBytes: 0,
@@ -329,6 +335,7 @@ export function parseGitHubReleaseUpdate(
       downloadUrl: "",
       releaseName: "",
       publishedAt: "",
+      releaseNotes: "",
       error: null,
     };
   }
@@ -337,6 +344,7 @@ export function parseGitHubReleaseUpdate(
   const releaseName = String(releasePayload.name || tagName || "").trim();
   const latestVersion = normalizeAppVersion(tagName || releaseName);
   const publishedAt = String(releasePayload.published_at || "").trim();
+  const releaseNotes = String(releasePayload.body || "").trim();
 
   const assets: any[] = Array.isArray(releasePayload.assets) ? releasePayload.assets : [];
   const preferredApkAsset =
@@ -375,6 +383,7 @@ export function parseGitHubReleaseUpdate(
     downloadUrl,
     releaseName,
     publishedAt,
+    releaseNotes,
     error: null,
   };
 }
@@ -408,6 +417,7 @@ export function parseApkVersionManifest(
       downloadUrl: "",
       releaseName: "",
       publishedAt: "",
+      releaseNotes: "",
       error: null,
     };
   }
@@ -417,6 +427,9 @@ export function parseApkVersionManifest(
   const latestVersion = normalizeAppVersion(manifest.versionName || tagName || releaseName);
   const publishedAt = String(manifest.publishedAt || "").trim();
   const downloadUrl = String(manifest.apkUrl || GITHUB_LATEST_APK_DOWNLOAD_URL).trim();
+  const releaseNotes = String(
+    manifest.releaseNotes || manifest.release_notes || manifest.changelog || manifest.notes || "",
+  ).trim();
 
   const hasUpdate = Boolean(
     latestVersion && downloadUrl && compareAppVersions(latestVersion, safeInstalled) > 0,
@@ -432,6 +445,7 @@ export function parseApkVersionManifest(
     downloadUrl,
     releaseName,
     publishedAt,
+    releaseNotes,
     error: null,
   };
 }

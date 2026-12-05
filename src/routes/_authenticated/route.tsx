@@ -1,6 +1,16 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { Capacitor } from "@capacitor/core";
 import { resolveEffectiveSession } from "@/integrations/supabase/auth-guard";
+import { WhatsNewModal } from "@/components/ui/WhatsNewModal";
+
+function AuthenticatedLayout() {
+  return (
+    <>
+      <Outlet />
+      <WhatsNewModal autoOpen />
+    </>
+  );
+}
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -17,5 +27,5 @@ export const Route = createFileRoute("/_authenticated")({
     }
     return { user: effective.user };
   },
-  component: () => <Outlet />,
+  component: AuthenticatedLayout,
 });

@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -55,7 +55,54 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/blind-close-shift.ts"),
   loadTypeScriptModule("src/lib/pos-sound-engine.ts"),
   loadTypeScriptModule("src/lib/pos-motion.ts"),
+  loadTypeScriptModule("src/lib/app-changelog.ts"),
 ]);
+
+// --- TEST: Structured In-App Changelog ---
+console.log("\n▶ STRUCTURED IN-APP CHANGELOG");
+test("Every changelog entry has valid owner-facing details and a supported badge", () => {
+  assert.ok(appChangelog.APP_CHANGELOG_ENTRIES.length > 0);
+  assert.strictEqual(appChangelog.APP_CHANGELOG_ENTRIES[0].version, appChangelog.APP_RELEASE_VERSION);
+  for (const entry of appChangelog.APP_CHANGELOG_ENTRIES) {
+    assert.ok(entry.title?.trim(), "changelog title is required");
+    assert.ok(entry.summary?.trim(), "changelog summary is required");
+    assert.ok(entry.location?.trim(), "changelog location is required");
+    assert.ok(appChangelog.APP_CHANGELOG_BADGES.includes(entry.badge), "changelog badge is invalid");
+  }
+});
+
+test("Unseen changelog filters older releases and stays seen after marking the latest version", () => {
+  assert.ok(appChangelog.getUnseenChangelog("2.0.38").length > 0);
+  assert.ok(
+    appChangelog.getUnseenChangelog("2.0.38").every((entry) => entry.version === "2.0.39"),
+  );
+  assert.strictEqual(appChangelog.getUnseenChangelog("2.0.39").length, 0);
+
+  const originalWindow = globalThis.window;
+  const hadWindow = Object.hasOwn(globalThis, "window");
+  const values = new Map();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, String(value)),
+      },
+    },
+  });
+
+  try {
+    assert.strictEqual(appChangelog.getUnseenChangelog().length, appChangelog.APP_CHANGELOG_ENTRIES.length);
+    appChangelog.markChangelogSeen(appChangelog.APP_RELEASE_VERSION);
+    assert.strictEqual(appChangelog.getUnseenChangelog().length, 0);
+  } finally {
+    if (hadWindow) {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    } else {
+      delete globalThis.window;
+    }
+  }
+});
 
 // --- TEST: Offline POS Sound Engine & Motion Preferences ---
 console.log("\n▶ OFFLINE SOUND ENGINE & MOTION PREFERENCES");

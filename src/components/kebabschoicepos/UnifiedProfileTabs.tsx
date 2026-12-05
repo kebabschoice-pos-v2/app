@@ -70,6 +70,7 @@ import { useTranslation } from "@/lib/i18n";
 import { ThemeModal } from "@/components/theme/ThemeModal";
 import { UiScalePicker } from "@/components/theme/UiScalePicker";
 import { LanguageSettingsPage } from "@/pages/account/LanguageSettingsPage";
+import { WhatsNewButton } from "@/components/ui/WhatsNewModal";
 import {
   getRecentNotificationsNative,
   isNativeApkEnvironment,
@@ -88,6 +89,7 @@ import {
   subscribeAppUpdateState,
   type AppUpdateState,
 } from "@/lib/app-updater";
+import { getChangelogSummary } from "@/lib/app-changelog";
 
 export type ProfileMenuSection =
   | "display"
@@ -157,6 +159,8 @@ export function UnifiedProfileTabs({
   const [recentNotifLogs, setRecentNotifLogs] = useState<RecentNotificationLogItem[]>([]);
   const [isLoadingNotifLogs, setIsLoadingNotifLogs] = useState<boolean>(false);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  const appUpdateReleaseSummary =
+    appUpdate.releaseNotes?.trim() || getChangelogSummary(appUpdate.latestVersion);
 
   // Security: Password & Supervisor PIN
   const [newPassword, setNewPassword] = useState("");
@@ -641,6 +645,16 @@ export function UnifiedProfileTabs({
               : "border-border bg-card",
           )}
         >
+          {appUpdate.hasUpdate && appUpdateReleaseSummary && (
+            <div className="rounded-xl border border-primary/20 bg-background/70 px-3 py-2.5">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                Ringkasan perubahan v{appUpdate.latestVersion}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-foreground">
+                {appUpdateReleaseSummary}
+              </p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
@@ -763,6 +777,10 @@ export function UnifiedProfileTabs({
           )}
         </div>
       )}
+
+      <div className="flex justify-end">
+        <WhatsNewButton className="h-8 rounded-xl text-xs font-bold gap-1.5" />
+      </div>
 
       {/* ===================================================================== */}
       {/* MODE DAFTAR MENU PENGATURAN (SAAT BELUM ADA SUB-MENU YANG DIKLIK)      */}

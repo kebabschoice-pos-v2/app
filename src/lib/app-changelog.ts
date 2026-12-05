@@ -1,0 +1,154 @@
+export const APP_RELEASE_VERSION = "2.0.39";
+
+export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
+
+export type AppChangelogBadge = (typeof APP_CHANGELOG_BADGES)[number];
+
+export interface AppChangelogEntry {
+  version: string;
+  badge: AppChangelogBadge;
+  title: string;
+  summary: string;
+  location: string;
+  targetRoute?: string;
+}
+
+export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.39",
+    badge: "Fitur Baru",
+    title: "Efek suara custom dan micro-animation",
+    summary: "Atur suara khusus dan animasi halus agar pengalaman kasir terasa lebih nyaman.",
+    location: "Profil POS -> Tampilan & Perangkat Kasir -> Efek Suara & Animasi",
+    targetRoute: "/pos/profile",
+  },
+  {
+    version: "2.0.39",
+    badge: "Peningkatan",
+    title: "Ringkasan penjualan lebih akurat",
+    summary: "Ringkasan 7 dan 30 hari kini lebih akurat, tetap utuh saat melewati 1.000 baris, dan mengikuti waktu Indonesia Barat.",
+    location: "HQ -> Analitik -> Ringkasan Penjualan",
+    targetRoute: "/analytics",
+  },
+  {
+    version: "2.0.39",
+    badge: "Perbaikan",
+    title: "Pajak dan Split Bill lebih aman",
+    summary: "PB1 nonaktif benar-benar menjadi 0% dan pembagian pembayaran tidak menggandakan pengurangan stok bahan.",
+    location: "POS -> Pembayaran dan Split Bill",
+    targetRoute: "/pos",
+  },
+  {
+    version: "2.0.38",
+    badge: "Fitur Baru",
+    title: "Pilih mode Quick Service atau Cafe",
+    summary: "Sesuaikan alur kerja cabang untuk layanan cepat atau layanan meja tanpa menu yang tidak diperlukan.",
+    location: "HQ -> Cabang / Outlet -> Mode Operasional & Fitur Cabang",
+    targetRoute: "/outlets",
+  },
+  {
+    version: "2.0.38",
+    badge: "Peningkatan",
+    title: "Kontrol tutup kas dan tiket dapur",
+    summary: "Blind Close, tiket dapur, serta harga dan komisi pesanan ojol kini tersedia untuk mendukung operasional outlet.",
+    location: "HQ -> Cabang / Outlet -> Mode Operasional & Fitur Cabang",
+    targetRoute: "/outlets",
+  },
+  {
+    version: "2.0.38",
+    badge: "Fitur Baru",
+    title: "Meja, Open Bill, dan Split Bill",
+    summary: "Kelola meja cafe, simpan Open Bill di cloud, dan pisahkan pembayaran dengan alur yang lebih praktis.",
+    location: "POS -> Meja dan Open Bill",
+    targetRoute: "/pos",
+  },
+  {
+    version: "2.0.38",
+    badge: "Fitur Baru",
+    title: "Layar pesanan dapur",
+    summary: "Pantau dan proses tiket pesanan dapur secara langsung dari layar KDS.",
+    location: "HQ -> KDS (/kds)",
+    targetRoute: "/kds",
+  },
+  {
+    version: "2.0.38",
+    badge: "Fitur Baru",
+    title: "Tukar poin dan voucher promo",
+    summary: "Atur hadiah loyalitas dan voucher promosi cabang dari pengelolaan HQ.",
+    location: "HQ -> Cabang / Outlet dan Voucher",
+    targetRoute: "/vouchers",
+  },
+  {
+    version: "2.0.37",
+    badge: "Fitur Baru",
+    title: "Buka Shopee Partner sekali sentuh",
+    summary: "Akses Shopee Partner langsung dari POS atau modal QRIS untuk mempercepat layanan pesanan online.",
+    location: "Sidebar Kiri POS dan Modal QRIS",
+    targetRoute: "/pos",
+  },
+  {
+    version: "2.0.37",
+    badge: "Peningkatan",
+    title: "Absensi wajah lebih siap digunakan",
+    summary: "Kalibrasi verifikasi wajah berurutan dan kecerahan otomatis membantu proses absensi lebih stabil.",
+    location: "POS -> Absensi -> Verifikasi Wajah",
+    targetRoute: "/pos/attendance",
+  },
+];
+
+const LAST_SEEN_VERSION_KEY = "kebabschoicepos_whats_new_last_seen_version";
+
+function readLastSeenVersion(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(LAST_SEEN_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function compareVersions(left: string, right: string): number | null {
+  const leftParts = left.match(/\d+/g)?.map(Number);
+  const rightParts = right.match(/\d+/g)?.map(Number);
+  if (!leftParts?.length || !rightParts?.length) return null;
+
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const difference = (leftParts[index] || 0) - (rightParts[index] || 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+export function getUnseenChangelog(
+  lastSeenVersion: string | null = readLastSeenVersion(),
+): AppChangelogEntry[] {
+  const seenVersion = String(lastSeenVersion || "").trim();
+  if (!seenVersion) return [...APP_CHANGELOG_ENTRIES];
+
+  return APP_CHANGELOG_ENTRIES.filter((entry) => {
+    const comparison = compareVersions(entry.version, seenVersion);
+    return comparison === null || comparison > 0;
+  });
+}
+
+export function markChangelogSeen(version: string = APP_RELEASE_VERSION): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAST_SEEN_VERSION_KEY, String(version));
+  } catch {
+    // Changelog tetap dapat dibuka meski penyimpanan browser tidak tersedia.
+  }
+}
+
+export function getChangelogSummary(version?: string): string {
+  const normalizedVersion = String(version || "").match(/\d+(?:\.\d+)*/)?.[0];
+  const matchingEntries = normalizedVersion
+    ? APP_CHANGELOG_ENTRIES.filter((entry) => entry.version === normalizedVersion)
+    : [];
+  const entries = matchingEntries.length
+    ? matchingEntries
+    : APP_CHANGELOG_ENTRIES.filter((entry) => entry.version === APP_RELEASE_VERSION);
+
+  return entries.map((entry) => entry.summary).join(" ");
+}

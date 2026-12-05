@@ -14,6 +14,7 @@ export interface ApkVersionPayload {
   tagName: string;
   apkUrl: string;
   publishedAt: string;
+  releaseNotes?: string;
   source?: string;
 }
 
@@ -29,6 +30,9 @@ function normalizeApkVersionPayload(
   const versionCode = Math.max(0, Math.round(Number(raw.versionCode ?? raw.version_code) || 0));
   const apkUrl = String(raw.apkUrl || raw.apk_url || "").trim() || DEFAULT_LATEST_APK_DOWNLOAD_URL;
   const publishedAt = String(raw.publishedAt || raw.published_at || "").trim();
+  const releaseNotes = String(
+    raw.releaseNotes || raw.release_notes || raw.changelog || raw.notes || "",
+  ).trim();
   const resolvedVersion = versionName || tagName.replace(/^apk-v/i, "") || "";
   if (!resolvedVersion && !tagName) return null;
 
@@ -38,6 +42,7 @@ function normalizeApkVersionPayload(
     tagName: tagName || (resolvedVersion ? `apk-v${resolvedVersion}` : ""),
     apkUrl,
     publishedAt,
+    ...(releaseNotes ? { releaseNotes } : {}),
     source,
   };
 }
@@ -103,6 +108,7 @@ async function loadFromGithubApi(): Promise<ApkVersionPayload | null> {
         tagName,
         apkUrl,
         publishedAt,
+        releaseNotes: String(json.body || "").trim(),
       },
       "github_api",
     );

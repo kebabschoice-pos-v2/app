@@ -45,6 +45,102 @@
   animation: pos-kds-highlight 650ms ease-out both;
 }
 
+.brand-splash-screen {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+  background: radial-gradient(circle at 50% 42%, #329765 0%, #1b7f4e 48%, #145d3a 100%);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  animation: brand-splash-exit 300ms ease-in 1050ms both;
+  will-change: transform, opacity;
+}
+
+.brand-splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.brand-splash-badge {
+  position: relative;
+  display: grid;
+  width: clamp(148px, 42vw, 184px);
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 38px;
+  background: #fff;
+  box-shadow: 0 22px 56px rgb(6 38 22 / 26%), 0 4px 14px rgb(6 38 22 / 16%);
+  animation: brand-splash-badge 450ms cubic-bezier(0.2, 1.35, 0.42, 1) both;
+  will-change: transform, opacity;
+}
+
+.brand-splash-badge::after {
+  position: absolute;
+  z-index: 1;
+  inset: -35% -60%;
+  background: linear-gradient(110deg, transparent 42%, rgb(255 255 255 / 70%) 50%, transparent 58%);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: brand-splash-sheen 620ms ease-out 500ms both;
+  will-change: transform, opacity;
+}
+
+.brand-splash-badge img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
+.brand-splash-wordmark {
+  display: flex;
+  margin-top: 25px;
+  color: #fff;
+  font-size: clamp(2rem, 8vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: -0.065em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.brand-splash-wordmark span {
+  display: inline-block;
+  opacity: 0;
+  animation: brand-splash-letter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  will-change: transform, opacity;
+}
+
+.brand-splash-label {
+  margin-top: 12px;
+  color: rgb(255 255 255 / 78%);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  animation: brand-splash-label 320ms ease-out 620ms both;
+  will-change: transform, opacity;
+}
+
+.brand-splash-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 24px;
+  border-radius: 999px;
+  background: #fff;
+  animation: brand-splash-dot 420ms cubic-bezier(0.2, 0.9, 0.3, 1.3) 680ms both;
+  will-change: transform, opacity;
+}
+
 @keyframes pos-cart-pop {
   0% { opacity: 0.75; transform: scale(0.72) translateZ(0); }
   70% { opacity: 1; transform: scale(1.12) translateZ(0); }
@@ -74,6 +170,39 @@
 @keyframes pos-kds-highlight {
   0% { opacity: 0.8; transform: scale(0.99) translateZ(0); }
   100% { opacity: 0; transform: scale(1) translateZ(0); }
+}
+
+@keyframes brand-splash-badge {
+  0% { opacity: 0; transform: scale(0.6) rotate(-8deg) translateZ(0); }
+  68% { opacity: 1; transform: scale(1.08) rotate(2deg) translateZ(0); }
+  84% { transform: scale(0.98) rotate(-0.7deg) translateZ(0); }
+  100% { opacity: 1; transform: scale(1) rotate(0) translateZ(0); }
+}
+
+@keyframes brand-splash-letter {
+  from { opacity: 0; transform: translateY(18px) translateZ(0); }
+  to { opacity: 1; transform: translateY(0) translateZ(0); }
+}
+
+@keyframes brand-splash-label {
+  from { opacity: 0; transform: translateY(8px) translateZ(0); }
+  to { opacity: 1; transform: translateY(0) translateZ(0); }
+}
+
+@keyframes brand-splash-dot {
+  0% { opacity: 0; transform: scale(0.3) translateY(-8px) translateZ(0); }
+  65% { opacity: 1; transform: scale(1.3) translateY(3px) translateZ(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0) translateZ(0); }
+}
+
+@keyframes brand-splash-sheen {
+  0% { opacity: 0; transform: translateX(-55%) rotate(0.001deg) translateZ(0); }
+  18% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(55%) rotate(0.001deg) translateZ(0); }
+}
+
+@keyframes brand-splash-exit {
+  to { opacity: 0; transform: scale(1.04) translateZ(0); }
 }
 
 .reduce-motion *,

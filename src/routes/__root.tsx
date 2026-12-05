@@ -23,6 +23,7 @@ import { applyUiScale, hasExplicitUiScale } from "@/lib/theme";
 import { initializeReduceMotionPreference } from "@/lib/pos-motion";
 import { preloadCustomPosSounds } from "@/lib/pos-sound-engine";
 import { UI_SCALE_BOOTSTRAP_INLINE } from "@/lib/ui-scale-bootstrap-inline";
+import { BrandSplashScreen } from "@/components/ui/BrandSplashScreen";
 
 function NotFoundComponent() {
   return (
@@ -228,10 +229,13 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <div id="app-scale-shell" className="min-h-app-screen w-full">
-          <Outlet />
-          <Toaster richColors position="top-center" offset={16} style={{ zIndex: 100 }} />
-        </div>
+        <>
+          <div id="app-scale-shell" className="min-h-app-screen w-full">
+            <Outlet />
+            <Toaster richColors position="top-center" offset={16} style={{ zIndex: 100 }} />
+          </div>
+          <BrandSplashScreen />
+        </>
       </I18nextProvider>
     </QueryClientProvider>
   );

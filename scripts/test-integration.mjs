@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -56,6 +56,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/pos-sound-engine.ts"),
   loadTypeScriptModule("src/lib/pos-motion.ts"),
   loadTypeScriptModule("src/lib/app-changelog.ts"),
+  loadTypeScriptModule("src/lib/brand-splash.ts"),
 ]);
 
 // --- TEST: Structured In-App Changelog ---
@@ -181,6 +182,27 @@ test("Reduce-motion preference defaults off and toggles the root preference flag
   assert.strictEqual(posMotion.getReduceMotionPreference(storage), true);
   assert.strictEqual(classes.has("reduce-motion"), true);
   assert.strictEqual(attributes.get("data-reduce-motion"), "true");
+});
+
+test("Shows the brand splash once per session and remembers completion", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage }), true);
+  brandSplash.markBrandSplashComplete(storage);
+  assert.strictEqual(values.get(brandSplash.BRAND_SPLASH_SESSION_KEY), "true");
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage }), false);
+});
+
+test("Skips the brand splash for app and operating-system reduce-motion preferences", () => {
+  const storage = { getItem: () => null, setItem: () => {} };
+
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage, reduceMotion: true }), false);
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage, prefersReducedMotion: true }), false);
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage }), true);
 });
 
 // --- TEST 0: KDS Station Routing & Status Transitions ---

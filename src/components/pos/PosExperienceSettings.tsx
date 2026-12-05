@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Volume2 } from "lucide-react";
+import { Play, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -22,6 +22,7 @@ import {
   setReduceMotionPreference,
 } from "@/lib/pos-motion";
 import { cn } from "@/lib/utils";
+import { BRAND_SPLASH_PREVIEW_EVENT } from "@/lib/brand-splash";
 
 export function PosExperienceSettings() {
   const [soundSettings, setSoundSettings] = useState<PosSoundSettings>(() => getPosSoundSettings());
@@ -198,6 +199,23 @@ export function PosExperienceSettings() {
           className="hidden"
           onChange={(event) => void handleUpload(event.target.files?.[0])}
         />
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-sm font-black text-foreground">Animasi Pembuka</h2>
+          <p className="text-xs text-muted-foreground">Lihat kembali animasi logo saat aplikasi dibuka.</p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 shrink-0 rounded-lg text-xs font-semibold"
+          onClick={() => window.dispatchEvent(new Event(BRAND_SPLASH_PREVIEW_EVENT))}
+        >
+          <Play className="mr-1.5 size-3.5" />
+          Pratinjau Animasi Pembuka
+        </Button>
       </section>
 
       <section className="rounded-2xl border border-border bg-card p-4 shadow-xs flex items-center justify-between gap-3">

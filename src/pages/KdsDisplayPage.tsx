@@ -12,6 +12,7 @@ import {
 import { getOutletList } from "@/services/outlet.service";
 import { parseOutletOperationalConfig } from "@/lib/outlet-operational-config";
 import { formatKitchenChannelLabel } from "@/lib/kitchen-ticket";
+import { playSound } from "@/lib/pos-sound-engine";
 import {
   kdsActionLabel,
   nextKdsStatus,
@@ -104,6 +105,9 @@ export function KdsDisplayPage() {
   const [realtimeOk, setRealtimeOk] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const reloadSeq = useRef(0);
+  const previousTicketIds = useRef<Set<string> | null>(null);
+  const [incomingTicketIds, setIncomingTicketIds] = useState<Set<string>>(() => new Set());
+  const incomingTicketTimer = useRef<number | null>(null);
 
   useEffect(() => {
     setOutletId(resolveInitialOutletId());
@@ -120,6 +124,11 @@ export function KdsDisplayPage() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    previousTicketIds.current = null;
+    setIncomingTicketIds(new Set());
+  }, [outletId]);
 
   useEffect(() => {
     if (!outletId) return;
@@ -140,7 +149,29 @@ export function KdsDisplayPage() {
     setLoading(true);
     try {
       const rows = await fetchKdsTicketsForOutlet(outletId, { activeOnly: true });
-      if (seq === reloadSeq.current) setTickets(rows);
+      if (seq === reloadSeq.current) {
+        const nextIds = new Set(rows.map((ticket) => ticket.id));
+        const previousIds = previousTicketIds.current;
+        const incoming = previousIds
+          ? rows.filter((ticket) => ticket.status === "new" && !previousIds.has(ticket.id))
+          : [];
+        previousTicketIds.current = nextIds;
+        if (incoming.length > 0) {
+          const incomingIds = incoming.map((ticket) => ticket.id);
+          setIncomingTicketIds((current) => new Set([...current, ...incomingIds]));
+          playSound("kds_new_order");
+          if (incomingTicketTimer.current !== null) window.clearTimeout(incomingTicketTimer.current);
+          incomingTicketTimer.current = window.setTimeout(() => {
+            setIncomingTicketIds((current) => {
+              const next = new Set(current);
+              incomingIds.forEach((id) => next.delete(id));
+              return next;
+            });
+            incomingTicketTimer.current = null;
+          }, 700);
+        }
+        setTickets(rows);
+      }
     } finally {
       if (seq === reloadSeq.current) setLoading(false);
     }
@@ -351,6 +382,7 @@ export function KdsDisplayPage() {
                   key={ticket.id}
                   className={cn(
                     "rounded-xl border-2 bg-white flex flex-col overflow-hidden",
+                    incomingTicketIds.has(ticket.id) && "pos-kds-ticket-enter",
                     status === "ready"
                       ? "border-[#1B7F4E]"
                       : status === "preparing"

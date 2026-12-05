@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useMemo } from "react";
 import { toast } from "sonner";
 import {
   Camera,
-  CheckCircle2,
   Clock,
   Calendar,
   LogOut,
@@ -72,7 +71,8 @@ import {
   syncFaceCacheFromServer,
 } from "@/services/face-descriptor.service";
 import { resolveCurrentBusinessIds } from "@/services/outlet.service";
-import { playPosSound } from "@/lib/pos-sound";
+import { playSound } from "@/lib/pos-sound-engine";
+import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { useTranslation } from "@/lib/i18n";
 
 interface AttendancePageProps {
@@ -889,7 +889,7 @@ export function AttendancePage({
         ),
       );
       setForceReEnrollMode(false);
-      playPosSound("success");
+      playSound("attendance_success");
       toast.success(`Wajah biometrik ${staff.full_name} berhasil didaftarkan!`, {
         description: `${FACE_ENROLL_SAMPLE_COUNT} frame valid (skor ${Math.min(...scores).toFixed(2)}–${Math.max(...scores).toFixed(2)}); descriptor tersimpan permanen di Supabase dan cache offline.`,
       });
@@ -1070,7 +1070,7 @@ export function AttendancePage({
       });
       recorded = true;
 
-      playPosSound("success");
+      playSound("attendance_success");
       setSuccessRecord(result);
       const statusLabel =
         result.status === "late"
@@ -1083,12 +1083,16 @@ export function AttendancePage({
       if (isFaceVerifyTimeoutError(err)) {
         console.warn("[handleScanAndVerify] Verifikasi wajah melewati batas waktu 4 detik.");
         if (!isStale()) {
+          playSound("error_alert");
           setFaceRejectMessage(FACE_VERIFY_TIMEOUT_MESSAGE);
           toast.error(FACE_VERIFY_TIMEOUT_MESSAGE);
         }
       } else {
         console.error("[handleScanAndVerify] Error:", err);
-        if (!isStale()) toast.error(err?.message || "Gagal memverifikasi absensi wajah");
+        if (!isStale()) {
+          playSound("error_alert");
+          toast.error(err?.message || "Gagal memverifikasi absensi wajah");
+        }
       }
     } finally {
       // Hanya sesi aktif yang boleh melepas lock (sesi basi sudah dibersihkan
@@ -1445,7 +1449,7 @@ export function AttendancePage({
                     key={st.user_id}
                     type="button"
                     onClick={() => {
-                      playPosSound("option");
+                      playSound("tap_item");
                       setSelectedStaffId(st.user_id);
                     }}
                     className={cn(
@@ -2053,10 +2057,8 @@ export function AttendancePage({
       {/* ======================================================== */}
       {successRecord && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-[2rem] border border-border bg-card p-6 shadow-float text-center space-y-4">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="size-8" />
-            </div>
+          <div className="pos-modal-enter w-full max-w-sm rounded-[2rem] border border-border bg-card p-6 shadow-float text-center space-y-4">
+            <SuccessCheckAnimation />
 
             <div>
               <h3 className="text-lg font-black">

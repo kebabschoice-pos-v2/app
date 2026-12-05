@@ -20,6 +20,8 @@ import i18n from "@/i18n/config";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { applyUiScale, hasExplicitUiScale } from "@/lib/theme";
+import { initializeReduceMotionPreference } from "@/lib/pos-motion";
+import { preloadCustomPosSounds } from "@/lib/pos-sound-engine";
 import { UI_SCALE_BOOTSTRAP_INLINE } from "@/lib/ui-scale-bootstrap-inline";
 
 function NotFoundComponent() {
@@ -187,6 +189,8 @@ function RootComponent() {
 
   useEffect(() => {
     applyUiScale();
+    initializeReduceMotionPreference();
+    void preloadCustomPosSounds();
     const handleResize = () => {
       if (!hasExplicitUiScale()) {
         applyUiScale();

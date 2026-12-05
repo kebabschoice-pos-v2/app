@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -53,7 +53,88 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/split-bill-payment.ts"),
   loadTypeScriptModule("src/lib/open-bill-types.ts"),
   loadTypeScriptModule("src/lib/blind-close-shift.ts"),
+  loadTypeScriptModule("src/lib/pos-sound-engine.ts"),
+  loadTypeScriptModule("src/lib/pos-motion.ts"),
 ]);
+
+// --- TEST: Offline POS Sound Engine & Motion Preferences ---
+console.log("\n▶ OFFLINE SOUND ENGINE & MOTION PREFERENCES");
+test("Clamps sound volume to the inclusive 0..1 range", () => {
+  assert.strictEqual(posSoundEngine.clampSoundVolume(-0.4), 0);
+  assert.strictEqual(posSoundEngine.clampSoundVolume(0.42), 0.42);
+  assert.strictEqual(posSoundEngine.clampSoundVolume(1.7), 1);
+  assert.strictEqual(posSoundEngine.clampSoundVolume(Number.NaN), 0);
+});
+
+test("Honors master mute and individual sound-event toggles", () => {
+  const defaults = posSoundEngine.normalizePosSoundSettings(null);
+  assert.strictEqual(posSoundEngine.shouldPlayPosSound(defaults, "tap_item"), true);
+  assert.strictEqual(
+    posSoundEngine.shouldPlayPosSound({ ...defaults, enabled: false }, "tap_item"),
+    false,
+  );
+  assert.strictEqual(
+    posSoundEngine.shouldPlayPosSound(
+      { ...defaults, events: { ...defaults.events, kds_new_order: false } },
+      "kds_new_order",
+    ),
+    false,
+  );
+});
+
+test("Validates custom audio MIME types and the 500 KB per-event upload limit", () => {
+  assert.strictEqual(
+    posSoundEngine.validateCustomAudioUpload({ type: "audio/wav", size: 12 }).valid,
+    true,
+  );
+  assert.strictEqual(
+    posSoundEngine.validateCustomAudioUpload({ type: "audio/ogg", size: 12 }).valid,
+    true,
+  );
+  assert.strictEqual(
+    posSoundEngine.validateCustomAudioUpload({ type: "audio/mpeg", size: 500 * 1024 }).valid,
+    true,
+  );
+  assert.deepStrictEqual(
+    posSoundEngine.validateCustomAudioUpload({ type: "audio/wav", size: 500 * 1024 + 1 }),
+    { valid: false, reason: "size" },
+  );
+  assert.deepStrictEqual(
+    posSoundEngine.validateCustomAudioUpload({ type: "application/octet-stream", size: 128 }),
+    { valid: false, reason: "mime" },
+  );
+});
+
+test("Falls back to the built-in preset when a custom sound is unavailable", () => {
+  assert.strictEqual(posSoundEngine.resolvePosSoundSource(false), "preset");
+  assert.strictEqual(posSoundEngine.resolvePosSoundSource(true), "custom");
+  assert.strictEqual(posSoundEngine.normalizePosSoundSettings(null).enabled, true);
+});
+
+test("Reduce-motion preference defaults off and toggles the root preference flag", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const classes = new Set();
+  const attributes = new Map();
+  const root = {
+    classList: {
+      toggle(name, enabled) {
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+      },
+    },
+    setAttribute: (name, value) => attributes.set(name, value),
+  };
+
+  assert.strictEqual(posMotion.getReduceMotionPreference(storage), false);
+  posMotion.setReduceMotionPreference(true, storage, root);
+  assert.strictEqual(posMotion.getReduceMotionPreference(storage), true);
+  assert.strictEqual(classes.has("reduce-motion"), true);
+  assert.strictEqual(attributes.get("data-reduce-motion"), "true");
+});
 
 // --- TEST 0: KDS Station Routing & Status Transitions ---
 console.log("▶ KDS STATION ROUTING & STATUS TRANSITIONS");
@@ -4226,8 +4307,9 @@ console.log("\n▶ 115. BAGIAN 2/3: COMPACT SQUARE MENU CARDS, 3-STEP CHECKOUT F
 test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), clean Step-1 Smart Cart + Step-2 Customer Portal Modal + Step-3 Payment Modal, 1-screen Variant Modal without 'Cara Pilih: Pilih satu' or '+Rp 0', and offline Web Audio API sound effects", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  const posSoundCode = read("src/lib/pos-sound.ts");
+  const posSoundEngineCode = read("src/lib/pos-sound-engine.ts");
   const profileTabsCode = read("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
+  const soundSettingsCode = read("src/components/pos/PosExperienceSettings.tsx");
 
   // 1. Compact Square Menu Cards (/pos) in default Kotak Padat mode
   assert.ok(
@@ -4329,22 +4411,25 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
     "Variant Modal must use p-3.5, omit 'Cara Pilih:', hide +Rp 0 via optPrice > 0, render py-1.5 px-2.5 text-xs rounded-lg in grid-cols-3 gap-1.5, and play sound with active:scale-95",
   );
 
-  // 6. Offline Web Audio API Sound Effects (src/lib/pos-sound.ts & /profile)
+  // 6. Central offline sound engine and profile audio/motion controls
   assert.ok(
-    posSoundCode.includes("AudioContext") &&
-      posSoundCode.includes("createOscillator") &&
-      posSoundCode.includes("createGain") &&
-      !posSoundCode.includes(".mp3") &&
-      !posSoundCode.includes(".wav") &&
-      posSoundCode.includes('{ value: "off", label: "Mati"') &&
-      posSoundCode.includes('{ value: "beep", label: "Beep Klasik"') &&
-      posSoundCode.includes('{ value: "pop", label: "Pop Lembut"') &&
-      posSoundCode.includes('{ value: "chime", label: "Chime"') &&
-      posSoundCode.includes('return "beep";') &&
-      profileTabsCode.includes("POS_SOUND_OPTIONS") &&
-      profileTabsCode.includes("Tes Suara") &&
-      profileTabsCode.includes("testPosSound"),
-    "pos-sound.ts must synthesize sounds offline via Web Audio API with Mati, Beep Klasik (default), Pop Lembut, Chime, and Tes Suara in /profile",
+    posSoundEngineCode.includes("AudioContext") &&
+      posSoundEngineCode.includes("createOscillator") &&
+      posSoundEngineCode.includes("createGain") &&
+      posSoundEngineCode.includes("indexedDB.open") &&
+      posSoundEngineCode.includes("500 * 1024") &&
+      posSoundEngineCode.includes("tap_item") &&
+      posSoundEngineCode.includes("payment_success") &&
+      posSoundEngineCode.includes("qris_auto_paid") &&
+      posSoundEngineCode.includes("attendance_success") &&
+      posSoundEngineCode.includes("kds_new_order") &&
+      posSoundEngineCode.includes("error_alert") &&
+      profileTabsCode.includes("PosExperienceSettings") &&
+      soundSettingsCode.includes("Tes Suara") &&
+      soundSettingsCode.includes("Upload Suara Custom") &&
+      soundSettingsCode.includes("Reset ke Default") &&
+      soundSettingsCode.includes("Kurangi Animasi"),
+    "The profile must expose all event sound controls and IndexedDB custom audio; the central sound engine must provide six offline presets",
   );
 });
 

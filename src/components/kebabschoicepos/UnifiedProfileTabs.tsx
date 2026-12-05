@@ -25,7 +25,6 @@ import {
   Store,
   Usb,
   UserRound,
-  Volume2,
   WalletCards,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -65,14 +64,8 @@ import {
   type PosViewMode,
   type UiScale,
 } from "@/lib/theme";
-import {
-  getStoredPosSoundMode,
-  playPosSound,
-  POS_SOUND_OPTIONS,
-  savePosSoundMode,
-  testPosSound,
-  type PosSoundMode,
-} from "@/lib/pos-sound";
+import { playSound } from "@/lib/pos-sound-engine";
+import { PosExperienceSettings } from "@/components/pos/PosExperienceSettings";
 import { useTranslation } from "@/lib/i18n";
 import { ThemeModal } from "@/components/theme/ThemeModal";
 import { UiScalePicker } from "@/components/theme/UiScalePicker";
@@ -131,10 +124,9 @@ export function UnifiedProfileTabs({
   const [role, setRole] = useState(propRole || "cashier");
   const [outletName, setOutletName] = useState(propOutlet || "Cabang Aktif");
 
-  // UI Scale, Card View Mode, Sound Mode
+  // UI Scale and Card View Mode
   const [uiScale, setUiScale] = useState<UiScale>(() => getStoredUiScale());
   const [viewMode, setViewMode] = useState<PosViewMode>(() => getStoredPosViewMode());
-  const [soundMode, setSoundMode] = useState<PosSoundMode>(() => getStoredPosSoundMode());
 
   // Printer State
   const [paperSize, setPaperSize] = useState<"58mm" | "80mm">(() => {
@@ -302,14 +294,8 @@ export function UnifiedProfileTabs({
       const d = (e as CustomEvent<PosViewMode>).detail;
       setViewMode(d || getStoredPosViewMode());
     };
-    const syncSound = (e: Event) => {
-      const d = (e as CustomEvent<PosSoundMode>).detail;
-      setSoundMode(d || getStoredPosSoundMode());
-    };
-
     window.addEventListener("ui-scale-changed", syncScale);
     window.addEventListener("pos:view-mode-changed", syncView);
-    window.addEventListener("pos:sound-changed", syncSound);
 
     const refreshNotifAccess = () => {
       if (isNativeApkEnvironment()) {
@@ -346,7 +332,6 @@ export function UnifiedProfileTabs({
       unsubLiveNotif();
       window.removeEventListener("ui-scale-changed", syncScale);
       window.removeEventListener("pos:view-mode-changed", syncView);
-      window.removeEventListener("pos:sound-changed", syncSound);
       window.removeEventListener("focus", refreshNotifAccess);
       document.removeEventListener("visibilitychange", refreshNotifAccess);
     };
@@ -400,7 +385,7 @@ export function UnifiedProfileTabs({
   const isSupervisorOrOwner = ["owner", "admin", "hq", "manager"].includes(normalizedRole);
 
   const handleToggleAutoPrintReceipt = (checked: boolean) => {
-    playPosSound("option");
+    playSound("tap_item");
     const saved = setAutoPrintReceipt(checked);
     setAutoPrintReceiptState(saved);
     toast.success(
@@ -562,7 +547,7 @@ export function UnifiedProfileTabs({
       title: t("profile.menu_display_title", "Tampilan & Perangkat Kasir"),
       subtitle: t(
         "profile.menu_display_sub",
-        "Ukuran Layar 75%–100%, Tampilan Menu Kotak/Normal/List, Sound Effect",
+        "Tampilan menu, efek suara, animasi, dan perangkat kasir",
       ),
       badge: `${uiScale}%`,
     },
@@ -803,7 +788,7 @@ export function UnifiedProfileTabs({
                   type="button"
                   role="listitem"
                   onClick={() => {
-                    playPosSound("option");
+                    playSound("tap_item");
                     setActiveSection(item.id);
                   }}
                   className={cn(
@@ -868,7 +853,7 @@ export function UnifiedProfileTabs({
             <button
               type="button"
               onClick={() => {
-                playPosSound("option");
+                playSound("tap_item");
                 setActiveSection(null);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary/60 hover:bg-secondary px-3 py-1.5 text-xs font-bold text-foreground transition-colors cursor-pointer active:scale-95"
@@ -979,94 +964,7 @@ export function UnifiedProfileTabs({
                 </div>
               </div>
 
-              {/* Sound Effect Sentuh Kasir */}
-              <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Volume2 className="size-4 text-primary" />
-                    <h2 className="text-sm font-black text-foreground">
-                      {t("profile.sound_title", "Sound Effect Sentuh Kasir")}
-                    </h2>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      checked={soundMode !== "off"}
-                      aria-label="Toggle Sound Effect Kasir"
-                      onCheckedChange={(checked) => {
-                        const next: PosSoundMode = checked ? "beep" : "off";
-                        setSoundMode(next);
-                        savePosSoundMode(next);
-                        if (checked) testPosSound(next);
-                        toast.success(
-                          checked
-                            ? language === "en"
-                              ? "POS Sound Effects enabled"
-                              : "Sound Effect Kasir diaktifkan"
-                            : language === "en"
-                              ? "POS Sound Effects muted"
-                              : "Sound Effect Kasir dimatikan",
-                        );
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={soundMode === "off"}
-                      onClick={() => testPosSound(soundMode)}
-                      className="h-7 rounded-lg text-xs font-bold gap-1 active:scale-95 transition-transform duration-100"
-                    >
-                      <Volume2 className="size-3.5" />
-                      {t("profile.test_sound", "Tes Suara")}
-                    </Button>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "profile.sound_desc",
-                    "Umpan balik suara instan saat mengetuk kartu menu, opsi varian, dan tombol bayar (100% offline).",
-                  )}
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {POS_SOUND_OPTIONS.map((snd) => {
-                    const active = soundMode === snd.value;
-                    return (
-                      <button
-                        key={snd.value}
-                        type="button"
-                        onClick={() => {
-                          setSoundMode(snd.value);
-                          savePosSoundMode(snd.value);
-                          if (snd.value !== "off") {
-                            testPosSound(snd.value);
-                          }
-                          toast.success(
-                            language === "en"
-                              ? `POS sound set to ${snd.label}`
-                              : `Suara kasir diatur ke ${snd.label}`,
-                          );
-                        }}
-                        className={cn(
-                          "flex flex-col items-center justify-center rounded-xl border py-2.5 px-2 text-xs font-bold transition-all cursor-pointer active:scale-95",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground shadow-brand"
-                            : "border-border bg-secondary/50 text-foreground hover:bg-secondary",
-                        )}
-                      >
-                        <span>{snd.label}</span>
-                        <span
-                          className={cn(
-                            "text-[11px]",
-                            active ? "text-primary-foreground/85" : "text-muted-foreground",
-                          )}
-                        >
-                          {snd.desc}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <PosExperienceSettings />
 
               {/* Cetak Struk Otomatis setelah Bayar (Per Tablet) */}
               <div className="rounded-2xl border border-border bg-card p-4 shadow-xs flex items-center justify-between gap-3">

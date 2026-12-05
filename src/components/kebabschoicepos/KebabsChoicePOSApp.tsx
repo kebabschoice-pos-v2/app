@@ -343,6 +343,8 @@ import {
   type UiScale,
 } from "@/lib/theme";
 import { playPosSound } from "@/lib/pos-sound";
+import { playSound } from "@/lib/pos-sound-engine";
+import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { getSmartCashSuggestions } from "@/lib/cash-suggestions";
 import { normalizeQrisPayload, validateQrisPayload } from "@/lib/qris-emv";
@@ -4332,10 +4334,14 @@ function ReceiptModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-3 backdrop-blur-sm animate-in fade-in">
       <div
         className={cn(
-          "relative flex max-h-[94vh] max-h-[94dvh] w-full flex-col rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-float overflow-hidden transition-all",
+          "pos-modal-enter relative flex max-h-[94vh] max-h-[94dvh] w-full flex-col rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-float overflow-hidden transition-all",
           receiptSettings?.paper_size === "80mm" ? "max-w-md" : "max-w-sm",
         )}
       >
+        <div className="flex items-center justify-center gap-2 pb-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+          <SuccessCheckAnimation className="size-9 rounded-xl [&_svg]:size-6" />
+          <span>Pembayaran lunas</span>
+        </div>
         {/* Printable Struk Area - Unified Thermal Paper Component (TOTAL TAGIHAN, Tunai Diterima:, Kembalian:) */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           <ReceiptPaperView
@@ -5787,6 +5793,7 @@ function PosPage({
   );
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "qris" | "ewallet" | "card">("cash");
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
+  const autoConfirmedOrderRef = useRef<string | null>(null);
   // Session-scoped anti-double-print tracker per orderId
   const lastAutoPrintedOrderId = useRef<Set<string>>(new Set());
   const lastAutoPrintedKitchenOrderId = useRef<Set<string>>(new Set());
@@ -6088,7 +6095,7 @@ function PosPage({
         console.warn("[POS] Gagal menyimpan held_orders ke localStorage:", storageErr);
       }
     }
-    playPosSound("success");
+    playSound("tap_item");
     setCart([]);
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
@@ -6859,7 +6866,7 @@ function PosPage({
       return;
     }
 
-    playPosSound("tap");
+    playSound("tap_item");
     const effectivePrice = product.promo_price && product.promo_price < product.price ? product.promo_price : product.price;
     setCart((current) => {
       const existingIdx = current.findIndex(
@@ -6911,7 +6918,7 @@ function PosPage({
 
   // Open Customization Modal
   const handleOpenCustomize = (product: Product) => {
-    playPosSound("tap");
+    playSound("tap_item");
     setCustomizingProduct(product);
 
     // Initialize variant groups options (do not force pre-selection on optional groups like Tambahan)
@@ -7014,6 +7021,7 @@ function PosPage({
         const gKey = g.id || g.name || `group-${idx}`;
         const chosen = selectedGroupOptions[gKey] || [];
         if (chosen.length === 0) {
+          playSound("error_alert");
           toast.error(`Pilihan wajib dipilih: ${g.name}`);
           return;
         }
@@ -7089,7 +7097,7 @@ function PosPage({
       notes: orderNotes.trim() || undefined,
     };
 
-    playPosSound("tap");
+    playSound("tap_item");
     setCart((current) => [...current, newItem]);
     setCustomizingProduct(null);
   };
@@ -7132,6 +7140,7 @@ function PosPage({
 
     // 2. Jika SKU tidak ditemukan, tampilkan peringatan toast
     if (!matchedProduct) {
+      playSound("error_alert");
       toast.error("SKU tidak ditemukan", {
         description: `Barcode / SKU "${barcode}" tidak terdaftar pada outlet ini.`,
       });
@@ -7638,7 +7647,9 @@ function PosPage({
     // Auto-print struk otomatis setelah QRIS lunas (Manual maupun Auto-Lunas Shopee Partner)
     triggerAutoPrintAfterCheckout(resolvedQrisOrderId, receiptData);
 
-    playPosSound("success");
+    const paidFromNotification = autoConfirmedOrderRef.current !== null;
+    playSound(paidFromNotification ? "qris_auto_paid" : "payment_success");
+    if (paidFromNotification) autoConfirmedOrderRef.current = null;
     setCart([]);
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
@@ -7860,8 +7871,6 @@ function PosPage({
   // Auto-Lunas QRIS via Notifikasi Native Shopee Partner (.apk Capacitor)
   const confirmStaticQrisRef = useRef(handleConfirmStaticQrisPayment);
   confirmStaticQrisRef.current = handleConfirmStaticQrisPayment;
-  const autoConfirmedOrderRef = useRef<string | null>(null);
-
   useEffect(() => {
     if (!isQrisModalOpen || qrisStatus !== "PENDING" || !qrisModalData) {
       return;
@@ -7890,7 +7899,6 @@ function PosPage({
           toast.success(
             `Dana ${formatRupiah(grandTotal)} terdeteksi otomatis dari Shopee Partner!`,
           );
-          playPosSound("success");
           void Promise.resolve(confirmStaticQrisRef.current()).catch(() => {});
         } catch (cbErr) {
           console.warn("[QRIS] Auto-confirm callback warning:", cbErr);
@@ -7917,6 +7925,7 @@ function PosPage({
   // Checkout transaction
   async function checkout() {
     if (activeShift?.status !== "open") {
+      playSound("error_alert");
       toast.error("Kasir belum buka shift. Buka shift terlebih dahulu sebelum menerima transaksi.", {
         description: "Buka shift kasir aktif di menu Shift & Kas agar seluruh transaksi tercatat.",
         action: {
@@ -7930,6 +7939,7 @@ function PosPage({
     }
 
     if (!snapshot.businessId || cart.length === 0) {
+      playSound("error_alert");
       toast.info("Tambahkan produk dulu sebelum checkout.");
       return;
     }
@@ -7947,6 +7957,7 @@ function PosPage({
           null;
 
     if (!chosenOutletId) {
+      playSound("error_alert");
       toast.error("Pilih Cabang Outlet terlebih dahulu sebelum melakukan transaksi kasir.");
       return;
     }
@@ -7970,6 +7981,7 @@ function PosPage({
 
     // Validate free-form cash tendered (0 / empty = Uang Pas) against discounted checkoutTotal
     if (paymentMethod === "cash" && safeCashTendered > 0 && safeCashTendered < checkoutTotal) {
+      playSound("error_alert");
       toast.error("Uang diterima kurang dari total tagihan", {
         description: `Total ${formatRupiah(checkoutTotal)} • Diterima ${formatRupiah(safeCashTendered)} • Kurang ${formatRupiah(checkoutTotal - safeCashTendered)}`,
       });
@@ -8705,7 +8717,7 @@ function PosPage({
       kickCashDrawer().catch(() => {});
     }
 
-    playPosSound("success");
+    playSound("payment_success");
     if (checkoutExtras?.onCheckoutSuccess) {
       try {
         await checkoutExtras.onCheckoutSuccess({
@@ -9127,7 +9139,7 @@ function PosPage({
               setSelectedCategory("all");
             }}
             className={cn(
-              "h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
+              "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
               selectedCategory === "all"
                 ? "bg-primary text-primary-foreground border-primary shadow-xs"
                 : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
@@ -9144,7 +9156,7 @@ function PosPage({
                 setSelectedCategory(cat);
               }}
               className={cn(
-                "h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
+                "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
                 selectedCategory === cat
                   ? "bg-primary text-primary-foreground border-primary shadow-xs"
                   : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
@@ -9212,7 +9224,7 @@ function PosPage({
                         hasVariantsOrMods ? handleOpenCustomize(product) : handleFastAddToCart(product)
                       }
                       className={cn(
-                        "group relative p-2.5 cursor-pointer rounded-lg border bg-card hover:bg-secondary/40 active:scale-95 transition-transform duration-100 overflow-hidden flex items-center justify-between gap-2",
+                        "pos-pressable group relative p-2.5 cursor-pointer rounded-lg border bg-card hover:bg-secondary/40 active:scale-95 transition-transform duration-100 overflow-hidden flex items-center justify-between gap-2",
                         qtyInCart > 0
                           ? "border-primary/60 ring-1 ring-primary/25"
                           : "border-border/80 hover:border-primary/40",
@@ -9261,7 +9273,8 @@ function PosPage({
                         {qtyInCart > 0 && (
                           <span
                             aria-label={`${qtyInCart} di keranjang`}
-                            className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-black shadow-xs"
+                            key={qtyInCart}
+                            className="pos-cart-badge flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-black shadow-xs"
                           >
                             {qtyInCart}
                           </span>
@@ -9278,7 +9291,7 @@ function PosPage({
                       hasVariantsOrMods ? handleOpenCustomize(product) : handleFastAddToCart(product)
                     }
                     className={cn(
-                      "group relative cursor-pointer rounded-lg border bg-card p-2.5 shadow-xs hover:shadow-md active:scale-95 transition-transform duration-100 overflow-hidden flex flex-col justify-between",
+                      "pos-pressable group relative cursor-pointer rounded-lg border bg-card p-2.5 shadow-xs hover:shadow-md active:scale-95 transition-transform duration-100 overflow-hidden flex flex-col justify-between",
                       qtyInCart > 0
                         ? "border-primary/60 ring-1 ring-primary/25"
                         : "border-border/80 hover:border-primary/40",
@@ -9288,7 +9301,8 @@ function PosPage({
                     {qtyInCart > 0 && (
                       <span
                         aria-label={`${qtyInCart} di keranjang`}
-                        className="absolute top-2 right-2 z-20 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-black shadow-md ring-2 ring-card"
+                        key={qtyInCart}
+                        className="pos-cart-badge absolute top-2 right-2 z-20 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-black shadow-md ring-2 ring-card"
                       >
                         {qtyInCart}
                       </span>
@@ -9380,7 +9394,7 @@ function PosPage({
         <button
           type="button"
           onClick={() => setIsMobileCartDrawerOpen(true)}
-          className="flex w-full items-center justify-between gap-2 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-float ring-1 ring-primary-foreground/20 active:scale-95 transition-transform duration-100 cursor-pointer"
+          className="pos-pressable flex w-full items-center justify-between gap-2 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-float ring-1 ring-primary-foreground/20 active:scale-95 transition-transform duration-100 cursor-pointer"
         >
           <div className="flex items-center gap-2 min-w-0">
             <ShoppingCart className="size-4 shrink-0" />
@@ -9411,7 +9425,10 @@ function PosPage({
             <h2 className="text-xs sm:text-sm font-black tracking-tight text-foreground truncate">
               {t("cart.title", "Smart Cart")}
             </h2>
-            <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-black text-primary whitespace-nowrap">
+            <span
+              key={totalCartItemCount}
+              className="pos-cart-badge rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-black text-primary whitespace-nowrap"
+            >
               {totalCartItemCount} item
             </span>
           </div>
@@ -9527,7 +9544,7 @@ function PosPage({
               return (
                 <div
                   key={itemKey}
-                  className="rounded-lg border border-border/70 bg-muted/25 px-2.5 py-2 space-y-1"
+                  className="pos-cart-item-entry rounded-lg border border-border/70 bg-muted/25 px-2.5 py-2 space-y-1"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <p className="text-xs font-bold text-foreground truncate flex-1">{item.name}</p>
@@ -9826,7 +9843,7 @@ function PosPage({
                 setActiveCartPopover(null);
                 setIsCustomerStepModalOpen(true);
               }}
-              className="h-10 flex-1 rounded-md text-xs sm:text-sm shadow-brand font-bold whitespace-nowrap gap-1 active:scale-95 transition-transform duration-100"
+              className="pos-pressable h-10 flex-1 rounded-md text-xs sm:text-sm shadow-brand font-bold whitespace-nowrap gap-1 active:scale-95 transition-transform duration-100"
             >
               {language === "en" ? (
                 <span>
@@ -9850,7 +9867,7 @@ function PosPage({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-3 sm:p-4 animate-in fade-in">
-            <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 p-4 shadow-2xl space-y-3.5 overflow-y-auto">
+            <div className="pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 p-4 shadow-2xl space-y-3.5 overflow-y-auto">
               {/* Header Data Pesanan & Pelanggan */}
               <div className="flex items-center justify-between border-b border-border pb-2.5">
                 <h3 className="text-base font-black text-foreground">
@@ -10086,7 +10103,7 @@ function PosPage({
                     setIsCustomerStepModalOpen(false);
                     setIsPaymentModalOpen(true);
                   }}
-                  className="flex-1 min-w-0 h-11 rounded-xl text-sm font-black shadow-brand gap-1.5 active:scale-95 transition-transform duration-100"
+                  className="pos-pressable flex-1 min-w-0 h-11 rounded-xl text-sm font-black shadow-brand gap-1.5 active:scale-95 transition-transform duration-100"
                 >
                   {language === "en" ? (
                     <span>
@@ -10108,7 +10125,7 @@ function PosPage({
       {/* ======================================================================== */}
       {isPaymentModalOpen && cart.length > 0 && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-3 sm:p-4 animate-in fade-in">
-          <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+          <div className="pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
             {/* Header Modal Pembayaran */}
             <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-muted/25">
               <div>
@@ -10462,7 +10479,7 @@ function PosPage({
                     setIsSubmittingCheckout(false);
                   }
                 }}
-                className="min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black shadow-brand gap-2 active:scale-95 transition-transform duration-100"
+                className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black shadow-brand gap-2 active:scale-95 transition-transform duration-100"
               >
                 {isSubmittingCheckout ? (
                   <>
@@ -10497,7 +10514,7 @@ function PosPage({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-2.5 sm:p-4 animate-in fade-in">
-            <div className="relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+            <div className="pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
               {/* Modal Header Kompak (h-11, thumbnail w-9 h-9, judul text-sm font-bold + harga dasar inline) */}
               <div className="flex h-11 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-muted/50 px-3.5">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">

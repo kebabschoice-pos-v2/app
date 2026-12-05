@@ -186,6 +186,7 @@ export type SalesOrder = {
   status: "draft" | "paid" | "refunded" | "cancelled" | "void";
   channel: string;
   created_at: string;
+  paid_at?: string | null;
   customer_id?: string | null;
   outlet_id?: string | null;
   items?: any[];

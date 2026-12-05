@@ -10,6 +10,12 @@ import {
   computeNetRevenueAfterOjolCommission,
   resolveOrderPlatformCommissionAmount,
 } from "@/lib/channel-pricing";
+import {
+  resolveWibRangeBounds,
+  isInstantWithinWibRange,
+  type WibRangePreset,
+} from "@/lib/indonesia-date";
+import { supabaseFetchAll, fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 
 export interface OutletMetric {
   id: string;
@@ -89,7 +95,13 @@ export interface AiRecommendation {
   actionHref?: string;
 }
 
-export type DateRangePreset = "today" | "last_7_days" | "this_month" | "all" | "custom";
+export type DateRangePreset =
+  | "today"
+  | "last_7_days"
+  | "last_30_days"
+  | "this_month"
+  | "all"
+  | "custom";
 
 export interface AnalyticsFilter {
   dateRange?: DateRangePreset;
@@ -130,6 +142,10 @@ export interface BusinessAnalyticsSummary {
 /**
  * Resolves ISO start/end boundaries for server-side Supabase .gte/.lte filtering
  * so getComprehensiveAnalytics does not fetch lifetime order history unless dateRange is "all".
+ *
+ * Boundaries are anchored to Asia/Jakarta (WIB, UTC+07:00) — see `indonesia-date.ts`.
+ * Using device-local midnight here would shift a 00:00-06:59 WIB order into the
+ * previous day on any device whose timezone is not UTC+7.
  */
 export function resolveFilterDateBounds(
   filter?: AnalyticsFilter,
@@ -137,60 +153,15 @@ export function resolveFilterDateBounds(
   if (!filter || (!filter.dateRange && !filter.startDate && !filter.endDate)) {
     return { startIso: null, endIso: null };
   }
-  const now = new Date();
-  const range = filter.dateRange || (filter.startDate || filter.endDate ? "custom" : undefined);
-  if (!range || range === "all") {
-    return { startIso: null, endIso: null };
-  }
-  if (range === "today") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return { startIso: start.toISOString(), endIso: end.toISOString() };
-  }
-  if (range === "last_7_days") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return { startIso: start.toISOString(), endIso: end.toISOString() };
-  }
-  if (range === "this_month") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return { startIso: start.toISOString(), endIso: end.toISOString() };
-  }
-  if (range === "custom") {
-    let startIso: string | null = null;
-    let endIso: string | null = null;
-    if (filter.startDate) {
-      const parts = filter.startDate.split("-").map(Number);
-      startIso = new Date(
-        parts[0] ?? now.getFullYear(),
-        (parts[1] ?? 1) - 1,
-        parts[2] ?? 1,
-        0,
-        0,
-        0,
-        0,
-      ).toISOString();
-    }
-    if (filter.endDate) {
-      const parts = filter.endDate.split("-").map(Number);
-      endIso = new Date(
-        parts[0] ?? now.getFullYear(),
-        (parts[1] ?? 1) - 1,
-        parts[2] ?? 1,
-        23,
-        59,
-        59,
-        999,
-      ).toISOString();
-    }
-    return { startIso, endIso };
-  }
-  return { startIso: null, endIso: null };
+  return resolveWibRangeBounds((filter.dateRange || "custom") as WibRangePreset, {
+    startDate: filter.startDate,
+    endDate: filter.endDate,
+  });
 }
 
 /**
- * Filter a date against date range presets or custom start/end date
+ * Filter a date against date range presets or custom start/end date.
+ * All boundaries are WIB (Asia/Jakarta) calendar days.
  */
 export function isDateWithinFilter(
   dateInput: string | Date | null | undefined,
@@ -198,70 +169,10 @@ export function isDateWithinFilter(
 ): boolean {
   if (!filter || (!filter.dateRange && !filter.startDate && !filter.endDate)) return true;
   if (!dateInput) return true;
-
-  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
-  if (isNaN(d.getTime())) return true;
-
-  const now = new Date();
-  const range = filter.dateRange || (filter.startDate || filter.endDate ? "custom" : undefined);
-
-  if (range === "all") {
-    return true;
-  }
-
-  if (range === "today") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return d >= start && d <= end;
-  }
-
-  if (range === "last_7_days") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return d >= start && d <= end;
-  }
-
-  if (range === "this_month") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    return d >= start && d <= end;
-  }
-
-  if (range === "custom") {
-    // Do NOT fallback to all-time data when Custom Range is selected without any date filled
-    if (!filter.startDate && !filter.endDate) {
-      return false;
-    }
-    if (filter.startDate) {
-      const parts = filter.startDate.split("-").map(Number);
-      const start = new Date(
-        parts[0] ?? now.getFullYear(),
-        (parts[1] ?? 1) - 1,
-        parts[2] ?? 1,
-        0,
-        0,
-        0,
-        0,
-      );
-      if (d < start) return false;
-    }
-    if (filter.endDate) {
-      const parts = filter.endDate.split("-").map(Number);
-      const end = new Date(
-        parts[0] ?? now.getFullYear(),
-        (parts[1] ?? 1) - 1,
-        parts[2] ?? 1,
-        23,
-        59,
-        59,
-        999,
-      );
-      if (d > end) return false;
-    }
-    return true;
-  }
-
-  return true;
+  return isInstantWithinWibRange(dateInput, (filter.dateRange || "custom") as WibRangePreset, {
+    startDate: filter.startDate,
+    endDate: filter.endDate,
+  });
 }
 
 /**
@@ -393,38 +304,66 @@ export async function getComprehensiveAnalytics(
 
     const customers = customersData || [];
 
-    // 5. Fetch Sales Orders (including outlet_id, status, channel) — apply server-side .gte/.lte date bounds unless range is "all"
+    // 5. Fetch Sales Orders (including outlet_id, status, channel) — paginated .range() + WIB date bounds
     const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
-    let ordersQuery = (supabase.from("sales_orders" as any) as any)
-      .select(
-        "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount",
-      )
-      .in("business_id", targetBizIds);
+    const prefetchBounds = resolveWibRangeBounds(
+      (filter?.dateRange || (filter?.startDate || filter?.endDate ? "custom" : undefined)) as
+        | WibRangePreset
+        | undefined,
+      {
+        startDate: filter?.startDate,
+        endDate: filter?.endDate,
+        // Widen the coarse created_at prefetch so rows paid inside the window but
+        // created slightly earlier are still returned (refined via paid_at below).
+        serverLookbackDays: filterStartIso ? 3 : 0,
+      },
+    );
+    const prefetchStartIso = prefetchBounds.startIso ?? filterStartIso;
 
-    if (filterStartIso) {
-      ordersQuery = ordersQuery.gte("created_at", filterStartIso);
-    }
-    if (filterEndIso) {
-      ordersQuery = ordersQuery.lte("created_at", filterEndIso);
-    }
+    const fullOrderSelect =
+      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
+    const fallbackOrderSelect =
+      "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id";
 
-    let { data: ordersData, error: ordersFetchErr } = await ordersQuery.order("created_at", {
-      ascending: false,
-    });
-    if (ordersFetchErr) {
-      let fallbackOrdersQuery = supabase
-        .from("sales_orders")
-        .select(
-          "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id",
-        )
+    let ordersData: any[] = [];
+
+    const paginatedOrders = await supabaseFetchAll<any>((from, to) => {
+      let q = (supabase.from("sales_orders" as any) as any)
+        .select(fullOrderSelect)
         .in("business_id", targetBizIds);
-      if (filterStartIso) fallbackOrdersQuery = fallbackOrdersQuery.gte("created_at", filterStartIso);
-      if (filterEndIso) fallbackOrdersQuery = fallbackOrdersQuery.lte("created_at", filterEndIso);
-      const fallbackOrdersRes = await fallbackOrdersQuery.order("created_at", { ascending: false });
-      ordersData = fallbackOrdersRes.data as any;
+      if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
+      if (filterEndIso) q = q.lte("created_at", filterEndIso);
+      return q
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to);
+    });
+
+    if (paginatedOrders.truncated) {
+      throw new Error("Sales orders pagination reached its safety limit before all rows were fetched.");
+    }
+    if (paginatedOrders.error) {
+      const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
+        let q = supabase.from("sales_orders").select(fallbackOrderSelect).in("business_id", targetBizIds);
+        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
+        if (filterEndIso) q = q.lte("created_at", filterEndIso);
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+      });
+      if (fallbackPaged.error || fallbackPaged.truncated) {
+        throw new Error(
+          fallbackPaged.error?.message ||
+            "Fallback sales orders pagination did not fetch all matching rows.",
+        );
+      }
+      ordersData = fallbackPaged.data;
+    } else {
+      ordersData = paginatedOrders.data;
     }
 
-    const rawAllOrders: any[] = (ordersData as any[]) || [];
+    const rawAllOrders: any[] = ordersData || [];
 
     // Merge real-time orders from localStorage
     if (typeof window !== "undefined") {
@@ -573,15 +512,25 @@ export async function getComprehensiveAnalytics(
       return true;
     });
 
-    // 6. Fetch Sales Order Items for these filtered orders
+    // 6. Fetch Sales Order Items for these filtered orders (chunked to avoid HTTP 414)
     let orderItems: any[] = [];
     if (orders.length > 0) {
       const orderIds = orders.map((o) => o.id);
-      const { data: itemsData } = await supabase
-        .from("sales_order_items")
-        .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
-        .in("order_id", orderIds);
-      orderItems = itemsData || [];
+      const itemsChunked = await fetchInChunks(
+        orderIds,
+        (chunk) =>
+          supabase
+            .from("sales_order_items")
+            .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+            .in("order_id", chunk),
+        { chunkSize: DEFAULT_CHUNK_SIZE, label: "reports.sales_order_items" },
+      );
+      if (itemsChunked.error || itemsChunked.failedChunks > 0) {
+        throw new Error(
+          itemsChunked.error?.message || "Sales order items could not be fetched completely.",
+        );
+      }
+      orderItems = itemsChunked.data || [];
     }
 
     // --- ENRICH INVENTORY, PRODUCTS & RECIPES FOR SINGLE-SOURCE-OF-TRUTH BOM ---

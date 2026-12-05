@@ -233,8 +233,21 @@ import {
   recordOrderOutletMetadata,
   exportToCSV,
   isDateWithinFilter,
+  resolveFilterDateBounds,
   type AnalyticsFilter,
 } from "@/services/reports.service";
+import {
+  resolveWibRangeBounds,
+  toWibDateString,
+  getWibParts,
+  wibDayStart,
+  type WibRangePreset,
+} from "@/lib/indonesia-date";
+import {
+  supabaseFetchAll,
+  fetchInChunks,
+  DEFAULT_CHUNK_SIZE,
+} from "@/lib/supabase-pagination";
 import {
   getActiveOutlets,
   getOutletList,
@@ -654,8 +667,11 @@ function orderFromRow(row: {
   status: "draft" | "paid" | "refunded" | "cancelled";
   channel: string;
   created_at: string;
+  paid_at?: string | null;
   customer_id?: string | null;
   outlet_id?: string | null;
+  subtotal?: number | null;
+  tax_amount?: number | null;
 }): SalesOrder {
   return {
     id: row.id,
@@ -665,9 +681,12 @@ function orderFromRow(row: {
     status: row.status,
     channel: row.channel,
     created_at: row.created_at,
+    paid_at: row.paid_at ?? null,
     customer_id: row.customer_id,
     outlet_id: row.outlet_id,
-  };
+    ...(row.subtotal != null ? { subtotal: toNumber(row.subtotal) } : {}),
+    ...(row.tax_amount != null ? { tax_amount: toNumber(row.tax_amount) } : {}),
+  } as SalesOrder;
 }
 
 function insightFromRow(row: {
@@ -973,7 +992,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("health_score", { ascending: true }),
     supabase
       .from("sales_orders")
-      .select("id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id, notes, subtotal, discount_amount, service_charge, tax_amount")
+      .select("id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: false })
       .limit(200),
@@ -3312,11 +3331,132 @@ function DashboardPage({
 }) {
   const { t } = useTranslation();
   const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>("today");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
+  const [periodCloudOrders, setPeriodCloudOrders] = useState<SalesOrder[] | null>(null);
+  const [periodCloudOrderItems, setPeriodCloudOrderItems] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    const businessId = snapshot.businessId;
+    if (!businessId) {
+      setPeriodCloudOrders(null);
+      setPeriodCloudOrderItems(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    (async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setPeriodCloudOrders(null);
+        setPeriodCloudOrderItems(null);
+        return;
+      }
+
+      const filter: AnalyticsFilter = {
+        dateRange: periodFilter,
+        startDate: periodFilter === "custom" ? customStartDate : undefined,
+        endDate: periodFilter === "custom" ? customEndDate : undefined,
+      };
+      if (periodFilter === "custom" && !customStartDate && !customEndDate) {
+        setPeriodCloudOrders([]);
+        setPeriodCloudOrderItems([]);
+        return;
+      }
+      const { endIso: filterEndIso } = resolveFilterDateBounds(filter);
+      const prefetchBounds = resolveWibRangeBounds((periodFilter || "custom") as WibRangePreset, {
+        startDate: filter.startDate,
+        endDate: filter.endDate,
+        serverLookbackDays: periodFilter && periodFilter !== "all" ? 3 : 0,
+      });
+      const prefetchStartIso = prefetchBounds.startIso;
+
+      const selectCols =
+        "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id";
+
+      const paged = await supabaseFetchAll<any>((from, to) => {
+        let q = supabase
+          .from("sales_orders")
+          .select(selectCols)
+          .eq("business_id", businessId);
+        if (snapshot.assignedOutletId && snapshot.assignedOutletId !== "all") {
+          q = q.eq("outlet_id", snapshot.assignedOutletId);
+        }
+        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
+        if (filterEndIso) q = q.lte("created_at", filterEndIso);
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+      });
+
+      if (cancelled) return;
+
+      if (paged.error || paged.truncated) {
+        setPeriodCloudOrders(null);
+        setPeriodCloudOrderItems(null);
+        return;
+      }
+
+      const refined = (paged.data || [])
+        .map((row) => orderFromRow(row))
+        .filter((ord) => {
+          const status = ord.status;
+          if (status && status !== "paid") return false;
+          return isDateWithinFilter(ord.paid_at || ord.created_at, filter);
+        });
+
+      let items: any[] = [];
+      if (refined.length > 0) {
+        const itemRes = await fetchInChunks(
+          refined.map((o) => o.id),
+          (chunk) =>
+            supabase
+              .from("sales_order_items")
+              .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+              .in("order_id", chunk),
+          { chunkSize: DEFAULT_CHUNK_SIZE, label: "dashboard.sales_order_items" },
+        );
+        if (itemRes.error || itemRes.failedChunks > 0) {
+          setPeriodCloudOrders(null);
+          setPeriodCloudOrderItems(null);
+          return;
+        }
+        items = itemRes.data || [];
+      }
+
+      if (!cancelled) {
+        setPeriodCloudOrders(refined);
+        setPeriodCloudOrderItems(items);
+      }
+    })().catch(() => {
+      if (!cancelled) {
+        setPeriodCloudOrders(null);
+        setPeriodCloudOrderItems(null);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.businessId, snapshot.assignedOutletId, periodFilter, customStartDate, customEndDate]);
 
   const periodFilteredSnapshot = useMemo<Snapshot>(() => {
+    if (periodCloudOrders) {
+      return {
+        ...snapshot,
+        orders: periodCloudOrders,
+        orderItems: periodCloudOrderItems ?? [],
+      };
+    }
+
     if (periodFilter === "all") return snapshot;
     const filteredOrders = (snapshot.orders || []).filter((ord: any) =>
-      isDateWithinFilter(ord.paid_at || ord.created_at, { dateRange: periodFilter }),
+      isDateWithinFilter(ord.paid_at || ord.created_at, {
+        dateRange: periodFilter,
+        startDate: periodFilter === "custom" ? customStartDate : undefined,
+        endDate: periodFilter === "custom" ? customEndDate : undefined,
+      }),
     );
     const allowedIds = new Set(filteredOrders.map((o) => o.id));
     const filteredOrderItems = (snapshot.orderItems || []).filter((oi: any) =>
@@ -3327,7 +3467,7 @@ function DashboardPage({
       orders: filteredOrders,
       orderItems: filteredOrderItems,
     };
-  }, [snapshot, periodFilter]);
+  }, [snapshot, periodFilter, customStartDate, customEndDate, periodCloudOrders, periodCloudOrderItems]);
 
   const metrics = useMemo(
     () => calculateSnapshotMetrics(periodFilteredSnapshot),
@@ -3339,17 +3479,27 @@ function DashboardPage({
       ? "Hari Ini"
       : periodFilter === "last_7_days"
         ? "7 Hari Terakhir"
-        : periodFilter === "this_month"
-          ? "Bulan Ini"
-          : "Semua Waktu";
+        : periodFilter === "last_30_days"
+          ? "30 Hari Terakhir"
+          : periodFilter === "this_month"
+            ? "Bulan Ini"
+            : periodFilter === "custom"
+              ? customStartDate || customEndDate
+                ? `${customStartDate || "Awal"} – ${customEndDate || "Sekarang"}`
+                : "Periode Kustom"
+              : "Semua Waktu";
 
   const revenueCardLabel =
     periodFilter === "today"
       ? t("dashboard.revenue_today", "Revenue Hari Ini")
       : periodFilter === "last_7_days"
         ? "Revenue 7 Hari"
-        : periodFilter === "this_month"
-          ? "Revenue Bulan Ini"
+        : periodFilter === "last_30_days"
+          ? "Revenue 30 Hari"
+          : periodFilter === "this_month"
+            ? "Revenue Bulan Ini"
+            : periodFilter === "custom"
+              ? "Revenue Periode Kustom"
           : "Total Revenue";
 
   const lowStockItems = useMemo(() => {
@@ -3542,7 +3692,9 @@ function DashboardPage({
             [
               { key: "today", label: "Hari Ini" },
               { key: "last_7_days", label: "7 Hari" },
+              { key: "last_30_days", label: "30 Hari" },
               { key: "this_month", label: "Bulan Ini" },
+              { key: "custom", label: "Kustom" },
               { key: "all", label: "Semua Waktu" },
             ] as Array<{ key: AnalyticsFilter["dateRange"]; label: string }>
           ).map((opt) => {
@@ -3565,6 +3717,25 @@ function DashboardPage({
             );
           })}
         </div>
+        {periodFilter === "custom" && (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="date"
+              aria-label="Tanggal awal periode kustom"
+              value={customStartDate}
+              onChange={(event) => setCustomStartDate(event.target.value)}
+              className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+            />
+            <span className="text-xs text-muted-foreground">sampai</span>
+            <input
+              type="date"
+              aria-label="Tanggal akhir periode kustom"
+              value={customEndDate}
+              onChange={(event) => setCustomEndDate(event.target.value)}
+              className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+            />
+          </div>
+        )}
       </div>
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
@@ -3753,7 +3924,9 @@ function DashboardPage({
             <div className="rounded-xl border border-dashed border-border/80 bg-background/50 p-4 text-center">
               <ReceiptText className="mx-auto size-6 text-muted-foreground/40 mb-1.5" />
               <p className="font-bold text-xs">
-                {t("dashboard.no_orders_today", "Belum Ada Transaksi Hari Ini")}
+                {periodFilter === "today"
+                  ? t("dashboard.no_orders_today", "Belum Ada Transaksi Hari Ini")
+                  : `Belum Ada Transaksi (${periodLabel})`}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {t(
@@ -11599,20 +11772,29 @@ function AnalyticsPage({ snapshot }: { snapshot: Snapshot }) {
   const { t } = useTranslation();
   const metrics = calculateSnapshotMetrics(snapshot);
 
+  const analyticsProjectedRevenue = useMemo(() => {
+    const paid = (snapshot.orders || []).filter(
+      (o) => o.status === "paid" || !o.status,
+    );
+    return paid.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0);
+  }, [snapshot.orders]);
+
   const dynamicRevenueTrend = useMemo(() => {
     const days = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-    const now = new Date();
+    const msPerDay = 24 * 60 * 60 * 1000;
+    const anchor = wibDayStart();
     const trendSlots = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date();
-      d.setDate(now.getDate() - (6 - i));
-      const dayLabel = days[d.getDay()];
-      const dateStr = d.toISOString().split("T")[0];
+      const dayInstant = new Date(anchor.getTime() - (6 - i) * msPerDay);
+      const parts = getWibParts(dayInstant);
+      const dayLabel = days[parts.weekday];
+      const dateStr = toWibDateString(dayInstant);
       return { day: dayLabel, dateStr, revenue: 0 };
     });
 
     snapshot.orders.forEach((ord) => {
-      if (!ord.created_at) return;
-      const dStr = ord.created_at.split("T")[0];
+      const ts = (ord as { paid_at?: string | null }).paid_at || ord.created_at;
+      if (!ts) return;
+      const dStr = toWibDateString(ts);
       const slot = trendSlots.find((s) => s.dateStr === dStr);
       if (slot) {
         slot.revenue += Number(ord.total) || 0;
@@ -11681,8 +11863,8 @@ function AnalyticsPage({ snapshot }: { snapshot: Snapshot }) {
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label={t("analytics.projected_revenue", "Proyeksi Revenue")}
-          value={formatRupiah(metrics.todayRevenue * 1.07)}
-          trend="Estimasi AI Real-time"
+          value={formatRupiah(analyticsProjectedRevenue)}
+          trend="Omzet aktual (subtotal + pajak + service)"
           icon={TrendingUp}
         />
         <StatCard

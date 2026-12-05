@@ -44,9 +44,11 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
+  loadTypeScriptModule("src/lib/indonesia-date.ts"),
+  loadTypeScriptModule("src/lib/supabase-pagination.ts"),
 ]);
 
 // --- TEST 0: KDS Station Routing & Status Transitions ---
@@ -3219,8 +3221,10 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
     moneyPageCode.includes("getHRStaffProfiles(bId)") &&
       moneyPageCode.includes("getInventoryItems(bId)") &&
       !moneyPageCode.includes("getInventoryItems()") &&
-      moneyPageCode.includes('.in("order_id", businessOrderIds)'),
-    "MoneyAllocationPage must scope all queries by business_id and never fall back to unscoped getInventoryItems()",
+      moneyPageCode.includes("fetchInChunks(") &&
+      moneyPageCode.includes("businessOrderIds") &&
+      moneyPageCode.includes('.in("order_id", chunk)'),
+    "MoneyAllocationPage must scope data by business_id and chunk its sales_order_items lookup",
   );
 
   // 1b. MoneyAllocationPage consistent period filtering across totalOmzet, BOM orders/movements, and operationalDaysWithSales
@@ -3234,7 +3238,7 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
   // 1c. reports.service.ts server-side .gte("created_at", ...), strict single-outlet filter, and no synthetic 0.58 profit
   assert.ok(
     reportsCode.includes("export function resolveFilterDateBounds") &&
-      reportsCode.includes('ordersQuery = ordersQuery.gte("created_at", filterStartIso)'),
+      reportsCode.includes('q = q.gte("created_at", prefetchStartIso)'),
     "reports.service.ts must apply server-side .gte('created_at', ...) date bounds on sales_orders query",
   );
   assert.ok(
@@ -8122,6 +8126,138 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.ok(!posAppWave2.includes("Aktif di Gelombang 2"));
     assert.ok(outletMgmtWave2.includes("Kelola Meja"));
     assert.ok(!outletMgmtWave2.includes("Aktif di Gelombang 2"));
+  });
+
+  console.log("\n▶ BATCH 1 AUDIT: ANTI-TRUNCATION, WIB TANGGAL, DASHBOARD PERIODE");
+  const posAppBatch1 = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const reportsBatch1 = fs.readFileSync(
+    path.join(process.cwd(), "src/services/reports.service.ts"),
+    "utf8",
+  );
+  const moneyBatch1 = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const invBatch1 = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
+    "utf8",
+  );
+
+  await (async () => {
+    totalTests++;
+    try {
+      const total = 1250;
+      const res = await supabasePaginationLogic.supabaseFetchAll((from, to) => {
+        const data = [];
+        for (let i = from; i <= to && i < total; i++) data.push({ id: `row-${i}`, total: i });
+        return { data, error: null };
+      }, 1000);
+      assert.strictEqual(res.error, null);
+      assert.strictEqual(res.data.length, total);
+      assert.strictEqual(res.pages, 2);
+      assert.strictEqual(res.truncated, false);
+      console.log("  ✅ [PASS] supabaseFetchAll mengambil >1.200 baris dalam 2 halaman tanpa terpotong di 1.000");
+      passedTests++;
+    } catch (err) {
+      console.error("  ❌ [FAIL] supabaseFetchAll >1200:", err.message);
+      throw err;
+    }
+    totalTests++;
+    try {
+      const ids = Array.from({ length: 325 }, (_, i) => `order-${i}`);
+      const chunkSizes = [];
+      const res = await supabasePaginationLogic.fetchInChunks(
+        ids,
+        150,
+        async (chunk) => {
+          chunkSizes.push(chunk.length);
+          return { data: chunk.map((id) => ({ order_id: id })), error: null };
+        },
+      );
+      assert.strictEqual(res.error, null);
+      assert.strictEqual(res.chunks, 3);
+      assert.strictEqual(res.data.length, 325);
+      assert.ok(chunkSizes.every((n) => n <= 150));
+      console.log("  ✅ [PASS] fetchInChunks memecah >300 ID menjadi banyak batch .in()");
+      passedTests++;
+    } catch (err) {
+      console.error("  ❌ [FAIL] fetchInChunks >300:", err.message);
+      throw err;
+    }
+  })();
+
+  test("Boundary tanggal WIB — 00:30 WIB dan 23:30 WIB masuk kalender yang benar", () => {
+    const { toWibDateString, isInstantWithinWibRange } = indonesiaDateLogic;
+    assert.strictEqual(toWibDateString("2026-12-05T16:30:00Z"), "2026-12-05");
+    assert.strictEqual(toWibDateString("2026-12-04T17:30:00Z"), "2026-12-05");
+    assert.strictEqual(
+      isInstantWithinWibRange("2026-12-04T17:30:00Z", "today", { now: new Date("2026-12-05T12:00:00Z") }),
+      true,
+    );
+    assert.strictEqual(
+      isInstantWithinWibRange("2026-12-04T16:59:59Z", "today", { now: new Date("2026-12-05T12:00:00Z") }),
+      false,
+    );
+  });
+
+  await (async () => {
+    totalTests++;
+    try {
+      const testName = "Ringkasan 7 hari menjumlahkan order di luar 200 terbaru (>250 order/hari)";
+      const perDay = 260;
+      const orders = Array.from({ length: perDay * 7 }, (_, index) => {
+        const dayIndex = Math.floor(index / perDay);
+        return {
+          id: `period-order-${index}`,
+          total: 50000,
+          paid_at: new Date(Date.UTC(2026, 10, 29 + dayIndex, 12)).toISOString(),
+        };
+      });
+      const paged = await supabasePaginationLogic.supabaseFetchAll((from, to) => ({
+        data: orders.slice(from, to + 1),
+        error: null,
+      }));
+      const todayDate = "2026-12-05";
+      const todayOrders = paged.data.filter(
+        (order) => indonesiaDateLogic.toWibDateString(order.paid_at) === todayDate,
+      );
+      const periodRevenue = paged.data.reduce((sum, order) => sum + order.total, 0);
+      const todayRevenue = todayOrders.reduce((sum, order) => sum + order.total, 0);
+      const cappedSnapshotRevenue = todayOrders
+        .slice(0, 200)
+        .reduce((sum, order) => sum + order.total, 0);
+
+      assert.strictEqual(paged.data.length, 1820);
+      assert.strictEqual(todayOrders.length, 260);
+      assert.ok(periodRevenue > todayRevenue);
+      assert.ok(periodRevenue > cappedSnapshotRevenue);
+      assert.ok(
+        posAppBatch1.includes("supabaseFetchAll") &&
+          posAppBatch1.includes("periodCloudOrders"),
+      );
+      assert.ok(posAppBatch1.includes("orders: periodCloudOrders"));
+      assert.ok(!posAppBatch1.includes("metrics.todayRevenue * 1.07"));
+      assert.ok(
+        posAppBatch1.includes("paid.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0)"),
+      );
+      assert.ok(reportsBatch1.includes("supabaseFetchAll"));
+      assert.ok(moneyBatch1.includes("fetchInChunks"));
+      assert.ok(invBatch1.includes("supabaseFetchAll"));
+      console.log(`  ✅ [PASS] ${testName}`);
+      passedTests++;
+    } catch (err) {
+      console.error("  ❌ [FAIL] Ringkasan periode 7 hari:", err.message);
+      throw err;
+    }
+  })();
+
+  test("Analytics tidak memakai hardcode pajak * 1.07", () => {
+    assert.ok(!/todayRevenue\s*\*\s*1\.07/.test(posAppBatch1));
+    assert.ok(posAppBatch1.includes("toWibDateString"));
+    assert.ok(posAppBatch1.includes("analyticsProjectedRevenue"));
   });
 }
 

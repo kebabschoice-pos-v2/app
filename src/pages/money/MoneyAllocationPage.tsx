@@ -43,6 +43,11 @@ import {
   type BusinessAnalyticsSummary,
   type DateRangePreset,
 } from "@/services/reports.service";
+import {
+  supabaseFetchAll,
+  fetchInChunks,
+  DEFAULT_CHUNK_SIZE,
+} from "@/lib/supabase-pagination";
 import { getOutletList } from "@/services/outlet.service";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
 import {
@@ -410,17 +415,36 @@ export function MoneyAllocationPage({
 
       const periodFilter = { dateRange, outletId: selectedOutletId };
       const { startIso: periodStartIso, endIso: periodEndIso } = resolveFilterDateBounds(periodFilter);
+      const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
 
-      let ordersQuery = supabase
-        .from("sales_orders")
-        .select("*")
-        .in("business_id", targetBizIds);
-      if (periodStartIso) {
-        ordersQuery = ordersQuery.gte("created_at", periodStartIso);
-      }
-      if (periodEndIso) {
-        ordersQuery = ordersQuery.lte("created_at", periodEndIso);
-      }
+      const fetchPeriodOrders = async () => {
+        if (isOffline) {
+          return {
+            data: snapshot?.orders || [],
+            error: null,
+            pages: 0,
+            truncated: false,
+          };
+        }
+        const result = await supabaseFetchAll<any>((from, to) => {
+          let q = supabase
+            .from("sales_orders")
+            .select("*")
+            .in("business_id", targetBizIds);
+          if (periodStartIso) q = q.gte("created_at", periodStartIso);
+          if (periodEndIso) q = q.lte("created_at", periodEndIso);
+          return q
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to);
+        });
+        if (result.error || result.truncated) {
+          throw new Error(
+            result.error?.message || "Sales orders pagination did not fetch all matching rows.",
+          );
+        }
+        return result;
+      };
 
       let cmQuery = supabase
         .from("cash_movements" as any)
@@ -454,7 +478,7 @@ export function MoneyAllocationPage({
         .select("*")
         .in("business_id", targetBizIds);
 
-      // 1. Parallel fetch all resources simultaneously via Promise.allSettled + withTimeout (max 4500ms)
+      // 1. Fetch independent resources in parallel; period sales queries must finish completely.
       const [
         permsSettled,
         resAnalyticsSettled,
@@ -473,23 +497,20 @@ export function MoneyAllocationPage({
         directStaffProfilesSettled,
       ] = await Promise.allSettled([
         withTimeout(getManagerPermissions(bId, selectedOutletId), 4000, null),
-        withTimeout(
-          getComprehensiveAnalytics(bId, {
+        isOffline
+          ? Promise.resolve(null)
+          : getComprehensiveAnalytics(bId, {
             outletId: selectedOutletId,
             dateRange: dateRange,
           }),
-          4500,
-          null,
-        ),
         withTimeout(getInventoryItems(bId), 4500, [] as InventoryItemDetail[]),
         withTimeout(getStockMovements(bId), 4500, [] as StockMovementRecord[]),
         withTimeout(getHRStaffProfiles(bId), 4500, [] as StaffProfile[]),
         withTimeout(Promise.resolve(cmQuery), 4000, { data: [] as any[] } as any),
-        withTimeout(
-          Promise.resolve(ordersQuery.order("created_at", { ascending: false })),
-          4500,
-          { data: [] as any[] } as any,
-        ),
+        fetchPeriodOrders().then((res) => ({
+          data: res.data,
+          error: res.error,
+        })),
         withTimeout(
           Promise.resolve(
             supabase
@@ -515,7 +536,13 @@ export function MoneyAllocationPage({
       const movements = getSettledValue(movementsSettled, [] as StockMovementRecord[]);
       const hrProfiles = getSettledValue(hrProfilesSettled, [] as StaffProfile[]);
       const dbCmResponse = getSettledValue(dbCmSettled, { data: [] as any[] });
-      const dbOrdersResponse = getSettledValue(dbOrdersSettled, { data: [] as any[] });
+      const dbOrdersResponse = getSettledValue(dbOrdersSettled, {
+        data: [] as any[],
+        error: null,
+      });
+      if (!isOffline && dbOrdersSettled.status === "rejected") {
+        throw dbOrdersSettled.reason;
+      }
       const outletDataResponse = getSettledValue(outletDataSettled, { data: [] as any[] });
       const menuItemsFromApi = getSettledValue(menuItemsSettled, [] as any[]);
       const branchLedgerData = getSettledValue(branchLedgerSettled, null);
@@ -708,18 +735,24 @@ export function MoneyAllocationPage({
 
       const businessOrderIds = rawOrdersRows.map((o: any) => o.id).filter(Boolean);
       const dbItemsResponse =
-        businessOrderIds.length > 0
-          ? await withTimeout(
-              Promise.resolve(
+        businessOrderIds.length > 0 && !isOffline
+          ? await fetchInChunks(
+              businessOrderIds,
+              (chunk) =>
                 supabase
                   .from("sales_order_items")
                   .select("order_id, product_id, name, quantity")
-                  .in("order_id", businessOrderIds),
-              ),
-              4000,
-              { data: [] as any[] } as any,
-            )
-          : { data: [] as any[] };
+                  .in("order_id", chunk),
+              { chunkSize: DEFAULT_CHUNK_SIZE, label: "money.sales_order_items" },
+            ).then((result) => {
+              if (result.error || result.failedChunks > 0) {
+                throw new Error(
+                  result.error?.message || "Sales order items could not be fetched completely.",
+                );
+              }
+              return { data: result.data };
+            })
+          : { data: isOffline ? snapshot?.orderItems || [] : [] };
 
       const branchItems =
         selectedOutletId === "all"

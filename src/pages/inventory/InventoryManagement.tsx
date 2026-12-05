@@ -34,6 +34,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatRupiah } from "@/components/kebabschoicepos/data";
 import {
+  supabaseFetchAll,
+  fetchInChunks,
+  DEFAULT_CHUNK_SIZE,
+} from "@/lib/supabase-pagination";
+import {
   getInventoryDashboardMetrics,
   getInventoryItems,
   createInventoryItem,
@@ -268,13 +273,24 @@ export function InventoryManagement() {
       setLoading(false);
 
       // Stage 2 (Non-blocking secondary mutation & analytics enrichment)
-      let salesOrdersQuery = supabase
-        .from("sales_orders")
-        .select("id, outlet_id, status, total, created_at")
-        .order("created_at", { ascending: false });
-      if (activeBizId) {
-        salesOrdersQuery = salesOrdersQuery.eq("business_id", activeBizId);
-      }
+      const fetchSalesOrders = async () => {
+        const result = await supabaseFetchAll<any>((from, to) => {
+          let q = supabase
+            .from("sales_orders")
+            .select("id, outlet_id, status, total, created_at, paid_at")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to);
+          if (activeBizId) q = q.eq("business_id", activeBizId);
+          return q;
+        });
+        if (result.error || result.truncated) {
+          throw new Error(
+            result.error?.message || "Sales orders pagination did not fetch all matching rows.",
+          );
+        }
+        return result;
+      };
 
       let outletsSettingsQuery = supabase.from("outlets").select("settings");
       if (activeBizId) {
@@ -294,7 +310,9 @@ export function InventoryManagement() {
         loadBranchMoneyLedger(activeBranchId).catch(() => null),
         getWasteRecords(activeBranchId || undefined).catch(() => []),
         getStockTransfers(activeBranchId || undefined).catch(() => []),
-        Promise.resolve(salesOrdersQuery).catch(() => ({ data: [] })),
+        fetchSalesOrders()
+          .then((res) => ({ data: res.data, error: res.error }))
+          .catch(() => ({ data: [] })),
         getMenuItems({ businessId: activeBizId || undefined }).catch(() => [] as any[]),
         Promise.resolve(outletsSettingsQuery).catch(() => ({ data: [] })),
       ]);
@@ -302,12 +320,24 @@ export function InventoryManagement() {
       const orderIds = ((dbOrdersRes?.data as any[]) || []).map((o: any) => o.id).filter(Boolean);
       const dbItemsRes =
         orderIds.length > 0
-          ? await Promise.resolve(
-              supabase
-                .from("sales_order_items")
-                .select("order_id, product_id, name, quantity")
-                .in("order_id", orderIds),
-            ).catch(() => ({ data: [] }))
+          ? await fetchInChunks<any>(
+              orderIds,
+              (chunk) =>
+                supabase
+                  .from("sales_order_items")
+                  .select("order_id, product_id, name, quantity")
+                  .in("order_id", chunk),
+              { chunkSize: DEFAULT_CHUNK_SIZE, label: "inventory.sales_order_items" },
+            )
+              .then((res) => {
+                if (res.error || res.failedChunks > 0) {
+                  throw new Error(
+                    res.error?.message || "Sales order items could not be fetched completely.",
+                  );
+                }
+                return { data: res.data, error: null };
+              })
+              .catch(() => ({ data: [] }))
           : { data: [] };
 
       // Sales orders and order items pairing

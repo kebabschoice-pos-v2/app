@@ -1,5 +1,9 @@
 import type { OpenBillLine } from "@/lib/open-bill-types";
 import { openBillLinesSubtotal } from "@/lib/open-bill-types";
+export {
+  computeCustomSplitRemaining,
+  shouldDeductBomForSplitPayment,
+} from "@/lib/split-bill-payment";
 
 export type SplitByItemSelection = {
   cart_item_id: string;
@@ -55,25 +59,6 @@ export function computeEqualSplitAmounts(total: number, parts: number): number[]
     remainder -= 1;
   }
   return amounts;
-}
-
-export function computeCustomSplitRemaining(
-  billTotal: number,
-  payments: number[],
-): { paidSum: number; remaining: number } {
-  const paidSum = payments.reduce((a, b) => a + Math.round(Number(b) || 0), 0);
-  return { paidSum, remaining: Math.max(0, Math.round(billTotal) - paidSum) };
-}
-
-/** BOM should run once per open-bill settlement group (first split payment with stock impact). */
-export function shouldDeductBomForSplitPayment(params: {
-  splitMode: "item" | "amount";
-  splitIndex: number;
-  priorBomDeductedInGroup: boolean;
-}): boolean {
-  if (params.splitMode === "item") return true;
-  if (params.priorBomDeductedInGroup) return false;
-  return params.splitIndex <= 1;
 }
 
 export function splitReceiptLabel(index: number, totalParts: number): string {

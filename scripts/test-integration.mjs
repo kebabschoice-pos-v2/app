@@ -44,11 +44,15 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
   loadTypeScriptModule("src/lib/supabase-pagination.ts"),
+  loadTypeScriptModule("src/lib/pos-tax.ts"),
+  loadTypeScriptModule("src/lib/split-bill-payment.ts"),
+  loadTypeScriptModule("src/lib/open-bill-types.ts"),
+  loadTypeScriptModule("src/lib/blind-close-shift.ts"),
 ]);
 
 // --- TEST 0: KDS Station Routing & Status Transitions ---
@@ -4245,7 +4249,7 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
       smartCartAside.includes("Tertahan ({heldOrders.length})") &&
       smartCartAside.includes('aria-label="Kosongkan keranjang"') &&
       smartCartAside.includes('t("cart.subtotal", "Subtotal")') &&
-      smartCartAside.includes("PB1 ${taxSettings.taxRate}%") &&
+      smartCartAside.includes("PB1 ${effectiveTaxRate}%") &&
       smartCartAside.includes('t("cart.total_bill", "Total")') &&
       smartCartAside.includes("<span>Tahan</span>") &&
       smartCartAside.includes("Bayar • {formatRupiah(total)}"),
@@ -8260,6 +8264,113 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.ok(posAppBatch1.includes("analyticsProjectedRevenue"));
   });
 }
+
+const posAppSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+  "utf8",
+);
+const tableBillSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/services/table-bill.service.ts"),
+  "utf8",
+);
+const shiftCashSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
+  "utf8",
+);
+const kdsServiceSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/services/kds.service.ts"),
+  "utf8",
+);
+const splitModalSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/components/pos/PosSplitBillModal.tsx"),
+  "utf8",
+);
+const thermalPrinterSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/services/thermal-printer.service.ts"),
+  "utf8",
+);
+
+test("PB1 nonaktif di HQ mengalahkan cache 10% dan menghasilkan pajak 0", () => {
+  const defaults = {
+    taxEnabled: true,
+    taxRate: 10,
+    taxName: "PB1",
+    taxMode: "exclusive",
+    serviceEnabled: false,
+    serviceRate: 5,
+  };
+  const resolved = posTaxLogic.resolvePosTaxSettings(
+    { taxEnabled: false, taxRate: 10, updatedAt: "2026-12-05T12:00:00Z" },
+    { taxEnabled: true, taxRate: 10, updatedAt: "2099-01-01T00:00:00Z" },
+    defaults,
+  );
+
+  assert.strictEqual(resolved.effectiveTaxRate, 0);
+  assert.strictEqual(resolved.taxRate, 0);
+  assert.strictEqual(posTaxLogic.calculatePosTaxAmount(100000, resolved.effectiveTaxRate, "exclusive"), 0);
+  assert.ok(posAppSource.includes("resolvePosTaxSettings("), "POS must resolve the database tax config");
+  assert.ok(posAppSource.includes("taxRate: effectiveTaxRate"), "receipts must use the effective tax rate");
+  assert.ok(
+    posAppSource.includes("effectiveTaxRate > 0 ? parseNumberFromDots(taxAmount) : 0"),
+    "disabled tax must force the checkout tax amount to zero",
+  );
+  assert.ok(posAppSource.includes("effectiveTaxRate > 0 ? parseNumberFromDots(pendingOrder?.taxAmount ?? 0) : 0"));
+  assert.ok(thermalPrinterSource.includes("if (showTax && taxVal && taxVal > 0)"));
+});
+
+test("Split Bill Nominal 3x membukukan total penuh dan hanya mendeplesi BOM sekali", () => {
+  const payments = [33333, 33333, 33334];
+  const paymentResult = splitPaymentLogic.computeCustomSplitRemaining(100000, payments);
+  const bomDeducts = payments.map((_, index) =>
+    splitPaymentLogic.shouldDeductBomForSplitPayment({
+      splitMode: "amount",
+      splitIndex: index + 1,
+      priorBomDeductedInGroup: index > 0,
+    }),
+  );
+
+  assert.strictEqual(paymentResult.paidSum, 100000);
+  assert.strictEqual(paymentResult.remaining, 0);
+  assert.deepStrictEqual(bomDeducts, [true, false, false]);
+  assert.ok(posAppSource.includes("shouldDeductBomForSplitPayment("));
+  assert.ok(splitModalSource.includes("checkoutTotalOverride: payAmount"));
+  assert.ok(posAppSource.includes("orderPayload.bom_deducted = checkoutExtras?.bomDeduct !== false"));
+  assert.ok(posAppSource.includes("bom_deducted: orderPayload?.bom_deducted !== false"));
+  assert.ok(tableBillSource.includes("bom_done"));
+});
+
+test("Open Bill settled dan cancelled melepaskan meja ke status available", () => {
+  assert.strictEqual(openBillTypes.mapOpenBillStatusToTableStatus("settled"), "available");
+  assert.strictEqual(openBillTypes.mapOpenBillStatusToTableStatus("cancelled"), "available");
+  assert.ok(tableBillSource.includes("await syncTableStatusFromBill(local)"));
+  assert.ok(tableBillSource.includes("await syncTableStatusFromBill(normalized)"));
+});
+
+test("Blind Close menyembunyikan expected cash dan preset Sesuai Sistem sebelum tutup", () => {
+  assert.strictEqual(blindCloseLogic.shouldShowExpectedCashInCloseModal(true), false);
+  assert.strictEqual(blindCloseLogic.shouldShowExpectedCashInCloseModal(false), true);
+  const expectedCardIndex = shiftCashSource.indexOf('t("shift.expected_cash"');
+  assert.ok(expectedCardIndex >= 0);
+  assert.ok(
+    shiftCashSource.slice(Math.max(0, expectedCardIndex - 500), expectedCardIndex).includes(
+      "{showExpectedCash && (",
+    ),
+  );
+  assert.ok(shiftCashSource.includes("...(showExpectedCash"));
+});
+
+test("KDS tiket aktif tidak berbagi limit 300 dengan riwayat served", () => {
+  const activeQueryStart = kdsServiceSource.indexOf("let activeQuery =");
+  const historyQueryStart = kdsServiceSource.indexOf("let historyQuery =");
+  const activeQuerySource = kdsServiceSource.slice(activeQueryStart, historyQueryStart);
+  const historyQuerySource = kdsServiceSource.slice(historyQueryStart);
+
+  assert.ok(activeQueryStart >= 0 && historyQueryStart > activeQueryStart);
+  assert.ok(activeQuerySource.includes('.in("status", ["new", "preparing", "ready"])'));
+  assert.ok(!activeQuerySource.includes(".limit("));
+  assert.ok(historyQuerySource.includes('.eq("status", "served")'));
+  assert.ok(historyQuerySource.includes(".limit(300)"));
+});
 
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);

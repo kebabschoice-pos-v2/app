@@ -25,13 +25,12 @@ export function TaxSettingsPage() {
           taxMode: "exclusive" as "inclusive" | "exclusive",
           serviceEnabled: false,
           serviceRate: 5,
+          updatedAt: undefined as string | undefined,
         };
-        let foundSaved = false;
 
         const saved = localStorage.getItem("kebabschoicepos_tax_settings");
         if (saved) {
           const parsed = JSON.parse(saved);
-          foundSaved = true;
           resolvedConfig = {
             taxEnabled: typeof parsed.taxEnabled === "boolean" ? parsed.taxEnabled : true,
             taxRate: parsed.taxRate !== undefined ? Number(parsed.taxRate) : 10,
@@ -39,6 +38,7 @@ export function TaxSettingsPage() {
             taxMode: parsed.taxMode === "inclusive" ? "inclusive" : "exclusive",
             serviceEnabled: typeof parsed.serviceEnabled === "boolean" ? parsed.serviceEnabled : false,
             serviceRate: parsed.serviceRate !== undefined ? Number(parsed.serviceRate) : 5,
+            updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
           };
         }
 
@@ -60,7 +60,6 @@ export function TaxSettingsPage() {
           for (const out of outletsData) {
             const taxConf = (out.settings as any)?.tax_settings;
             if (taxConf) {
-              foundSaved = true;
               resolvedConfig = {
                 taxEnabled:
                   typeof taxConf.taxEnabled === "boolean"
@@ -78,6 +77,10 @@ export function TaxSettingsPage() {
                   taxConf.serviceRate !== undefined
                     ? Number(taxConf.serviceRate)
                     : resolvedConfig.serviceRate,
+                updatedAt:
+                  typeof taxConf.updatedAt === "string"
+                    ? taxConf.updatedAt
+                    : resolvedConfig.updatedAt,
               };
               break;
             }
@@ -92,10 +95,8 @@ export function TaxSettingsPage() {
         setServiceRate(resolvedConfig.serviceRate);
 
         // Always keep localStorage synced so Smart Cart /pos matches the active state displayed in /tax
-        if (!foundSaved || !saved) {
-          localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(resolvedConfig));
-          window.dispatchEvent(new CustomEvent("tax:updated", { detail: resolvedConfig }));
-        }
+        localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(resolvedConfig));
+        window.dispatchEvent(new Event("tax:updated"));
       } catch (e) {
         console.error(e);
       }
@@ -104,16 +105,19 @@ export function TaxSettingsPage() {
   }, []);
 
   const handleSave = async () => {
+    const updatedAt = new Date().toISOString();
     const data = {
       taxEnabled,
-      taxRate: Number(taxRate) || 0,
+      taxRate: taxEnabled ? Number(taxRate) || 0 : 0,
       taxName: taxName.trim() || "PB1 (Pajak Restoran)",
       taxMode,
       serviceEnabled,
       serviceRate: Number(serviceRate) || 0,
+      updatedAt,
     };
     localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(data));
 
+    let databaseSyncFailed = false;
     try {
       let allBizIds: string[] = [];
       try {
@@ -125,30 +129,37 @@ export function TaxSettingsPage() {
       if (allBizIds.length > 0) {
         outletsQuery = outletsQuery.in("business_id", allBizIds);
       }
-      const { data: allOutlets } = await outletsQuery;
+      const { data: allOutlets, error: outletsError } = await outletsQuery;
+      if (outletsError) throw outletsError;
       if (allOutlets && Array.isArray(allOutlets)) {
         for (const out of allOutlets) {
           const curr =
             out.settings && typeof out.settings === "object" && !Array.isArray(out.settings)
               ? (out.settings as Record<string, any>)
               : {};
-          await supabase
+          const { error } = await supabase
             .from("outlets")
             .update({
               settings: { ...curr, tax_settings: data } as any,
             })
             .eq("id", out.id);
+          if (error) throw error;
         }
       }
     } catch (sbErr) {
+      databaseSyncFailed = true;
       console.warn("Tax settings Supabase sync warning:", sbErr);
     }
 
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("tax:updated", { detail: data }));
+      window.dispatchEvent(new Event("tax:updated"));
     }
-    toast.success("Pengaturan Pajak & Biaya Layanan berhasil disimpan");
+    if (databaseSyncFailed) {
+      toast.error("Pengaturan tersimpan lokal, tetapi gagal disinkronkan ke Supabase");
+    } else {
+      toast.success("Pengaturan Pajak & Biaya Layanan berhasil disimpan");
+    }
   };
 
   return (

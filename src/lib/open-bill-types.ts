@@ -42,6 +42,10 @@ export type OpenBillRecord = {
   discount_value?: number;
   order_notes?: string | null;
   customer_queue_name?: string | null;
+  bom_done?: boolean;
+  split_group_id?: string | null;
+  split_next_index?: number;
+  split_total_parts?: number;
 };
 
 export type OutletTableRecord = {

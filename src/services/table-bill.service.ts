@@ -84,6 +84,10 @@ function normalizeOpenBill(row: Record<string, unknown>): OpenBillRecord {
     discount_value: meta.discount_value != null ? Number(meta.discount_value) : undefined,
     order_notes: meta.order_notes ? String(meta.order_notes) : null,
     customer_queue_name: meta.customer_queue_name ? String(meta.customer_queue_name) : null,
+    bom_done: meta.bom_done === true,
+    split_group_id: meta.split_group_id ? String(meta.split_group_id) : null,
+    split_next_index: meta.split_next_index != null ? Number(meta.split_next_index) : undefined,
+    split_total_parts: meta.split_total_parts != null ? Number(meta.split_total_parts) : undefined,
   };
 }
 
@@ -235,6 +239,10 @@ export async function saveOpenBill(
       discount_value: bill.discount_value,
       order_notes: bill.order_notes,
       customer_queue_name: bill.customer_queue_name,
+      bom_done: bill.bom_done === true,
+      split_group_id: bill.split_group_id ?? null,
+      split_next_index: bill.split_next_index,
+      split_total_parts: bill.split_total_parts,
     },
   };
   if (bill.id) payload.id = bill.id;
@@ -268,7 +276,7 @@ export async function saveOpenBill(
       (b) => b.status === "open" || b.status === "partially_paid",
     );
     writeCache(cacheKey, next);
-    if (normalized.table_id) {
+    if (normalized.table_id || normalized.table_number) {
       await syncTableStatusFromBill(normalized);
     }
     return normalized;
@@ -296,32 +304,80 @@ export async function saveOpenBill(
       discount_value: bill.discount_value,
       order_notes: bill.order_notes,
       customer_queue_name: bill.customer_queue_name,
+      bom_done: bill.bom_done === true,
+      split_group_id: bill.split_group_id ?? null,
+      split_next_index: bill.split_next_index,
+      split_total_parts: bill.split_total_parts,
     };
     const cached = readCache<OpenBillRecord[]>(cacheKey) || [];
-    writeCache(cacheKey, [local, ...cached.filter((b) => b.id !== local.id)]);
+    writeCache(
+      cacheKey,
+      [local, ...cached.filter((b) => b.id !== local.id)].filter(
+        (b) => b.status === "open" || b.status === "partially_paid",
+      ),
+    );
+    if (local.table_id || local.table_number) await syncTableStatusFromBill(local);
     return local;
   }
 }
 
 export async function syncTableStatusFromBill(bill: OpenBillRecord): Promise<void> {
-  if (!bill.table_id) return;
+  if (!bill.table_id && !bill.table_number) return;
   const tableStatus = mapOpenBillStatusToTableStatus(bill.status);
+  const cacheKey = `${TABLES_CACHE_PREFIX}${bill.outlet_id}`;
+  const cachedTables = readCache<OutletTableRecord[]>(cacheKey);
+  if (cachedTables) {
+    writeCache(
+      cacheKey,
+      cachedTables.map((table) =>
+        table.id === bill.table_id ||
+        (!bill.table_id && table.table_number === bill.table_number)
+          ? { ...table, status: tableStatus }
+          : table,
+      ),
+    );
+  }
   try {
-    await supabase
+    let query = supabase
       .from("outlet_tables" as any)
-      .update({ status: tableStatus, updated_at: new Date().toISOString() } as never)
-      .eq("id", bill.table_id);
+      .update({ status: tableStatus, updated_at: new Date().toISOString() } as never);
+    query = bill.table_id
+      ? query.eq("id", bill.table_id)
+      : query.eq("outlet_id", bill.outlet_id).eq("table_number", bill.table_number);
+    const { error } = await query;
+    if (error && !isMissingRelationError(error)) {
+      console.warn("[table-bill] syncTableStatusFromBill:", error);
+    }
   } catch {
     /* offline / missing table */
   }
 }
 
 export async function releaseTable(tableId: string): Promise<void> {
+  if (typeof window !== "undefined") {
+    try {
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(TABLES_CACHE_PREFIX)) continue;
+        const tables = readCache<OutletTableRecord[]>(key);
+        if (!tables) continue;
+        writeCache(
+          key,
+          tables.map((table) =>
+            table.id === tableId ? { ...table, status: "available" } : table,
+          ),
+        );
+      }
+    } catch {}
+  }
   try {
-    await supabase
+    const { error } = await supabase
       .from("outlet_tables" as any)
       .update({ status: "available", updated_at: new Date().toISOString() } as never)
       .eq("id", tableId);
+    if (error && !isMissingRelationError(error)) {
+      console.warn("[table-bill] releaseTable:", error);
+    }
   } catch {
     /* ignore */
   }
@@ -384,6 +440,7 @@ export async function applyOpenBillPayment(
   bill: OpenBillRecord,
   paymentAmount: number,
   nextItems?: OpenBillLine[],
+  metadataPatch?: Partial<Pick<OpenBillRecord, "bom_done" | "split_group_id" | "split_next_index" | "split_total_parts">>,
 ): Promise<OpenBillRecord | null> {
   const items = nextItems ?? bill.items;
   const subtotal = openBillLinesSubtotal(items);
@@ -400,10 +457,8 @@ export async function applyOpenBillPayment(
     subtotal,
     paid_amount: paid,
     status,
+    ...metadataPatch,
   });
-  if (saved?.status === "settled" && saved.table_id) {
-    await releaseTable(saved.table_id);
-  }
   return saved;
 }
 

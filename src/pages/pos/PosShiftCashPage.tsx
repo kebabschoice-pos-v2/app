@@ -1882,15 +1882,19 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold text-primary uppercase tracking-wider">
-                {t("shift.expected_cash", "Ekspektasi Kas")}
-              </span>
-              <div className="text-lg xl:text-xl font-black text-primary tabular-nums mt-0.5">
-                {formatRupiah(expectedEndingCash)}
+            {showExpectedCash && (
+              <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 shadow-xs">
+                <span className="text-[11px] font-bold text-primary uppercase tracking-wider">
+                  {t("shift.expected_cash", "Ekspektasi Kas")}
+                </span>
+                <div className="text-lg xl:text-xl font-black text-primary tabular-nums mt-0.5">
+                  {formatRupiah(expectedEndingCash)}
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Modal + Tunai + In - Out
+                </div>
               </div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">Modal + Tunai + In - Out</div>
-            </div>
+            )}
           </div>
 
           {/* 2 Kolom di Bawah: Kiri = + Kas Masuk / - Kas Keluar / Tutup Shift, Kanan = Riwayat Shift */}

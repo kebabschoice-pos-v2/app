@@ -164,41 +164,44 @@ export async function fetchKdsTicketsForOutlet(
   opts?: { station?: KdsStation | "all"; activeOnly?: boolean },
 ): Promise<KdsTicketRecord[]> {
   if (!outletId) return [];
-  // Hemat payload: semua tiket yang belum selesai + tiket selesai sejak awal hari ini.
   const dayStart = new Date();
   dayStart.setHours(0, 0, 0, 0);
-  let query = supabase
+  let activeQuery = supabase
     .from("kds_tickets" as any)
     .select("*")
     .eq("outlet_id", outletId)
-    .or(`status.neq.served,completed_at.gte.${dayStart.toISOString()}`)
-    .order("created_at", { ascending: true })
+    .in("status", ["new", "preparing", "ready"])
+    .order("created_at", { ascending: true });
+  let historyQuery = supabase
+    .from("kds_tickets" as any)
+    .select("*")
+    .eq("outlet_id", outletId)
+    .eq("status", "served")
+    .gte("completed_at", dayStart.toISOString())
+    .order("completed_at", { ascending: false })
     .limit(300);
 
   const station = opts?.station;
   if (station && station !== "all") {
-    query = query.eq("station", station);
+    activeQuery = activeQuery.eq("station", station);
+    historyQuery = historyQuery.eq("station", station);
   }
 
-  const { data, error } = await query;
-  if (error) {
-    if (isMissingSchemaError(error)) return [];
-    console.warn("[kds.service] fetch failed:", error);
+  const [activeResult, historyResult] = await Promise.all([activeQuery, historyQuery]);
+  if (activeResult.error) {
+    if (isMissingSchemaError(activeResult.error)) return [];
+    console.warn("[kds.service] active ticket fetch failed:", activeResult.error);
     return [];
   }
+  if (historyResult.error && !isMissingSchemaError(historyResult.error)) {
+    console.warn("[kds.service] served ticket history fetch failed:", historyResult.error);
+  }
 
-  const rows = (data || []) as unknown as KdsTicketRecord[];
-  if (opts?.activeOnly === false) return rows;
-
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  const startMs = startOfDay.getTime();
-
-  return rows.filter((t) => {
-    if (t.status !== "served") return true;
-    const done = t.completed_at ? Date.parse(t.completed_at) : Date.parse(t.updated_at);
-    return Number.isFinite(done) && done >= startMs;
-  });
+  const activeTickets = (activeResult.data || []) as unknown as KdsTicketRecord[];
+  const servedTickets = historyResult.error
+    ? []
+    : ((historyResult.data || []) as unknown as KdsTicketRecord[]);
+  return [...activeTickets, ...servedTickets];
 }
 
 export async function setKdsTicketStatus(

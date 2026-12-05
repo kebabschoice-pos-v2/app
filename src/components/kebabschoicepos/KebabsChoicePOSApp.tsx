@@ -278,6 +278,8 @@ import {
   openBillLinesToCartItems,
 } from "@/lib/cart-open-bill-bridge";
 import { computeSplitByItemLines } from "@/lib/split-bill";
+import { shouldDeductBomForSplitPayment } from "@/lib/split-bill-payment";
+import { calculatePosTaxAmount, resolvePosTaxSettings } from "@/lib/pos-tax";
 import {
   applyOpenBillPayment,
   saveOpenBill,
@@ -1101,12 +1103,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
 
   if (bestOutletTaxSettings && typeof window !== "undefined") {
     try {
-      const existingLocalRaw = localStorage.getItem("kebabschoicepos_tax_settings");
-      const existingLocal = existingLocalRaw ? JSON.parse(existingLocalRaw) : null;
-      const localTs = existingLocal?.updatedAt ? new Date(existingLocal.updatedAt).getTime() : 0;
-      if (!existingLocal || bestOutletTaxTs >= localTs) {
-        localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(bestOutletTaxSettings));
-      }
+      localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(bestOutletTaxSettings));
     } catch {}
   }
 
@@ -6252,10 +6249,14 @@ function PosPage({
         : Math.round(discountAmount),
       paid_amount: activeOpenBill ? Number(activeOpenBill.paid_amount) || 0 : 0,
       openBillId: activeOpenBill?.id ?? null,
-      splitPartIndex: nominalSplitMetaRef.current?.nextIndex,
-      splitTotalParts: nominalSplitMetaRef.current?.totalParts,
-      splitGroupId: nominalSplitMetaRef.current?.splitGroupId,
-      bomAlreadyDeducted: nominalSplitMetaRef.current?.bomDone,
+      splitPartIndex:
+        nominalSplitMetaRef.current?.nextIndex ?? activeOpenBill?.split_next_index,
+      splitTotalParts:
+        nominalSplitMetaRef.current?.totalParts ?? activeOpenBill?.split_total_parts,
+      splitGroupId:
+        nominalSplitMetaRef.current?.splitGroupId ?? activeOpenBill?.split_group_id,
+      bomAlreadyDeducted:
+        activeOpenBill?.bom_done === true || nominalSplitMetaRef.current?.bomDone === true,
     });
     setSplitBillModalOpen(true);
   };
@@ -6310,11 +6311,46 @@ function PosPage({
   const handleSplitConfirmNominal = async (extras: PosCheckoutExtras, payAmount: number) => {
     const bill = activeOpenBill || (await ensureOpenBillForCart());
     if (bill) {
+      const splitIndex =
+        extras.splitIndex ?? bill.split_next_index ?? nominalSplitMetaRef.current?.nextIndex ?? 1;
+      const splitTotalParts =
+        extras.splitTotalParts ??
+        bill.split_total_parts ??
+        nominalSplitMetaRef.current?.totalParts ??
+        2;
+      const splitGroupId =
+        extras.splitGroupId ||
+        bill.split_group_id ||
+        nominalSplitMetaRef.current?.splitGroupId ||
+        (typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `split_${Date.now()}`);
+      const bomDeduct = shouldDeductBomForSplitPayment({
+        splitMode: "amount",
+        splitIndex,
+        priorBomDeductedInGroup:
+          bill.bom_done === true || nominalSplitMetaRef.current?.bomDone === true,
+      });
       posCheckoutExtrasRef.current = {
         ...extras,
         openBillId: bill.id,
+        splitGroupId,
+        splitIndex,
+        splitTotalParts,
+        bomDeduct,
         onCheckoutSuccess: async ({ paidAmount }) => {
-          const next = await applyOpenBillPayment(bill, paidAmount || payAmount, bill.items);
+          const nextIndex = splitIndex + 1;
+          const next = await applyOpenBillPayment(
+            bill,
+            paidAmount || payAmount,
+            bill.items,
+            {
+              bom_done: bill.bom_done === true || bomDeduct,
+              split_group_id: splitGroupId,
+              split_next_index: nextIndex,
+              split_total_parts: splitTotalParts,
+            },
+          );
           if (next?.status === "settled") {
             setActiveOpenBill(null);
             setTableNumber("");
@@ -6322,14 +6358,10 @@ function PosPage({
           } else if (next) {
             setActiveOpenBill(next);
             nominalSplitMetaRef.current = {
-              splitGroupId:
-                extras.splitGroupId ||
-                (typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `split_${Date.now()}`),
-              nextIndex: (extras.splitIndex || 1) + 1,
-              totalParts: extras.splitTotalParts || 2,
-              bomDone: true,
+              splitGroupId,
+              nextIndex,
+              totalParts: splitTotalParts,
+              bomDone: next.bom_done === true,
               openBillId: next.id,
             };
           }
@@ -6558,24 +6590,21 @@ function PosPage({
     serviceEnabled: boolean;
     serviceRate: number;
   }>(() => {
+    const activeOutletTax = snapshot.outlets?.find((o) => o.id === selectedOutletId)?.settings
+      ?.tax_settings;
+    const fallbackOutletTax = snapshot.outlets?.find((o) => (o.settings as any)?.tax_settings)
+      ?.settings?.tax_settings;
+    const databaseTax = activeOutletTax || fallbackOutletTax || null;
+    let localTax: any = null;
     if (typeof window !== "undefined") {
       try {
         const raw = localStorage.getItem("kebabschoicepos_tax_settings");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          return {
-            taxEnabled: parsed.taxEnabled ?? DEFAULT_TAX_CONFIG.taxEnabled,
-            taxRate: Number(parsed.taxRate ?? DEFAULT_TAX_CONFIG.taxRate) || 0,
-            taxName: parsed.taxName || DEFAULT_TAX_CONFIG.taxName,
-            taxMode: parsed.taxMode === "inclusive" ? "inclusive" : "exclusive",
-            serviceEnabled: parsed.serviceEnabled ?? DEFAULT_TAX_CONFIG.serviceEnabled,
-            serviceRate: Number(parsed.serviceRate ?? DEFAULT_TAX_CONFIG.serviceRate) || 0,
-          };
-        }
+        if (raw) localTax = JSON.parse(raw);
       } catch {}
     }
-    return DEFAULT_TAX_CONFIG;
+    return resolvePosTaxSettings(databaseTax, localTax, DEFAULT_TAX_CONFIG);
   });
+  const effectiveTaxRate = taxSettings.taxEnabled ? Math.max(0, Number(taxSettings.taxRate) || 0) : 0;
 
   // Re-read tax & payment settings on outlet change, window focus, tax:updated, or storage event
   useEffect(() => {
@@ -6583,7 +6612,7 @@ function PosPage({
       // 1. Resolve active outlet
       const activeOutlet = snapshot.outlets?.find((o) => o.id === selectedOutletId);
 
-      // Tax settings: merge business outlets + active outlet + localStorage (prefer newest updatedAt)
+      // The active outlet's database tax settings override any older local cache.
       const outletTax = (activeOutlet?.settings as any)?.tax_settings;
       const fallbackOutletTax = (snapshot.outlets || []).find(
         (o) => (o.settings as any)?.tax_settings,
@@ -6595,19 +6624,28 @@ function PosPage({
       } catch {}
 
       const dbTax = outletTax || fallbackOutletTax || null;
-      const dbTs = dbTax?.updatedAt ? new Date(dbTax.updatedAt).getTime() : 0;
-      const localTs = localTax?.updatedAt ? new Date(localTax.updatedAt).getTime() : 0;
-      const resolvedTax =
-        localTax && (!dbTax || localTs >= dbTs)
-          ? { ...DEFAULT_TAX_CONFIG, ...(dbTax || {}), ...localTax }
-          : dbTax
-            ? { ...DEFAULT_TAX_CONFIG, ...(localTax || {}), ...dbTax }
-            : DEFAULT_TAX_CONFIG;
+      const resolvedTax = resolvePosTaxSettings(dbTax, localTax, DEFAULT_TAX_CONFIG);
+      if (dbTax && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(
+            "kebabschoicepos_tax_settings",
+            JSON.stringify({
+              ...dbTax,
+              taxEnabled: resolvedTax.taxEnabled,
+              taxRate: resolvedTax.taxRate,
+              taxName: resolvedTax.taxName,
+              taxMode: resolvedTax.taxMode,
+              serviceEnabled: resolvedTax.serviceEnabled,
+              serviceRate: resolvedTax.serviceRate,
+            }),
+          );
+        } catch {}
+      }
 
       setTaxSettings((prev) => {
         const next = {
           taxEnabled: Boolean(resolvedTax.taxEnabled),
-          taxRate: Number(resolvedTax.taxRate) || 0,
+          taxRate: resolvedTax.effectiveTaxRate,
           taxName: resolvedTax.taxName || DEFAULT_TAX_CONFIG.taxName,
           taxMode: (resolvedTax.taxMode === "inclusive" ? "inclusive" : "exclusive") as
             | "inclusive"
@@ -6798,14 +6836,10 @@ function PosPage({
     return Math.round((afterPromo * taxSettings.serviceRate) / 100);
   }, [afterPromo, taxSettings.serviceEnabled, taxSettings.serviceRate]);
 
-  const taxAmount = useMemo(() => {
-    if (!taxSettings.taxEnabled || !taxSettings.taxRate || taxSettings.taxRate <= 0) return 0;
-    const taxableBase = afterPromo + serviceChargeAmount;
-    if (taxSettings.taxMode === "inclusive") {
-      return Math.round(taxableBase * (taxSettings.taxRate / (100 + taxSettings.taxRate)));
-    }
-    return Math.round((taxableBase * taxSettings.taxRate) / 100);
-  }, [afterPromo, serviceChargeAmount, taxSettings.taxEnabled, taxSettings.taxRate, taxSettings.taxMode]);
+  const taxAmount = useMemo(
+    () => calculatePosTaxAmount(afterPromo + serviceChargeAmount, effectiveTaxRate, taxSettings.taxMode),
+    [afterPromo, serviceChargeAmount, effectiveTaxRate, taxSettings.taxMode],
+  );
 
   const total = useMemo(() => {
     if (taxSettings.taxMode === "inclusive") {
@@ -7250,7 +7284,8 @@ function PosPage({
     );
     const safeQrisVoucherCode = pendingOrder?.voucherCode ?? orderPayload?.voucher_code ?? null;
     const safeQrisService = parseNumberFromDots(pendingOrder?.serviceChargeAmount ?? 0);
-    const safeQrisTax = parseNumberFromDots(pendingOrder?.taxAmount ?? 0);
+    const safeQrisTax =
+      effectiveTaxRate > 0 ? parseNumberFromDots(pendingOrder?.taxAmount ?? 0) : 0;
 
     const orderItemsPayload = cartItems.map((item: CartItem) => {
       const optionsSummary = [
@@ -7337,6 +7372,12 @@ function PosPage({
           .insert({
             ...orderPayload,
             total: safeQrisTotal,
+            tax_amount: safeQrisTax,
+            metadata: {
+              ...(orderPayload?.metadata || {}),
+              tax_amount: safeQrisTax,
+              tax_rate: effectiveTaxRate,
+            },
             payment_method: "qris",
             status: "paid",
             paid_at: paidAtIso,
@@ -7349,6 +7390,9 @@ function PosPage({
             business_id: businessId,
             order_number: orderNumber,
             total: safeQrisTotal,
+            tax_amount: safeQrisTax,
+            bom_deducted: orderPayload?.bom_deducted !== false,
+            metadata: { tax_amount: safeQrisTax, tax_rate: effectiveTaxRate },
             payment_method: "qris",
             status: "paid",
             channel: orderPayload?.channel || pendingOrder?.orderType || "dine_in",
@@ -7517,7 +7561,7 @@ function PosPage({
       serviceChargeAmount: safeQrisService,
       taxAmount: safeQrisTax,
       taxName: taxSettings.taxName,
-      taxRate: taxSettings.taxRate,
+      taxRate: effectiveTaxRate,
       taxMode: taxSettings.taxMode,
       orderType: qrisPendingOrder?.orderType ?? "dine_in",
       tableNumber: qrisPendingOrder?.tableNumber || undefined,
@@ -7914,7 +7958,7 @@ function PosPage({
     const safeLoyaltyDiscount = parseNumberFromDots(loyaltyDiscountAmount);
     const safeLoyaltyPointsRedeemed = loyaltyPointsUsed;
     const safeServiceCharge = parseNumberFromDots(serviceChargeAmount);
-    const safeTaxAmount = parseNumberFromDots(taxAmount);
+    const safeTaxAmount = effectiveTaxRate > 0 ? parseNumberFromDots(taxAmount) : 0;
     const safeTotal = parseNumberFromDots(total);
     const safeCashTendered = parseNumberFromDots(cashTendered);
     const checkoutExtras = posCheckoutExtrasRef.current;
@@ -8028,7 +8072,7 @@ function PosPage({
         loyalty_discount: safeLoyaltyDiscount,
         service_amount: safeServiceCharge,
         tax_amount: safeTaxAmount,
-        tax_rate: taxSettings.taxRate,
+        tax_rate: effectiveTaxRate,
         tax_mode: taxSettings.taxMode,
         outlet_id: chosenOutletId || null,
         outlet_name: chosenOutlet?.name || null,
@@ -8216,6 +8260,7 @@ function PosPage({
             status: "paid",
             channel: orderChannel,
             paid_at: paidAtIso,
+            bom_deducted: checkoutExtras?.bomDeduct !== false,
           };
           if (chosenOutletId && isValidUuid(chosenOutletId)) corePayload.outlet_id = chosenOutletId;
           if (effectiveCustomerId && isValidUuid(effectiveCustomerId)) {
@@ -8578,7 +8623,7 @@ function PosPage({
       serviceChargeAmount: safeServiceCharge,
       taxAmount: safeTaxAmount,
       taxName: taxSettings.taxName,
-      taxRate: taxSettings.taxRate,
+      taxRate: effectiveTaxRate,
       taxMode: taxSettings.taxMode,
       orderType,
       tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : undefined,
@@ -9713,8 +9758,8 @@ function PosPage({
               </div>
               <span className="font-semibold text-foreground whitespace-nowrap shrink-0">
                 {serviceChargeAmount > 0 && `+Layanan ${formatRupiah(serviceChargeAmount)} · `}
-                {taxSettings.taxEnabled
-                  ? `PB1 ${taxSettings.taxRate}% ${
+                {effectiveTaxRate > 0
+                  ? `PB1 ${effectiveTaxRate}% ${
                       taxSettings.taxMode === "inclusive"
                         ? formatRupiah(taxAmount)
                         : `+${formatRupiah(taxAmount)}`
@@ -10124,9 +10169,9 @@ function PosPage({
                         Layanan ({taxSettings.serviceRate}%): +{formatRupiah(serviceChargeAmount)}
                       </span>
                     )}
-                    {taxAmount > 0 && (
+                    {effectiveTaxRate > 0 && taxAmount > 0 && (
                       <span className="font-semibold text-foreground">
-                        {taxSettings.taxName || "PB1"} ({taxSettings.taxRate}%
+                        {taxSettings.taxName || "PB1"} ({effectiveTaxRate}%
                         {taxSettings.taxMode === "inclusive" ? " Include" : ""}):{" "}
                         {taxSettings.taxMode === "inclusive"
                           ? formatRupiah(taxAmount)

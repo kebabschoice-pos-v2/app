@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -57,7 +57,94 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/pos-motion.ts"),
   loadTypeScriptModule("src/lib/app-changelog.ts"),
   loadTypeScriptModule("src/lib/brand-splash.ts"),
+  loadTypeScriptModule("src/lib/android-back-handler.ts"),
 ]);
+
+console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
+test("Closes the active overlay before navigating or exiting", () => {
+  assert.deepStrictEqual(
+    androidBackHandler.resolveAndroidBackAction({
+      pathname: "/pos/orders",
+      hasOpenOverlay: true,
+      isHqSubPage: false,
+      canGoBack: true,
+      lastBackAt: null,
+      now: 1000,
+    }),
+    { type: "close-overlay" },
+  );
+});
+
+test("Returns from POS sub-features to the cashier screen without exiting", () => {
+  assert.deepStrictEqual(
+    androidBackHandler.resolveAndroidBackAction({
+      pathname: "/pos/orders",
+      hasOpenOverlay: false,
+      isHqSubPage: false,
+      canGoBack: true,
+      lastBackAt: null,
+      now: 1000,
+    }),
+    { type: "navigate", to: "/pos" },
+  );
+});
+
+test("Returns from login portals to the portal picker", () => {
+  for (const pathname of ["/login/pos", "/login/hq"]) {
+    assert.deepStrictEqual(
+      androidBackHandler.resolveAndroidBackAction({
+        pathname,
+        hasOpenOverlay: false,
+        isHqSubPage: false,
+        canGoBack: true,
+        lastBackAt: null,
+        now: 1000,
+      }),
+      { type: "navigate", to: "/" },
+    );
+  }
+});
+
+test("Navigates back from HQ sub-pages or falls back to the HQ dashboard", () => {
+  const context = {
+    pathname: "/menu",
+    hasOpenOverlay: false,
+    isHqSubPage: true,
+    lastBackAt: null,
+    now: 1000,
+  };
+  assert.deepStrictEqual(
+    androidBackHandler.resolveAndroidBackAction({ ...context, canGoBack: true }),
+    { type: "history-back" },
+  );
+  assert.deepStrictEqual(
+    androidBackHandler.resolveAndroidBackAction({ ...context, canGoBack: false }),
+    { type: "navigate", to: "/dashboard" },
+  );
+});
+
+test("Requires a second root-screen back press within 2000ms to exit", () => {
+  for (const pathname of ["/", "/pos", "/dashboard"]) {
+    const context = {
+      pathname,
+      hasOpenOverlay: false,
+      isHqSubPage: false,
+      canGoBack: false,
+    };
+    assert.deepStrictEqual(
+      androidBackHandler.resolveAndroidBackAction({ ...context, lastBackAt: null, now: 1000 }),
+      { type: "warn_exit" },
+    );
+    assert.deepStrictEqual(
+      androidBackHandler.resolveAndroidBackAction({ ...context, lastBackAt: 1000, now: 3000 }),
+      { type: "exit" },
+    );
+    assert.deepStrictEqual(
+      androidBackHandler.resolveAndroidBackAction({ ...context, lastBackAt: 1000, now: 3001 }),
+      { type: "warn_exit" },
+    );
+  }
+});
 
 // --- TEST: Structured In-App Changelog ---
 console.log("\n▶ STRUCTURED IN-APP CHANGELOG");

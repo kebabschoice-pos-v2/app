@@ -1,4 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { App } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
 import {
   Outlet,
   Link,
@@ -24,6 +26,13 @@ import { initializeReduceMotionPreference } from "@/lib/pos-motion";
 import { preloadCustomPosSounds } from "@/lib/pos-sound-engine";
 import { UI_SCALE_BOOTSTRAP_INLINE } from "@/lib/ui-scale-bootstrap-inline";
 import { BrandSplashScreen } from "@/components/ui/BrandSplashScreen";
+import { toast } from "sonner";
+import {
+  ANDROID_BACK_EXIT_CONFIRMATION_MS,
+  dispatchEscapeToOverlay,
+  getTopmostOpenOverlay,
+  resolveAndroidBackAction,
+} from "@/lib/android-back-handler";
 
 function NotFoundComponent() {
   return (
@@ -187,6 +196,66 @@ ${UI_SCALE_BOOTSTRAP_INLINE}
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let active = true;
+    let removeBackButtonListener: (() => void) | null = null;
+    let lastBackAt: number | null = null;
+
+    void App.addListener("backButton", () => {
+      const overlay = getTopmostOpenOverlay();
+      const now = Date.now();
+      const isHqSubPage = router.state.matches.some((match) =>
+        match.routeId.startsWith("/_authenticated/"),
+      );
+      const action = resolveAndroidBackAction({
+        pathname: router.state.location.pathname,
+        hasOpenOverlay: overlay !== null,
+        isHqSubPage,
+        canGoBack: router.history.canGoBack(),
+        lastBackAt,
+        now,
+      });
+
+      if (action.type === "close-overlay") {
+        if (overlay) dispatchEscapeToOverlay(overlay);
+        lastBackAt = null;
+      } else if (action.type === "navigate") {
+        lastBackAt = null;
+        void router.navigate({ to: action.to });
+      } else if (action.type === "history-back") {
+        lastBackAt = null;
+        router.history.back();
+      } else if (action.type === "warn_exit") {
+        lastBackAt = now;
+        toast.info("Tekan kembali sekali lagi untuk keluar aplikasi", {
+          duration: ANDROID_BACK_EXIT_CONFIRMATION_MS,
+        });
+      } else {
+        lastBackAt = null;
+        void App.exitApp();
+      }
+    })
+      .then((listener) => {
+        if (!active) {
+          void listener.remove();
+          return;
+        }
+        removeBackButtonListener = () => {
+          void listener.remove();
+        };
+      })
+      .catch((error) => {
+        console.warn("[android-back] Failed to register back button listener:", error);
+      });
+
+    return () => {
+      active = false;
+      removeBackButtonListener?.();
+    };
+  }, [router]);
 
   useEffect(() => {
     applyUiScale();

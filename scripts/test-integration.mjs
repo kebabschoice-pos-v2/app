@@ -8713,7 +8713,11 @@ const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/ke
 const reportSource = fs.readFileSync(path.resolve(process.cwd(), "src/services/reports.service.ts"), "utf8");
 const moneySource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
 const insightSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"), "utf8");
+const insightRouteSource = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/insight-analytics.tsx"), "utf8");
+const posProfileRouteSource = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/pos/profile.tsx"), "utf8");
+const routeTreeSource = fs.readFileSync(path.resolve(process.cwd(), "src/routeTree.gen.ts"), "utf8");
 const outletSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
+const unifiedProfileSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"), "utf8");
 const snapshotMetricsSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
 
 console.log("\n▶ LIVE BROWSER BUG REGRESSION GUARDS");
@@ -8725,13 +8729,25 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
   const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
+  const dashboardSelectMatch = dashboardSource.match(/const selectCols\s*=\s*"([^"]+)"/);
+  const ordersSelectMatch = ordersQuerySource.match(/\.select\(\s*"([^"]+)"\s*,?\s*\)/);
 
   assert.ok(dashboardSource.includes("isRevenueOrderStatus"));
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
   assert.ok(dashboardSource.includes('.eq("business_id", businessId)'));
+  assert.ok(dashboardSelectMatch, "Dashboard must define its sales_orders select columns");
+  assert.ok(ordersSelectMatch, "Orders must define its sales_orders select columns");
+  assert.strictEqual(dashboardSelectMatch[1], ordersSelectMatch[1], "Dashboard and Orders must select the same production-safe order columns");
   assert.ok(dashboardSource.includes("normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)"));
+  assert.ok(dashboardSource.includes("periodCloudKey === activeQueryKey"));
+  assert.ok(dashboardSource.includes("!isOwnerDashboard && snapshot.assignedOutletId"));
+  assert.ok(dashboardSource.includes("if (lockedOutletId)"));
+  const dashboardOrderCommit = dashboardSource.indexOf("setPeriodCloudOrders(refined)");
+  const dashboardItemFetch = dashboardSource.indexOf('.from("sales_order_items")', dashboardOrderCommit);
+  assert.ok(dashboardOrderCommit >= 0 && dashboardItemFetch > dashboardOrderCommit, "Dashboard must preserve valid sales_orders if optional item loading fails");
   assert.ok(snapshotMetricsSource.includes("isRevenueOrderStatus(order.status)"));
   assert.ok(appSource.includes("isRevenueOrderStatus(o.status)"));
+  assert.ok(appSource.includes("business_id: row.business_id ?? null"));
   assert.ok(!dashboardSource.includes('"paid_at"'));
   assert.ok(ordersQuerySource.includes('.eq("business_id", bizId)'));
   assert.ok(ordersQuerySource.includes('"created_at"'));
@@ -8742,6 +8758,12 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(!reportSource.includes('channel, paid_at, created_at'));
   assert.ok(moneySource.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)"));
   assert.ok(moneySource.includes("const targetBizIds = bId ? [bId] : allBizIds"));
+  assert.ok(moneySource.includes("Array.isArray(dbOrdersResponse?.data) && dbOrdersResponse.data.length > 0"));
+  assert.ok(moneySource.includes("const totalOmzet ="));
+  assert.ok(moneySource.includes(": salesOrdersSum;"), "Money allocation must retain the direct sales_orders total if detail analytics is unavailable");
+  assert.ok(moneySource.includes("requestId === loadRequestIdRef.current"));
+  assert.ok(!moneySource.includes("requestId <= loadRequestIdRef.current"));
+  assert.ok(moneySource.includes('withTimeout(\n          getComprehensiveAnalytics(') || moneySource.includes("withTimeout("));
 
   const orders = Array.from({ length: 12 }, (_, index) => ({
     status: index === 11 ? "completed" : "paid",
@@ -8771,18 +8793,60 @@ test("Routing Voucher & Promo merender halaman pengelolaan Voucher", () => {
   assert.ok(appSource.includes("<VoucherManagementPage"));
 });
 
-test("Insight analytics memiliki batas waktu, error jelas, dan selalu membersihkan loading", () => {
-  assert.ok(insightSource.includes("ANALYTICS_TIMEOUT_MS"));
+test("Insight analytics memiliki batas waktu <= 5 detik, query paralel, tanpa cancel-loop, dan selalu membersihkan loading", () => {
+  const timeoutMatch = insightSource.match(/const\s+ANALYTICS_TIMEOUT_MS\s*=\s*([0-9_]+)/);
+  const loadDataStart = insightSource.indexOf("const loadData = useCallback");
+  const loadDataEnd = insightSource.indexOf("\n  }, [snapshot?.businessId", loadDataStart);
+  const loadDataSource = insightSource.slice(loadDataStart, loadDataEnd);
+  assert.ok(timeoutMatch, "ANALYTICS_TIMEOUT_MS harus didefinisikan");
+  const timeoutMs = Number(timeoutMatch[1].replace(/_/g, ""));
+  assert.ok(timeoutMs > 0 && timeoutMs <= 5000, `ANALYTICS_TIMEOUT_MS harus <= 5000ms, aktual: ${timeoutMs}`);
   assert.ok(insightSource.includes("Promise.race"));
   assert.ok(insightSource.includes("finally"));
   assert.ok(insightSource.includes("analyticsError"));
+  assert.ok(loadDataStart >= 0 && loadDataEnd > loadDataStart, "loadData callback must have a stable dependency boundary");
+  assert.ok(!loadDataSource.includes("outletsList.length"), "outlet-list hydration must not restart analytics loading");
+  assert.ok(reportSource.includes("await Promise.all(["));
+  assert.ok(routeTreeSource.includes("AuthenticatedInsightAnalyticsRouteImport"));
+  assert.ok(insightRouteSource.includes('createFileRoute("/_authenticated/insight-analytics")'));
+  assert.ok(insightRouteSource.includes('<KebabsChoicePOSApp page="insight-analytics" />'));
+  assert.ok(appSource.includes('if (page === "insight-analytics")'));
 });
 
-test("Outlet langsung menampilkan snapshot awal dan modal edit memakai permukaan solid", () => {
+test("Outlet langsung menampilkan snapshot awal dan modal edit memakai portal serta permukaan solid #ffffff", () => {
+  const editModalStart = outletSource.indexOf('aria-label={editingId ? "Edit Cabang Outlet"');
+  const editModalEnd = outletSource.indexOf("</form>", editModalStart);
+  const editModalSource = outletSource.slice(editModalStart, editModalEnd);
+
   assert.ok(outletSource.includes("useState(!(snapshot?.outlets?.length)"));
-  assert.ok(outletSource.includes("bg-black/70"));
-  assert.ok(outletSource.includes("z-[101]"));
-  assert.ok(outletSource.includes("bg-card shadow-float"));
+  assert.ok(editModalStart >= 0 && editModalEnd > editModalStart, "Edit outlet must render a dedicated modal form");
+  assert.ok(editModalSource.includes("bg-black/60"));
+  assert.ok(editModalSource.includes('backgroundColor: "rgba(0, 0, 0, 0.6)"'));
+  assert.ok(editModalSource.includes("bg-white text-slate-900"));
+  assert.ok(editModalSource.includes('backgroundColor: "#ffffff"'));
+  assert.ok(outletSource.includes("createPortal"));
+});
+
+test("Halaman /pos/profile (UnifiedProfileTabs) menampilkan pengaturan lengkap Printer #2 — Label Minuman", () => {
+  const printerPanelStart = unifiedProfileSource.indexOf('{activeSection === "printer" && (');
+  const drinkLabelCardStart = unifiedProfileSource.indexOf("KARTU PRINTER #2 — LABEL MINUMAN");
+  const printerPanelEnd = unifiedProfileSource.indexOf("\n          )}", drinkLabelCardStart);
+
+  assert.ok(routeTreeSource.includes("AuthenticatedPosProfileRouteImport"));
+  assert.ok(posProfileRouteSource.includes('createFileRoute("/_authenticated/pos/profile")'));
+  assert.ok(posProfileRouteSource.includes('<KebabsChoicePOSApp page="pos-profile" />'));
+  assert.ok(appSource.includes('if (page === "pos-profile")'));
+  assert.ok(printerPanelStart >= 0 && drinkLabelCardStart > printerPanelStart && printerPanelEnd > drinkLabelCardStart, "Printer #2 card must be in the visible Printer menu section, not a separate modal");
+  assert.ok(unifiedProfileSource.includes("Printer #2 — Label Minuman (Stiker Gelas)"));
+  assert.ok(unifiedProfileSource.includes("Aktifkan Printer Label Minuman"));
+  assert.ok(unifiedProfileSource.includes("Pilih / Scan Perangkat Bluetooth #2"));
+  assert.ok(unifiedProfileSource.includes('"tspl"'));
+  assert.ok(unifiedProfileSource.includes('"escpos"'));
+  for (const size of ["40x30", "50x30", "40x60", "58mm"]) {
+    assert.ok(unifiedProfileSource.includes(`"${size}"`), `Ukuran label ${size} wajib tersedia`);
+  }
+  assert.ok(unifiedProfileSource.includes("Auto-Cetak Label Minuman saat Lunas"));
+  assert.ok(unifiedProfileSource.includes("Tes Cetak Label"));
 });
 
 test("Kartu ringkasan BOM menampilkan saldo yang sama dengan rincian bawah", () => {

@@ -181,6 +181,7 @@ export type InventoryItem = {
 
 export type SalesOrder = {
   id: string;
+  business_id?: string | null;
   order_number: string;
   total: number;
   payment_method: "cash" | "qris" | "ewallet" | "card";

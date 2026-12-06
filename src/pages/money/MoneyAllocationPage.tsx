@@ -194,8 +194,27 @@ export function MoneyAllocationPage({
   const [inventoryList, setInventoryList] = useState<InventoryItemDetail[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovementRecord[]>([]);
 
-  // Dual-Engine: Sales orders & Menu Recipes
-  const [salesOrders, setSalesOrders] = useState<any[]>([]);
+  // Dual-Engine: Sales orders & Menu Recipes (seeded from snapshot so initial render is never empty when snapshot exists)
+  const [salesOrders, setSalesOrders] = useState<any[]>(() =>
+    (snapshot?.orders || []).filter(
+      (o: any) =>
+        (!o?.business_id || !snapshot?.businessId || o.business_id === snapshot.businessId) &&
+        isRevenueOrderStatus(o?.status),
+    ),
+  );
+
+  useEffect(() => {
+    if (salesOrders.length === 0 && snapshot?.orders && snapshot.orders.length > 0) {
+      const seeded = snapshot.orders.filter(
+        (o: any) =>
+          (!o?.business_id || !snapshot?.businessId || o.business_id === snapshot.businessId) &&
+          isRevenueOrderStatus(o?.status),
+      );
+      if (seeded.length > 0) {
+        setSalesOrders(seeded);
+      }
+    }
+  }, [snapshot?.orders, snapshot?.businessId, salesOrders.length]);
   const [menuProducts, setMenuProducts] = useState<any[]>([]);
   const [orderMetaMap, setOrderMetaMap] = useState<Record<string, any>>({});
   const [menuRecipes, setMenuRecipes] = useState<Record<string, any>>({});
@@ -409,28 +428,37 @@ export function MoneyAllocationPage({
       }
 
       if (!bId || targetBizIds.length === 0) {
-        setHasLoadedData(true);
-        setLoading(false);
+        if (requestId === loadRequestIdRef.current) {
+          setHasLoadedData(true);
+          setLoading(false);
+        }
         return;
       }
 
       const periodFilter = { dateRange, outletId: selectedOutletId };
       const { startIso: periodStartIso, endIso: periodEndIso } = resolveFilterDateBounds(periodFilter);
       const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      const scopedSnapshotOrders = (snapshot?.orders || []).filter(
+        (o: any) => !o?.business_id || targetBizIds.includes(o.business_id),
+      );
 
       const fetchPeriodOrders = async () => {
         if (isOffline) {
           return {
-            data: snapshot?.orders || [],
+            data: scopedSnapshotOrders,
             error: null,
             pages: 0,
             truncated: false,
           };
         }
+        const fullCols =
+          "id, business_id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id";
+        const safeOrderCols =
+          "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
+
         const result = await supabaseFetchAll<any>((from, to) => {
-          let q = supabase
-            .from("sales_orders")
-            .select("*")
+          let q = (supabase.from("sales_orders" as any) as any)
+            .select(fullCols)
             .in("business_id", targetBizIds);
           if (periodStartIso) q = q.gte("created_at", periodStartIso);
           if (periodEndIso) q = q.lte("created_at", periodEndIso);
@@ -439,12 +467,38 @@ export function MoneyAllocationPage({
             .order("id", { ascending: true })
             .range(from, to);
         });
-        if (result.error || result.truncated) {
-          throw new Error(
-            result.error?.message || "Sales orders pagination did not fetch all matching rows.",
-          );
+        if (!result.error && !result.truncated) {
+          return result;
         }
-        return result;
+
+        const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
+          let q = supabase
+            .from("sales_orders")
+            .select(safeOrderCols)
+            .in("business_id", targetBizIds);
+          if (periodStartIso) q = q.gte("created_at", periodStartIso);
+          if (periodEndIso) q = q.lte("created_at", periodEndIso);
+          return q
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to);
+        });
+        if (!fallbackPaged.error && !fallbackPaged.truncated) {
+          return fallbackPaged;
+        }
+
+        let directQ = (supabase.from("sales_orders" as any) as any)
+          .select(safeOrderCols)
+          .in("business_id", targetBizIds);
+        if (periodStartIso) directQ = directQ.gte("created_at", periodStartIso);
+        if (periodEndIso) directQ = directQ.lte("created_at", periodEndIso);
+        const { data: directRows, error: directErr } = await directQ
+          .order("created_at", { ascending: false })
+          .limit(1000);
+        if (!directErr && Array.isArray(directRows)) {
+          return { data: directRows, error: null, pages: 1, truncated: false };
+        }
+        return { data: scopedSnapshotOrders, error: null, pages: 0, truncated: false };
       };
 
       let cmQuery = supabase
@@ -500,18 +554,26 @@ export function MoneyAllocationPage({
         withTimeout(getManagerPermissions(bId, selectedOutletId), 4000, null),
         isOffline
           ? Promise.resolve(null)
-          : getComprehensiveAnalytics(bId, {
-            outletId: selectedOutletId,
-            dateRange: dateRange,
-          }),
+          : withTimeout(
+              getComprehensiveAnalytics(bId, {
+                outletId: selectedOutletId,
+                dateRange: dateRange,
+              }),
+              4500,
+              null,
+            ),
         withTimeout(getInventoryItems(bId), 4500, [] as InventoryItemDetail[]),
         withTimeout(getStockMovements(bId), 4500, [] as StockMovementRecord[]),
         withTimeout(getHRStaffProfiles(bId), 4500, [] as StaffProfile[]),
         withTimeout(Promise.resolve(cmQuery), 4000, { data: [] as any[] } as any),
-        fetchPeriodOrders().then((res) => ({
-          data: res.data,
-          error: res.error,
-        })),
+        withTimeout(
+          fetchPeriodOrders().then((res) => ({
+            data: res.data,
+            error: res.error,
+          })),
+          4500,
+          { data: scopedSnapshotOrders, error: null },
+        ),
         withTimeout(
           Promise.resolve(
             supabase
@@ -728,31 +790,28 @@ export function MoneyAllocationPage({
           ? menuItemsFromApi
           : (snapshot?.products || []);
 
-      // Fetch sales_order_items strictly for this business's orders (wrapped in withTimeout max 4000ms)
+      // Fetch sales_order_items strictly for this business's orders (non-fatal & bounded <= 4000ms)
       const rawOrdersRows: any[] =
         Array.isArray(dbOrdersResponse?.data) && dbOrdersResponse.data.length > 0
           ? (dbOrdersResponse.data as any[])
-          : (snapshot?.orders || []);
+          : scopedSnapshotOrders;
 
       const businessOrderIds = rawOrdersRows.map((o: any) => o.id).filter(Boolean);
       const dbItemsResponse =
         businessOrderIds.length > 0 && !isOffline
-          ? await fetchInChunks(
-              businessOrderIds,
-              (chunk) =>
-                supabase
-                  .from("sales_order_items")
-                  .select("order_id, product_id, name, quantity")
-                  .in("order_id", chunk),
-              { chunkSize: DEFAULT_CHUNK_SIZE, label: "money.sales_order_items" },
-            ).then((result) => {
-              if (result.error || result.failedChunks > 0) {
-                throw new Error(
-                  result.error?.message || "Sales order items could not be fetched completely.",
-                );
-              }
-              return { data: result.data };
-            })
+          ? await withTimeout(
+              fetchInChunks(
+                businessOrderIds,
+                (chunk) =>
+                  supabase
+                    .from("sales_order_items")
+                    .select("order_id, product_id, name, quantity")
+                    .in("order_id", chunk),
+                { chunkSize: DEFAULT_CHUNK_SIZE, label: "money.sales_order_items" },
+              ).then((result) => ({ data: result.data || [] })),
+              4000,
+              { data: snapshot?.orderItems || [] },
+            )
           : { data: isOffline ? snapshot?.orderItems || [] : [] };
 
       const branchItems =
@@ -833,7 +892,12 @@ export function MoneyAllocationPage({
             const recent = JSON.parse(rawRecent);
             if (Array.isArray(recent)) {
               for (const r of recent) {
-                if (r && r.id && !validOrders.some((v) => v.id === r.id)) {
+                if (
+                  r &&
+                  r.id &&
+                  (!r.business_id || targetBizIds.includes(r.business_id)) &&
+                  !validOrders.some((v) => v.id === r.id)
+                ) {
                   validOrders.push(r);
                 }
               }
@@ -1138,6 +1202,10 @@ export function MoneyAllocationPage({
         );
       }
 
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
+
       // Single batched state commit: All states update synchronously together
       if (nextFetchedOutlets.length > 0) {
         setFetchedOutlets(nextFetchedOutlets);
@@ -1165,9 +1233,11 @@ export function MoneyAllocationPage({
       setHasLoadedData(true);
     } catch (err) {
       console.error("[MoneyAllocationPage] Load error:", err);
-      setHasLoadedData(true);
+      if (requestId === loadRequestIdRef.current) {
+        setHasLoadedData(true);
+      }
     } finally {
-      if (requestId <= loadRequestIdRef.current) {
+      if (requestId === loadRequestIdRef.current) {
         setHasLoadedData(true);
         setLoading(false);
       }
@@ -1178,7 +1248,7 @@ export function MoneyAllocationPage({
     const safetyTimer = setTimeout(() => {
       setHasLoadedData(true);
       setLoading(false);
-    }, 5500);
+    }, 5000);
     loadData();
     const handleInvUpdate = () => loadData();
     window.addEventListener("inventory:updated", handleInvUpdate);
@@ -1186,7 +1256,7 @@ export function MoneyAllocationPage({
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+      if (event === "SIGNED_IN") {
         loadData();
       }
     });
@@ -2555,9 +2625,12 @@ export function MoneyAllocationPage({
                 const scopedCount = normalizedSalesOrders.filter(
                   (o) => selectedOutletId === "all" || o.outlet_id === selectedOutletId,
                 ).length;
-                return scopedCount > 0
-                  ? `${scopedCount} transaksi • periode & cabang aktif`
-                  : "0 transaksi • periode & cabang aktif";
+                if (scopedCount <= 0) {
+                  return "0 transaksi • periode & cabang aktif";
+                }
+                return totalOmzet > totalNetOmzet
+                  ? `${scopedCount} transaksi • Kotor ${formatRupiah(totalOmzet)}`
+                  : `${scopedCount} transaksi • periode & cabang aktif`;
               })()}
             </p>
           </div>

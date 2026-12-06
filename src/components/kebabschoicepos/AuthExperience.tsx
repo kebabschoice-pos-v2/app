@@ -34,6 +34,11 @@ async function performCleanPortalSignOut() {
       localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
       localStorage.removeItem("kebabschoicepos_user_role");
       localStorage.removeItem("kebabschoicepos_active_shift");
+      localStorage.removeItem("kebabschoicepos_active_business_id");
+      localStorage.removeItem("kebabschoicepos_business_identity");
+      localStorage.removeItem("kebabschoicepos_selected_outlet_id");
+      localStorage.removeItem("kebabschoicepos_active_outlet_id");
+      localStorage.removeItem("kebabschoicepos_active_outlet");
     } catch {}
   }
   await supabase.auth.signOut().catch(() => {});

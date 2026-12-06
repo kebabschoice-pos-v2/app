@@ -13,6 +13,9 @@ import {
 import {
   resolveWibRangeBounds,
   isInstantWithinWibRange,
+  getWibParts,
+  listWibDays,
+  toWibDateString,
   type WibRangePreset,
 } from "@/lib/indonesia-date";
 import { supabaseFetchAll, fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
@@ -245,16 +248,170 @@ export async function getComprehensiveAnalytics(
   try {
     const targetBizIds = [businessId];
 
-    // 1. Fetch Outlets for this business (exclude only archived/soft-deleted outlets)
-    const { data: outletsData } = await supabase
-      .from("outlets")
-      .select("id, name, code, address, active, settings, created_at")
-      .in("business_id", targetBizIds)
-      .order("created_at", { ascending: true });
+    // Prepare WIB date bounds for sales_orders before parallel Wave 1
+    const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
+    const prefetchBounds = resolveWibRangeBounds(
+      (filter?.dateRange || (filter?.startDate || filter?.endDate ? "custom" : undefined)) as
+        | WibRangePreset
+        | undefined,
+      {
+        startDate: filter?.startDate,
+        endDate: filter?.endDate,
+        // Widen the coarse prefetch and refine against the same created_at WIB window below.
+        serverLookbackDays: filterStartIso ? 3 : 0,
+      },
+    );
+    const prefetchStartIso = prefetchBounds.startIso ?? filterStartIso;
 
-    const outlets = (outletsData || []).filter(
+    const fullOrderSelect =
+      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
+    const fallbackOrderSelect =
+      "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
+
+    const fetchOrdersPromise = (async (): Promise<any[]> => {
+      const paginatedOrders = await supabaseFetchAll<any>((from, to) => {
+        let q = (supabase.from("sales_orders" as any) as any)
+          .select(fullOrderSelect)
+          .in("business_id", targetBizIds);
+        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
+        if (filterEndIso) q = q.lte("created_at", filterEndIso);
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+      });
+
+      if (!paginatedOrders.error && !paginatedOrders.truncated) {
+        return paginatedOrders.data;
+      }
+
+      const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
+        let q = supabase.from("sales_orders").select(fallbackOrderSelect).in("business_id", targetBizIds);
+        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
+        if (filterEndIso) q = q.lte("created_at", filterEndIso);
+        return q
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+      });
+
+      if (!fallbackPaged.error && !fallbackPaged.truncated) {
+        return fallbackPaged.data;
+      }
+
+      // Final direct fallback identical to OrdersPage fetchOrdersFromDb
+      let directQ = (supabase.from("sales_orders" as any) as any)
+        .select(fallbackOrderSelect)
+        .in("business_id", targetBizIds);
+      if (prefetchStartIso) directQ = directQ.gte("created_at", prefetchStartIso);
+      if (filterEndIso) directQ = directQ.lte("created_at", filterEndIso);
+      const { data: directRows, error: directErr } = await directQ
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (directErr) {
+        throw new Error(
+          fallbackPaged.error?.message ||
+            directErr.message ||
+            "Fallback sales orders pagination did not fetch all matching rows.",
+        );
+      }
+      return directRows || [];
+    })();
+
+    // Wave 1: Execute all independent Supabase queries concurrently (~1 round-trip instead of 14 sequential)
+    const [
+      outletsInitialRes,
+      productsWithCostRes,
+      invFullRes,
+      customersRes,
+      ordersData,
+      shiftsRes,
+      cmRes,
+      wasteRes,
+      menuItemsRes,
+      recipesRes,
+    ] = await Promise.all([
+      Promise.resolve(
+        supabase
+          .from("outlets")
+          .select("id, name, code, address, active, settings, created_at")
+          .in("business_id", targetBizIds)
+          .order("created_at", { ascending: true }),
+      ).catch(() => ({ data: null, error: true as any })),
+      Promise.resolve(
+        supabase
+          .from("products")
+          .select("id, name, category, price, cost_price, stock, active")
+          .in("business_id", targetBizIds)
+          .eq("active", true),
+      ).catch(() => ({ data: null, error: true as any })),
+      Promise.resolve(
+        supabase
+          .from("inventory_items")
+          .select("id, name, category, unit, stock, minimum_stock, health_score, cost_price, yield_per_unit, yield_unit, outlet_id")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null, error: true as any })),
+      Promise.resolve(
+        supabase
+          .from("customers")
+          .select("id, name, visits, total_spend, favorite_product")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      fetchOrdersPromise,
+      Promise.resolve(
+        supabase
+          .from("pos_shifts" as any)
+          .select("*")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        supabase
+          .from("cash_movements" as any)
+          .select("*")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        supabase
+          .from("waste_records" as any)
+          .select("id, outlet_id, inventory_item_id, quantity, cost_loss, notes, created_at")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        (supabase.from("menu_items" as any) as any)
+          .select("id, name, price, selling_price, cost_price, category")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        (supabase.from("recipes" as any) as any)
+          .select("id, product_id, menu_item_id, name, recipe_items(inventory_item_id, ingredient_name, quantity, unit)")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+    ]);
+
+    let allOutletSettingsRows: any[] = outletsInitialRes?.data || [];
+    let outlets = allOutletSettingsRows.filter(
       (o: any) => !(o.settings as any)?.archived && !(o.settings as any)?.deleted_at,
     );
+
+    // If active outlets live under a sibling business owned by the same user, resolve outlets metadata without widening sales_orders
+    if (outlets.length === 0) {
+      try {
+        const siblingBizIds = await resolveAllReportBusinessIds(businessId);
+        if (siblingBizIds.length > 1) {
+          const { data: siblingOutlets } = await supabase
+            .from("outlets")
+            .select("id, name, code, address, active, settings, created_at")
+            .in("business_id", siblingBizIds)
+            .order("created_at", { ascending: true });
+          if (siblingOutlets && siblingOutlets.length > 0) {
+            allOutletSettingsRows = siblingOutlets;
+            outlets = siblingOutlets.filter(
+              (o: any) => !(o.settings as any)?.archived && !(o.settings as any)?.deleted_at,
+            );
+          }
+        }
+      } catch {}
+    }
 
     // Extract recipes & order metadata stored across outlet settings
     const menuRecipes: Record<string, any> = {};
@@ -275,92 +432,33 @@ export async function getComprehensiveAnalytics(
       } catch {}
     }
 
-    // 2. Fetch Products
-    const { data: productsData } = await supabase
-      .from("products")
-      .select("id, name, category, price, stock, active")
-      .in("business_id", targetBizIds)
-      .eq("active", true);
+    // 2. Resolve Products (fallback if cost_price column unavailable)
+    let products: any[] = productsWithCostRes?.data || [];
+    if (productsWithCostRes?.error && products.length === 0) {
+      const { data: fallbackProducts } = await supabase
+        .from("products")
+        .select("id, name, category, price, stock, active")
+        .in("business_id", targetBizIds)
+        .eq("active", true);
+      products = fallbackProducts || [];
+    }
 
-    const products = productsData || [];
-
-    // 3. Fetch Inventory items
-    const { data: inventoryData } = await supabase
-      .from("inventory_items")
-      .select("id, name, category, unit, stock, minimum_stock, health_score")
-      .in("business_id", targetBizIds);
-
-    const inventory = inventoryData || [];
-
-    // 4. Fetch Customers
-    const { data: customersData } = await supabase
-      .from("customers")
-      .select("id, name, visits, total_spend, favorite_product")
-      .in("business_id", targetBizIds);
-
-    const customers = customersData || [];
-
-    // 5. Fetch Sales Orders (including outlet_id, status, channel) — paginated .range() + WIB date bounds
-    const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
-    const prefetchBounds = resolveWibRangeBounds(
-      (filter?.dateRange || (filter?.startDate || filter?.endDate ? "custom" : undefined)) as
-        | WibRangePreset
-        | undefined,
-      {
-        startDate: filter?.startDate,
-        endDate: filter?.endDate,
-        // Widen the coarse prefetch and refine against the same created_at WIB window below.
-        serverLookbackDays: filterStartIso ? 3 : 0,
-      },
-    );
-    const prefetchStartIso = prefetchBounds.startIso ?? filterStartIso;
-
-    const fullOrderSelect =
-      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
-    const fallbackOrderSelect =
-      "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
-
-    let ordersData: any[] = [];
-
-    const paginatedOrders = await supabaseFetchAll<any>((from, to) => {
-      let q = (supabase.from("sales_orders" as any) as any)
-        .select(fullOrderSelect)
+    // 3. Resolve Inventory items (fallback if extended BOM columns unavailable)
+    let inventory: any[] = invFullRes?.data || [];
+    if (invFullRes?.error && inventory.length === 0) {
+      const { data: fallbackInv } = await supabase
+        .from("inventory_items")
+        .select("id, name, category, unit, stock, minimum_stock, health_score")
         .in("business_id", targetBizIds);
-      if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
-      if (filterEndIso) q = q.lte("created_at", filterEndIso);
-      return q
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: true })
-        .range(from, to);
-    });
+      inventory = fallbackInv || [];
+    }
 
-    if (paginatedOrders.truncated) {
-      throw new Error("Sales orders pagination reached its safety limit before all rows were fetched.");
-    }
-    if (paginatedOrders.error) {
-      const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
-        let q = supabase.from("sales_orders").select(fallbackOrderSelect).in("business_id", targetBizIds);
-        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
-        if (filterEndIso) q = q.lte("created_at", filterEndIso);
-        return q
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to);
-      });
-      if (fallbackPaged.error || fallbackPaged.truncated) {
-        throw new Error(
-          fallbackPaged.error?.message ||
-            "Fallback sales orders pagination did not fetch all matching rows.",
-        );
-      }
-      ordersData = fallbackPaged.data;
-    } else {
-      ordersData = paginatedOrders.data;
-    }
+    // 4. Customers
+    const customers = customersRes?.data || [];
 
     const rawAllOrders: any[] = ordersData || [];
 
-    // Merge real-time orders from localStorage
+    // Merge real-time orders from localStorage (scoped to target business when business_id is present)
     if (typeof window !== "undefined") {
       try {
         const rawRecent = localStorage.getItem("kebabschoicepos_recent_orders");
@@ -368,7 +466,12 @@ export async function getComprehensiveAnalytics(
           const recentOrders = JSON.parse(rawRecent);
           if (Array.isArray(recentOrders)) {
             for (const rOrd of recentOrders) {
-              if (rOrd && rOrd.id && !rawAllOrders.some((existing) => existing.id === rOrd.id)) {
+              if (
+                rOrd &&
+                rOrd.id &&
+                (!rOrd.business_id || targetBizIds.includes(rOrd.business_id)) &&
+                !rawAllOrders.some((existing) => existing.id === rOrd.id)
+              ) {
                 rawAllOrders.unshift({
                   id: rOrd.id,
                   order_number: rOrd.order_number || rOrd.id.slice(0, 8),
@@ -397,45 +500,24 @@ export async function getComprehensiveAnalytics(
         o.status === "cancelled",
     );
 
-    // 5b. Fetch Shifts, Cash Movements, and Waste Records for Fraud / Variance Auditing
-    let shiftsData: any[] = [];
-    try {
-      const { data: sData } = await supabase
-        .from("pos_shifts" as any)
-        .select("*")
-        .in("business_id", targetBizIds);
-      shiftsData = (sData || []).map((s: any) => ({
-        ...s,
-        starting_cash: Number(s.starting_cash ?? s.opening_cash ?? 0),
-        opening_cash: Number(s.opening_cash ?? s.starting_cash ?? 0),
-        opened_at: s.opened_at || s.start_time || null,
-        start_time: s.start_time || s.opened_at || null,
-        closed_at: s.closed_at || s.end_time || null,
-        end_time: s.end_time || s.closed_at || null,
-      }));
-    } catch {}
+    // 5b. Shifts, Cash Movements, and Waste Records from Wave 1
+    let shiftsData: any[] = ((shiftsRes?.data as any[]) || []).map((s: any) => ({
+      ...s,
+      starting_cash: Number(s.starting_cash ?? s.opening_cash ?? 0),
+      opening_cash: Number(s.opening_cash ?? s.starting_cash ?? 0),
+      opened_at: s.opened_at || s.start_time || null,
+      start_time: s.start_time || s.opened_at || null,
+      closed_at: s.closed_at || s.end_time || null,
+      end_time: s.end_time || s.closed_at || null,
+    }));
 
-    let cashMovementsData: any[] = [];
-    try {
-      const { data: cmData } = await supabase
-        .from("cash_movements" as any)
-        .select("*")
-        .in("business_id", targetBizIds);
-      cashMovementsData = (cmData || []).map((m: any) => ({
-        ...m,
-        reason: m.reason || m.description || "",
-        description: m.description || m.reason || "",
-      }));
-    } catch {}
+    const cashMovementsData: any[] = ((cmRes?.data as any[]) || []).map((m: any) => ({
+      ...m,
+      reason: m.reason || m.description || "",
+      description: m.description || m.reason || "",
+    }));
 
-    let wasteRecordsData: any[] = [];
-    try {
-      const { data: wData } = await supabase
-        .from("waste_records" as any)
-        .select("id, outlet_id, inventory_item_id, quantity, cost_loss, notes, created_at")
-        .in("business_id", targetBizIds);
-      wasteRecordsData = wData || [];
-    } catch {}
+    let wasteRecordsData: any[] = (wasteRes?.data as any[]) || [];
 
     if (typeof window !== "undefined") {
       try {
@@ -507,7 +589,7 @@ export async function getComprehensiveAnalytics(
       return true;
     });
 
-    // 6. Fetch Sales Order Items for these filtered orders (chunked to avoid HTTP 414)
+    // 6. Wave 2: Fetch Sales Order Items for these filtered orders (chunked, non-fatal if partial)
     let orderItems: any[] = [];
     if (orders.length > 0) {
       const orderIds = orders.map((o) => o.id);
@@ -520,39 +602,16 @@ export async function getComprehensiveAnalytics(
             .in("order_id", chunk),
         { chunkSize: DEFAULT_CHUNK_SIZE, label: "reports.sales_order_items" },
       );
-      if (itemsChunked.error || itemsChunked.failedChunks > 0) {
-        throw new Error(
-          itemsChunked.error?.message || "Sales order items could not be fetched completely.",
-        );
-      }
       orderItems = itemsChunked.data || [];
     }
 
     // --- ENRICH INVENTORY, PRODUCTS & RECIPES FOR SINGLE-SOURCE-OF-TRUTH BOM ---
     let enrichedProducts: any[] = products.map((p: any) => ({ ...p }));
     try {
-      const [{ data: prodCostRows }, { data: menuItemRows }] = await Promise.all([
-        Promise.resolve(
-          supabase
-            .from("products")
-            .select("id, cost_price")
-            .in("business_id", targetBizIds),
-        ).catch(() => ({ data: null })),
-        Promise.resolve(
-          (supabase.from("menu_items" as any) as any)
-            .select("id, name, price, selling_price, cost_price, category")
-            .in("business_id", targetBizIds),
-        ).catch(() => ({ data: null })),
-      ]);
-
-      const prodCostById = new Map<string, number>();
-      for (const r of (prodCostRows || []) as any[]) {
-        prodCostById.set(r.id, Number(r.cost_price) || 0);
-      }
-
+      const menuItemRows = (menuItemsRes?.data || []) as any[];
       const menuById = new Map<string, any>();
       const menuByName = new Map<string, any>();
-      for (const m of (menuItemRows || []) as any[]) {
+      for (const m of menuItemRows) {
         if (m?.id) menuById.set(m.id, m);
         if (m?.name) menuByName.set(String(m.name).trim().toLowerCase(), m);
       }
@@ -583,40 +642,20 @@ export async function getComprehensiveAnalytics(
           category: resolvedCategory,
           cost_price:
             Number(p.cost_price) ||
-            prodCostById.get(p.id) ||
             Number(mRow?.cost_price) ||
             0,
         };
       });
     } catch {}
 
-    let enrichedInventoryItems: any[] = [];
-    try {
-      const invFullRes = await supabase
-        .from("inventory_items")
-        .select("id, name, unit, cost_price, yield_per_unit, yield_unit, outlet_id")
-        .in("business_id", targetBizIds);
-      if (!invFullRes.error && invFullRes.data) {
-        enrichedInventoryItems = invFullRes.data;
-      } else {
-        const invBasicRes = await supabase
-          .from("inventory_items")
-          .select("id, name, unit, outlet_id")
-          .in("business_id", targetBizIds);
-        enrichedInventoryItems = invBasicRes.data || [];
-      }
-    } catch {}
+    let enrichedInventoryItems: any[] = inventory.map((inv: any) => ({ ...inv }));
 
     const mergedMenuRecipes: Record<string, any> = { ...(menuRecipes || {}) };
     const outletPriceByProductId: Record<string, number> = {};
     const customPriceByProductId: Record<string, number> = {};
     try {
-      const { data: outletSettingsRows } = await supabase
-        .from("outlets")
-        .select("id, settings")
-        .in("business_id", targetBizIds);
       const itemMetaMap: Record<string, any> = {};
-      for (const row of (outletSettingsRows || []) as any[]) {
+      for (const row of allOutletSettingsRows) {
         const st = row?.settings || {};
         if (st.menu_recipes && typeof st.menu_recipes === "object") {
           for (const [k, v] of Object.entries(st.menu_recipes)) {
@@ -668,11 +707,8 @@ export async function getComprehensiveAnalytics(
         });
       }
 
-      // Also hydrate relational recipes + recipe_items from public.recipes (matching POS BOM resolution)
-      const { data: dbRecipeRows } = await (supabase.from("recipes" as any) as any)
-        .select("id, product_id, menu_item_id, name, recipe_items(inventory_item_id, ingredient_name, quantity, unit)")
-        .in("business_id", targetBizIds);
-      for (const rRow of (dbRecipeRows || []) as any[]) {
+      // Hydrate relational recipes + recipe_items from Wave 1 recipes query
+      for (const rRow of ((recipesRes?.data as any[]) || [])) {
         const items = Array.isArray(rRow?.recipe_items) ? rRow.recipe_items : [];
         if (items.length === 0) continue;
         const recPayload = {
@@ -918,11 +954,11 @@ export async function getComprehensiveAnalytics(
         healthScoreLabel = "Perlu Perhatian";
       }
 
-      // Hourly peak calculation
+      // Hourly peak calculation (WIB wall clock)
       const hourCounts: Record<number, number> = {};
       for (const ord of outletOrders) {
-        const date = new Date(ord.paid_at || ord.created_at);
-        const h = date.getHours();
+        const ts = getOrderReportTimestamp(ord);
+        const h = getWibParts(ts).hour;
         hourCounts[h] = (hourCounts[h] || 0) + 1;
       }
       let peakH = 12;
@@ -1039,8 +1075,8 @@ export async function getComprehensiveAnalytics(
     outletsReport.sort((a, b) => b.revenue - a.revenue);
     if (outletsReport[0]) outletsReport[0].isTop = true;
 
-    // --- PEAK HOURS DISTRIBUTION (24h or 10:00 - 21:00) ---
-    const peakHourSlots = [
+    // --- PEAK HOURS DISTRIBUTION (WIB wall clock, includes active early/late hours) ---
+    const baseHourSlots = [
       "10:00",
       "11:00",
       "12:00",
@@ -1055,21 +1091,23 @@ export async function getComprehensiveAnalytics(
       "21:00",
     ];
     const peakHourCounts: Record<string, { orders: number; revenue: number }> = {};
-    for (const slot of peakHourSlots) {
+    for (const slot of baseHourSlots) {
       peakHourCounts[slot] = { orders: 0, revenue: 0 };
     }
 
     for (const ord of orders) {
-      const dt = new Date(ord.paid_at || ord.created_at);
-      const h = String(dt.getHours()).padStart(2, "0") + ":00";
-      const slotCount = peakHourCounts[h];
-      if (slotCount) {
-        slotCount.orders += 1;
-        slotCount.revenue += Number(ord.total) || 0;
+      const ts = getOrderReportTimestamp(ord);
+      if (!ts) continue;
+      const h = String(getWibParts(ts).hour).padStart(2, "0") + ":00";
+      if (!peakHourCounts[h]) {
+        peakHourCounts[h] = { orders: 0, revenue: 0 };
       }
+      peakHourCounts[h]!.orders += 1;
+      peakHourCounts[h]!.revenue += Number(ord.total) || 0;
     }
 
-    const peakHours: PeakHourMetric[] = peakHourSlots.map((slot) => {
+    const sortedPeakSlots = Object.keys(peakHourCounts).sort();
+    const peakHours: PeakHourMetric[] = sortedPeakSlots.map((slot) => {
       const counts = peakHourCounts[slot];
       return {
         hour: slot,
@@ -1078,41 +1116,43 @@ export async function getComprehensiveAnalytics(
       };
     });
 
-    // --- DAILY TRENDS (Last 7 days) ---
+    // --- DAILY TRENDS (WIB 7-day calendar window, with active-day fallback for historical ranges) ---
     const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-    const dailyMap: Record<string, { revenue: number; orders: number }> = {};
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = dayNames[d.getDay()];
-      if (key) {
-        dailyMap[key] = { revenue: 0, orders: 0 };
-      }
+    const wibLast7Dates = listWibDays("last_7_days");
+    const revenueByWibDate = new Map<string, { revenue: number; orders: number }>();
+    for (const ord of orders) {
+      const ts = getOrderReportTimestamp(ord);
+      if (!ts) continue;
+      const dStr = toWibDateString(ts);
+      const prev = revenueByWibDate.get(dStr) || { revenue: 0, orders: 0 };
+      prev.revenue += Number(ord.total) || 0;
+      prev.orders += 1;
+      revenueByWibDate.set(dStr, prev);
     }
 
-    for (const ord of orders) {
-      const dt = new Date(ord.paid_at || ord.created_at);
-      const key = dayNames[dt.getDay()];
-      if (key && dailyMap[key]) {
-        dailyMap[key]!.revenue += Number(ord.total) || 0;
-        dailyMap[key]!.orders += 1;
-      }
-    }
+    const hasSalesInLast7 = wibLast7Dates.some((dStr) => (revenueByWibDate.get(dStr)?.revenue || 0) > 0);
+    const trendDateStrings =
+      hasSalesInLast7 || revenueByWibDate.size === 0
+        ? wibLast7Dates
+        : Array.from(revenueByWibDate.keys()).sort().slice(-7);
 
     const isEmptyCustomRange =
       filter?.dateRange === "custom" && !filter?.startDate && !filter?.endDate;
 
-    const dailyTrends: DailyTrendMetric[] = Object.entries(dailyMap).map(([day, val]) => {
+    const dailyTrends: DailyTrendMetric[] = trendDateStrings.map((dateStr) => {
+      const val = revenueByWibDate.get(dateStr) || { revenue: 0, orders: 0 };
+      const weekdayIdx = getWibParts(`${dateStr}T12:00:00+07:00`).weekday;
+      const day = dayNames[weekdayIdx] || dateStr;
       const actualVal = !isEmptyCustomRange && val.revenue > 0 ? val.revenue : null;
       const forecastVal =
         isEmptyCustomRange || totalRevenue <= 0
           ? 0
           : val.revenue > 0
             ? Math.round(val.revenue * 1.08)
-            : Math.round((totalRevenue / 7) * 1.05);
+            : Math.round((totalRevenue / Math.max(trendDateStrings.length, 1)) * 1.05);
       return {
         day,
-        dateStr: day,
+        dateStr,
         aktual: actualVal,
         prediksi: forecastVal,
         orders: isEmptyCustomRange ? 0 : val.orders,

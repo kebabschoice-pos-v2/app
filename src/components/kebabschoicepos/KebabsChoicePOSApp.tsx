@@ -677,6 +677,7 @@ function inventoryFromRow(row: {
 
 function orderFromRow(row: {
   id: string;
+  business_id?: string | null;
   order_number: string;
   total: number;
   payment_method: "cash" | "qris" | "ewallet" | "card";
@@ -691,6 +692,7 @@ function orderFromRow(row: {
 }): SalesOrder {
   return {
     id: row.id,
+    business_id: row.business_id ?? null,
     order_number: row.order_number,
     total: toNumber(row.total),
     payment_method: row.payment_method,
@@ -1008,7 +1010,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("health_score", { ascending: true }),
     supabase
       .from("sales_orders")
-      .select("id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id")
+      .select("id, business_id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: false })
       .limit(200),
@@ -3344,17 +3346,77 @@ function DashboardPage({
   const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>("today");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
+  const [resolvedBizIdState, setResolvedBizIdState] = useState<string>(
+    () =>
+      snapshot.businessId ||
+      (typeof window !== "undefined"
+        ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+        : ""),
+  );
+  const [periodCloudKey, setPeriodCloudKey] = useState<string>("");
   const [periodCloudOrders, setPeriodCloudOrders] = useState<SalesOrder[] | null>(null);
   const [periodCloudOrderItems, setPeriodCloudOrderItems] = useState<any[] | null>(null);
 
-  useEffect(() => {
-    const businessId = snapshot.businessId;
-    if (!businessId) {
-      setPeriodCloudOrders(null);
-      setPeriodCloudOrderItems(null);
-      return;
-    }
+  const roleLower = String(snapshot.role || "owner").toLowerCase();
+  const isOwnerDashboard =
+    roleLower === "owner" || roleLower === "admin" || roleLower === "hq";
+  const lockedOutletId =
+    !isOwnerDashboard && snapshot.assignedOutletId && snapshot.assignedOutletId !== "all"
+      ? snapshot.assignedOutletId
+      : null;
 
+  useEffect(() => {
+    if (snapshot.businessId && snapshot.businessId !== resolvedBizIdState) {
+      setResolvedBizIdState(snapshot.businessId);
+    }
+  }, [snapshot.businessId, resolvedBizIdState]);
+
+  const effectiveBusinessId =
+    snapshot.businessId ||
+    resolvedBizIdState ||
+    (typeof window !== "undefined"
+      ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+      : "");
+
+  const outletsSignature = useMemo(
+    () => (snapshot.outlets || []).map((o) => o.id).join(","),
+    [snapshot.outlets],
+  );
+
+  const buildActiveQueryKey = (bizId: string) =>
+    `${bizId}|${lockedOutletId || "all"}|${periodFilter || "today"}|${customStartDate}|${customEndDate}|${outletsSignature}`;
+
+  const mergeRecentOrdersForBusiness = (baseOrders: SalesOrder[], bizId: string): SalesOrder[] => {
+    if (typeof window === "undefined") return baseOrders;
+    try {
+      const raw = localStorage.getItem("kebabschoicepos_recent_orders");
+      const cached: SalesOrder[] = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(cached) || cached.length === 0) return baseOrders;
+      const map = new Map<string, SalesOrder>();
+      baseOrders.forEach((o) => {
+        if (o && o.id) map.set(o.id, o);
+      });
+      cached.forEach((o) => {
+        if (
+          o &&
+          o.id &&
+          (!o.business_id || !bizId || o.business_id === bizId)
+        ) {
+          const existing = map.get(o.id);
+          map.set(o.id, existing ? { ...o, ...existing } : o);
+        }
+      });
+      return Array.from(map.values()).sort((a, b) => {
+        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return timeB - timeA;
+      });
+    } catch {
+      return baseOrders;
+    }
+  };
+
+  useEffect(() => {
     let cancelled = false;
 
     (async () => {
@@ -3364,12 +3426,58 @@ function DashboardPage({
         return;
       }
 
+      let businessId =
+        snapshot.businessId ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+          : "");
+
+      if (!businessId) {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const uid = sessionData?.session?.user?.id;
+          if (uid) {
+            const { data: ownedRows } = await supabase
+              .from("businesses")
+              .select("id")
+              .eq("owner_id", uid)
+              .order("created_at", { ascending: true })
+              .limit(1);
+            businessId = ownedRows?.[0]?.id || "";
+            if (!businessId) {
+              const { data: memberRows } = await supabase
+                .from("business_members")
+                .select("business_id")
+                .eq("user_id", uid)
+                .order("created_at", { ascending: true })
+                .limit(1);
+              businessId = memberRows?.[0]?.business_id || "";
+            }
+            if (businessId && !cancelled) {
+              setResolvedBizIdState(businessId);
+              if (typeof window !== "undefined") {
+                try {
+                  localStorage.setItem("kebabschoicepos_active_business_id", businessId);
+                } catch {}
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (!businessId || cancelled) {
+        return;
+      }
+
+      const queryKey = buildActiveQueryKey(businessId);
+
       const filter: AnalyticsFilter = {
         dateRange: periodFilter,
         startDate: periodFilter === "custom" ? customStartDate : undefined,
         endDate: periodFilter === "custom" ? customEndDate : undefined,
       };
       if (periodFilter === "custom" && !customStartDate && !customEndDate) {
+        setPeriodCloudKey(queryKey);
         setPeriodCloudOrders([]);
         setPeriodCloudOrderItems([]);
         return;
@@ -3385,6 +3493,7 @@ function DashboardPage({
       const selectCols =
         "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
 
+      let rawRows: any[] | null = null;
       const paged = await supabaseFetchAll<any>((from, to) => {
         let q = supabase
           .from("sales_orders")
@@ -3400,24 +3509,57 @@ function DashboardPage({
 
       if (cancelled) return;
 
-      if (paged.error || paged.truncated) {
+      if (!paged.error && !paged.truncated) {
+        rawRows = paged.data || [];
+      } else {
+        // Direct fallback identical to OrdersPage fetchOrdersFromDb
+        let directQuery = (supabase.from("sales_orders" as any) as any)
+          .select(selectCols)
+          .eq("business_id", businessId);
+        if (prefetchStartIso) directQuery = directQuery.gte("created_at", prefetchStartIso);
+        if (filterEndIso) directQuery = directQuery.lte("created_at", filterEndIso);
+        const { data: directData, error: directErr } = await directQuery
+          .order("created_at", { ascending: false })
+          .limit(1000);
+        if (cancelled) return;
+        if (!directErr && Array.isArray(directData)) {
+          rawRows = directData;
+        }
+      }
+
+      if (!rawRows) {
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
         return;
       }
 
-      const refined = (paged.data || [])
-        .map((row) => orderFromRow(row))
-        .filter((ord) => {
-          if (!isRevenueOrderStatus(ord.status)) return false;
+      const mergedOrders = mergeRecentOrdersForBusiness(
+        rawRows.map((row) => orderFromRow({ ...row, business_id: businessId })),
+        businessId,
+      );
+
+      const refined = mergedOrders.filter((ord) => {
+        if (!isRevenueOrderStatus(ord.status)) return false;
+        if (lockedOutletId) {
+          const hasOutlets = (snapshot.outlets?.length || 0) > 0;
           const orderOutletId = ord.outlet_id
-            ? normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)
-            : snapshot.assignedOutletId || normalizeOrderOutletId(null, snapshot.outlets);
-          if (snapshot.assignedOutletId && snapshot.assignedOutletId !== "all" && orderOutletId !== snapshot.assignedOutletId) {
+            ? hasOutlets
+              ? normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)
+              : ord.outlet_id
+            : lockedOutletId || normalizeOrderOutletId(null, snapshot.outlets);
+          if (orderOutletId !== lockedOutletId) {
             return false;
           }
-          return isDateWithinFilter(getOrderReportTimestamp(ord), filter);
-        });
+        }
+        return isDateWithinFilter(getOrderReportTimestamp(ord), filter);
+      });
+
+      // Commit orders immediately so Dashboard revenue & transaction count render without waiting on items
+      if (!cancelled) {
+        setPeriodCloudKey(queryKey);
+        setPeriodCloudOrders(refined);
+        setPeriodCloudOrderItems(refined.length === 0 ? [] : null);
+      }
 
       let items: any[] = [];
       if (refined.length > 0) {
@@ -3430,16 +3572,10 @@ function DashboardPage({
               .in("order_id", chunk),
           { chunkSize: DEFAULT_CHUNK_SIZE, label: "dashboard.sales_order_items" },
         );
-        if (itemRes.error || itemRes.failedChunks > 0) {
-          setPeriodCloudOrders(null);
-          setPeriodCloudOrderItems(null);
-          return;
-        }
         items = itemRes.data || [];
       }
 
       if (!cancelled) {
-        setPeriodCloudOrders(refined);
         setPeriodCloudOrderItems(items);
       }
     })().catch(() => {
@@ -3452,23 +3588,46 @@ function DashboardPage({
     return () => {
       cancelled = true;
     };
-  }, [snapshot.businessId, snapshot.assignedOutletId, periodFilter, customStartDate, customEndDate]);
+  }, [
+    snapshot.businessId,
+    lockedOutletId,
+    outletsSignature,
+    periodFilter,
+    customStartDate,
+    customEndDate,
+  ]);
+
+  const activeQueryKey = effectiveBusinessId ? buildActiveQueryKey(effectiveBusinessId) : "";
 
   const periodFilteredSnapshot = useMemo<Snapshot>(() => {
-    if (periodCloudOrders) {
+    if (periodCloudOrders && periodCloudKey === activeQueryKey) {
+      const cloudOrderIds = new Set(periodCloudOrders.map((o) => o.id));
+      const scopedItems =
+        periodCloudOrderItems ??
+        (snapshot.orderItems || []).filter((oi: any) => cloudOrderIds.has(oi.order_id));
       return {
         ...snapshot,
         orders: periodCloudOrders,
-        orderItems: periodCloudOrderItems ?? [],
+        orderItems: scopedItems,
       };
     }
 
-    const filteredOrders = (snapshot.orders || []).filter((ord: any) =>
-      isRevenueOrderStatus(ord.status) &&
-      (!snapshot.assignedOutletId ||
-        snapshot.assignedOutletId === "all" ||
-        normalizeOrderOutletId(ord.outlet_id, snapshot.outlets) === snapshot.assignedOutletId) &&
-      isDateWithinFilter(getOrderReportTimestamp(ord), {
+    const baseScopedOrders = mergeRecentOrdersForBusiness(
+      (snapshot.orders || []).filter(
+        (ord) =>
+          !effectiveBusinessId ||
+          !ord.business_id ||
+          ord.business_id === effectiveBusinessId,
+      ),
+      effectiveBusinessId,
+    );
+
+    const filteredOrders = baseScopedOrders.filter(
+      (ord: any) =>
+        isRevenueOrderStatus(ord.status) &&
+        (!lockedOutletId ||
+          normalizeOrderOutletId(ord.outlet_id, snapshot.outlets) === lockedOutletId) &&
+        isDateWithinFilter(getOrderReportTimestamp(ord), {
           dateRange: periodFilter,
           startDate: periodFilter === "custom" ? customStartDate : undefined,
           endDate: periodFilter === "custom" ? customEndDate : undefined,
@@ -3483,7 +3642,18 @@ function DashboardPage({
       orders: filteredOrders,
       orderItems: filteredOrderItems,
     };
-  }, [snapshot, periodFilter, customStartDate, customEndDate, periodCloudOrders, periodCloudOrderItems]);
+  }, [
+    snapshot,
+    effectiveBusinessId,
+    lockedOutletId,
+    activeQueryKey,
+    periodCloudKey,
+    periodFilter,
+    customStartDate,
+    customEndDate,
+    periodCloudOrders,
+    periodCloudOrderItems,
+  ]);
 
   const metrics = useMemo(
     () => calculateSnapshotMetrics(periodFilteredSnapshot),
@@ -15882,6 +16052,11 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         localStorage.removeItem("kebabschoicepos_user_role");
         localStorage.removeItem("kebabschoicepos_active_shift");
         localStorage.removeItem("kebabschoicepos_receipt_settings_active");
+        localStorage.removeItem("kebabschoicepos_active_business_id");
+        localStorage.removeItem("kebabschoicepos_business_identity");
+        localStorage.removeItem("kebabschoicepos_selected_outlet_id");
+        localStorage.removeItem("kebabschoicepos_active_outlet_id");
+        localStorage.removeItem("kebabschoicepos_active_outlet");
       } catch {}
     }
     await supabase.auth.signOut();
@@ -16110,7 +16285,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return <PerformanceMenuPage />;
     }
     if (page === "insight-analytics") {
-      return <InsightAnalyticsPage />;
+      return <InsightAnalyticsPage snapshot={snapshot} />;
     }
     if (page === "performance-outlet") {
       return <PerformanceOutletPage />;

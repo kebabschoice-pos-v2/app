@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Store,
@@ -742,6 +743,9 @@ export function OutletManagement({
     return total;
   }, [effectiveOutlets, availableStaff]);
 
+  const renderPortalModal = (modalNode: ReactNode) =>
+    typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
+
   return (
     <div className="space-y-6 w-full max-w-none">
       {/* Header Banner & Stats */}
@@ -1364,397 +1368,451 @@ export function OutletManagement({
       {/* ========================================================= */}
       {/* MODAL 1: CREATE & EDIT OUTLET FORM                       */}
       {/* ========================================================= */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 animate-in fade-in">
-          <div className="relative z-[101] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-border bg-card shadow-float overflow-hidden">
-            {/* Fixed Modal Header */}
-            <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4 bg-muted/50">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Store className="size-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black">
-                    {editingId ? "Edit Cabang Outlet" : "Tambah Cabang Baru"}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Lengkapi identitas, lokasi, dan manajer cabang operasional.
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="rounded-full size-8"
-                onClick={handleCloseModal}
+      {modalOpen &&
+        renderPortalModal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingId ? "Edit Cabang Outlet" : "Tambah Cabang Baru"}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 animate-in fade-in"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.6)" }}
+          >
+            <div
+              className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 bg-white text-slate-900 shadow-float overflow-hidden"
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", opacity: 1 }}
+            >
+              {/* Fixed Modal Header */}
+              <div
+                className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50 text-slate-900"
+                style={{ backgroundColor: "#f8fafc" }}
               >
-                <X className="size-4" />
-              </Button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="flex flex-1 flex-col min-h-0 overflow-hidden">
-              {/* Scrollable Form Fields */}
-              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              {/* Section 1: Identitas */}
-              <div>
-                <label className="text-xs font-bold text-foreground/80">
-                  Nama Cabang Outlet <span className="text-destructive">*</span>
-                </label>
-                <Input
-                  className="mt-1.5 rounded-xl"
-                  placeholder="cth. Kebab Flagship Senopati"
-                  value={form.outlet_name || ""}
-                  onChange={(e) => setForm({ ...form, outlet_name: e.target.value })}
-                  required
-                />
+                <div className="flex items-center gap-3">
+                  <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <Store className="size-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-black text-slate-900">
+                      {editingId ? "Edit Cabang Outlet" : "Tambah Cabang Baru"}
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Lengkapi identitas, lokasi, dan manajer cabang operasional.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-full size-8 text-slate-700 hover:bg-slate-200"
+                  onClick={handleCloseModal}
+                >
+                  <X className="size-4" />
+                </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <form
+                onSubmit={handleSubmit}
+                className="flex flex-1 flex-col min-h-0 overflow-hidden bg-white text-slate-900"
+                style={{ backgroundColor: "#ffffff" }}
+              >
+                {/* Scrollable Form Fields */}
+                <div
+                  className="flex-1 overflow-y-auto px-6 py-5 space-y-4 bg-white text-slate-900"
+                  style={{ backgroundColor: "#ffffff" }}
+                >
+                {/* Section 1: Identitas */}
                 <div>
-                  <label className="text-xs font-bold text-foreground/80">Kode Cabang</label>
+                  <label className="text-xs font-bold text-slate-800">
+                    Nama Cabang Outlet <span className="text-destructive">*</span>
+                  </label>
                   <Input
-                    className="mt-1.5 rounded-xl uppercase font-mono"
-                    placeholder="cth. KB-01"
-                    value={form.code || ""}
-                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                    className="mt-1.5 rounded-xl bg-white text-slate-900 border-slate-300"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    placeholder="cth. Kebab Flagship Senopati"
+                    value={form.outlet_name || ""}
+                    onChange={(e) => setForm({ ...form, outlet_name: e.target.value })}
+                    required
                   />
-                  <span className="text-xs text-muted-foreground">
-                    Otomatis dibuat jika kosong
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-800">Kode Cabang</label>
+                    <Input
+                      className="mt-1.5 rounded-xl uppercase font-mono bg-white text-slate-900 border-slate-300"
+                      style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                      placeholder="cth. KB-01"
+                      value={form.code || ""}
+                      onChange={(e) => setForm({ ...form, code: e.target.value })}
+                    />
+                    <span className="text-xs text-slate-500">
+                      Otomatis dibuat jika kosong
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-800">Zona Waktu</label>
+                    <select
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white text-slate-900 px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                      value={form.timezone || "Asia/Jakarta"}
+                      onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                    >
+                      <option value="Asia/Jakarta">WIB (Jakarta - UTC+7)</option>
+                      <option value="Asia/Makassar">WITA (Makassar - UTC+8)</option>
+                      <option value="Asia/Jayapura">WIT (Jayapura - UTC+9)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Section 2: Kontak & Alamat */}
+                <div>
+                  <label className="text-xs font-bold text-slate-800">
+                    Nomor Telepon / WhatsApp Cabang
+                  </label>
+                  <Input
+                    className="mt-1.5 rounded-xl bg-white text-slate-900 border-slate-300"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    placeholder="cth. 081234567890"
+                    value={form.phone || ""}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-800">
+                    Alamat Lengkap Cabang
+                  </label>
+                  <textarea
+                    rows={2}
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white text-slate-900 p-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    placeholder="Jl. Senopati Raya No. 45, Kebayoran Baru, Jakarta Selatan..."
+                    value={form.address || ""}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  />
+                </div>
+
+                {/* Section 3: Manager Assignment */}
+                <div>
+                  <label className="text-xs font-bold text-slate-800">
+                    Tugaskan Store Manager
+                  </label>
+                  <select
+                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white text-slate-900 px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    value={form.manager_user_id || ""}
+                    onChange={(e) => setForm({ ...form, manager_user_id: e.target.value })}
+                  >
+                    <option value="">-- Belum ada manajer ditugaskan --</option>
+                    {availableStaff.map((staff, sIdx) => (
+                      <option key={`mgr-opt-${staff.user_id || sIdx}-${sIdx}`} value={staff.user_id}>
+                        {staff.name} ({staff.role.toUpperCase()}){" "}
+                        {staff.outlet_name ? `· ${staff.outlet_name}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-slate-500 mt-0.5 block">
+                    Karyawan yang dipilih akan diberikan hak akses manajer cabang.
                   </span>
                 </div>
 
-                <div>
-                  <label className="text-xs font-bold text-foreground/80">Zona Waktu</label>
-                  <select
-                    className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={form.timezone || "Asia/Jakarta"}
-                    onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-                  >
-                    <option value="Asia/Jakarta">WIB (Jakarta - UTC+7)</option>
-                    <option value="Asia/Makassar">WITA (Makassar - UTC+8)</option>
-                    <option value="Asia/Jayapura">WIT (Jayapura - UTC+9)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Section 2: Kontak & Alamat */}
-              <div>
-                <label className="text-xs font-bold text-foreground/80">
-                  Nomor Telepon / WhatsApp Cabang
-                </label>
-                <Input
-                  className="mt-1.5 rounded-xl"
-                  placeholder="cth. 081234567890"
-                  value={form.phone || ""}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-foreground/80">
-                  Alamat Lengkap Cabang
-                </label>
-                <textarea
-                  rows={2}
-                  className="mt-1.5 w-full rounded-xl border border-input bg-card p-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  placeholder="Jl. Senopati Raya No. 45, Kebayoran Baru, Jakarta Selatan..."
-                  value={form.address || ""}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                />
-              </div>
-
-              {/* Section 3: Manager Assignment */}
-              <div>
-                <label className="text-xs font-bold text-foreground/80">
-                  Tugaskan Store Manager
-                </label>
-                <select
-                  className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={form.manager_user_id || ""}
-                  onChange={(e) => setForm({ ...form, manager_user_id: e.target.value })}
+                {/* Mode Operasional & Fitur Cabang */}
+                <div
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4"
+                  style={{ backgroundColor: "#f8fafc" }}
                 >
-                  <option value="">-- Belum ada manajer ditugaskan --</option>
-                  {availableStaff.map((staff, sIdx) => (
-                    <option key={`mgr-opt-${staff.user_id || sIdx}-${sIdx}`} value={staff.user_id}>
-                      {staff.name} ({staff.role.toUpperCase()}){" "}
-                      {staff.outlet_name ? `· ${staff.outlet_name}` : ""}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-xs text-muted-foreground mt-0.5 block">
-                  Karyawan yang dipilih akan diberikan hak akses manajer cabang.
-                </span>
-              </div>
-
-              {/* Mode Operasional & Fitur Cabang */}
-              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
-                <div>
-                  <h3 className="text-sm font-black text-foreground">
-                    Mode Operasional &amp; Fitur Cabang
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Default cabang kebab: Quick Service — semua saklar nonaktif hingga Anda menyalakannya.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-foreground/80">Mode Outlet</label>
-                  <select
-                    className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={form.outlet_mode || "quick_service"}
-                    onChange={(e) => {
-                      const mode = e.target.value as OutletMode;
-                      if (mode === "cafe_dine_in") {
-                        setForm((prev) => ({
-                          ...prev,
-                          ...cafeDineInPresetOverrides(),
-                          outlet_mode: mode,
-                        }));
-                      } else {
-                        setForm((prev) => ({ ...prev, outlet_mode: mode }));
-                      }
-                    }}
-                  >
-                    <option value="quick_service">Quick Service / Counter</option>
-                    <option value="cafe_dine_in">Cafe / Dine-In</option>
-                  </select>
-                </div>
-
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {(
-                    [
-                      {
-                        key: "enable_blind_close" as const,
-                        label: "Blind Close Shift",
-                        hint: "Kasir tidak melihat target kas sistem sebelum tutup shift.",
-                      },
-                      {
-                        key: "enable_kitchen_ticket" as const,
-                        label: "Cetak Tiket Dapur",
-                        hint: "Tombol & auto-cetak struk dapur di POS.",
-                      },
-                      {
-                        key: "enable_table_management" as const,
-                        label: "Manajemen Meja & Open Bill",
-                        hint: "Grid meja, simpan tagihan per meja, sinkron cloud + offline.",
-                      },
-                      {
-                        key: "enable_split_bill" as const,
-                        label: "Split Bill",
-                        hint: "Pecah tagihan per item atau bagi nominal di kasir cafe.",
-                      },
-                      {
-                        key: "enable_kds" as const,
-                        label: "Layar Dapur / Bar (KDS)",
-                        hint: "Tablet dapur/bar real-time; tiket otomatis dari POS.",
-                      },
-                      {
-                        key: "enable_loyalty_vouchers" as const,
-                        label: "Tukar Poin & Voucher Promo",
-                        hint: "Input kode promo dan tukar poin pelanggan di kasir.",
-                      },
-                    ] as const
-                  ).map((toggle) => (
-                    <label
-                      key={toggle.key}
-                      className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-card p-3 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(form[toggle.key])}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, [toggle.key]: e.target.checked }))
-                        }
-                        className="mt-0.5 h-4 w-4 rounded border-input text-primary focus:ring-primary"
-                      />
-                      <span className="text-xs">
-                        <span className="font-bold text-foreground block">{toggle.label}</span>
-                        <span className="text-muted-foreground">{toggle.hint}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-
-                {form.enable_loyalty_vouchers && (
-                  <div className="rounded-lg border border-border/60 bg-card p-3 space-y-2">
-                    <p className="text-xs font-bold text-foreground">Konfigurasi Loyalitas</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div>
-                        <span className="text-[0.65rem] font-bold text-muted-foreground">
-                          Belanja per 1 Poin (Rp)
-                        </span>
-                        <Input
-                          type="number"
-                          min={1}
-                          className="mt-1 h-9 text-xs font-mono"
-                          value={loyaltyConfig.earn_per_amount}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              loyalty_config: {
-                                ...parseLoyaltyConfig(prev.loyalty_config),
-                                earn_per_amount: Number(e.target.value) || 10000,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <span className="text-[0.65rem] font-bold text-muted-foreground">
-                          Nilai Tukar 1 Poin (Rp)
-                        </span>
-                        <Input
-                          type="number"
-                          min={1}
-                          className="mt-1 h-9 text-xs font-mono"
-                          value={loyaltyConfig.redeem_point_value}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              loyalty_config: {
-                                ...parseLoyaltyConfig(prev.loyalty_config),
-                                redeem_point_value: Number(e.target.value) || 500,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                      <div>
-                        <span className="text-[0.65rem] font-bold text-muted-foreground">
-                          Minimal Tukar Poin
-                        </span>
-                        <Input
-                          type="number"
-                          min={1}
-                          className="mt-1 h-9 text-xs font-mono"
-                          value={loyaltyConfig.min_redeem_points}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              loyalty_config: {
-                                ...parseLoyaltyConfig(prev.loyalty_config),
-                                min_redeem_points: Number(e.target.value) || 10,
-                              },
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      Mode Operasional &amp; Fitur Cabang
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Default cabang kebab: Quick Service — semua saklar nonaktif hingga Anda menyalakannya.
+                    </p>
                   </div>
-                )}
 
-                <div>
-                  <label className="text-xs font-bold text-foreground/80 block mb-2">
-                    Komisi Ojol (%)
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-xs font-bold text-slate-800">Mode Outlet</label>
+                    <select
+                      className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white text-slate-900 px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                      value={form.outlet_mode || "quick_service"}
+                      onChange={(e) => {
+                        const mode = e.target.value as OutletMode;
+                        if (mode === "cafe_dine_in") {
+                          setForm((prev) => ({
+                            ...prev,
+                            ...cafeDineInPresetOverrides(),
+                            outlet_mode: mode,
+                          }));
+                        } else {
+                          setForm((prev) => ({ ...prev, outlet_mode: mode }));
+                        }
+                      }}
+                    >
+                      <option value="quick_service">Quick Service / Counter</option>
+                      <option value="cafe_dine_in">Cafe / Dine-In</option>
+                    </select>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {(
                       [
-                        ["gofood", "GoFood"],
-                        ["grabfood", "GrabFood"],
-                        ["shopeefood", "ShopeeFood"],
+                        {
+                          key: "enable_blind_close" as const,
+                          label: "Blind Close Shift",
+                          hint: "Kasir tidak melihat target kas sistem sebelum tutup shift.",
+                        },
+                        {
+                          key: "enable_kitchen_ticket" as const,
+                          label: "Cetak Tiket Dapur",
+                          hint: "Tombol & auto-cetak struk dapur di POS.",
+                        },
+                        {
+                          key: "enable_table_management" as const,
+                          label: "Manajemen Meja & Open Bill",
+                          hint: "Grid meja, simpan tagihan per meja, sinkron cloud + offline.",
+                        },
+                        {
+                          key: "enable_split_bill" as const,
+                          label: "Split Bill",
+                          hint: "Pecah tagihan per item atau bagi nominal di kasir cafe.",
+                        },
+                        {
+                          key: "enable_kds" as const,
+                          label: "Layar Dapur / Bar (KDS)",
+                          hint: "Tablet dapur/bar real-time; tiket otomatis dari POS.",
+                        },
+                        {
+                          key: "enable_loyalty_vouchers" as const,
+                          label: "Tukar Poin & Voucher Promo",
+                          hint: "Input kode promo dan tukar poin pelanggan di kasir.",
+                        },
                       ] as const
-                    ).map(([key, label]) => (
-                      <div key={key}>
-                        <span className="text-[0.65rem] font-bold text-muted-foreground">{label}</span>
-                        <Input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step={0.5}
-                          className="mt-1 h-9 rounded-lg text-xs font-mono"
-                          value={ojolCommission[key]}
+                    ).map((toggle) => (
+                      <label
+                        key={toggle.key}
+                        className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 cursor-pointer"
+                        style={{ backgroundColor: "#ffffff" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form[toggle.key])}
                           onChange={(e) =>
-                            patchOjolCommission({
-                              [key]: Number(e.target.value) || 0,
-                            })
+                            setForm((prev) => ({ ...prev, [toggle.key]: e.target.checked }))
                           }
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary"
                         />
-                      </div>
+                        <span className="text-xs">
+                          <span className="font-bold text-slate-900 block">{toggle.label}</span>
+                          <span className="text-slate-600">{toggle.hint}</span>
+                        </span>
+                      </label>
                     ))}
                   </div>
-                </div>
-              </div>
 
-              {/* Section 4: Operational Status */}
-              <div>
-                <label className="text-xs font-bold text-foreground/80">
-                  Status Operasional Cabang
-                </label>
-                <select
-                  className="mt-1.5 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={form.status}
-                  onChange={(e) =>
-                    setForm({ ...form, status: e.target.value as "active" | "inactive" })
-                  }
-                >
-                  <option value="active">Aktif (Menerima Transaksi POS)</option>
-                  <option value="inactive">Non-aktif (Cabang Ditutup Sementara)</option>
-                </select>
-              </div>
-
-              {/* Auto-Clone Master Inventory Checkbox (Only on Create New Branch) */}
-              {!editingId && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3">
-                  <input
-                    type="checkbox"
-                    id="clone_master_inventory"
-                    checked={cloneMasterInventory}
-                    onChange={(e) => setCloneMasterInventory(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer"
-                  />
-                  <label htmlFor="clone_master_inventory" className="text-xs cursor-pointer select-none">
-                    <span className="font-bold text-foreground block">
-                      {"Salin Master Bahan Baku & Pengaturan Konversi dari Cabang Utama (Stok Awal = 0)"}
-                    </span>
-                    <span className="text-xs text-muted-foreground block mt-0.5">
-                      Otomatis menduplikasi master bahan baku (lengkap dengan kapasitas konversi yield dan patokan harga buffer) sehingga resep menu langsung terhubung tanpa perlu ketik ulang.
-                    </span>
-                  </label>
-                </div>
-              )}
-              </div>
-
-              {/* Fixed Footer Action Buttons */}
-              <div className="shrink-0 flex items-center justify-end gap-3 border-t border-border bg-muted/40 px-6 py-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="rounded-xl"
-                  onClick={handleCloseModal}
-                  disabled={submitting}
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="submit"
-                  className="rounded-xl font-bold shadow-brand"
-                  disabled={submitting}
-                >
-                  {submitting ? (
-                    <div className="flex items-center gap-2">
-                      <RefreshCw className="size-4 animate-spin" />
-                      <span>Menyimpan...</span>
+                  {form.enable_loyalty_vouchers && (
+                    <div
+                      className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                      style={{ backgroundColor: "#ffffff" }}
+                    >
+                      <p className="text-xs font-bold text-slate-900">Konfigurasi Loyalitas</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <span className="text-[0.65rem] font-bold text-slate-600">
+                            Belanja per 1 Poin (Rp)
+                          </span>
+                          <Input
+                            type="number"
+                            min={1}
+                            className="mt-1 h-9 text-xs font-mono bg-white text-slate-900 border-slate-300"
+                            style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                            value={loyaltyConfig.earn_per_amount}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                loyalty_config: {
+                                  ...parseLoyaltyConfig(prev.loyalty_config),
+                                  earn_per_amount: Number(e.target.value) || 10000,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[0.65rem] font-bold text-slate-600">
+                            Nilai Tukar 1 Poin (Rp)
+                          </span>
+                          <Input
+                            type="number"
+                            min={1}
+                            className="mt-1 h-9 text-xs font-mono bg-white text-slate-900 border-slate-300"
+                            style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                            value={loyaltyConfig.redeem_point_value}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                loyalty_config: {
+                                  ...parseLoyaltyConfig(prev.loyalty_config),
+                                  redeem_point_value: Number(e.target.value) || 500,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                        <div>
+                          <span className="text-[0.65rem] font-bold text-slate-600">
+                            Minimal Tukar Poin
+                          </span>
+                          <Input
+                            type="number"
+                            min={1}
+                            className="mt-1 h-9 text-xs font-mono bg-white text-slate-900 border-slate-300"
+                            style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                            value={loyaltyConfig.min_redeem_points}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                loyalty_config: {
+                                  ...parseLoyaltyConfig(prev.loyalty_config),
+                                  min_redeem_points: Number(e.target.value) || 10,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
                     </div>
-                  ) : editingId ? (
-                    "Simpan Perubahan"
-                  ) : (
-                    "Tambah Cabang"
                   )}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-800 block mb-2">
+                      Komisi Ojol (%)
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ["gofood", "GoFood"],
+                          ["grabfood", "GrabFood"],
+                          ["shopeefood", "ShopeeFood"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <div key={key}>
+                          <span className="text-[0.65rem] font-bold text-slate-600">{label}</span>
+                          <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step={0.5}
+                            className="mt-1 h-9 rounded-lg text-xs font-mono bg-white text-slate-900 border-slate-300"
+                            style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                            value={ojolCommission[key]}
+                            onChange={(e) =>
+                              patchOjolCommission({
+                                [key]: Number(e.target.value) || 0,
+                              })
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Operational Status */}
+                <div>
+                  <label className="text-xs font-bold text-slate-800">
+                    Status Operasional Cabang
+                  </label>
+                  <select
+                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white text-slate-900 px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm({ ...form, status: e.target.value as "active" | "inactive" })
+                    }
+                  >
+                    <option value="active">Aktif (Menerima Transaksi POS)</option>
+                    <option value="inactive">Non-aktif (Cabang Ditutup Sementara)</option>
+                  </select>
+                </div>
+
+                {/* Auto-Clone Master Inventory Checkbox (Only on Create New Branch) */}
+                {!editingId && (
+                  <div
+                    className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3"
+                    style={{ backgroundColor: "#ecfdf5" }}
+                  >
+                    <input
+                      type="checkbox"
+                      id="clone_master_inventory"
+                      checked={cloneMasterInventory}
+                      onChange={(e) => setCloneMasterInventory(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary cursor-pointer"
+                    />
+                    <label htmlFor="clone_master_inventory" className="text-xs cursor-pointer select-none">
+                      <span className="font-bold text-slate-900 block">
+                        {"Salin Master Bahan Baku & Pengaturan Konversi dari Cabang Utama (Stok Awal = 0)"}
+                      </span>
+                      <span className="text-xs text-slate-600 block mt-0.5">
+                        Otomatis menduplikasi master bahan baku (lengkap dengan kapasitas konversi yield dan patokan harga buffer) sehingga resep menu langsung terhubung tanpa perlu ketik ulang.
+                      </span>
+                    </label>
+                  </div>
+                )}
+                </div>
+
+                {/* Fixed Footer Action Buttons */}
+                <div
+                  className="shrink-0 flex items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4"
+                  style={{ backgroundColor: "#f8fafc" }}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-xl bg-white text-slate-900 border-slate-300 hover:bg-slate-100"
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    onClick={handleCloseModal}
+                    disabled={submitting}
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="rounded-xl font-bold shadow-brand"
+                    disabled={submitting}
+                  >
+                    {submitting ? (
+                      <div className="flex items-center gap-2">
+                        <RefreshCw className="size-4 animate-spin" />
+                        <span>Menyimpan...</span>
+                      </div>
+                    ) : editingId ? (
+                      "Simpan Perubahan"
+                    ) : (
+                      "Tambah Cabang"
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>,
+        )}
 
       {/* ========================================================= */}
       {/* MODAL 2: OUTLET DETAIL MODAL                             */}
       {/* ========================================================= */}
-      {detailModalOpen && selectedOutlet && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in">
-          <div className="relative z-50 w-full max-w-2xl rounded-[2rem] border border-border bg-background p-6 shadow-float max-h-[90vh] overflow-y-auto">
+      {detailModalOpen &&
+        selectedOutlet &&
+        renderPortalModal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 animate-in fade-in"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.6)" }}
+          >
+            <div
+              className="relative z-[201] w-full max-w-2xl rounded-[2rem] border border-slate-200 bg-white text-slate-900 p-6 shadow-float max-h-[90vh] overflow-y-auto"
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", opacity: 1 }}
+            >
             {/* Header */}
             <div className="flex items-start justify-between border-b border-border pb-4">
               <div className="flex items-center gap-3">
@@ -1942,15 +2000,22 @@ export function OutletManagement({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
       )}
 
       {/* ========================================================= */}
       {/* MODAL 4: DELETE CONFIRMATION MODAL                       */}
       {/* ========================================================= */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-[2rem] border border-border bg-card p-6 shadow-float">
+      {deleteTarget &&
+        renderPortalModal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.6)" }}
+          >
+            <div
+              className="relative z-[201] w-full max-w-md rounded-[2rem] border border-slate-200 bg-white text-slate-900 p-6 shadow-float"
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", opacity: 1 }}
+            >
             <div className="flex items-center gap-3">
               <div className="flex size-11 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
                 <AlertTriangle className="size-5" />
@@ -1988,15 +2053,23 @@ export function OutletManagement({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
       )}
 
       {/* ========================================================= */}
       {/* MODAL 5: KELOLA AKUN LOGIN PERANGKAT OUTLET              */}
       {/* ========================================================= */}
-      {outletLoginModalOpen && outletLoginTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-[2rem] border border-border bg-card p-6 shadow-float space-y-4 max-h-[90vh] overflow-y-auto">
+      {outletLoginModalOpen &&
+        outletLoginTarget &&
+        renderPortalModal(
+          <div
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.6)" }}
+          >
+            <div
+              className="relative z-[201] w-full max-w-md rounded-[2rem] border border-slate-200 bg-white text-slate-900 p-6 shadow-float space-y-4 max-h-[90vh] overflow-y-auto"
+              style={{ backgroundColor: "#ffffff", color: "#0f172a", opacity: 1 }}
+            >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2.5">
@@ -2157,7 +2230,7 @@ export function OutletManagement({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
       )}
 
       {tablesManageOutlet && (

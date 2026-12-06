@@ -8751,6 +8751,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
 
   assert.ok(dashboardSource.includes("filterRevenueOrders"));
+  assert.ok(dashboardSource.includes('useState<AnalyticsFilter["dateRange"]>("all")'));
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
   assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
   assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId"));

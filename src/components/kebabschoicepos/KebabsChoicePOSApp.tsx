@@ -3348,7 +3348,7 @@ function DashboardPage({
   userName?: string;
 }) {
   const { t } = useTranslation();
-  const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>("today");
+  const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>("all");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
   const [resolvedBizIdState, setResolvedBizIdState] = useState<string>(

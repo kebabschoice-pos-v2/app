@@ -18,8 +18,9 @@ import {
   toWibDateString,
   type WibRangePreset,
 } from "@/lib/indonesia-date";
-import { supabaseFetchAll, fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
+import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
 
 export interface OutletMetric {
   id: string;
@@ -248,75 +249,17 @@ export async function getComprehensiveAnalytics(
   try {
     const targetBizIds = [businessId];
 
-    // Prepare WIB date bounds for sales_orders before parallel Wave 1
-    const { startIso: filterStartIso, endIso: filterEndIso } = resolveFilterDateBounds(filter);
-    const prefetchBounds = resolveWibRangeBounds(
-      (filter?.dateRange || (filter?.startDate || filter?.endDate ? "custom" : undefined)) as
-        | WibRangePreset
-        | undefined,
-      {
-        startDate: filter?.startDate,
-        endDate: filter?.endDate,
-        // Widen the coarse prefetch and refine against the same created_at WIB window below.
-        serverLookbackDays: filterStartIso ? 3 : 0,
+    const fetchOrdersPromise = fetchSalesOrdersForBusiness(businessId, {
+      filter,
+      includeFinancialMetadata: true,
+    }).then(
+      ({ data, error }) => {
+        if (error) {
+          throw new Error(error.message || "Sales orders could not be loaded.");
+        }
+        return data;
       },
     );
-    const prefetchStartIso = prefetchBounds.startIso ?? filterStartIso;
-
-    const fullOrderSelect =
-      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
-    const fallbackOrderSelect =
-      "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
-
-    const fetchOrdersPromise = (async (): Promise<any[]> => {
-      const paginatedOrders = await supabaseFetchAll<any>((from, to) => {
-        let q = (supabase.from("sales_orders" as any) as any)
-          .select(fullOrderSelect)
-          .in("business_id", targetBizIds);
-        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
-        if (filterEndIso) q = q.lte("created_at", filterEndIso);
-        return q
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to);
-      });
-
-      if (!paginatedOrders.error && !paginatedOrders.truncated) {
-        return paginatedOrders.data;
-      }
-
-      const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
-        let q = supabase.from("sales_orders").select(fallbackOrderSelect).in("business_id", targetBizIds);
-        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
-        if (filterEndIso) q = q.lte("created_at", filterEndIso);
-        return q
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to);
-      });
-
-      if (!fallbackPaged.error && !fallbackPaged.truncated) {
-        return fallbackPaged.data;
-      }
-
-      // Final direct fallback identical to OrdersPage fetchOrdersFromDb
-      let directQ = (supabase.from("sales_orders" as any) as any)
-        .select(fallbackOrderSelect)
-        .in("business_id", targetBizIds);
-      if (prefetchStartIso) directQ = directQ.gte("created_at", prefetchStartIso);
-      if (filterEndIso) directQ = directQ.lte("created_at", filterEndIso);
-      const { data: directRows, error: directErr } = await directQ
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (directErr) {
-        throw new Error(
-          fallbackPaged.error?.message ||
-            directErr.message ||
-            "Fallback sales orders pagination did not fetch all matching rows.",
-        );
-      }
-      return directRows || [];
-    })();
 
     // Wave 1: Execute all independent Supabase queries concurrently (~1 round-trip instead of 14 sequential)
     const [

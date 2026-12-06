@@ -3446,6 +3446,10 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
     path.join(process.cwd(), "src/services/reports.service.ts"),
     "utf8",
   );
+  const salesOrdersCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/sales-orders.service.ts"),
+    "utf8",
+  );
   const apiInvCode = fs.readFileSync(
     path.join(process.cwd(), "src/routes/api/inventory.ts"),
     "utf8",
@@ -3478,11 +3482,12 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
     "MoneyAllocationPage must consistently apply dateRange to normalizedSalesOrders, stockMovements, operationalDaysWithSales, and totalOmzet",
   );
 
-  // 1c. reports.service.ts server-side .gte("created_at", ...), strict single-outlet filter, and no synthetic 0.58 profit
+  // 1c. Shared sales-orders query applies server-side WIB bounds, strict single-outlet filter, and no synthetic 0.58 profit
   assert.ok(
     reportsCode.includes("export function resolveFilterDateBounds") &&
-      reportsCode.includes('q = q.gte("created_at", prefetchStartIso)'),
-    "reports.service.ts must apply server-side .gte('created_at', ...) date bounds on sales_orders query",
+      reportsCode.includes("fetchSalesOrdersForBusiness(businessId") &&
+      salesOrdersCode.includes('query = query.gte("created_at", startIso)'),
+    "Reports must use the shared sales_orders query with server-side .gte('created_at', ...) WIB bounds",
   );
   assert.ok(
     !reportsCode.includes("if (resolvedOutletId !== filter.outletId && outlets.length > 1)") &&
@@ -7863,6 +7868,10 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
     path.join(process.cwd(), "src/services/reports.service.ts"),
     "utf8",
   );
+  const salesOrdersServiceSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/sales-orders.service.ts"),
+    "utf8",
+  );
   const moneyAllocSrc = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
     "utf8",
@@ -7915,7 +7924,7 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
 
   // 6. HQ Reports & Money Allocation select tax_amount/metadata and exclude PB1 from outlet net revenue/profit
   assert.ok(
-    reportsServiceSrc.includes("total, tax_amount, discount_amount, service_amount, metadata") &&
+    salesOrdersServiceSrc.includes("total, tax_amount, discount_amount, service_amount, metadata") &&
       reportsServiceSrc.includes("const outletNetRevenue = Math.max(0, outletRevenue - outletTax);") &&
       moneyAllocSrc.includes("ord.metadata?.tax_amount") &&
       bomAnalyticsSrc.includes("(ord as any).metadata?.tax_amount"),
@@ -8384,6 +8393,10 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     path.join(process.cwd(), "src/services/reports.service.ts"),
     "utf8",
   );
+  const salesOrdersBatch1 = fs.readFileSync(
+    path.join(process.cwd(), "src/services/sales-orders.service.ts"),
+    "utf8",
+  );
   const moneyBatch1 = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
     "utf8",
@@ -8490,7 +8503,10 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       assert.ok(
         posAppBatch1.includes("paid.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0)"),
       );
-      assert.ok(reportsBatch1.includes("supabaseFetchAll"));
+      assert.ok(
+        reportsBatch1.includes("fetchSalesOrdersForBusiness") &&
+          salesOrdersBatch1.includes("supabaseFetchAll"),
+      );
       assert.ok(moneyBatch1.includes("fetchInChunks"));
       assert.ok(invBatch1.includes("supabaseFetchAll"));
       console.log(`  ✅ [PASS] ${testName}`);
@@ -8711,6 +8727,10 @@ test("Encoder ESC/POS menghasilkan tiket gelas ringkas dengan feed minimal", () 
 
 const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
 const reportSource = fs.readFileSync(path.resolve(process.cwd(), "src/services/reports.service.ts"), "utf8");
+const salesOrdersServicePath = path.resolve(process.cwd(), "src/services/sales-orders.service.ts");
+const salesOrdersServiceSource = fs.existsSync(salesOrdersServicePath)
+  ? fs.readFileSync(salesOrdersServicePath, "utf8")
+  : "";
 const moneySource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
 const insightSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"), "utf8");
 const insightRouteSource = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/insight-analytics.tsx"), "utf8");
@@ -8729,19 +8749,23 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
   const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
-  const dashboardSelectMatch = dashboardSource.match(/const selectCols\s*=\s*"([^"]+)"/);
-  const ordersSelectMatch = ordersQuerySource.match(/\.select\(\s*"([^"]+)"\s*,?\s*\)/);
 
   assert.ok(dashboardSource.includes("isRevenueOrderStatus"));
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
-  assert.ok(dashboardSource.includes('.eq("business_id", businessId)'));
-  assert.ok(dashboardSelectMatch, "Dashboard must define its sales_orders select columns");
-  assert.ok(ordersSelectMatch, "Orders must define its sales_orders select columns");
-  assert.strictEqual(dashboardSelectMatch[1], ordersSelectMatch[1], "Dashboard and Orders must select the same production-safe order columns");
+  assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
+  assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId"));
+  assert.ok(reportSource.includes("fetchSalesOrdersForBusiness(businessId"));
+  assert.ok(moneySource.includes("fetchSalesOrdersForBusiness(bId"));
+  assert.ok(salesOrdersServiceSource.includes('"id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id"'));
+  assert.ok(salesOrdersServiceSource.includes('.eq("business_id", businessId)'));
+  assert.ok(salesOrdersServiceSource.includes('.order("created_at", { ascending: false })'));
   assert.ok(dashboardSource.includes("normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)"));
   assert.ok(dashboardSource.includes("periodCloudKey === activeQueryKey"));
   assert.ok(dashboardSource.includes("!isOwnerDashboard && snapshot.assignedOutletId"));
   assert.ok(dashboardSource.includes("if (lockedOutletId)"));
+  assert.ok(dashboardSource.includes("snapshot.businessId"));
+  assert.ok(ordersQuerySource.includes("const bizId = snapshot.businessId"));
+  assert.ok(moneySource.includes("snapshot?.businessId"));
   const dashboardOrderCommit = dashboardSource.indexOf("setPeriodCloudOrders(refined)");
   const dashboardItemFetch = dashboardSource.indexOf('.from("sales_order_items")', dashboardOrderCommit);
   assert.ok(dashboardOrderCommit >= 0 && dashboardItemFetch > dashboardOrderCommit, "Dashboard must preserve valid sales_orders if optional item loading fails");
@@ -8749,8 +8773,6 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(appSource.includes("isRevenueOrderStatus(o.status)"));
   assert.ok(appSource.includes("business_id: row.business_id ?? null"));
   assert.ok(!dashboardSource.includes('"paid_at"'));
-  assert.ok(ordersQuerySource.includes('.eq("business_id", bizId)'));
-  assert.ok(ordersQuerySource.includes('"created_at"'));
   assert.ok(ordersPageSource.includes("getOrderReportTimestamp") && ordersPageSource.includes("selectedOutletFilter"));
   assert.ok(reportSource.includes("isRevenueOrderStatus"));
   assert.ok(reportSource.includes("getOrderReportTimestamp"));
@@ -8759,6 +8781,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(moneySource.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)"));
   assert.ok(moneySource.includes("const targetBizIds = bId ? [bId] : allBizIds"));
   assert.ok(moneySource.includes("Array.isArray(dbOrdersResponse?.data) && dbOrdersResponse.data.length > 0"));
+  assert.ok(!moneySource.includes("withTimeout(\n          fetchPeriodOrders()"), "Alokasi must not replace a slow order query with an empty snapshot");
   assert.ok(moneySource.includes("const totalOmzet ="));
   assert.ok(moneySource.includes(": salesOrdersSum;"), "Money allocation must retain the direct sales_orders total if detail analytics is unavailable");
   assert.ok(moneySource.includes("requestId === loadRequestIdRef.current"));
@@ -8820,10 +8843,11 @@ test("Outlet langsung menampilkan snapshot awal dan modal edit memakai portal se
 
   assert.ok(outletSource.includes("useState(!(snapshot?.outlets?.length)"));
   assert.ok(editModalStart >= 0 && editModalEnd > editModalStart, "Edit outlet must render a dedicated modal form");
-  assert.ok(editModalSource.includes("bg-black/60"));
-  assert.ok(editModalSource.includes('backgroundColor: "rgba(0, 0, 0, 0.6)"'));
-  assert.ok(editModalSource.includes("bg-white text-slate-900"));
-  assert.ok(editModalSource.includes('backgroundColor: "#ffffff"'));
+  assert.ok(editModalSource.includes('style={{ backgroundColor: "rgba(0, 0, 0, 0.65)" }}'));
+  assert.ok(editModalSource.includes('style={{ backgroundColor: "#ffffff", opacity: 1 }}'));
+  assert.ok(editModalSource.includes("text-slate-900"));
+  assert.ok(!editModalSource.includes("bg-black/60"));
+  assert.ok(!editModalSource.includes('className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 bg-white'));
   assert.ok(outletSource.includes("createPortal"));
 });
 

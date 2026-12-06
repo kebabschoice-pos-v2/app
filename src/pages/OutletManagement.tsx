@@ -1374,12 +1374,12 @@ export function OutletManagement({
             role="dialog"
             aria-modal="true"
             aria-label={editingId ? "Edit Cabang Outlet" : "Tambah Cabang Baru"}
-            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 animate-in fade-in"
-            style={{ backgroundColor: "rgba(0, 0, 0, 0.6)" }}
+            className="fixed inset-0 z-[200] flex items-center justify-center p-4"
+            style={{ backgroundColor: "rgba(0, 0, 0, 0.65)" }}
           >
             <div
-              className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 bg-white text-slate-900 shadow-float overflow-hidden"
-              style={{ backgroundColor: "#ffffff", color: "#0f172a", opacity: 1 }}
+              className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 text-slate-900 shadow-float overflow-hidden"
+              style={{ backgroundColor: "#ffffff", opacity: 1 }}
             >
               {/* Fixed Modal Header */}
               <div

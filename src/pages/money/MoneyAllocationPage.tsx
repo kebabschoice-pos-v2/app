@@ -44,10 +44,10 @@ import {
   type DateRangePreset,
 } from "@/services/reports.service";
 import {
-  supabaseFetchAll,
   fetchInChunks,
   DEFAULT_CHUNK_SIZE,
 } from "@/lib/supabase-pagination";
+import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
@@ -451,53 +451,11 @@ export function MoneyAllocationPage({
             truncated: false,
           };
         }
-        const fullCols =
-          "id, business_id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id";
-        const safeOrderCols =
-          "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
-
-        const result = await supabaseFetchAll<any>((from, to) => {
-          let q = (supabase.from("sales_orders" as any) as any)
-            .select(fullCols)
-            .in("business_id", targetBizIds);
-          if (periodStartIso) q = q.gte("created_at", periodStartIso);
-          if (periodEndIso) q = q.lte("created_at", periodEndIso);
-          return q
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: true })
-            .range(from, to);
+        const result = await fetchSalesOrdersForBusiness(bId, {
+          filter: periodFilter,
+          includeFinancialMetadata: true,
         });
-        if (!result.error && !result.truncated) {
-          return result;
-        }
-
-        const fallbackPaged = await supabaseFetchAll<any>((from, to) => {
-          let q = supabase
-            .from("sales_orders")
-            .select(safeOrderCols)
-            .in("business_id", targetBizIds);
-          if (periodStartIso) q = q.gte("created_at", periodStartIso);
-          if (periodEndIso) q = q.lte("created_at", periodEndIso);
-          return q
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: true })
-            .range(from, to);
-        });
-        if (!fallbackPaged.error && !fallbackPaged.truncated) {
-          return fallbackPaged;
-        }
-
-        let directQ = (supabase.from("sales_orders" as any) as any)
-          .select(safeOrderCols)
-          .in("business_id", targetBizIds);
-        if (periodStartIso) directQ = directQ.gte("created_at", periodStartIso);
-        if (periodEndIso) directQ = directQ.lte("created_at", periodEndIso);
-        const { data: directRows, error: directErr } = await directQ
-          .order("created_at", { ascending: false })
-          .limit(1000);
-        if (!directErr && Array.isArray(directRows)) {
-          return { data: directRows, error: null, pages: 1, truncated: false };
-        }
+        if (!result.error) return result;
         return { data: scopedSnapshotOrders, error: null, pages: 0, truncated: false };
       };
 
@@ -566,14 +524,10 @@ export function MoneyAllocationPage({
         withTimeout(getStockMovements(bId), 4500, [] as StockMovementRecord[]),
         withTimeout(getHRStaffProfiles(bId), 4500, [] as StaffProfile[]),
         withTimeout(Promise.resolve(cmQuery), 4000, { data: [] as any[] } as any),
-        withTimeout(
-          fetchPeriodOrders().then((res) => ({
-            data: res.data,
-            error: res.error,
-          })),
-          4500,
-          { data: scopedSnapshotOrders, error: null },
-        ),
+        fetchPeriodOrders().then((res) => ({
+          data: res.data,
+          error: res.error,
+        })),
         withTimeout(
           Promise.resolve(
             supabase

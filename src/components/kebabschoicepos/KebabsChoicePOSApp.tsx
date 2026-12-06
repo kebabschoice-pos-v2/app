@@ -206,6 +206,7 @@ import {
 } from "@/services/qris.service";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
 import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
 import {
   calculateSnapshotMetrics,
@@ -3482,50 +3483,10 @@ function DashboardPage({
         setPeriodCloudOrderItems([]);
         return;
       }
-      const { endIso: filterEndIso } = resolveFilterDateBounds(filter);
-      const prefetchBounds = resolveWibRangeBounds((periodFilter || "custom") as WibRangePreset, {
-        startDate: filter.startDate,
-        endDate: filter.endDate,
-        serverLookbackDays: periodFilter && periodFilter !== "all" ? 3 : 0,
-      });
-      const prefetchStartIso = prefetchBounds.startIso;
-
-      const selectCols =
-        "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
-
       let rawRows: any[] | null = null;
-      const paged = await supabaseFetchAll<any>((from, to) => {
-        let q = supabase
-          .from("sales_orders")
-          .select(selectCols)
-          .eq("business_id", businessId);
-        if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
-        if (filterEndIso) q = q.lte("created_at", filterEndIso);
-        return q
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: true })
-          .range(from, to);
-      });
-
+      const ordersResult = await fetchSalesOrdersForBusiness(businessId, { filter });
       if (cancelled) return;
-
-      if (!paged.error && !paged.truncated) {
-        rawRows = paged.data || [];
-      } else {
-        // Direct fallback identical to OrdersPage fetchOrdersFromDb
-        let directQuery = (supabase.from("sales_orders" as any) as any)
-          .select(selectCols)
-          .eq("business_id", businessId);
-        if (prefetchStartIso) directQuery = directQuery.gte("created_at", prefetchStartIso);
-        if (filterEndIso) directQuery = directQuery.lte("created_at", filterEndIso);
-        const { data: directData, error: directErr } = await directQuery
-          .order("created_at", { ascending: false })
-          .limit(1000);
-        if (cancelled) return;
-        if (!directErr && Array.isArray(directData)) {
-          rawRows = directData;
-        }
-      }
+      if (!ordersResult.error) rawRows = ordersResult.data;
 
       if (!rawRows) {
         setPeriodCloudOrders(null);
@@ -12548,14 +12509,9 @@ function OrdersPage({
       const bizId = snapshot.businessId;
       if (!bizId) return;
 
-      const { data, error } = await supabase
-        .from("sales_orders" as any)
-        .select(
-          "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id",
-        )
-        .eq("business_id", bizId)
-        .order("created_at", { ascending: false })
-        .limit(limitToFetch);
+      const { data, error } = await fetchSalesOrdersForBusiness(bizId, {
+        limit: limitToFetch,
+      });
 
       if (!error && data) {
         if (data.length < limitToFetch) {

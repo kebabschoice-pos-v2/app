@@ -31,7 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { estimateOrdersBomMetrics, normalizeOrderOutletId } from "@/lib/bom-analytics";
-import { isRevenueOrderStatus } from "@/lib/order-reporting";
+import { filterRevenueOrders, sumReportOrderRevenue } from "@/lib/order-reporting";
 
 export type NavKey =
   | "dashboard"
@@ -546,10 +546,8 @@ export const formatRupiah = (value: number) =>
   }).format(value);
 
 export const calculateSnapshotMetrics = (snapshot: Snapshot) => {
-  const paidOrders = (snapshot.orders || []).filter(
-    (order) => isRevenueOrderStatus(order.status),
-  );
-  const todayRevenue = paidOrders.reduce((sum, order) => sum + (Number(order.total) || 0), 0);
+  const paidOrders = filterRevenueOrders(snapshot.orders || []);
+  const todayRevenue = sumReportOrderRevenue(paidOrders);
   const totalCustomers = (snapshot.customers || []).length;
   const lowStock = (snapshot.inventory || []).filter(
     (item) => (Number(item.stock) || 0) <= (Number(item.minimum_stock) || 0),

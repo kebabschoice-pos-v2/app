@@ -49,7 +49,13 @@ import {
 } from "@/lib/supabase-pagination";
 import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
-import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import {
+  filterRevenueOrders,
+  filterReportOrdersByOutlet,
+  getOrderReportTimestamp,
+  isRevenueOrderStatus,
+  sumReportOrderRevenue,
+} from "@/lib/order-reporting";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
 import {
   getInventoryItems,
@@ -860,7 +866,7 @@ export function MoneyAllocationPage({
         } catch {}
       }
 
-      const cleanOrders = validOrders.filter((o) => isRevenueOrderStatus(o.status));
+      const cleanOrders = filterRevenueOrders(validOrders);
 
       // Recipe maps and metadata
       const recipes: Record<string, any> = {
@@ -1347,8 +1353,9 @@ export function MoneyAllocationPage({
   // Normalize order outlet_ids so null/orphaned historical transactions attribute to primary active outlet
   const normalizedSalesOrders = useMemo(() => {
     const periodFilter = { dateRange };
-    return salesOrders
-      .filter((ord) => isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter))
+    return filterRevenueOrders(salesOrders, (ord) =>
+      isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter),
+    )
       .map((ord) => ({
         ...ord,
         outlet_id: normalizeOrderOutletId(
@@ -1803,12 +1810,8 @@ export function MoneyAllocationPage({
 
   // 3. Financial KPI Preliminary Totals (Strictly synchronized with the active dateRange & outlet filter)
   const salesOrdersSum = useMemo(() => {
-    return normalizedSalesOrders.reduce((sum, ord) => {
-      if (selectedOutletId !== "all" && ord.outlet_id !== selectedOutletId) {
-        return sum;
-      }
-      return sum + (Number(ord.total_amount || ord.total || ord.final_amount) || 0);
-    }, 0);
+    const scopedOrders = filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId);
+    return sumReportOrderRevenue(scopedOrders);
   }, [normalizedSalesOrders, selectedOutletId]);
 
   const totalPb1Tax = useMemo(() => {
@@ -2576,8 +2579,9 @@ export function MoneyAllocationPage({
             </p>
             <p className="mt-1 text-xs text-muted-foreground font-medium">
               {(() => {
-                const scopedCount = normalizedSalesOrders.filter(
-                  (o) => selectedOutletId === "all" || o.outlet_id === selectedOutletId,
+                const scopedCount = filterReportOrdersByOutlet(
+                  normalizedSalesOrders,
+                  selectedOutletId,
                 ).length;
                 if (scopedCount <= 0) {
                   return "0 transaksi • periode & cabang aktif";

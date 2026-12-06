@@ -205,7 +205,11 @@ import {
   type QrisTransactionResponse,
 } from "@/services/qris.service";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
-import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import {
+  filterRevenueOrders,
+  getOrderReportTimestamp,
+  isRevenueOrderStatus,
+} from "@/lib/order-reporting";
 import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
 import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
 import {
@@ -3499,8 +3503,7 @@ function DashboardPage({
         businessId,
       );
 
-      const refined = mergedOrders.filter((ord) => {
-        if (!isRevenueOrderStatus(ord.status)) return false;
+      const refined = filterRevenueOrders(mergedOrders, (ord) => {
         if (lockedOutletId) {
           const hasOutlets = (snapshot.outlets?.length || 0) > 0;
           const orderOutletId = ord.outlet_id
@@ -3583,11 +3586,9 @@ function DashboardPage({
       effectiveBusinessId,
     );
 
-    const filteredOrders = baseScopedOrders.filter(
-      (ord: any) =>
-        isRevenueOrderStatus(ord.status) &&
-        (!lockedOutletId ||
-          normalizeOrderOutletId(ord.outlet_id, snapshot.outlets) === lockedOutletId) &&
+    const filteredOrders = filterRevenueOrders(baseScopedOrders, (ord: any) =>
+      (!lockedOutletId ||
+        normalizeOrderOutletId(ord.outlet_id, snapshot.outlets) === lockedOutletId) &&
         isDateWithinFilter(getOrderReportTimestamp(ord), {
           dateRange: periodFilter,
           startDate: periodFilter === "custom" ? customStartDate : undefined,

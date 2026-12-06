@@ -8750,7 +8750,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
   const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
 
-  assert.ok(dashboardSource.includes("isRevenueOrderStatus"));
+  assert.ok(dashboardSource.includes("filterRevenueOrders"));
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
   assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
   assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId"));
@@ -8769,7 +8769,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const dashboardOrderCommit = dashboardSource.indexOf("setPeriodCloudOrders(refined)");
   const dashboardItemFetch = dashboardSource.indexOf('.from("sales_order_items")', dashboardOrderCommit);
   assert.ok(dashboardOrderCommit >= 0 && dashboardItemFetch > dashboardOrderCommit, "Dashboard must preserve valid sales_orders if optional item loading fails");
-  assert.ok(snapshotMetricsSource.includes("isRevenueOrderStatus(order.status)"));
+  assert.ok(snapshotMetricsSource.includes("filterRevenueOrders(snapshot.orders || [])"));
   assert.ok(appSource.includes("isRevenueOrderStatus(o.status)"));
   assert.ok(appSource.includes("business_id: row.business_id ?? null"));
   assert.ok(!dashboardSource.includes('"paid_at"'));
@@ -8809,6 +8809,85 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   }
   assert.strictEqual(orderReportingLogic.isRevenueOrderStatus("refunded"), false);
   assert.strictEqual(orderReportingLogic.getOrderReportTimestamp(orders[0]), orders[0].created_at);
+  assert.strictEqual(
+    orderReportingLogic.getOrderReportTimestamp({ createdAt: "2026-12-05T04:30:00Z" }),
+    "2026-12-05T04:30:00Z",
+  );
+});
+
+test("Dashboard report pipeline keeps the 73 production paid orders and their full revenue", () => {
+  const outletId = "2d459a1e-00ea-406b-99e4-55bee87c0368";
+  const businessId = "eec6999f-d71e-427a-8c0b-c104e198c063";
+  const productionOrders = Array.from({ length: 64 }, (_, index) => ({
+    id: `outlet-order-${index}`,
+    business_id: businessId,
+    outlet_id: outletId,
+    status: "paid",
+    total: index === 63 ? 22622 : 22618,
+    created_at: "2026-12-05T04:30:00Z",
+  })).concat(
+    Array.from({ length: 9 }, (_, index) => ({
+      id: `legacy-order-${index}`,
+      business_id: businessId,
+      outlet_id: null,
+      status: "paid",
+      total: 31000,
+      created_at: "2026-12-05T04:30:00Z",
+    })),
+  );
+  const dashboardOrders = orderReportingLogic.filterRevenueOrders(productionOrders, (order) =>
+    indonesiaDateLogic.isInstantWithinWibRange(
+      orderReportingLogic.getOrderReportTimestamp(order),
+      "all",
+    ),
+  );
+  const dashboardAllOutlets = orderReportingLogic.filterReportOrdersByOutlet(
+    dashboardOrders,
+    "all",
+  );
+
+  assert.strictEqual(dashboardAllOutlets.length, 73);
+  assert.strictEqual(orderReportingLogic.sumReportOrderRevenue(dashboardAllOutlets), 1726556);
+  assert.strictEqual(dashboardAllOutlets.filter((order) => order.outlet_id === null).length, 9);
+  assert.ok(dashboardAllOutlets.every((order) => order.business_id === businessId));
+  assert.ok(appSource.includes("filterRevenueOrders(mergedOrders"));
+  assert.ok(snapshotMetricsSource.includes("sumReportOrderRevenue(paidOrders)"));
+});
+
+test("Money Allocation report pipeline keeps the 73 production paid orders and null-outlet revenue", () => {
+  const outletId = "2d459a1e-00ea-406b-99e4-55bee87c0368";
+  const businessId = "eec6999f-d71e-427a-8c0b-c104e198c063";
+  const productionOrders = Array.from({ length: 64 }, (_, index) => ({
+    id: `outlet-order-${index}`,
+    business_id: businessId,
+    outlet_id: outletId,
+    status: "paid",
+    total_amount: index === 63 ? 22622 : 22618,
+    created_at: "2026-12-05T04:30:00Z",
+  })).concat(
+    Array.from({ length: 9 }, (_, index) => ({
+      id: `legacy-order-${index}`,
+      business_id: businessId,
+      outlet_id: null,
+      status: "paid",
+      total_amount: 31000,
+      created_at: "2026-12-05T04:30:00Z",
+    })),
+  );
+  const moneyOrders = orderReportingLogic.filterRevenueOrders(productionOrders, (order) =>
+    indonesiaDateLogic.isInstantWithinWibRange(
+      orderReportingLogic.getOrderReportTimestamp(order),
+      "all",
+    ),
+  );
+  const moneyAllOutlets = orderReportingLogic.filterReportOrdersByOutlet(moneyOrders, "all");
+
+  assert.strictEqual(moneyAllOutlets.length, 73);
+  assert.strictEqual(orderReportingLogic.sumReportOrderRevenue(moneyAllOutlets), 1726556);
+  assert.strictEqual(moneyAllOutlets.filter((order) => order.outlet_id === null).length, 9);
+  assert.ok(moneyAllOutlets.every((order) => order.business_id === businessId));
+  assert.ok(moneySource.includes("filterRevenueOrders(validOrders)"));
+  assert.ok(moneySource.includes("filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId)"));
 });
 
 test("Routing Voucher & Promo merender halaman pengelolaan Voucher", () => {

@@ -44,7 +44,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic, receiptSettingsTimeoutLogic] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -59,6 +59,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/brand-splash.ts"),
   loadTypeScriptModule("src/lib/android-back-handler.ts"),
   loadTypeScriptModule("src/lib/drink-label-printer.ts"),
+  loadTypeScriptModule("src/lib/receipt-settings-timeout.ts"),
 ]);
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 
@@ -8739,6 +8740,10 @@ const routeTreeSource = fs.readFileSync(path.resolve(process.cwd(), "src/routeTr
 const outletSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
 const unifiedProfileSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"), "utf8");
 const snapshotMetricsSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
+const timeoutHelperSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/lib/receipt-settings-timeout.ts"),
+  "utf8",
+);
 
 console.log("\n▶ LIVE BROWSER BUG REGRESSION GUARDS");
 test("Dashboard, Orders, and reports share production-safe order date/status filtering", () => {
@@ -8957,6 +8962,247 @@ test("Kartu ringkasan BOM menampilkan saldo yang sama dengan rincian bawah", () 
   assert.ok(moneySource.includes("{formatRupiah(totalBomSavings)}"));
   assert.ok(moneySource.includes("Total Saldo BOM: {formatRupiah(totalBomSavings)}"));
 });
+
+// ---------------------------------------------------------------------------
+// LIVE REGRESSION: /api/receipt-settings must never block loadSnapshot
+// ---------------------------------------------------------------------------
+test("loadSnapshot tidak diblokir lama oleh /api/receipt-settings (timeout pendek + cache lokal)", () => {
+  const loadSnapshotStart = appSource.indexOf("async function loadSnapshot(");
+  assert.ok(loadSnapshotStart >= 0, "loadSnapshot harus ada");
+  const loadSnapshotEnd = appSource.indexOf("function deduplicateEntitiesById", loadSnapshotStart);
+  assert.ok(loadSnapshotEnd > loadSnapshotStart, "batas akhir loadSnapshot harus ditemukan");
+  const loadSnapshotSource = appSource.slice(loadSnapshotStart, loadSnapshotEnd);
+
+  // The receipt endpoint used to stall the snapshot for ~8.6s. It must be bounded and racy.
+  assert.ok(
+    !loadSnapshotSource.includes("await loadActiveReceiptSettings"),
+    "loadSnapshot tidak boleh menunggu loadActiveReceiptSettings secara blocking",
+  );
+  assert.ok(
+    loadSnapshotSource.includes("loadReceiptSettingsInBackground("),
+    "loadSnapshot harus memakai loader receipt non-blocking",
+  );
+  assert.ok(
+    loadSnapshotSource.includes("getActiveReceiptSettings(business.id, targetReceiptOutletId)"),
+    "loadSnapshot harus memakai cache receipt lokal sebagai fallback instan",
+  );
+  assert.ok(
+    appSource.includes("settleWithTimeout<ReceiptSettings | null>("),
+    "Fetch receipt settings harus dibungkus timeout pendek (settleWithTimeout)",
+  );
+  assert.ok(
+    timeoutHelperSource.includes("export const RECEIPT_SETTINGS_LOAD_TIMEOUT_MS ="),
+    "Batas tunggu receipt settings harus didefinisikan di lib murni",
+  );
+  const timeoutMs = Number(
+    (timeoutHelperSource.match(/RECEIPT_SETTINGS_LOAD_TIMEOUT_MS\s*=\s*([0-9_]+)/) || [])[1]?.replace(/_/g, ""),
+  );
+  assert.ok(
+    timeoutMs > 0 && timeoutMs <= 2000,
+    `Batas tunggu receipt settings harus <= 2000ms, aktual: ${timeoutMs}`,
+  );
+});
+
+test("settleWithTimeout melepas snapshot saat receipt settings menggantung (dan tetap pakai hasil network bila cepat)", async () => {
+  const settleWithTimeout = receiptSettingsTimeoutLogic.settleWithTimeout;
+
+  const startedAt = Date.now();
+  const hanging = new Promise(() => {});
+  const result = await settleWithTimeout(hanging, 120, "cache-fallback", "test.receipt");
+  const elapsed = Date.now() - startedAt;
+
+  assert.strictEqual(result, "cache-fallback", "Timeout harus mengembalikan cache lokal");
+  assert.ok(elapsed < 1000, `Timeout harus selesai cepat (<1000ms), aktual: ${elapsed}ms`);
+
+  const fastResult = await settleWithTimeout(
+    Promise.resolve("network-result"),
+    200,
+    "cache-fallback",
+    "test.receipt",
+  );
+  assert.strictEqual(fastResult, "network-result", "Respons cepat harus tetap dipakai");
+
+  const rejectResult = await settleWithTimeout(
+    Promise.reject(new Error("network down")),
+    200,
+    "cache-fallback",
+    "test.receipt",
+  );
+  assert.strictEqual(rejectResult, "cache-fallback", "Error jaringan harus jatuh ke cache lokal");
+
+  // An 8.6s stall must not hold the caller for 8.6s.
+  const slowStartedAt = Date.now();
+  await settleWithTimeout(new Promise(() => {}), 150, null, "test.receipt");
+  assert.ok(
+    Date.now() - slowStartedAt < 1000,
+    "Stall panjang tidak boleh menahan pemanggil lebih dari batas timeout",
+  );
+});
+
+test("Timeout receipt settings default tetap di bawah 2 detik agar Dashboard cepat tampil", () => {
+  const defaultMs = receiptSettingsTimeoutLogic.RECEIPT_SETTINGS_LOAD_TIMEOUT_MS;
+  assert.ok(
+    typeof defaultMs === "number" && defaultMs > 0 && defaultMs <= 2000,
+    `Default timeout receipt settings harus <= 2000ms, aktual: ${defaultMs}`,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// LIVE REGRESSION: safetyTimer must not blank omzet/transaksi before commit
+// ---------------------------------------------------------------------------
+test("safetyTimer MoneyAllocationPage tidak menimpa data omzet menjadi kosong", () => {
+  const timerStart = moneySource.indexOf("const safetyTimer = setTimeout(");
+  assert.ok(timerStart >= 0, "safetyTimer harus ada");
+  const timerEnd = moneySource.indexOf("}, MONEY_ALLOCATION_SAFETY_TIMEOUT_MS)", timerStart);
+  assert.ok(timerEnd > timerStart, "Batas akhir safetyTimer harus ditemukan");
+  const timerSource = moneySource.slice(timerStart, timerEnd);
+
+  // The timer used to reveal an unloaded KPI grid (Rp 0). It may now only release the spinner.
+  assert.ok(
+    timerSource.includes("moneyAllocationCommittedRef.current"),
+    "safetyTimer harus memeriksa status commit data sebelum merilis loading",
+  );
+  assert.ok(
+    !timerSource.includes("setHasLoadedData(true)"),
+    "safetyTimer tidak boleh menandai data ter-load sebelum loadData commit",
+  );
+  assert.ok(
+    !timerSource.includes("setSalesOrders(") &&
+      !timerSource.includes("setAnalytics(") &&
+      !timerSource.includes("setHasLoadedData(false)"),
+    "safetyTimer tidak boleh mengubah/mengosongkan state omzet & transaksi",
+  );
+  assert.ok(
+    timerSource.includes("return;"),
+    "safetyTimer harus early-return saat data belum ter-commit",
+  );
+
+  assert.ok(
+    moneySource.includes("moneyAllocationCommittedRef.current = true;"),
+    "loadData harus menandai commit data omzet sebelum set state",
+  );
+  const committedBeforeSetSalesOrders =
+    moneySource.indexOf("moneyAllocationCommittedRef.current = true;") <
+    moneySource.indexOf("setSalesOrders(cleanOrders)");
+  assert.ok(
+    committedBeforeSetSalesOrders,
+    "Commit flag harus diset sebelum setSalesOrders(cleanOrders)",
+  );
+
+  // A slow order query must still be awaited to completion, never replaced by an empty snapshot.
+  assert.ok(
+    !moneySource.includes("withTimeout(\n          fetchPeriodOrders()"),
+    "fetch order Alokasi tidak boleh diganti snapshot kosong oleh timeout",
+  );
+});
+
+test("Kegagalan query order Dashboard & Alokasi dicatat lewat console.error", () => {
+  const dashboardStart = appSource.indexOf("function DashboardPage(");
+  const ordersStart = appSource.indexOf("function OrdersPage(");
+  assert.ok(dashboardStart >= 0 && ordersStart > dashboardStart, "DashboardPage harus ditemukan");
+  const dashboardSource = appSource.slice(dashboardStart, ordersStart);
+
+  assert.ok(
+    dashboardSource.includes('"[DashboardPage] fetchSalesOrdersForBusiness failed'),
+    "DashboardPage harus mencatat error fetch order",
+  );
+  assert.ok(
+    dashboardSource.includes('console.error("[DashboardPage] order pipeline failed'),
+    "DashboardPage harus mencatat error pipeline order",
+  );
+  assert.ok(
+    moneySource.includes("[MoneyAllocationPage] fetchSalesOrdersForBusiness failed"),
+    "MoneyAllocationPage harus mencatat error fetch order",
+  );
+  assert.ok(
+    moneySource.includes("[MoneyAllocationPage] Load error:"),
+    "MoneyAllocationPage harus mencatat error load",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// LIVE REGRESSION: one shared businessId resolver
+// ---------------------------------------------------------------------------
+test("Dashboard & Alokasi memakai resolver businessId bersama (sales-orders.service)", () => {
+  assert.ok(
+    salesOrdersServiceSource.includes("export async function resolveSalesOrderBusinessId("),
+    "sales-orders.service harus mengekspor resolveSalesOrderBusinessId",
+  );
+
+  const dashboardStart = appSource.indexOf("function DashboardPage(");
+  const ordersStart = appSource.indexOf("function OrdersPage(");
+  const dashboardSource = appSource.slice(dashboardStart, ordersStart);
+  assert.ok(
+    dashboardSource.includes("resolveSalesOrderBusinessId("),
+    "DashboardPage harus memakai resolver businessId bersama",
+  );
+  assert.ok(
+    !dashboardSource.includes('.from("businesses")\n              .select("id")'),
+    "DashboardPage tidak boleh lagi punya resolver businessId duplikat",
+  );
+
+  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = async");
+  const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
+  const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
+  assert.ok(
+    ordersQuerySource.includes("resolveSalesOrderBusinessId("),
+    "OrdersPage harus memakai resolver businessId bersama",
+  );
+
+  assert.ok(
+    moneySource.includes("resolveSalesOrderBusinessId("),
+    "MoneyAllocationPage harus memakai resolver businessId bersama",
+  );
+  assert.ok(
+    !moneySource.includes('supabase\n              .from("businesses")'),
+    "MoneyAllocationPage tidak boleh lagi punya resolver businessId duplikat",
+  );
+
+  assert.ok(
+    insightSource.includes("resolveSalesOrderBusinessId("),
+    "InsightAnalyticsPage harus memakai resolver businessId bersama",
+  );
+  assert.ok(
+    reportSource.includes("resolveSalesOrderBusinessId(") ||
+      reportSource.includes("resolveAllReportBusinessIds("),
+    "Reports service harus tetap memakai resolver business scoping yang sama",
+  );
+});
+
+test("Resolver businessId bersama memvalidasi UUID, cache lokal, dan fallback Supabase", () => {
+  assert.ok(
+    salesOrdersServiceSource.includes("export function isValidBusinessUuid("),
+    "Resolver harus memvalidasi UUID businessId",
+  );
+  assert.ok(
+    salesOrdersServiceSource.includes('"kebabschoicepos_active_business_id"'),
+    "Resolver harus memakai kunci localStorage yang sama dengan aplikasi",
+  );
+  assert.ok(
+    salesOrdersServiceSource.includes("export async function resolveSalesOrderBusinessId("),
+    "Resolver harus async agar bisa fallback ke Supabase",
+  );
+  assert.ok(
+    salesOrdersServiceSource.includes("[sales-orders.service] Owned businesses query error:"),
+    "Error query businesses harus dicatat dengan console.error",
+  );
+
+  // UUID guard must accept a real business id and reject junk values.
+  const uuidSource = salesOrdersServiceSource.match(
+    /const BUSINESS_UUID_REGEX =\s*(\/\^[^\n]+\/i);/,
+  );
+  assert.ok(uuidSource, "BUSINESS_UUID_REGEX harus didefinisikan");
+  const uuidRegex = eval(uuidSource[1]);
+  assert.strictEqual(
+    uuidRegex.test("eec6999f-d71e-427a-8c0b-c104e198c063"),
+    true,
+    "UUID business valid harus diterima",
+  );
+  assert.strictEqual(uuidRegex.test("eec6999f"), false, "UUID parsial harus ditolak");
+  assert.strictEqual(uuidRegex.test(""), false, "String kosong harus ditolak");
+  assert.strictEqual(uuidRegex.test("all"), false, "Sentinel 'all' harus ditolak");
+});
+
 
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);

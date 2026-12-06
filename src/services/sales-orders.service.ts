@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { resolveWibRangeBounds, type WibRangePreset } from "@/lib/indonesia-date";
 import {
   fetchInChunks,
@@ -8,6 +9,153 @@ import {
 
 export const SALES_ORDER_REPORT_SELECT =
   "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
+
+const BUSINESS_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ACTIVE_BUSINESS_STORAGE_KEY = "kebabschoicepos_active_business_id";
+
+let cachedUserBusinessLookup: {
+  uid: string;
+  businessIds: string[];
+  fetchedAt: number;
+} | null = null;
+
+export function isValidBusinessUuid(value?: string | null): value is string {
+  return typeof value === "string" && BUSINESS_UUID_REGEX.test(value.trim());
+}
+
+function readStoredActiveBusinessId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = localStorage.getItem(ACTIVE_BUSINESS_STORAGE_KEY);
+    if (isValidBusinessUuid(raw)) return raw.trim();
+
+    const rawSwr = localStorage.getItem("kebabschoicepos_swr_snapshot_v1");
+    if (rawSwr) {
+      const parsed = JSON.parse(rawSwr);
+      const swrBizId = parsed?.snapshot?.businessId;
+      if (isValidBusinessUuid(swrBizId)) return swrBizId.trim();
+    }
+  } catch (err) {
+    console.error("[sales-orders.service] Failed reading stored businessId:", err);
+  }
+  return "";
+}
+
+function persistStoredActiveBusinessId(businessId: string): void {
+  if (typeof window === "undefined" || !isValidBusinessUuid(businessId)) return;
+  try {
+    localStorage.setItem(ACTIVE_BUSINESS_STORAGE_KEY, businessId.trim());
+  } catch {}
+}
+
+async function fetchUserBusinessIds(uid: string): Promise<string[]> {
+  if (
+    cachedUserBusinessLookup &&
+    cachedUserBusinessLookup.uid === uid &&
+    cachedUserBusinessLookup.businessIds.length > 0 &&
+    Date.now() - cachedUserBusinessLookup.fetchedAt < 30_000
+  ) {
+    return cachedUserBusinessLookup.businessIds;
+  }
+
+  const [ownedRes, memberRes] = await Promise.all([
+    supabase
+      .from("businesses")
+      .select("id")
+      .eq("owner_id", uid)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("business_members")
+      .select("business_id")
+      .eq("user_id", uid)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  if (ownedRes.error) {
+    console.error("[sales-orders.service] Owned businesses query error:", ownedRes.error);
+  }
+  if (memberRes.error) {
+    console.error("[sales-orders.service] Member businesses query error:", memberRes.error);
+  }
+
+  const ids = Array.from(
+    new Set(
+      [
+        ...(ownedRes.data || []).map((row: any) => row?.id),
+        ...(memberRes.data || []).map((row: any) => row?.business_id),
+      ].filter((id): id is string => isValidBusinessUuid(id)),
+    ),
+  );
+
+  if (ids.length > 0) {
+    cachedUserBusinessLookup = {
+      uid,
+      businessIds: ids,
+      fetchedAt: Date.now(),
+    };
+  }
+
+  return ids;
+}
+
+/**
+ * Single Source of Truth businessId resolver shared by OrdersPage, InsightAnalyticsPage,
+ * DashboardPage, and MoneyAllocationPage.
+ * - Honors an explicit valid `snapshotBusinessId` immediately.
+ * - Otherwise resolves the authenticated user via `getSession()` -> `getUser()` -> `resolveAuthenticatedUser()`,
+ *   validates any stored `kebabschoicepos_active_business_id` against the user's owned/member businesses,
+ *   and falls back deterministically to the user's primary business (`created_at` ascending).
+ */
+export async function resolveSalesOrderBusinessId(
+  snapshotBusinessId?: string | null,
+): Promise<string> {
+  if (isValidBusinessUuid(snapshotBusinessId)) {
+    const clean = snapshotBusinessId.trim();
+    persistStoredActiveBusinessId(clean);
+    return clean;
+  }
+
+  const storedBizId = readStoredActiveBusinessId();
+
+  try {
+    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+    if (sessionErr) {
+      console.error("[sales-orders.service] auth.getSession error:", sessionErr);
+    }
+    let uid = sessionData?.session?.user?.id || "";
+
+    if (!uid) {
+      const { data: authData, error: userErr } = await supabase.auth.getUser();
+      if (userErr) {
+        console.error("[sales-orders.service] auth.getUser error:", userErr);
+      }
+      uid = authData?.user?.id || "";
+    }
+
+    if (!uid) {
+      const effectiveUser = await resolveAuthenticatedUser();
+      uid = effectiveUser?.id || "";
+    }
+
+    if (uid) {
+      const validIds = await fetchUserBusinessIds(uid);
+      if (storedBizId && validIds.includes(storedBizId)) {
+        return storedBizId;
+      }
+      const primaryBizId = validIds[0] || "";
+      if (primaryBizId) {
+        persistStoredActiveBusinessId(primaryBizId);
+        return primaryBizId;
+      }
+    }
+  } catch (err) {
+    console.error("[sales-orders.service] Failed to resolve active businessId:", err);
+  }
+
+  return storedBizId;
+}
 
 export interface SalesOrderQueryFilter {
   dateRange?: string;
@@ -97,15 +245,23 @@ export async function fetchSalesOrdersForBusiness(
   if (options.limit !== undefined) {
     const limit = Math.max(1, Math.floor(options.limit));
     const { data, error } = await buildQuery().limit(limit);
+    if (error) {
+      console.error("[sales-orders.service] Limit query error:", error);
+    }
     return enrichFinancialMetadata({ data: data || [], error, pages: 1, truncated: false });
   }
 
   const paged = await supabaseFetchAll<any>((from, to) => buildQuery().range(from, to));
   if (!paged.error && !paged.truncated) return enrichFinancialMetadata(paged);
 
+  if (paged.error) {
+    console.error("[sales-orders.service] Paginated query warning, retrying with limit(1000):", paged.error);
+  }
+
   const { data, error } = await buildQuery().limit(1000);
   if (!error) {
     return enrichFinancialMetadata({ data: data || [], error: null, pages: 1, truncated: false });
   }
+  console.error("[sales-orders.service] Fallback limit(1000) query error:", error);
   return { ...paged, error: error || paged.error };
 }

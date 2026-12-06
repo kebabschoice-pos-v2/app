@@ -33,7 +33,6 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { formatRupiah, type Snapshot } from "@/components/kebabschoicepos/data";
 import {
   getComprehensiveAnalytics,
@@ -47,7 +46,7 @@ import {
   fetchInChunks,
   DEFAULT_CHUNK_SIZE,
 } from "@/lib/supabase-pagination";
-import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
+import { fetchSalesOrdersForBusiness, resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
 import {
   filterRevenueOrders,
@@ -148,6 +147,12 @@ interface MoneyAllocationSettings {
 }
 
 const STORAGE_KEY = "kebabschoicepos_money_allocation";
+
+/**
+ * Batas waktu rilis spinner. Timer ini hanya boleh mematikan loading; seluruh state
+ * omzet/transaksi tetap di-commit oleh loadData setelah Promise.allSettled selesai.
+ */
+const MONEY_ALLOCATION_SAFETY_TIMEOUT_MS = 5000;
 
 function withTimeout<T>(promise: PromiseLike<T>, ms = 5000, fallback: T): Promise<T> {
   const safeMs = Math.min(Math.max(500, ms), 5000);
@@ -361,53 +366,22 @@ export function MoneyAllocationPage({
   }, []);
 
   const loadRequestIdRef = useRef(0);
+  // Tracks whether loadData already committed the real omzet/transaksi state for this page.
+  // The safety timer must never publish an "empty" KPI view before this turns true.
+  const moneyAllocationCommittedRef = useRef(false);
 
   const loadData = useCallback(async () => {
     const requestId = ++loadRequestIdRef.current;
     try {
       setLoading(true);
 
-      // Resolve businessId directly from snapshot / localStorage / fast getSession() without blocking on getUser()
-      let bId =
-        snapshot?.businessId ||
-        (typeof window !== "undefined"
-          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-          : "");
-
-      const sessionRes = await withTimeout(
-        supabase.auth.getSession(),
-        2500,
-        { data: { session: null }, error: null } as any,
-      );
-      const sessionUser = sessionRes?.data?.session?.user || null;
-
-      if (!bId && sessionUser?.id) {
-        const [ownedRes, memberRes] = await Promise.allSettled([
-          withTimeout(
-            supabase
-              .from("businesses")
-              .select("id")
-              .eq("owner_id", sessionUser.id)
-              .order("created_at", { ascending: true })
-              .limit(1),
-            3000,
-            { data: [] as any[] } as any,
-          ),
-          withTimeout(
-            supabase
-              .from("business_members")
-              .select("business_id")
-              .eq("user_id", sessionUser.id)
-              .limit(1),
-            3000,
-            { data: [] as any[] } as any,
-          ),
-        ]);
-        const ownedRows = getSettledValue(ownedRes, { data: [] as any[] })?.data || [];
-        const memberRows = getSettledValue(memberRes, { data: [] as any[] })?.data || [];
-        bId = ownedRows[0]?.id || memberRows[0]?.business_id || "";
+      // Resolve businessId via the shared resolver (identical to Dashboard / Orders / Insight).
+      // Sesi sebelumnya sempat memakai getSession() mentah yang tidak divalidasi, sehingga
+      // businessId bisa kosong/salah dan omzet tampil Rp 0.
+      let bId = snapshot?.businessId || "";
+      if (!bId) {
+        bId = await withTimeout(resolveSalesOrderBusinessId(snapshot?.businessId), 3000, "");
       }
-
       if (!bId) {
         bId = await withTimeout(resolveActiveBusinessId(), 3000, "");
       }
@@ -462,6 +436,10 @@ export function MoneyAllocationPage({
           includeFinancialMetadata: true,
         });
         if (!result.error) return result;
+        console.error(
+          "[MoneyAllocationPage] fetchSalesOrdersForBusiness failed, falling back to snapshot orders:",
+          result.error,
+        );
         return { data: scopedSnapshotOrders, error: null, pages: 0, truncated: false };
       };
 
@@ -1166,6 +1144,10 @@ export function MoneyAllocationPage({
         return;
       }
 
+      // Mark the real data as committed BEFORE queuing the state updates so the safety
+      // timer can no longer blank the omzet/transaksi that are about to render.
+      moneyAllocationCommittedRef.current = true;
+
       // Single batched state commit: All states update synchronously together
       if (nextFetchedOutlets.length > 0) {
         setFetchedOutlets(nextFetchedOutlets);
@@ -1205,10 +1187,24 @@ export function MoneyAllocationPage({
   }, [snapshot?.businessId, selectedOutletId, dateRange]);
 
   useEffect(() => {
+    // SAFETY TIMER CONTRACT: only releases the spinner so a stalled network cannot lock the
+    // screen. It must NEVER clear, reset, or short-circuit omzet/transaksi/ledger state —
+    // loadData owns every data field and commits it (guarded by requestId) whenever
+    // Promise.allSettled + the sales-order fetch finish, even after this timer has fired.
     const safetyTimer = setTimeout(() => {
-      setHasLoadedData(true);
+      // If loadData has not committed real data yet, revealing the KPI grid now would render
+      // Rp 0. Keep the skeleton up instead; loadData's finally block always clears loading.
+      if (!moneyAllocationCommittedRef.current) {
+        console.warn(
+          "[MoneyAllocationPage] safetyTimer fired before data commit; keeping skeleton so omzet is never blanked",
+        );
+        return;
+      }
+      console.warn(
+        "[MoneyAllocationPage] safetyTimer released the spinner; data commit already applied",
+      );
       setLoading(false);
-    }, 5000);
+    }, MONEY_ALLOCATION_SAFETY_TIMEOUT_MS);
     loadData();
     const handleInvUpdate = () => loadData();
     window.addEventListener("inventory:updated", handleInvUpdate);

@@ -37,6 +37,7 @@ import {
   type DateRangePreset,
 } from "@/services/reports.service";
 import { getOutletList } from "@/services/outlet.service";
+import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
 import { getWibParts, listWibDays, toWibDateString } from "@/lib/indonesia-date";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
@@ -204,42 +205,7 @@ export function InsightAnalyticsPage({ snapshot }: { snapshot?: Snapshot } = {})
     try {
       const data = await Promise.race([
         (async () => {
-          let bId =
-            snapshot?.businessId ||
-            (typeof window !== "undefined"
-              ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-              : "");
-          if (!bId) {
-            const { data: sessionData } = await supabase.auth.getSession();
-            let uid = sessionData?.session?.user?.id || "";
-            if (!uid) {
-              const { data: authData } = await supabase.auth.getUser();
-              uid = authData?.user?.id || "";
-            }
-            if (uid) {
-              const { data: ownedRows } = await supabase
-                .from("businesses")
-                .select("id")
-                .eq("owner_id", uid)
-                .order("created_at", { ascending: true })
-                .limit(1);
-              bId = ownedRows?.[0]?.id || "";
-              if (!bId) {
-                const { data: memberRows } = await supabase
-                  .from("business_members")
-                  .select("business_id")
-                  .eq("user_id", uid)
-                  .order("created_at", { ascending: true })
-                  .limit(1);
-                bId = memberRows?.[0]?.business_id || "";
-              }
-              if (bId && typeof window !== "undefined") {
-                try {
-                  localStorage.setItem("kebabschoicepos_active_business_id", bId);
-                } catch {}
-              }
-            }
-          }
+          const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
 
           if (!bId) {
             throw new Error("Bisnis aktif tidak ditemukan. Silakan pilih bisnis lalu coba lagi.");

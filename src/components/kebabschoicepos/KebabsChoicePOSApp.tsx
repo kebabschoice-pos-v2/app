@@ -210,7 +210,11 @@ import {
   getOrderReportTimestamp,
   isRevenueOrderStatus,
 } from "@/lib/order-reporting";
-import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
+import { fetchSalesOrdersForBusiness, resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
+import {
+  RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
+  settleWithTimeout,
+} from "@/lib/receipt-settings-timeout";
 import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
 import {
   calculateSnapshotMetrics,
@@ -750,6 +754,41 @@ async function seedWorkspace(businessId: string) {
   }
 }
 
+/**
+ * Receipt settings adalah data sekunder untuk Dashboard/Orders. Endpoint /api/receipt-settings
+ * pernah memblokir loadSnapshot ±8,6 detik sehingga Dashboard tertahan di snapshot kosong (Rp 0).
+ *
+ * Loader ini membatasi tunggu ke RECEIPT_SETTINGS_LOAD_TIMEOUT_MS (via settleWithTimeout),
+ * jatuh ke cache lokal bila lewat batas, dan tidak pernah melempar error. Request jaringan
+ * tetap berjalan di background untuk menyegarkan cache bagi render berikutnya.
+ */
+function loadReceiptSettingsInBackground(
+  businessId: string,
+  outletId: string | null,
+): Promise<ReceiptSettings | null> {
+  const background = loadActiveReceiptSettings(businessId, outletId)
+    .then((settings) => {
+      if (settings) {
+        try {
+          cacheReceiptSettingsLocally(settings);
+        } catch {}
+      }
+      return settings;
+    })
+    .catch((err) => {
+      console.warn("[loadSnapshot] loadActiveReceiptSettings warning:", err);
+      return null;
+    });
+  // Keep the network request alive even after the timeout wins the race.
+  void background;
+  return settleWithTimeout<ReceiptSettings | null>(
+    background,
+    RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
+    null,
+    "loadSnapshot.receiptSettings",
+  );
+}
+
 async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snapshot> {
   // Offline-first fast path: jika offline, langsung kembalikan snapshot offline dari localStorage/IndexedDB tanpa network query
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -1035,10 +1074,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         .select("id, name, price, selling_price, cost_price, category")
         .in("business_id", allUserBusinessIds),
     ).catch(() => ({ data: null })),
-    loadActiveReceiptSettings(business.id, targetReceiptOutletId).catch((err) => {
-      console.warn("[loadSnapshot] loadActiveReceiptSettings warning:", err);
-      return null;
-    }),
+    loadReceiptSettingsInBackground(business.id, targetReceiptOutletId),
   ]);
 
   let resolvedCustomersResult: { data: any; error: any } = customersResult as any;
@@ -1128,17 +1164,22 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     } catch {}
   }
 
-  // Load & synchronize active receipt settings (Priority #1 source of truth)
+  // Load & synchronize active receipt settings (Priority #1 source of truth).
+  // Never await the network here: a slow /api/receipt-settings must not delay the snapshot
+  // that feeds Dashboard revenue. Local cache is used immediately; a background fetch
+  // (already in-flight above) refreshes it for the next render.
   if (receiptSettingsResult) {
     try {
       cacheReceiptSettingsLocally(receiptSettingsResult);
     } catch {}
   } else {
     try {
-      await loadActiveReceiptSettings(business.id, targetReceiptOutletId);
+      const cachedReceipt = getActiveReceiptSettings(business.id, targetReceiptOutletId);
+      if (cachedReceipt) cacheReceiptSettingsLocally(cachedReceipt);
     } catch (err) {
-      console.warn("[loadSnapshot] loadActiveReceiptSettings fallback warning:", err);
+      console.warn("[loadSnapshot] cached receipt settings fallback warning:", err);
     }
+    void loadReceiptSettingsInBackground(business.id, targetReceiptOutletId);
   }
 
   function deduplicateEntitiesById<T extends { id?: string }>(items: T[]): T[] {
@@ -3431,43 +3472,14 @@ function DashboardPage({
         return;
       }
 
-      let businessId =
-        snapshot.businessId ||
-        (typeof window !== "undefined"
-          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-          : "");
+      let businessId = snapshot.businessId || "";
 
       if (!businessId) {
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          const uid = sessionData?.session?.user?.id;
-          if (uid) {
-            const { data: ownedRows } = await supabase
-              .from("businesses")
-              .select("id")
-              .eq("owner_id", uid)
-              .order("created_at", { ascending: true })
-              .limit(1);
-            businessId = ownedRows?.[0]?.id || "";
-            if (!businessId) {
-              const { data: memberRows } = await supabase
-                .from("business_members")
-                .select("business_id")
-                .eq("user_id", uid)
-                .order("created_at", { ascending: true })
-                .limit(1);
-              businessId = memberRows?.[0]?.business_id || "";
-            }
-            if (businessId && !cancelled) {
-              setResolvedBizIdState(businessId);
-              if (typeof window !== "undefined") {
-                try {
-                  localStorage.setItem("kebabschoicepos_active_business_id", businessId);
-                } catch {}
-              }
-            }
-          }
-        } catch {}
+        // Shared Single Source of Truth resolver (same as OrdersPage / Insight / Money Allocation)
+        businessId = await resolveSalesOrderBusinessId(snapshot.businessId);
+        if (!cancelled && businessId) {
+          setResolvedBizIdState(businessId);
+        }
       }
 
       if (!businessId || cancelled) {
@@ -3490,9 +3502,17 @@ function DashboardPage({
       let rawRows: any[] | null = null;
       const ordersResult = await fetchSalesOrdersForBusiness(businessId, { filter });
       if (cancelled) return;
-      if (!ordersResult.error) rawRows = ordersResult.data;
+      if (!ordersResult.error) {
+        rawRows = ordersResult.data;
+      } else {
+        console.error(
+          "[DashboardPage] fetchSalesOrdersForBusiness failed, keeping snapshot orders:",
+          ordersResult.error,
+        );
+      }
 
       if (!rawRows) {
+        // Do not blank out previously rendered revenue; fall back to snapshot-derived orders.
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
         return;
@@ -3542,7 +3562,8 @@ function DashboardPage({
       if (!cancelled) {
         setPeriodCloudOrderItems(items);
       }
-    })().catch(() => {
+    })().catch((err) => {
+      console.error("[DashboardPage] order pipeline failed, keeping snapshot orders:", err);
       if (!cancelled) {
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
@@ -12507,14 +12528,21 @@ function OrdersPage({
   const fetchOrdersFromDb = async (limitToFetch = ordersLimit) => {
     try {
       setIsRefreshingOrders(true);
-      const bizId = snapshot.businessId;
+      // Shared resolver keeps Orders aligned with Dashboard / Insight / Money Allocation
+      // even before the snapshot has hydrated its businessId.
+      const bizId = snapshot.businessId || (await resolveSalesOrderBusinessId());
       if (!bizId) return;
 
       const { data, error } = await fetchSalesOrdersForBusiness(bizId, {
         limit: limitToFetch,
       });
 
-      if (!error && data) {
+      if (error) {
+        console.error("[OrdersPage] fetchSalesOrdersForBusiness error:", error);
+        return;
+      }
+
+      if (data) {
         if (data.length < limitToFetch) {
           setHasMoreOrders(false);
         } else {

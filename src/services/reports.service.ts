@@ -291,7 +291,7 @@ export async function getComprehensiveAnalytics(
       Promise.resolve(
         supabase
           .from("inventory_items")
-          .select("id, name, category, unit, stock, minimum_stock, health_score, cost_price, yield_per_unit, yield_unit, outlet_id")
+          .select("id, name, category, unit, stock, minimum_stock, health_score, cost_price, outlet_id")
           .in("business_id", targetBizIds),
       ).catch(() => ({ data: null, error: true as any })),
       Promise.resolve(

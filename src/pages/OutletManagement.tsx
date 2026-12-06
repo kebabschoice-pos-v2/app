@@ -86,7 +86,7 @@ export function OutletManagement({
 
   const [items, setItems] = useState<OutletItem[]>([]);
   const [availableStaff, setAvailableStaff] = useState<OutletMemberSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!(snapshot?.outlets?.length));
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
@@ -160,7 +160,7 @@ export function OutletManagement({
 
   async function loadData() {
     try {
-      setLoading(true);
+      if (!snapshot?.outlets?.length) setLoading(true);
       const [outlets, staff] = await Promise.all([
         getOutletList().catch((err) => {
           console.error("Gagal memuat outlet:", err);
@@ -1365,8 +1365,8 @@ export function OutletManagement({
       {/* MODAL 1: CREATE & EDIT OUTLET FORM                       */}
       {/* ========================================================= */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in">
-          <div className="relative z-50 flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-border bg-background shadow-float overflow-hidden">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 animate-in fade-in">
+          <div className="relative z-[101] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-border bg-card shadow-float overflow-hidden">
             {/* Fixed Modal Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4 bg-muted/50">
               <div className="flex items-center gap-3">

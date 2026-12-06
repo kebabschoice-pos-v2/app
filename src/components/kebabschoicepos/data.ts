@@ -31,6 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { estimateOrdersBomMetrics, normalizeOrderOutletId } from "@/lib/bom-analytics";
+import { isRevenueOrderStatus } from "@/lib/order-reporting";
 
 export type NavKey =
   | "dashboard"
@@ -545,7 +546,7 @@ export const formatRupiah = (value: number) =>
 
 export const calculateSnapshotMetrics = (snapshot: Snapshot) => {
   const paidOrders = (snapshot.orders || []).filter(
-    (order) => order.status === "paid" || !order.status,
+    (order) => isRevenueOrderStatus(order.status),
   );
   const todayRevenue = paidOrders.reduce((sum, order) => sum + (Number(order.total) || 0), 0);
   const totalCustomers = (snapshot.customers || []).length;

@@ -205,6 +205,7 @@ import {
   type QrisTransactionResponse,
 } from "@/services/qris.service";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
+import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
 import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
 import {
   calculateSnapshotMetrics,
@@ -1007,7 +1008,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("health_score", { ascending: true }),
     supabase
       .from("sales_orders")
-      .select("id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id")
+      .select("id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: false })
       .limit(200),
@@ -3382,16 +3383,13 @@ function DashboardPage({
       const prefetchStartIso = prefetchBounds.startIso;
 
       const selectCols =
-        "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id";
+        "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
 
       const paged = await supabaseFetchAll<any>((from, to) => {
         let q = supabase
           .from("sales_orders")
           .select(selectCols)
           .eq("business_id", businessId);
-        if (snapshot.assignedOutletId && snapshot.assignedOutletId !== "all") {
-          q = q.eq("outlet_id", snapshot.assignedOutletId);
-        }
         if (prefetchStartIso) q = q.gte("created_at", prefetchStartIso);
         if (filterEndIso) q = q.lte("created_at", filterEndIso);
         return q
@@ -3411,9 +3409,14 @@ function DashboardPage({
       const refined = (paged.data || [])
         .map((row) => orderFromRow(row))
         .filter((ord) => {
-          const status = ord.status;
-          if (status && status !== "paid") return false;
-          return isDateWithinFilter(ord.paid_at || ord.created_at, filter);
+          if (!isRevenueOrderStatus(ord.status)) return false;
+          const orderOutletId = ord.outlet_id
+            ? normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)
+            : snapshot.assignedOutletId || normalizeOrderOutletId(null, snapshot.outlets);
+          if (snapshot.assignedOutletId && snapshot.assignedOutletId !== "all" && orderOutletId !== snapshot.assignedOutletId) {
+            return false;
+          }
+          return isDateWithinFilter(getOrderReportTimestamp(ord), filter);
         });
 
       let items: any[] = [];
@@ -3460,13 +3463,16 @@ function DashboardPage({
       };
     }
 
-    if (periodFilter === "all") return snapshot;
     const filteredOrders = (snapshot.orders || []).filter((ord: any) =>
-      isDateWithinFilter(ord.paid_at || ord.created_at, {
-        dateRange: periodFilter,
-        startDate: periodFilter === "custom" ? customStartDate : undefined,
-        endDate: periodFilter === "custom" ? customEndDate : undefined,
-      }),
+      isRevenueOrderStatus(ord.status) &&
+      (!snapshot.assignedOutletId ||
+        snapshot.assignedOutletId === "all" ||
+        normalizeOrderOutletId(ord.outlet_id, snapshot.outlets) === snapshot.assignedOutletId) &&
+      isDateWithinFilter(getOrderReportTimestamp(ord), {
+          dateRange: periodFilter,
+          startDate: periodFilter === "custom" ? customStartDate : undefined,
+          endDate: periodFilter === "custom" ? customEndDate : undefined,
+        }),
     );
     const allowedIds = new Set(filteredOrders.map((o) => o.id));
     const filteredOrderItems = (snapshot.orderItems || []).filter((oi: any) =>
@@ -11949,9 +11955,7 @@ function AnalyticsPage({ snapshot }: { snapshot: Snapshot }) {
   const metrics = calculateSnapshotMetrics(snapshot);
 
   const analyticsProjectedRevenue = useMemo(() => {
-    const paid = (snapshot.orders || []).filter(
-      (o) => o.status === "paid" || !o.status,
-    );
+    const paid = (snapshot.orders || []).filter((o) => isRevenueOrderStatus(o.status));
     return paid.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0);
   }, [snapshot.orders]);
 
@@ -11968,7 +11972,8 @@ function AnalyticsPage({ snapshot }: { snapshot: Snapshot }) {
     });
 
     snapshot.orders.forEach((ord) => {
-      const ts = (ord as { paid_at?: string | null }).paid_at || ord.created_at;
+      if (!isRevenueOrderStatus(ord.status)) return;
+      const ts = getOrderReportTimestamp(ord);
       if (!ts) return;
       const dStr = toWibDateString(ts);
       const slot = trendSlots.find((s) => s.dateStr === dStr);
@@ -12691,7 +12696,7 @@ function OrdersPage({
         }
       }
 
-      const ordDateValue = (ord as any).paid_at || ord.created_at;
+      const ordDateValue = getOrderReportTimestamp(ord);
       if (dateFilter === "today" && !isTodayLocal(ordDateValue)) return false;
       if (dateFilter === "7days" && !isWithinDaysLocal(ordDateValue)) return false;
       if (dateFilter === "month" && !isThisMonthLocal(ordDateValue)) return false;
@@ -12722,10 +12727,7 @@ function OrdersPage({
 
   const validFilteredOrders = useMemo(
     () =>
-      filteredOrders.filter(
-        (ord) =>
-          ord.status !== "refunded" && ord.status !== "void" && ord.status !== "cancelled",
-      ),
+      filteredOrders.filter((ord) => isRevenueOrderStatus(ord.status)),
     [filteredOrders],
   );
 
@@ -16100,6 +16102,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
     if (page === "analytics") {
       return <AnalyticsPage snapshot={snapshot} />;
+    }
+    if (page === "vouchers") {
+      return <VoucherManagementPage />;
     }
     if (page === "performance-menu") {
       return <PerformanceMenuPage />;

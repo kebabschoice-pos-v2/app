@@ -49,6 +49,7 @@ import {
   DEFAULT_CHUNK_SIZE,
 } from "@/lib/supabase-pagination";
 import { getOutletList } from "@/services/outlet.service";
+import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
 import {
   getInventoryItems,
@@ -402,7 +403,7 @@ export function MoneyAllocationPage({
         3000,
         bId ? [bId] : [],
       );
-      const targetBizIds = allBizIds.length > 0 ? allBizIds : bId ? [bId] : [];
+      const targetBizIds = bId ? [bId] : allBizIds;
       if (!bId && targetBizIds[0]) {
         bId = targetBizIds[0];
       }
@@ -841,7 +842,7 @@ export function MoneyAllocationPage({
         } catch {}
       }
 
-      const cleanOrders = validOrders.filter((o) => o.status === "paid" || !o.status);
+      const cleanOrders = validOrders.filter((o) => isRevenueOrderStatus(o.status));
 
       // Recipe maps and metadata
       const recipes: Record<string, any> = {
@@ -1323,7 +1324,7 @@ export function MoneyAllocationPage({
   const normalizedSalesOrders = useMemo(() => {
     const periodFilter = { dateRange };
     return salesOrders
-      .filter((ord) => isDateWithinFilter(ord.paid_at || ord.created_at, periodFilter))
+      .filter((ord) => isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter))
       .map((ord) => ({
         ...ord,
         outlet_id: normalizeOrderOutletId(
@@ -2572,10 +2573,10 @@ export function MoneyAllocationPage({
               </div>
             </div>
             <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalBomFromSales)}
+              {formatRupiah(totalBomSavings)}
             </p>
             <p className="mt-1 text-xs text-muted-foreground font-medium">
-              HPP bahan terjual (periode &amp; cabang sama)
+              Saldo bahan tersisa (periode &amp; cabang sama)
             </p>
           </div>
 

@@ -60,6 +60,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/android-back-handler.ts"),
   loadTypeScriptModule("src/lib/drink-label-printer.ts"),
 ]);
+const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -3472,7 +3473,7 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
   // 1b. MoneyAllocationPage consistent period filtering across totalOmzet, BOM orders/movements, and operationalDaysWithSales
   assert.ok(
     moneyPageCode.includes("periodFilteredStockMovements") &&
-      moneyPageCode.includes("isDateWithinFilter(ord.paid_at || ord.created_at, periodFilter)") &&
+      moneyPageCode.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)") &&
       moneyPageCode.includes("analytics?.filterApplied?.dateRange === dateRange"),
     "MoneyAllocationPage must consistently apply dateRange to normalizedSalesOrders, stockMovements, operationalDaysWithSales, and totalOmzet",
   );
@@ -4104,9 +4105,9 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
   );
   assert.ok(
     moneyCode.includes("formatRupiah(totalNetOmzet)") &&
-      moneyCode.includes("formatRupiah(totalBomFromSales)") &&
-      moneyCode.includes("HPP bahan terjual (periode &amp; cabang sama)"),
-    "KPI omzet and BOM must share sales-derived period totals (not accumulated jar balance)",
+      moneyCode.includes("formatRupiah(totalBomSavings)") &&
+      moneyCode.includes("Total Saldo BOM: {formatRupiah(totalBomSavings)}"),
+    "KPI BOM card must match the BOM balance shown in the outlet details",
   );
   assert.ok(
     moneyCode.includes("flex flex-col gap-3 border-b border-border/60 pb-3"),
@@ -8706,6 +8707,87 @@ test("Encoder ESC/POS menghasilkan tiket gelas ringkas dengan feed minimal", () 
   assert.ok(output.includes("1/1"));
   assert.deepStrictEqual(Array.from(bytes.slice(-3)), [0x1b, 0x64, 0x02]);
   assert.ok(!output.includes("Rp"));
+});
+
+const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+const reportSource = fs.readFileSync(path.resolve(process.cwd(), "src/services/reports.service.ts"), "utf8");
+const moneySource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
+const insightSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"), "utf8");
+const outletSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
+const snapshotMetricsSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
+
+console.log("\n▶ LIVE BROWSER BUG REGRESSION GUARDS");
+test("Dashboard, Orders, and reports share production-safe order date/status filtering", () => {
+  const dashboardStart = appSource.indexOf("function DashboardPage(");
+  const ordersStart = appSource.indexOf("function OrdersPage(");
+  const dashboardSource = appSource.slice(dashboardStart, ordersStart);
+  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = async");
+  const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
+  const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
+  const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
+
+  assert.ok(dashboardSource.includes("isRevenueOrderStatus"));
+  assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
+  assert.ok(dashboardSource.includes('.eq("business_id", businessId)'));
+  assert.ok(dashboardSource.includes("normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)"));
+  assert.ok(snapshotMetricsSource.includes("isRevenueOrderStatus(order.status)"));
+  assert.ok(appSource.includes("isRevenueOrderStatus(o.status)"));
+  assert.ok(!dashboardSource.includes('"paid_at"'));
+  assert.ok(ordersQuerySource.includes('.eq("business_id", bizId)'));
+  assert.ok(ordersQuerySource.includes('"created_at"'));
+  assert.ok(ordersPageSource.includes("getOrderReportTimestamp") && ordersPageSource.includes("selectedOutletFilter"));
+  assert.ok(reportSource.includes("isRevenueOrderStatus"));
+  assert.ok(reportSource.includes("getOrderReportTimestamp"));
+  assert.ok(reportSource.includes("const targetBizIds = [businessId]"));
+  assert.ok(!reportSource.includes('channel, paid_at, created_at'));
+  assert.ok(moneySource.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)"));
+  assert.ok(moneySource.includes("const targetBizIds = bId ? [bId] : allBizIds"));
+
+  const orders = Array.from({ length: 12 }, (_, index) => ({
+    status: index === 11 ? "completed" : "paid",
+    total: index === 11 ? 9916 : 3000,
+    created_at: index % 2 === 0 ? "2026-12-01T04:30:00Z" : "2026-12-05T04:30:00Z",
+    paid_at: "2026-11-30T12:00:00Z",
+  })).concat({ status: "cancelled", total: 99999, created_at: "2026-12-05T04:30:00Z" });
+  for (const dateRange of ["last_7_days", "last_30_days"]) {
+    const matchingOrders = orders.filter(
+      (order) =>
+        orderReportingLogic.isRevenueOrderStatus(order.status) &&
+        indonesiaDateLogic.isInstantWithinWibRange(
+          orderReportingLogic.getOrderReportTimestamp(order),
+          dateRange,
+          { now: "2026-12-06T12:00:00Z" },
+        ),
+    );
+    assert.strictEqual(matchingOrders.length, 12);
+    assert.strictEqual(matchingOrders.reduce((sum, order) => sum + order.total, 0), 42916);
+  }
+  assert.strictEqual(orderReportingLogic.isRevenueOrderStatus("refunded"), false);
+  assert.strictEqual(orderReportingLogic.getOrderReportTimestamp(orders[0]), orders[0].created_at);
+});
+
+test("Routing Voucher & Promo merender halaman pengelolaan Voucher", () => {
+  assert.ok(appSource.includes('if (page === "vouchers")'));
+  assert.ok(appSource.includes("<VoucherManagementPage"));
+});
+
+test("Insight analytics memiliki batas waktu, error jelas, dan selalu membersihkan loading", () => {
+  assert.ok(insightSource.includes("ANALYTICS_TIMEOUT_MS"));
+  assert.ok(insightSource.includes("Promise.race"));
+  assert.ok(insightSource.includes("finally"));
+  assert.ok(insightSource.includes("analyticsError"));
+});
+
+test("Outlet langsung menampilkan snapshot awal dan modal edit memakai permukaan solid", () => {
+  assert.ok(outletSource.includes("useState(!(snapshot?.outlets?.length)"));
+  assert.ok(outletSource.includes("bg-black/70"));
+  assert.ok(outletSource.includes("z-[101]"));
+  assert.ok(outletSource.includes("bg-card shadow-float"));
+});
+
+test("Kartu ringkasan BOM menampilkan saldo yang sama dengan rincian bawah", () => {
+  assert.ok(moneySource.includes("{formatRupiah(totalBomSavings)}"));
+  assert.ok(moneySource.includes("Total Saldo BOM: {formatRupiah(totalBomSavings)}"));
 });
 
 console.log("\n==================================================");

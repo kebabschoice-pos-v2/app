@@ -16,6 +16,7 @@ import {
   type WibRangePreset,
 } from "@/lib/indonesia-date";
 import { supabaseFetchAll, fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
+import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
 
 export interface OutletMetric {
   id: string;
@@ -234,10 +235,6 @@ export async function resolveAllReportBusinessIds(initialBusinessId?: string): P
   return Array.from(ids);
 }
 
-async function resolveAllBusinessIds(primaryBusinessId: string): Promise<string[]> {
-  return resolveAllReportBusinessIds(primaryBusinessId);
-}
-
 /**
  * Fetch and compute comprehensive single source of truth analytics
  */
@@ -246,8 +243,7 @@ export async function getComprehensiveAnalytics(
   filter?: AnalyticsFilter,
 ): Promise<BusinessAnalyticsSummary> {
   try {
-    const allBusinessIds = await resolveAllBusinessIds(businessId);
-    const targetBizIds = allBusinessIds.length > 0 ? allBusinessIds : [businessId];
+    const targetBizIds = [businessId];
 
     // 1. Fetch Outlets for this business (exclude only archived/soft-deleted outlets)
     const { data: outletsData } = await supabase
@@ -313,17 +309,16 @@ export async function getComprehensiveAnalytics(
       {
         startDate: filter?.startDate,
         endDate: filter?.endDate,
-        // Widen the coarse created_at prefetch so rows paid inside the window but
-        // created slightly earlier are still returned (refined via paid_at below).
+        // Widen the coarse prefetch and refine against the same created_at WIB window below.
         serverLookbackDays: filterStartIso ? 3 : 0,
       },
     );
     const prefetchStartIso = prefetchBounds.startIso ?? filterStartIso;
 
     const fullOrderSelect =
-      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
+      "id, order_number, total, tax_amount, discount_amount, service_amount, metadata, payment_method, status, channel, created_at, customer_id, outlet_id, platform_commission_rate, platform_commission_amount";
     const fallbackOrderSelect =
-      "id, order_number, total, payment_method, status, channel, paid_at, created_at, customer_id, outlet_id";
+      "id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id";
 
     let ordersData: any[] = [];
 
@@ -393,7 +388,7 @@ export async function getComprehensiveAnalytics(
       } catch {}
     }
 
-    const rawOrders = rawAllOrders.filter((o) => o.status === "paid" || !o.status);
+    const rawOrders = rawAllOrders.filter((o) => isRevenueOrderStatus(o.status));
     const rawVoidOrders = rawAllOrders.filter(
       (o) =>
         (o.status as string) === "void" ||
@@ -504,7 +499,7 @@ export async function getComprehensiveAnalytics(
       }
 
       // Date Range Filter
-      const orderTime = ord.paid_at || ord.created_at;
+      const orderTime = getOrderReportTimestamp(ord);
       if (!isDateWithinFilter(orderTime, filter)) {
         return false;
       }

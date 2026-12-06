@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BrainCircuit,
   TrendingUp,
@@ -40,9 +40,13 @@ import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
+const ANALYTICS_TIMEOUT_MS = 20_000;
+
 export function InsightAnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<BusinessAnalyticsSummary | null>(null);
+  const [analyticsError, setAnalyticsError] = useState("");
+  const requestIdRef = useRef(0);
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
   const [dateRange, setDateRange] = useState<DateRangePreset>("last_7_days");
   const [startDate, setStartDate] = useState<string>("");
@@ -50,55 +54,74 @@ export function InsightAnalyticsPage() {
   const [outletsList, setOutletsList] = useState<{ id: string; name: string }[]>([]);
 
   const loadData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
+    setAnalyticsError("");
     try {
-      let bId =
-        typeof window !== "undefined"
-          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-          : "";
-      if (!bId) {
-        const { data } = await supabase.auth.getUser();
-        if (data?.user) {
-          const { data: b } = await supabase
-            .from("businesses")
-            .select("id")
-            .eq("owner_id", data.user.id)
-            .limit(1)
-            .maybeSingle();
-          bId = b?.id || "";
+      const data = await Promise.race([
+        (async () => {
+          let bId =
+            typeof window !== "undefined"
+              ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+              : "";
           if (!bId) {
-            const { data: mem } = await supabase
-              .from("business_members")
-              .select("business_id")
-              .eq("user_id", data.user.id)
-              .limit(1)
-              .maybeSingle();
-            bId = mem?.business_id || "";
+            const { data: authData } = await supabase.auth.getUser();
+            if (authData?.user) {
+              const { data: business } = await supabase
+                .from("businesses")
+                .select("id")
+                .eq("owner_id", authData.user.id)
+                .limit(1)
+                .maybeSingle();
+              bId = business?.id || "";
+              if (!bId) {
+                const { data: member } = await supabase
+                  .from("business_members")
+                  .select("business_id")
+                  .eq("user_id", authData.user.id)
+                  .limit(1)
+                  .maybeSingle();
+                bId = member?.business_id || "";
+              }
+            }
           }
-        }
-      }
-      if (bId) {
-        if (outletsList.length === 0) {
-          const unifiedOutlets = await getOutletList(bId).catch(() => []);
-          if (unifiedOutlets.length > 0) {
-            setOutletsList(
-              unifiedOutlets.map((o) => ({ id: o.id, name: o.name || o.outlet_name })),
-            );
-          }
-        }
 
-        const data = await getComprehensiveAnalytics(bId, {
-          outletId: selectedOutletId,
-          dateRange,
-          startDate: dateRange === "custom" ? startDate : undefined,
-          endDate: dateRange === "custom" ? endDate : undefined,
-        });
-        setAnalytics(data);
-      }
+          if (!bId) throw new Error("Bisnis aktif tidak ditemukan. Silakan pilih bisnis lalu coba lagi.");
+
+          if (outletsList.length === 0) {
+            const unifiedOutlets = await getOutletList(bId);
+            if (requestId === requestIdRef.current && unifiedOutlets.length > 0) {
+              setOutletsList(
+                unifiedOutlets.map((o) => ({ id: o.id, name: o.name || o.outlet_name })),
+              );
+            }
+          }
+
+          return getComprehensiveAnalytics(bId, {
+            outletId: selectedOutletId,
+            dateRange,
+            startDate: dateRange === "custom" ? startDate : undefined,
+            endDate: dateRange === "custom" ? endDate : undefined,
+          });
+        })(),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Analisis melewati batas waktu 20 detik. Periksa koneksi lalu coba lagi.")),
+            ANALYTICS_TIMEOUT_MS,
+          );
+        }),
+      ]);
+      if (requestId === requestIdRef.current) setAnalytics(data);
     } catch (err) {
       console.error("Failed to load insight analytics:", err);
+      if (requestId === requestIdRef.current) {
+        setAnalytics(null);
+        setAnalyticsError(err instanceof Error ? err.message : "Gagal memuat analisis transaksi.");
+      }
     } finally {
-      setLoading(false);
+      if (timeoutId) clearTimeout(timeoutId);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [selectedOutletId, dateRange, startDate, endDate, outletsList.length]);
 
@@ -115,6 +138,18 @@ export function InsightAnalyticsPage() {
             Menganalisis pola transaksi...
           </p>
         </div>
+      </div>
+    );
+  }
+
+  if (analyticsError && !analytics) {
+    return (
+      <div role="alert" className="mx-auto flex min-h-[400px] max-w-xl flex-col items-center justify-center gap-4 text-center">
+        <AlertCircle className="size-10 text-destructive" />
+        <p className="text-sm font-semibold text-muted-foreground">{analyticsError}</p>
+        <Button onClick={() => void loadData()} className="gap-2">
+          <RefreshCw className="size-4" /> Coba lagi
+        </Button>
       </div>
     );
   }

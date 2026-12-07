@@ -1,24 +1,44 @@
 -- ============================================================================
 -- 20261207010000_tenant_isolation_rls.sql
 --
--- MENGGANTIKAN policy permisif `USING (true)` dengan isolasi per bisnis.
+-- MENGGANTIKAN seluruh policy permisif `USING (true)` dengan isolasi per bisnis.
 --
--- KENAPA: seluruh policy `Allow authenticated full access to *` dan
--- `Manage *` memakai USING (true). Karena policy Postgres digabung dengan OR,
+-- KENAPA: policy `Allow authenticated full access to *`, `Manage *`,
+-- `Public read *`, dan `Public and authenticated read for *` memakai
+-- USING (true)/WITH CHECK (true). Karena policy Postgres digabung dengan OR,
 -- policy permisif itu MENANG atas policy berbasis business_members, sehingga
 -- setiap user yang login (kasir sekalipun) dapat membaca & menulis data
--- SEMUA bisnis. Anon juga bisa menulis qris_transactions.
+-- SEMUA bisnis. Anon juga bisa membaca menu & menulis qris_transactions.
 --
--- SEBELUM MENJALANKAN:
---   1. Backfill baris dengan business_id NULL (lihat blok verifikasi di akhir).
---   2. Jalankan di staging lebih dulu, lalu smoke-test login POS + HQ.
+-- SIFAT: IDEMPOTEN. Aman dijalankan ulang berkali-kali di SQL Editor Supabase.
+-- Semua CREATE POLICY didahului DROP POLICY IF EXISTS, dan ada penyapu dinamis
+-- (bagian 2c) yang menghapus policy permisif APA PUN — tanpa peduli namanya —
+-- pada seluruh tabel target, termasuk yang dibuat langsung di Dashboard.
 --
--- ROLLBACK: jalankan ulang bagian "DROP POLICY" untuk strict_*, lalu
--- recreate policy permisif dari MASTER_SCHEMA_SYNC.sql.
+-- BANGUN-BANGUN PENTING:
+--   1. `business_members.role` bertipe enum public.business_member_role,
+--      sedangkan user_has_business_role() menerima text[]. Perbandingan
+--      enum = ANY(text[]) TIDAK punya operator (ERROR 42883). Karena itu
+--      SELALU `m.role::text = ANY (p_roles)`. Tanpa cast ini CREATE FUNCTION
+--      gagal dan SELURUH policy pengganti tidak pernah terpasang.
+--   2. Gate "anggota" memakai user_has_tenant_access(), bukan
+--      user_has_business_access(): akun tablet POS cabang bisa hanya tercatat
+--      di outlets.settings (outlet_login_email / outlet_login_account /
+--      manager_user_id / assigned_staff_ids) atau di staff_profiles.user_id.
+--   3. Baca (SELECT) dan tulis (INSERT/UPDATE) dibuka untuk SEMUA anggota
+--      tenant supaya kasir & HQ tidak terkunci saat transaksi, cetak struk,
+--      shift, dan stok. Yang dibatasi per-role hanya DELETE data master.
+--      Isolasi antar-bisnis tetap terjaga: setiap baris hanya terlihat dan
+--      hanya bisa diubah oleh tenant pemiliknya.
 --
--- Sumber: diadaptasi dari 20261118_tighten_rls_policies_DRAFT.sql (direview &
--- diperluas: tambah policy anon QRIS yang aman + guard smoke-test).
+-- SEBELUM MENJALANKAN: backfill baris dengan business_id NULL (lihat blok
+-- verifikasi di bagian akhir file) — baris NULL akan tidak terlihat oleh user
+-- biasa karena EXISTS pada NULL selalu false.
+--
+-- ROLLBACK: drop semua policy `strict_*`, lalu recreate policy permisif dari
+-- MASTER_SCHEMA_SYNC.sql dan migrasi asal tiap tabel.
 -- ============================================================================
+
 -- ----------------------------------------------------------------------------
 -- 0. Guard: pastikan semua tabel target ada sebelum DDL dijalankan.
 -- ----------------------------------------------------------------------------
@@ -29,18 +49,21 @@ BEGIN
   SELECT string_agg(t, ', ')
     INTO missing
   FROM unnest(ARRAY[
-    'businesses', 'outlets', 'business_members',
-    'products', 'menu_categories', 'menu_items', 'menu_variant_groups',
-    'menu_variant_options', 'menu_recipes', 'recipes', 'recipe_items',
-    'ingredients', 'inventory_items', 'outlet_menu_items',
+    'businesses', 'outlets', 'business_members', 'customers',
+    'products', 'menu_categories', 'menu_items', 'menu_modifiers',
+    'menu_variant_groups', 'menu_variant_options', 'menu_recipes', 'recipes',
+    'recipe_items', 'ingredients', 'inventory_items', 'outlet_menu_items',
     'sales_orders', 'sales_order_items',
     'staff_profiles', 'staff_shifts', 'staff_attendances', 'staff_payrolls',
-    'pos_shifts', 'cash_movements', 'qris_transactions'
+    'pos_shifts', 'cash_movements', 'qris_transactions', 'stock_movements',
+    'suppliers', 'purchase_orders', 'purchase_order_items',
+    'stock_opnames', 'stock_opname_items', 'stock_transfers',
+    'stock_transfer_items', 'waste_records', 'receipt_settings'
   ]) AS t
   WHERE to_regclass('public.' || t) IS NULL;
 
   IF missing IS NOT NULL THEN
-    RAISE EXCEPTION 'DRAFT RLS: tabel berikut tidak ditemukan: %', missing;
+    RAISE EXCEPTION 'RLS tenant: tabel berikut tidak ditemukan: %', missing;
   END IF;
 END $$;
 
@@ -82,6 +105,7 @@ $$;
 
 -- Apakah caller punya salah satu role pada business ini?
 -- Owner selalu lolos (via businesses.owner_id), role lain via business_members.
+-- WAJIB: m.role::text — role adalah enum, p_roles adalah text[].
 CREATE OR REPLACE FUNCTION public.user_has_business_role(p_business_id uuid, p_roles text[])
 RETURNS boolean
 LANGUAGE sql
@@ -104,19 +128,94 @@ AS $$
      );
 $$;
 
+-- Gate "anggota tenant" untuk SEMUA tabel: owner, business_members,
+-- staff_profiles.user_id, dan akun perangkat/terminal outlet yang hanya
+-- tercatat di outlets.settings.
+--
+-- Ini satu-satunya jalur bagi tablet kasir cabang yang tidak punya baris
+-- business_members. Tanpa jalur ini, kasir terkunci dari transaksi, cetak
+-- struk, shift, dan stok.
+CREATE OR REPLACE FUNCTION public.user_has_tenant_access(p_business_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT auth.uid() IS NOT NULL
+     AND p_business_id IS NOT NULL
+     AND (
+       public.user_has_business_access(p_business_id)
+       OR EXISTS (
+         SELECT 1 FROM public.staff_profiles sp
+          WHERE sp.business_id = p_business_id
+            AND sp.user_id = auth.uid()
+       )
+       OR EXISTS (
+         SELECT 1 FROM public.outlets o
+          WHERE o.business_id = p_business_id
+            AND o.settings IS NOT NULL
+            AND (
+              (
+                coalesce(auth.jwt() ->> 'email', '') <> ''
+                AND lower(coalesce(o.settings ->> 'outlet_login_email', '')) =
+                    lower(auth.jwt() ->> 'email')
+              )
+              OR (
+                coalesce(auth.jwt() ->> 'email', '') <> ''
+                AND lower(coalesce(o.settings -> 'outlet_login_account' ->> 'email', '')) =
+                    lower(auth.jwt() ->> 'email')
+              )
+              OR (o.settings -> 'outlet_login_account' ->> 'user_id') = auth.uid()::text
+              OR (o.settings ->> 'manager_user_id') = auth.uid()::text
+              OR (
+                jsonb_typeof(o.settings -> 'assigned_staff_ids') = 'array'
+                AND (o.settings -> 'assigned_staff_ids') ? (auth.uid()::text)
+              )
+            )
+       )
+     );
+$$;
+
 REVOKE ALL ON FUNCTION public.current_user_business_ids() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.user_has_business_access(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.user_has_business_role(uuid, text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.user_has_tenant_access(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.current_user_business_ids() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.user_has_business_access(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.user_has_business_role(uuid, text[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.user_has_tenant_access(uuid) TO authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 2. Hapus policy permisif yang lama
---    (nama-nama ini diambil dari migrasi yang sudah ada di repo)
 -- ----------------------------------------------------------------------------
 
--- MASTER_SCHEMA_SYNC.sql
+-- 2a. 23 tabel yang dilaporkan masih terbuka di produksi.
+DROP POLICY IF EXISTS "Allow authenticated full access to waste_records" ON public.waste_records;
+DROP POLICY IF EXISTS "Allow authenticated full access to menu_categories" ON public.menu_categories;
+DROP POLICY IF EXISTS "Allow authenticated full access to menu_variant_groups" ON public.menu_variant_groups;
+DROP POLICY IF EXISTS "Allow authenticated full access to menu_variant_options" ON public.menu_variant_options;
+DROP POLICY IF EXISTS "Allow authenticated full access to menu_modifiers" ON public.menu_modifiers;
+DROP POLICY IF EXISTS "Allow authenticated full access to outlet_menu_items" ON public.outlet_menu_items;
+DROP POLICY IF EXISTS "Allow authenticated full access to menu_recipes" ON public.menu_recipes;
+DROP POLICY IF EXISTS "Allow authenticated full access to recipes" ON public.recipes;
+DROP POLICY IF EXISTS "Allow authenticated full access to ingredients" ON public.ingredients;
+DROP POLICY IF EXISTS "Allow authenticated full access to recipe_items" ON public.recipe_items;
+DROP POLICY IF EXISTS "Allow authenticated full access to stock_movements" ON public.stock_movements;
+DROP POLICY IF EXISTS "Allow authenticated full access to suppliers" ON public.suppliers;
+DROP POLICY IF EXISTS "Allow authenticated full access to purchase_orders" ON public.purchase_orders;
+DROP POLICY IF EXISTS "Allow authenticated full access to purchase_order_items" ON public.purchase_order_items;
+DROP POLICY IF EXISTS "Allow authenticated full access to stock_opnames" ON public.stock_opnames;
+DROP POLICY IF EXISTS "Allow authenticated full access to stock_opname_items" ON public.stock_opname_items;
+DROP POLICY IF EXISTS "Allow authenticated full access to stock_transfers" ON public.stock_transfers;
+DROP POLICY IF EXISTS "Allow authenticated full access to stock_transfer_items" ON public.stock_transfer_items;
+DROP POLICY IF EXISTS "Allow authenticated full access to cash_movements" ON public.cash_movements;
+DROP POLICY IF EXISTS "Allow authenticated full access to staff_shifts" ON public.staff_shifts;
+DROP POLICY IF EXISTS "Allow authenticated full access to staff_payrolls" ON public.staff_payrolls;
+DROP POLICY IF EXISTS "Allow authenticated full access to receipt_settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "Allow authenticated full access to qris_transactions" ON public.qris_transactions;
+
+-- 2b. Nama lama lain yang juga permisif.
 DROP POLICY IF EXISTS "Allow authenticated full access to businesses" ON public.businesses;
 DROP POLICY IF EXISTS "Allow authenticated full access to outlets" ON public.outlets;
 DROP POLICY IF EXISTS "Allow authenticated full access to products" ON public.products;
@@ -152,8 +251,10 @@ DROP POLICY IF EXISTS "Manage ingredients" ON public.ingredients;
 DROP POLICY IF EXISTS "Public read outlet_menu_items" ON public.outlet_menu_items;
 DROP POLICY IF EXISTS "Manage outlet_menu_items" ON public.outlet_menu_items;
 
--- 20260930040000_menu_variant_groups.sql
+-- 20260930040000_menu_variant_groups.sql (policy publik, tanpa TO authenticated)
+DROP POLICY IF EXISTS "Public and authenticated read for menu_variant_groups" ON public.menu_variant_groups;
 DROP POLICY IF EXISTS "Manage menu_variant_groups for authenticated" ON public.menu_variant_groups;
+DROP POLICY IF EXISTS "Public and authenticated read for menu_variant_options" ON public.menu_variant_options;
 DROP POLICY IF EXISTS "Manage menu_variant_options for authenticated" ON public.menu_variant_options;
 
 -- 20260930000000_pos_shifts_and_cash_movements.sql
@@ -166,27 +267,85 @@ DROP POLICY IF EXISTS "Authenticated users can manage staff_shifts" ON public.st
 DROP POLICY IF EXISTS "Authenticated users can manage staff_attendances" ON public.staff_attendances;
 DROP POLICY IF EXISTS "Authenticated users can manage staff_payrolls" ON public.staff_payrolls;
 
+-- 20260928060000 / 20261201000000_receipt_settings.sql
+DROP POLICY IF EXISTS "Members can view receipt settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "Admins and Owners can insert receipt settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "Admins and Owners can update receipt settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "Admins and Owners can delete receipt settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "Business members can select receipt settings" ON public.receipt_settings;
+DROP POLICY IF EXISTS "POS and Business members can select receipt settings" ON public.receipt_settings;
+
 -- 20261022100000_dynamic_qris_and_webhooks.sql
 -- Policy anon dihapus TOTAL: verifikasi pembayaran QRIS hanya boleh lewat
--- webhook server (service_role). Browser tidak boleh membaca/mengubah tabel ini
--- tanpa JWT.
+-- webhook server (service_role). Browser tidak boleh menyentuh tabel ini
+-- tanpa JWT. Tidak ada policy anon pengganti (lihat bagian 8).
 DROP POLICY IF EXISTS "Authenticated users can manage qris_transactions" ON public.qris_transactions;
 DROP POLICY IF EXISTS "Anon users can view and update qris_transactions for payment verification" ON public.qris_transactions;
 
--- Policy lama yang sudah berbasis keanggotaan (dari migrasi awal) tetap
--- dipertahankan sebagai lapisan tambahan; tidak di-drop di sini.
+-- 20261204000000_face_descriptor_persistence_hardening.sql
+-- Digantikan oleh strict_staff_profiles_* yang memakai gate tenant yang sama.
+DROP POLICY IF EXISTS "staff_descriptor_branch_select" ON public.staff_profiles;
+DROP POLICY IF EXISTS "staff_descriptor_branch_insert" ON public.staff_profiles;
+DROP POLICY IF EXISTS "staff_descriptor_branch_update" ON public.staff_profiles;
+
+-- ----------------------------------------------------------------------------
+-- 2c. Penyapu dinamis: hapus policy permisif APA PUN (nama apa pun) pada tabel
+--     target, dan pastikan RLS aktif. Inilah yang menutup policy permisif yang
+--     dibuat lewat Dashboard atau skrip di luar repo.
+--
+--     Definisi policy permisif di sini = USING(true) ATAU WITH CHECK(true),
+--     untuk role apa pun (authenticated, public, anon).
+-- ----------------------------------------------------------------------------
+DO $$
+DECLARE
+  targets text[] := ARRAY[
+    'businesses', 'outlets', 'business_members', 'customers',
+    'products', 'menu_categories', 'menu_items', 'menu_modifiers',
+    'menu_variant_groups', 'menu_variant_options', 'menu_recipes', 'recipes',
+    'recipe_items', 'ingredients', 'inventory_items', 'outlet_menu_items',
+    'sales_orders', 'sales_order_items',
+    'staff_profiles', 'staff_shifts', 'staff_attendances', 'staff_payrolls',
+    'pos_shifts', 'cash_movements', 'qris_transactions', 'stock_movements',
+    'suppliers', 'purchase_orders', 'purchase_order_items',
+    'stock_opnames', 'stock_opname_items', 'stock_transfers',
+    'stock_transfer_items', 'waste_records', 'receipt_settings'
+  ];
+  pol record;
+BEGIN
+  FOR pol IN
+    SELECT schemaname, tablename, policyname
+      FROM pg_policies
+     WHERE schemaname = 'public'
+       AND tablename = ANY (targets)
+       AND (qual = 'true' OR with_check = 'true')
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I',
+                   pol.policyname, pol.schemaname, pol.tablename);
+    RAISE NOTICE 'Policy permisif dihapus: %.%', pol.tablename, pol.policyname;
+  END LOOP;
+
+  FOR pol IN
+    SELECT c.relname AS tablename
+      FROM pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relkind = 'r'
+       AND c.relname = ANY (targets)
+       AND c.relrowsecurity IS DISTINCT FROM true
+  LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', pol.tablename);
+  END LOOP;
+END $$;
 
 -- ----------------------------------------------------------------------------
 -- 3. businesses
---    SELECT: owner atau member
+--    SELECT: anggota tenant (termasuk akun perangkat cabang)
 --    INSERT: hanya untuk diri sendiri sebagai owner
---    UPDATE: hanya Owner (mencegah admin menaikkan dirinya jadi owner)
---    DELETE: hanya Owner
+--    UPDATE/DELETE: hanya Owner (mencegah admin menaikkan dirinya jadi owner)
 -- ----------------------------------------------------------------------------
 DROP POLICY IF EXISTS "strict_businesses_select" ON public.businesses;
 CREATE POLICY "strict_businesses_select" ON public.businesses
   FOR SELECT TO authenticated
-  USING (public.user_has_business_access(id));
+  USING (public.user_has_tenant_access(id));
 
 DROP POLICY IF EXISTS "strict_businesses_insert" ON public.businesses;
 CREATE POLICY "strict_businesses_insert" ON public.businesses
@@ -232,646 +391,400 @@ CREATE POLICY "strict_business_members_delete" ON public.business_members
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- ----------------------------------------------------------------------------
--- 5. Tabel dengan kolom `business_id` langsung
---    Pola: SELECT = member; INSERT/UPDATE = member (dengan WITH CHECK agar
---    baris tidak bisa dipindah ke bisnis lain); DELETE = owner/admin.
--- ----------------------------------------------------------------------------
-
--- outlets
-DROP POLICY IF EXISTS "strict_outlets_select" ON public.outlets;
-CREATE POLICY "strict_outlets_select" ON public.outlets
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_outlets_insert" ON public.outlets;
-CREATE POLICY "strict_outlets_insert" ON public.outlets
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_outlets_update" ON public.outlets;
-CREATE POLICY "strict_outlets_update" ON public.outlets
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_outlets_delete" ON public.outlets;
-CREATE POLICY "strict_outlets_delete" ON public.outlets
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- products
-DROP POLICY IF EXISTS "strict_products_select" ON public.products;
-CREATE POLICY "strict_products_select" ON public.products
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_products_insert" ON public.products;
-CREATE POLICY "strict_products_insert" ON public.products
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_products_update" ON public.products;
-CREATE POLICY "strict_products_update" ON public.products
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_products_delete" ON public.products;
-CREATE POLICY "strict_products_delete" ON public.products
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- menu_categories
-DROP POLICY IF EXISTS "strict_menu_categories_select" ON public.menu_categories;
-CREATE POLICY "strict_menu_categories_select" ON public.menu_categories
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_categories_insert" ON public.menu_categories;
-CREATE POLICY "strict_menu_categories_insert" ON public.menu_categories
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_categories_update" ON public.menu_categories;
-CREATE POLICY "strict_menu_categories_update" ON public.menu_categories
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_categories_delete" ON public.menu_categories;
-CREATE POLICY "strict_menu_categories_delete" ON public.menu_categories
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- menu_items
-DROP POLICY IF EXISTS "strict_menu_items_select" ON public.menu_items;
-CREATE POLICY "strict_menu_items_select" ON public.menu_items
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_items_insert" ON public.menu_items;
-CREATE POLICY "strict_menu_items_insert" ON public.menu_items
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_items_update" ON public.menu_items;
-CREATE POLICY "strict_menu_items_update" ON public.menu_items
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_items_delete" ON public.menu_items;
-CREATE POLICY "strict_menu_items_delete" ON public.menu_items
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- menu_variant_groups
-DROP POLICY IF EXISTS "strict_menu_variant_groups_select" ON public.menu_variant_groups;
-CREATE POLICY "strict_menu_variant_groups_select" ON public.menu_variant_groups
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_variant_groups_insert" ON public.menu_variant_groups;
-CREATE POLICY "strict_menu_variant_groups_insert" ON public.menu_variant_groups
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_variant_groups_update" ON public.menu_variant_groups;
-CREATE POLICY "strict_menu_variant_groups_update" ON public.menu_variant_groups
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_variant_groups_delete" ON public.menu_variant_groups;
-CREATE POLICY "strict_menu_variant_groups_delete" ON public.menu_variant_groups
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- menu_recipes
-DROP POLICY IF EXISTS "strict_menu_recipes_select" ON public.menu_recipes;
-CREATE POLICY "strict_menu_recipes_select" ON public.menu_recipes
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_recipes_insert" ON public.menu_recipes;
-CREATE POLICY "strict_menu_recipes_insert" ON public.menu_recipes
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_recipes_update" ON public.menu_recipes;
-CREATE POLICY "strict_menu_recipes_update" ON public.menu_recipes
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_menu_recipes_delete" ON public.menu_recipes;
-CREATE POLICY "strict_menu_recipes_delete" ON public.menu_recipes
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- recipes
-DROP POLICY IF EXISTS "strict_recipes_select" ON public.recipes;
-CREATE POLICY "strict_recipes_select" ON public.recipes
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_recipes_insert" ON public.recipes;
-CREATE POLICY "strict_recipes_insert" ON public.recipes
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_recipes_update" ON public.recipes;
-CREATE POLICY "strict_recipes_update" ON public.recipes
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_recipes_delete" ON public.recipes;
-CREATE POLICY "strict_recipes_delete" ON public.recipes
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- ingredients
-DROP POLICY IF EXISTS "strict_ingredients_select" ON public.ingredients;
-CREATE POLICY "strict_ingredients_select" ON public.ingredients
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_ingredients_insert" ON public.ingredients;
-CREATE POLICY "strict_ingredients_insert" ON public.ingredients
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_ingredients_update" ON public.ingredients;
-CREATE POLICY "strict_ingredients_update" ON public.ingredients
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_ingredients_delete" ON public.ingredients;
-CREATE POLICY "strict_ingredients_delete" ON public.ingredients
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- inventory_items
-DROP POLICY IF EXISTS "strict_inventory_items_select" ON public.inventory_items;
-CREATE POLICY "strict_inventory_items_select" ON public.inventory_items
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_inventory_items_insert" ON public.inventory_items;
-CREATE POLICY "strict_inventory_items_insert" ON public.inventory_items
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_inventory_items_update" ON public.inventory_items;
-CREATE POLICY "strict_inventory_items_update" ON public.inventory_items
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_inventory_items_delete" ON public.inventory_items;
-CREATE POLICY "strict_inventory_items_delete" ON public.inventory_items
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- sales_orders
-DROP POLICY IF EXISTS "strict_sales_orders_select" ON public.sales_orders;
-CREATE POLICY "strict_sales_orders_select" ON public.sales_orders
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_sales_orders_insert" ON public.sales_orders;
-CREATE POLICY "strict_sales_orders_insert" ON public.sales_orders
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_sales_orders_update" ON public.sales_orders;
-CREATE POLICY "strict_sales_orders_update" ON public.sales_orders
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_sales_orders_delete" ON public.sales_orders;
-CREATE POLICY "strict_sales_orders_delete" ON public.sales_orders
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- staff_profiles
--- staff_profiles
+-- 5. Tabel dengan kolom `business_id` langsung.
 --
--- PENTING: memakai user_has_staff_descriptor_access(), BUKAN
--- user_has_business_access(). Akun tablet POS cabang TIDAK punya baris di
--- business_members; aksesnya tercatat di outlets.settings
--- (outlet_login_email / outlet_login_account.user_id / manager_user_id).
--- Helper itu sudah menangani ketiga jalur tersebut dan sudah dipakai policy
--- 20261204000000. Memakai user_has_business_access() di sini akan membuat
+--    Pola seragam:
+--      SELECT                : user_has_tenant_access(business_id)
+--      INSERT/UPDATE         : user_has_tenant_access(business_id)
+--                              (WITH CHECK sama -> baris tidak bisa dipindah
+--                              ke business_id lain)
+--      DELETE                : owner/admin/manager untuk data master,
+--                              anggota tenant untuk data transaksional yang
+--                              perlu di-rollback oleh kasir (lihat kolom
+--                              delete_scope di daftar VALUES).
+--
+--    Kolom di bawah sudah diverifikasi terhadap skema produksi:
+--      waste_records, receipt_settings, qris_transactions, cash_movements,
+--      staff_shifts, staff_payrolls, suppliers, purchase_orders,
+--      stock_opnames, stock_transfers, menu_modifiers, menu_categories,
+--      menu_variant_groups, menu_recipes, recipes, ingredients, semuanya
+--      punya kolom `business_id`.
+-- ----------------------------------------------------------------------------
+DO $$
+DECLARE
+  rec record;
+  v_select text;
+  v_write text;
+  v_delete text;
+  pol_name text;
+BEGIN
+  FOR rec IN
+    SELECT * FROM (VALUES
+      -- tabel,              hapus: 'tenant' (semua anggota) atau 'manager' (owner/admin/manager)
+      ('outlets',             'manager'),
+      ('products',            'manager'),
+      ('menu_items',          'manager'),
+      ('menu_categories',     'manager'),
+      ('menu_modifiers',      'manager'),
+      ('menu_variant_groups', 'manager'),
+      ('menu_recipes',        'manager'),
+      ('recipes',             'manager'),
+      ('ingredients',         'manager'),
+      ('inventory_items',     'manager'),
+      ('stock_movements',     'manager'),
+      ('suppliers',           'manager'),
+      ('purchase_orders',     'manager'),
+      ('stock_opnames',       'manager'),
+      ('stock_transfers',     'manager'),
+      ('waste_records',       'manager'),
+      ('staff_shifts',        'manager'),
+      ('staff_attendances',   'manager'),
+      ('staff_payrolls',      'manager'),
+      ('receipt_settings',    'manager'),
+      ('customers',           'manager'),
+      ('qris_transactions',   'manager'),
+      ('cash_movements',      'manager'),
+      ('pos_shifts',          'manager'),
+      -- Transaksional: kasir harus bisa rollback pesanan yang gagal simpan.
+      ('sales_orders',        'tenant')
+    ) AS x(tbl, delete_scope)
+  LOOP
+    v_select := format('public.user_has_tenant_access(%I.business_id)', rec.tbl);
+    v_write  := v_select;
+
+    IF rec.delete_scope = 'tenant' THEN
+      v_delete := v_select;
+    ELSE
+      v_delete := format(
+        'public.user_has_business_role(%I.business_id, ARRAY[''owner'', ''admin'', ''manager''])',
+        rec.tbl);
+    END IF;
+
+    pol_name := 'strict_' || rec.tbl || '_select';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.tbl);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (%s)',
+                   pol_name, rec.tbl, v_select);
+
+    pol_name := 'strict_' || rec.tbl || '_insert';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.tbl);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (%s)',
+                   pol_name, rec.tbl, v_write);
+
+    pol_name := 'strict_' || rec.tbl || '_update';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.tbl);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (%s) WITH CHECK (%s)',
+                   pol_name, rec.tbl, v_write, v_write);
+
+    pol_name := 'strict_' || rec.tbl || '_delete';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.tbl);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (%s)',
+                   pol_name, rec.tbl, v_delete);
+  END LOOP;
+END $$;
+
+-- ----------------------------------------------------------------------------
+-- 6. staff_profiles
+--
+-- PENTING: memakai user_has_tenant_access(), BUKAN user_has_business_access().
+-- Akun tablet POS cabang bisa hanya tercatat di outlets.settings atau di baris
+-- staff_profiles-nya sendiri. Memakai user_has_business_access() akan membuat
 -- akun tablet kehilangan akses ke baris absensi cabangnya sendiri, sehingga
 -- pendaftaran & verifikasi wajah gagal dengan "Wajah gagal disimpan".
+-- ----------------------------------------------------------------------------
 DROP POLICY IF EXISTS "strict_staff_profiles_select" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_select" ON public.staff_profiles
   FOR SELECT TO authenticated
-  USING (public.user_has_staff_descriptor_access(business_id));
+  USING (public.user_has_tenant_access(business_id));
+
 DROP POLICY IF EXISTS "strict_staff_profiles_insert" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_insert" ON public.staff_profiles
   FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_staff_descriptor_access(business_id));
+  WITH CHECK (public.user_has_tenant_access(business_id));
+
 DROP POLICY IF EXISTS "strict_staff_profiles_update" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_update" ON public.staff_profiles
   FOR UPDATE TO authenticated
-  USING (public.user_has_staff_descriptor_access(business_id))
-  WITH CHECK (public.user_has_staff_descriptor_access(business_id));
+  USING (public.user_has_tenant_access(business_id))
+  WITH CHECK (public.user_has_tenant_access(business_id));
+
 DROP POLICY IF EXISTS "strict_staff_profiles_delete" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_delete" ON public.staff_profiles
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
--- customers
--- Sudah punya policy scoped (private.is_business_member) dari 20260922194831.
--- Ditambahkan di sini supaya daftar tabel terlindungi konsisten dan tidak
--- bergantung pada fungsi private.* yang bisa hilang saat schema di-reset.
-DROP POLICY IF EXISTS "strict_customers_select" ON public.customers;
-CREATE POLICY "strict_customers_select" ON public.customers
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_customers_insert" ON public.customers;
-CREATE POLICY "strict_customers_insert" ON public.customers
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_customers_update" ON public.customers;
-CREATE POLICY "strict_customers_update" ON public.customers
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_customers_delete" ON public.customers;
-CREATE POLICY "strict_customers_delete" ON public.customers
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+-- ----------------------------------------------------------------------------
+-- 7. Tabel anak (tanpa business_id) — isolasi lewat EXISTS ke tabel induk.
+--
+--    Kolomnya diverifikasi terhadap skema produksi:
+--      sales_order_items.order_id             -> sales_orders.business_id
+--      menu_variant_options.group_id          -> menu_variant_groups.business_id
+--      outlet_menu_items.outlet_id            -> outlets.business_id
+--      purchase_order_items.purchase_order_id -> purchase_orders.business_id
+--      stock_opname_items.opname_id           -> stock_opnames.business_id
+--      stock_transfer_items.transfer_id       -> stock_transfers.business_id
+--    (recipe_items punya jalur sendiri di bagian 7b karena induction gandanya.)
+-- ----------------------------------------------------------------------------
+DO $$
+DECLARE
+  rec record;
+  v_select text;
+  v_write text;
+  v_delete text;
+  pol_name text;
+BEGIN
+  FOR rec IN
+    SELECT * FROM (VALUES
+      -- anak,                  induk,                kolom FK,            hapus
+      ('sales_order_items',    'sales_orders',        'order_id',          'tenant'),
+      ('menu_variant_options', 'menu_variant_groups', 'group_id',          'manager'),
+      ('outlet_menu_items',    'outlets',             'outlet_id',         'manager'),
+      ('purchase_order_items', 'purchase_orders',     'purchase_order_id', 'manager'),
+      ('stock_opname_items',   'stock_opnames',       'opname_id',         'manager'),
+      ('stock_transfer_items', 'stock_transfers',     'transfer_id',       'manager')
+    ) AS x(child, parent, fk_col, delete_scope)
+  LOOP
+    v_select := format(
+      'EXISTS (SELECT 1 FROM public.%I p WHERE p.id = %I.%I AND public.user_has_tenant_access(p.business_id))',
+      rec.parent, rec.child, rec.fk_col);
+    v_write := v_select;
 
--- stock_movements
--- Sudah punya policy scoped (owner + business_members) dari 20260929120000;
--- ditambahkan agar deplesi stok POS punya jalur yang sama dengan tabel lain.
-DROP POLICY IF EXISTS "strict_stock_movements_select" ON public.stock_movements;
-CREATE POLICY "strict_stock_movements_select" ON public.stock_movements
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_stock_movements_insert" ON public.stock_movements;
-CREATE POLICY "strict_stock_movements_insert" ON public.stock_movements
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_stock_movements_update" ON public.stock_movements;
-CREATE POLICY "strict_stock_movements_update" ON public.stock_movements
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
+    IF rec.delete_scope = 'tenant' THEN
+      v_delete := v_select;
+    ELSE
+      v_delete := format(
+        'EXISTS (SELECT 1 FROM public.%I p WHERE p.id = %I.%I AND public.user_has_business_role(p.business_id, ARRAY[''owner'', ''admin'', ''manager'']))',
+        rec.parent, rec.child, rec.fk_col);
+    END IF;
 
--- staff_shifts
-DROP POLICY IF EXISTS "strict_staff_shifts_select" ON public.staff_shifts;
-CREATE POLICY "strict_staff_shifts_select" ON public.staff_shifts
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_shifts_insert" ON public.staff_shifts;
-CREATE POLICY "strict_staff_shifts_insert" ON public.staff_shifts
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_shifts_update" ON public.staff_shifts;
-CREATE POLICY "strict_staff_shifts_update" ON public.staff_shifts
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_shifts_delete" ON public.staff_shifts;
-CREATE POLICY "strict_staff_shifts_delete" ON public.staff_shifts
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+    pol_name := 'strict_' || rec.child || '_select';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.child);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (%s)',
+                   pol_name, rec.child, v_select);
 
--- staff_attendances
-DROP POLICY IF EXISTS "strict_staff_attendances_select" ON public.staff_attendances;
-CREATE POLICY "strict_staff_attendances_select" ON public.staff_attendances
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_attendances_insert" ON public.staff_attendances;
-CREATE POLICY "strict_staff_attendances_insert" ON public.staff_attendances
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_attendances_update" ON public.staff_attendances;
-CREATE POLICY "strict_staff_attendances_update" ON public.staff_attendances
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_attendances_delete" ON public.staff_attendances;
-CREATE POLICY "strict_staff_attendances_delete" ON public.staff_attendances
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+    pol_name := 'strict_' || rec.child || '_insert';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.child);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO authenticated WITH CHECK (%s)',
+                   pol_name, rec.child, v_write);
 
--- staff_payrolls
-DROP POLICY IF EXISTS "strict_staff_payrolls_select" ON public.staff_payrolls;
-CREATE POLICY "strict_staff_payrolls_select" ON public.staff_payrolls
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_payrolls_insert" ON public.staff_payrolls;
-CREATE POLICY "strict_staff_payrolls_insert" ON public.staff_payrolls
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_payrolls_update" ON public.staff_payrolls;
-CREATE POLICY "strict_staff_payrolls_update" ON public.staff_payrolls
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_staff_payrolls_delete" ON public.staff_payrolls;
-CREATE POLICY "strict_staff_payrolls_delete" ON public.staff_payrolls
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+    pol_name := 'strict_' || rec.child || '_update';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.child);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO authenticated USING (%s) WITH CHECK (%s)',
+                   pol_name, rec.child, v_write, v_write);
 
--- pos_shifts
-DROP POLICY IF EXISTS "strict_pos_shifts_select" ON public.pos_shifts;
-CREATE POLICY "strict_pos_shifts_select" ON public.pos_shifts
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_pos_shifts_insert" ON public.pos_shifts;
-CREATE POLICY "strict_pos_shifts_insert" ON public.pos_shifts
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_pos_shifts_update" ON public.pos_shifts;
-CREATE POLICY "strict_pos_shifts_update" ON public.pos_shifts
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_pos_shifts_delete" ON public.pos_shifts;
-CREATE POLICY "strict_pos_shifts_delete" ON public.pos_shifts
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- cash_movements
-DROP POLICY IF EXISTS "strict_cash_movements_select" ON public.cash_movements;
-CREATE POLICY "strict_cash_movements_select" ON public.cash_movements
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_cash_movements_insert" ON public.cash_movements;
-CREATE POLICY "strict_cash_movements_insert" ON public.cash_movements
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_cash_movements_update" ON public.cash_movements;
-CREATE POLICY "strict_cash_movements_update" ON public.cash_movements
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_cash_movements_delete" ON public.cash_movements;
-CREATE POLICY "strict_cash_movements_delete" ON public.cash_movements
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
-
--- qris_transactions
--- Tidak ada policy anon. Browser dengan JWT member hanya bisa membaca transaksi
--- bisnisnya sendiri; pembuatan/update status dilakukan server via service_role
--- (webhook QRIS). DELETE dibatasi owner/admin.
-DROP POLICY IF EXISTS "strict_qris_transactions_select" ON public.qris_transactions;
-CREATE POLICY "strict_qris_transactions_select" ON public.qris_transactions
-  FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_qris_transactions_insert" ON public.qris_transactions;
-CREATE POLICY "strict_qris_transactions_insert" ON public.qris_transactions
-  FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_qris_transactions_update" ON public.qris_transactions;
-CREATE POLICY "strict_qris_transactions_update" ON public.qris_transactions
-  FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
-DROP POLICY IF EXISTS "strict_qris_transactions_delete" ON public.qris_transactions;
-CREATE POLICY "strict_qris_transactions_delete" ON public.qris_transactions
-  FOR DELETE TO authenticated
-  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+    pol_name := 'strict_' || rec.child || '_delete';
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', pol_name, rec.child);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO authenticated USING (%s)',
+                   pol_name, rec.child, v_delete);
+  END LOOP;
+END $$;
 
 -- ----------------------------------------------------------------------------
--- 6. Tabel anak (tanpa business_id) — isolasi lewat EXISTS ke tabel induk
+-- 7b. recipe_items
+--
+--     recipe_items.recipe_id ber-FK ke menu_recipes, tetapi kode lama juga
+--     menulis recipe_id yang menunjuk public.recipes. Policy ini menerima
+--     KEDUA induk supaya baris lama tidak menjadi tak terlihat — yang akan
+--     membuat pemotongan stok BOM diam-diam berhenti.
 -- ----------------------------------------------------------------------------
-
--- sales_order_items -> sales_orders.business_id
-DROP POLICY IF EXISTS "strict_sales_order_items_select" ON public.sales_order_items;
-CREATE POLICY "strict_sales_order_items_select" ON public.sales_order_items
-  FOR SELECT TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.sales_orders so
-       WHERE so.id = sales_order_items.order_id
-         AND public.user_has_business_access(so.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_sales_order_items_insert" ON public.sales_order_items;
-CREATE POLICY "strict_sales_order_items_insert" ON public.sales_order_items
-  FOR INSERT TO authenticated
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.sales_orders so
-       WHERE so.id = sales_order_items.order_id
-         AND public.user_has_business_access(so.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_sales_order_items_update" ON public.sales_order_items;
-CREATE POLICY "strict_sales_order_items_update" ON public.sales_order_items
-  FOR UPDATE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.sales_orders so
-       WHERE so.id = sales_order_items.order_id
-         AND public.user_has_business_access(so.business_id)
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.sales_orders so
-       WHERE so.id = sales_order_items.order_id
-         AND public.user_has_business_access(so.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_sales_order_items_delete" ON public.sales_order_items;
-CREATE POLICY "strict_sales_order_items_delete" ON public.sales_order_items
-  FOR DELETE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.sales_orders so
-       WHERE so.id = sales_order_items.order_id
-         AND public.user_has_business_role(so.business_id, ARRAY['owner', 'admin'])
-    )
-  );
-
--- menu_variant_options -> menu_variant_groups.business_id
-DROP POLICY IF EXISTS "strict_menu_variant_options_select" ON public.menu_variant_options;
-CREATE POLICY "strict_menu_variant_options_select" ON public.menu_variant_options
-  FOR SELECT TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.menu_variant_groups g
-       WHERE g.id = menu_variant_options.group_id
-         AND public.user_has_business_access(g.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_menu_variant_options_insert" ON public.menu_variant_options;
-CREATE POLICY "strict_menu_variant_options_insert" ON public.menu_variant_options
-  FOR INSERT TO authenticated
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.menu_variant_groups g
-       WHERE g.id = menu_variant_options.group_id
-         AND public.user_has_business_access(g.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_menu_variant_options_update" ON public.menu_variant_options;
-CREATE POLICY "strict_menu_variant_options_update" ON public.menu_variant_options
-  FOR UPDATE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.menu_variant_groups g
-       WHERE g.id = menu_variant_options.group_id
-         AND public.user_has_business_access(g.business_id)
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.menu_variant_groups g
-       WHERE g.id = menu_variant_options.group_id
-         AND public.user_has_business_access(g.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_menu_variant_options_delete" ON public.menu_variant_options;
-CREATE POLICY "strict_menu_variant_options_delete" ON public.menu_variant_options
-  FOR DELETE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.menu_variant_groups g
-       WHERE g.id = menu_variant_options.group_id
-         AND public.user_has_business_role(g.business_id, ARRAY['owner', 'admin'])
-    )
-  );
-
--- recipe_items -> recipes.business_id
 DROP POLICY IF EXISTS "strict_recipe_items_select" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_select" ON public.recipe_items
   FOR SELECT TO authenticated
   USING (
     EXISTS (
+      SELECT 1 FROM public.menu_recipes mr
+       WHERE mr.id = recipe_items.recipe_id
+         AND public.user_has_tenant_access(mr.business_id)
+    )
+    OR EXISTS (
       SELECT 1 FROM public.recipes r
        WHERE r.id = recipe_items.recipe_id
-         AND public.user_has_business_access(r.business_id)
+         AND public.user_has_tenant_access(r.business_id)
     )
   );
+
 DROP POLICY IF EXISTS "strict_recipe_items_insert" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_insert" ON public.recipe_items
   FOR INSERT TO authenticated
   WITH CHECK (
     EXISTS (
+      SELECT 1 FROM public.menu_recipes mr
+       WHERE mr.id = recipe_items.recipe_id
+         AND public.user_has_tenant_access(mr.business_id)
+    )
+    OR EXISTS (
       SELECT 1 FROM public.recipes r
        WHERE r.id = recipe_items.recipe_id
-         AND public.user_has_business_access(r.business_id)
+         AND public.user_has_tenant_access(r.business_id)
     )
   );
+
 DROP POLICY IF EXISTS "strict_recipe_items_update" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_update" ON public.recipe_items
   FOR UPDATE TO authenticated
   USING (
     EXISTS (
+      SELECT 1 FROM public.menu_recipes mr
+       WHERE mr.id = recipe_items.recipe_id
+         AND public.user_has_tenant_access(mr.business_id)
+    )
+    OR EXISTS (
       SELECT 1 FROM public.recipes r
        WHERE r.id = recipe_items.recipe_id
-         AND public.user_has_business_access(r.business_id)
+         AND public.user_has_tenant_access(r.business_id)
     )
   )
   WITH CHECK (
     EXISTS (
+      SELECT 1 FROM public.menu_recipes mr
+       WHERE mr.id = recipe_items.recipe_id
+         AND public.user_has_tenant_access(mr.business_id)
+    )
+    OR EXISTS (
       SELECT 1 FROM public.recipes r
        WHERE r.id = recipe_items.recipe_id
-         AND public.user_has_business_access(r.business_id)
+         AND public.user_has_tenant_access(r.business_id)
     )
   );
+
 DROP POLICY IF EXISTS "strict_recipe_items_delete" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_delete" ON public.recipe_items
   FOR DELETE TO authenticated
   USING (
     EXISTS (
+      SELECT 1 FROM public.menu_recipes mr
+       WHERE mr.id = recipe_items.recipe_id
+         AND public.user_has_business_role(mr.business_id, ARRAY['owner', 'admin', 'manager'])
+    )
+    OR EXISTS (
       SELECT 1 FROM public.recipes r
        WHERE r.id = recipe_items.recipe_id
-         AND public.user_has_business_role(r.business_id, ARRAY['owner', 'admin'])
-    )
-  );
-
--- outlet_menu_items -> outlets.business_id
-DROP POLICY IF EXISTS "strict_outlet_menu_items_select" ON public.outlet_menu_items;
-CREATE POLICY "strict_outlet_menu_items_select" ON public.outlet_menu_items
-  FOR SELECT TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.outlets o
-       WHERE o.id = outlet_menu_items.outlet_id
-         AND public.user_has_business_access(o.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_outlet_menu_items_insert" ON public.outlet_menu_items;
-CREATE POLICY "strict_outlet_menu_items_insert" ON public.outlet_menu_items
-  FOR INSERT TO authenticated
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.outlets o
-       WHERE o.id = outlet_menu_items.outlet_id
-         AND public.user_has_business_access(o.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_outlet_menu_items_update" ON public.outlet_menu_items;
-CREATE POLICY "strict_outlet_menu_items_update" ON public.outlet_menu_items
-  FOR UPDATE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.outlets o
-       WHERE o.id = outlet_menu_items.outlet_id
-         AND public.user_has_business_access(o.business_id)
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.outlets o
-       WHERE o.id = outlet_menu_items.outlet_id
-         AND public.user_has_business_access(o.business_id)
-    )
-  );
-DROP POLICY IF EXISTS "strict_outlet_menu_items_delete" ON public.outlet_menu_items;
-CREATE POLICY "strict_outlet_menu_items_delete" ON public.outlet_menu_items
-  FOR DELETE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.outlets o
-       WHERE o.id = outlet_menu_items.outlet_id
-         AND public.user_has_business_role(o.business_id, ARRAY['owner', 'admin'])
+         AND public.user_has_business_role(r.business_id, ARRAY['owner', 'admin', 'manager'])
     )
   );
 
 -- ----------------------------------------------------------------------------
--- 7. Verifikasi cepat setelah apply (jalankan manual, bukan bagian migrasi):
+-- 8. qris_transactions: TIDAK ADA akses anon sama sekali.
 --
+--    Webhook server memakai service_role (bypass RLS), jadi pembuatan &
+--    pembaruan status pembayaran tetap berjalan.
+--
+--    Policy lama `anon FOR ALL USING (true)` bukan cuma celah tulis publik —
+--    ia juga membocorkan nomor pesanan + nominal pembayaran SEMUA tenant ke
+--    siapa pun tanpa login. Pengecekan status QRIS di aplikasi
+--    (checkQrisPaymentStatus / subscribeQrisStatus) hanya dipanggil dari POS
+--    yang sudah login, jadi policy anon tidak dibutuhkan. Bila sesi tablet
+--    kedaluwarsa, service itu sudah punya fallback ke local store.
+--
+--    Karena itu policy anon sengaja TIDAK dibuat ulang, dan guard di bagian 9
+--    tidak memberi pengecualian apa pun.
+-- ----------------------------------------------------------------------------
+DROP POLICY IF EXISTS "anon_read_qris_transactions" ON public.qris_transactions;
+
+-- ----------------------------------------------------------------------------
+-- 9. Guard akhir.
+--    Gagal (RAISE EXCEPTION) bila:
+--      a. masih ada policy permisif di tabel target,
+--      b. ada tabel target yang tidak punya policy sama sekali (artinya kasir
+--         atau HQ akan terkunci),
+--      c. RLS tidak aktif,
+--      d. helper function tidak bisa dieksekusi (mis. perbandingan enum vs
+--         text[] tanpa cast -> ERROR 42883).
+--    Dengan begitu migrasi tidak pernah "sukses diam-diam" dengan celah
+--    terbuka maupun dengan tabel yang tidak bisa diakses.
+-- ----------------------------------------------------------------------------
+DO $$
+DECLARE
+  targets text[] := ARRAY[
+    'businesses', 'outlets', 'business_members', 'customers',
+    'products', 'menu_categories', 'menu_items', 'menu_modifiers',
+    'menu_variant_groups', 'menu_variant_options', 'menu_recipes', 'recipes',
+    'recipe_items', 'ingredients', 'inventory_items', 'outlet_menu_items',
+    'sales_orders', 'sales_order_items',
+    'staff_profiles', 'staff_shifts', 'staff_attendances', 'staff_payrolls',
+    'pos_shifts', 'cash_movements', 'qris_transactions', 'stock_movements',
+    'suppliers', 'purchase_orders', 'purchase_order_items',
+    'stock_opnames', 'stock_opname_items', 'stock_transfers',
+    'stock_transfer_items', 'waste_records', 'receipt_settings'
+  ];
+  v_problem text;
+BEGIN
+  -- (a) Policy permisif tersisa. Tidak ada pengecualian: baca QRIS untuk anon
+  --     sudah ditutup di bagian 8 karena tidak ada halaman pra-login yang
+  --     memakainya.
+  SELECT string_agg(tablename || '.' || policyname, ', ')
+    INTO v_problem
+    FROM pg_policies
+   WHERE schemaname = 'public'
+     AND tablename = ANY (targets)
+     AND (qual = 'true' OR with_check = 'true');
+
+  IF v_problem IS NOT NULL THEN
+    RAISE EXCEPTION 'RLS belum tertutup rapat. Policy permisif tersisa: %', v_problem;
+  END IF;
+
+  -- (b) Tabel target tanpa policy = terkunci total untuk kasir/HQ.
+  SELECT string_agg(t, ', ')
+    INTO v_problem
+    FROM unnest(targets) AS t
+   WHERE NOT EXISTS (
+     SELECT 1 FROM pg_policies p
+      WHERE p.schemaname = 'public' AND p.tablename = t
+   );
+
+  IF v_problem IS NOT NULL THEN
+    RAISE EXCEPTION 'Tabel berikut tidak punya policy pengganti (akses akan terkunci): %', v_problem;
+  END IF;
+
+  -- (c) RLS harus aktif.
+  SELECT string_agg(c.relname, ', ')
+    INTO v_problem
+    FROM pg_class c
+   WHERE c.relnamespace = 'public'::regnamespace
+     AND c.relkind = 'r'
+     AND c.relname = ANY (targets)
+     AND c.relrowsecurity IS DISTINCT FROM true;
+
+  IF v_problem IS NOT NULL THEN
+    RAISE EXCEPTION 'ROW LEVEL SECURITY belum aktif pada tabel: %', v_problem;
+  END IF;
+
+  -- (d) Smoke test: buktikan perbandingan enum vs text[] benar-benar resolve.
+  --     Tanpa cast `m.role::text`, baris ini gagal ERROR 42883.
+  PERFORM public.user_has_business_role(gen_random_uuid(), ARRAY['owner', 'admin']);
+  PERFORM public.user_has_tenant_access(gen_random_uuid());
+
+  RAISE NOTICE 'RLS isolasi tenant selesai: % tabel terlindungi, tidak ada policy permisif tersisa.',
+    array_length(targets, 1);
+END $$;
+
+-- Muat ulang cache skema PostgREST agar definisi policy baru langsung dipakai.
+NOTIFY pgrst, 'reload schema';
+
+-- ----------------------------------------------------------------------------
+-- 10. Verifikasi cepat setelah apply (jalankan manual, bukan bagian migrasi):
+--
+--   -- Policy apa pun yang masih permisif di seluruh public schema:
 --   SELECT tablename, policyname, roles, cmd, qual
 --     FROM pg_policies
---    WHERE schemaname = 'public'
---      AND tablename IN ('qris_transactions','businesses','outlets','sales_orders')
+--    WHERE schemaname = 'public' AND (qual = 'true' OR with_check = 'true')
 --    ORDER BY tablename, policyname;
 --
---   -- Pastikan tidak ada lagi policy permisif:
---   SELECT tablename, policyname
+--   -- Policy per tabel target:
+--   SELECT tablename, policyname, roles, cmd
 --     FROM pg_policies
 --    WHERE schemaname = 'public'
---      AND (qual = 'true' OR with_check = 'true');
+--      AND tablename IN ('qris_transactions','waste_records','receipt_settings',
+--                        'stock_movements','staff_shifts','menu_modifiers',
+--                        'sales_order_items','purchase_order_items')
+--    ORDER BY tablename, policyname;
 --
 --   -- Deteksi baris tenant tanpa business_id (harus di-backfill):
 --   SELECT 'qris_transactions' AS tbl, count(*) FROM public.qris_transactions WHERE business_id IS NULL
 --   UNION ALL SELECT 'pos_shifts', count(*) FROM public.pos_shifts WHERE business_id IS NULL
 --   UNION ALL SELECT 'cash_movements', count(*) FROM public.cash_movements WHERE business_id IS NULL
---   UNION ALL SELECT 'staff_profiles', count(*) FROM public.staff_profiles WHERE business_id IS NULL;
-
-
+--   UNION ALL SELECT 'staff_profiles', count(*) FROM public.staff_profiles WHERE business_id IS NULL
+--   UNION ALL SELECT 'waste_records', count(*) FROM public.waste_records WHERE business_id IS NULL
+--   UNION ALL SELECT 'stock_movements', count(*) FROM public.stock_movements WHERE business_id IS NULL
+--   UNION ALL SELECT 'staff_attendances', count(*) FROM public.staff_attendances WHERE business_id IS NULL
+--   UNION ALL SELECT 'receipt_settings', count(*) FROM public.receipt_settings WHERE business_id IS NULL;
 -- ----------------------------------------------------------------------------
--- 7. qris_transactions: anon hanya boleh MEMBACA, tidak menulis.
---    Webhook server memakai service_role (bypass RLS), jadi penulisan tetap
---    berjalan. Policy anon FOR ALL USING (true) adalah celah tulis publik.
--- ----------------------------------------------------------------------------
-DROP POLICY IF EXISTS "Anon users can view and update qris_transactions for payment verification" ON public.qris_transactions;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-     WHERE schemaname = 'public'
-       AND tablename = 'qris_transactions'
-       AND policyname = 'anon_read_qris_transactions'
-  ) THEN
-    -- Tanpa SELECT anon, halaman cek status QRIS sebelum login akan gagal.
-    CREATE POLICY "anon_read_qris_transactions" ON public.qris_transactions
-      FOR SELECT TO anon USING (true);
-  END IF;
-END $$;
-
--- ----------------------------------------------------------------------------
--- 8. Guard: setelah migrasi, pastikan tidak ada lagi policy permisif.
---    Ini GAGAL (RAISE EXCEPTION) bila masih ada, sehingga migrasi tidak
---    pernah "sukses diam-diam" dengan celah terbuka.
--- ----------------------------------------------------------------------------
-DO $$
-DECLARE
-  permissive text;
-BEGIN
-  SELECT string_agg(tablename || '.' || policyname, ', ')
-    INTO permissive
-  FROM pg_policies
-  WHERE schemaname = 'public'
-    AND roles = '{authenticated}'
-    AND (qual = 'true' OR with_check = 'true');
-
-  IF permissive IS NOT NULL THEN
-    RAISE EXCEPTION 'RLS belum tertutup rapat. Policy permisif tersisa: %', permissive;
-  END IF;
-END $$;

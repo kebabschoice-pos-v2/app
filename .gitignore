@@ -25,6 +25,9 @@ build/
 *.gz
 *.7z
 
+# Operational state & data backups (may contain real customer/tenant rows)
+.omc/
+
 # Logs
 *.log
 npm-debug.log*

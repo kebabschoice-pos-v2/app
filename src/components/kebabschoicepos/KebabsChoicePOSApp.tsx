@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -188,6 +188,7 @@ import {
   subscribeNetworkStatus,
   queueOfflineTransaction,
   syncPendingTransactions,
+  startOfflineAutoSync,
   cacheOutletCatalog,
   getCachedOutletCatalog,
   type NetworkSyncStatus,
@@ -671,6 +672,10 @@ function inventoryFromRow(row: {
   minimum_stock: number;
   health_score: number;
   ai_alert: string | null;
+  outlet_id?: string | null;
+  cost_price?: number | null;
+  yield_per_unit?: number | null;
+  yield_unit?: string | null;
 }): InventoryItem {
   return {
     id: row.id,
@@ -681,6 +686,12 @@ function inventoryFromRow(row: {
     minimum_stock: toNumber(row.minimum_stock),
     health_score: Number(row.health_score),
     ai_alert: row.ai_alert,
+    outlet_id: row.outlet_id ?? null,
+    cost_price: row.cost_price != null ? toNumber(row.cost_price) : undefined,
+    // Offline BOM depletion reads these straight from the snapshot, so they
+    // must survive the row -> snapshot mapping or gram->pcs conversion returns 0.
+    yield_per_unit: row.yield_per_unit != null ? Number(row.yield_per_unit) : null,
+    yield_unit: row.yield_unit ?? null,
   };
 }
 
@@ -1055,7 +1066,9 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .order("total_spend", { ascending: false }),
     supabase
       .from("inventory_items")
-      .select("id, name, category, unit, stock, minimum_stock, health_score, ai_alert")
+      .select(
+        "id, name, category, unit, stock, minimum_stock, health_score, ai_alert, outlet_id, cost_price, yield_per_unit, yield_unit",
+      )
       .in("business_id", allUserBusinessIds)
       .order("health_score", { ascending: true }),
     supabase
@@ -5187,6 +5200,12 @@ async function depleteIngredientStock({
   orderNumber: string;
   prefixNote?: string;
 }): Promise<{ inventoryId: string; deductedQuantity: number } | null> {
+  // yield_per_unit / yield_unit are requested in an optional second pass.
+  // Selecting them up front would fail the WHOLE query with PGRST204 on a
+  // database that has not run migration 20261207000000 yet (POS would stop
+  // depleting stock entirely), so the safe column list always works first.
+  const YIELD_COLUMNS = "id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock, yield_per_unit, yield_unit";
+
   let origInvRow: any = null;
   if (ingredient.inventory_item_id) {
     const { data, error: lookupErr } = await (supabase.from("inventory_items" as any) as any)
@@ -5220,21 +5239,36 @@ async function depleteIngredientStock({
 
   if (!origInvRow) return null;
 
-  // Enrich with item_meta from localStorage if yield_per_unit not in DB columns yet
-  if (typeof window !== "undefined") {
+  // Second pass: pull the real yield for conversion. Silently ignored when the
+  // columns are not deployed yet (the localStorage bridge below still applies).
+  if (origInvRow.yield_per_unit == null) {
+    const { data: withYield } = await (supabase.from("inventory_items" as any) as any)
+      .select(YIELD_COLUMNS)
+      .eq("id", origInvRow.id)
+      .maybeSingle();
+    if (withYield) origInvRow = { ...origInvRow, ...withYield };
+  }
+
+  // Fill yield_per_unit / yield_unit from the per-outlet procurement metadata when
+  // the DB columns are still empty. The DB is authoritative; this is only a
+  // bridge for items configured before those columns existed.
+  const mergeYieldFromMeta = (target: any) => {
+    if (!target) return target;
     try {
-      const localStoreKey = `procurement_store_${businessId}`;
-      const rawStore = localStorage.getItem(localStoreKey);
-      if (rawStore) {
-        const store = JSON.parse(rawStore);
-        const meta = store.item_meta?.[origInvRow.id];
-        if (meta) {
-          if (!origInvRow.yield_per_unit && meta.yield_per_unit) origInvRow.yield_per_unit = meta.yield_per_unit;
-          if (!origInvRow.yield_unit && meta.yield_unit) origInvRow.yield_unit = meta.yield_unit;
-        }
+      const meta =
+        typeof window !== "undefined"
+          ? JSON.parse(localStorage.getItem(`procurement_store_${businessId}`) || "{}").item_meta?.[
+              target.id
+            ]
+          : null;
+      if (meta) {
+        if (!target.yield_per_unit && meta.yield_per_unit) target.yield_per_unit = meta.yield_per_unit;
+        if (!target.yield_unit && meta.yield_unit) target.yield_unit = meta.yield_unit;
       }
     } catch {}
-  }
+    return target;
+  };
+  mergeYieldFromMeta(origInvRow);
 
   let targetInvRow: any = origInvRow;
 
@@ -5245,7 +5279,7 @@ async function depleteIngredientStock({
       let branchSpecificRows: any[] | null = null;
       if (origInvRow.sku) {
         const { data: skuMatch, error: skuErr } = await (supabase.from("inventory_items" as any) as any)
-          .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
+          .select(YIELD_COLUMNS)
           .eq("business_id", businessId)
           .eq("outlet_id", chosenOutletId)
           .eq("sku", origInvRow.sku)
@@ -5258,7 +5292,7 @@ async function depleteIngredientStock({
 
       if (!branchSpecificRows || branchSpecificRows.length === 0) {
         const { data: nameMatch, error: branchNameErr } = await (supabase.from("inventory_items" as any) as any)
-          .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
+          .select(YIELD_COLUMNS)
           .eq("business_id", businessId)
           .eq("outlet_id", chosenOutletId)
           .ilike("name", origInvRow.name.trim())
@@ -5270,7 +5304,7 @@ async function depleteIngredientStock({
       }
 
       if (branchSpecificRows && branchSpecificRows.length > 0) {
-        targetInvRow = branchSpecificRows[0];
+        targetInvRow = mergeYieldFromMeta(branchSpecificRows[0]);
       } else {
         // Fallback: create branch-specific item in chosenOutletId with 0 initial stock so we NEVER bleed other branches!
         // Never send a fake non-UUID id: let the database generate it, otherwise stock updates target a phantom row.
@@ -5282,6 +5316,10 @@ async function depleteIngredientStock({
           category: origInvRow.category || "Bahan Baku",
           unit: origInvRow.unit || "kg",
           cost_price: Number(origInvRow.cost_price) || 0,
+          // Carry the yield over, otherwise the new branch row cannot convert
+          // recipe units and every sale against it deducts 0.
+          yield_per_unit: origInvRow.yield_per_unit != null ? Number(origInvRow.yield_per_unit) : null,
+          yield_unit: origInvRow.yield_unit || null,
           stock: 0,
           minimum_stock: Number(origInvRow.minimum_stock ?? origInvRow.min_stock) || 5,
           active: true,
@@ -5910,6 +5948,46 @@ function PosPage({
       }
     };
   }, []);
+
+  // Drain the offline queue on boot and whenever the app is resumed, so sales
+  // queued while the tablet was off / killed are never stranded on the device.
+  useEffect(() => {
+    const stop = startOfflineAutoSync();
+    return stop;
+  }, []);
+
+  // Manual "Sinkronkan" action shown next to the queue badge.
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const handleManualSync = useCallback(async () => {
+    if (isManualSyncing || !isOnline()) return;
+    setIsManualSyncing(true);
+    try {
+      const result = await syncPendingTransactions();
+      if (result.success > 0) {
+        toast.success(
+          language === "en"
+            ? `${result.success} queued transactions synced`
+            : `${result.success} transaksi antrean berhasil disinkronkan`,
+        );
+      }
+      if (result.failed > 0) {
+        toast.error(
+          language === "en"
+            ? `${result.failed} transactions still failed — check the queue`
+            : `${result.failed} transaksi gagal sinkron — periksa antrean`,
+        );
+      }
+      if (result.success === 0 && result.failed === 0) {
+        toast.info(
+          language === "en" ? "No queued transactions" : "Tidak ada transaksi di antrean",
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Gagal menyinkronkan antrean");
+    } finally {
+      setIsManualSyncing(false);
+    }
+  }, [isManualSyncing, language]);
 
   // Collapsible POS Header Bar (Tablet Space Optimization)
   const [isPosHeaderCollapsed, setIsPosHeaderCollapsed] = useState<boolean>(() => {
@@ -8687,6 +8765,9 @@ function PosPage({
     // Automated Recipe / BOM Inventory Depletion WITH UNIT CONVERSION
     const deductedInventory: Record<string, number> = {};
     const deductedProducts: Record<string, number> = {};
+    // Ingredients whose stock could NOT be deducted. Reported to the cashier
+    // once after checkout; silent failure is what let stock drift for months.
+    const unconfirmedDepletion: string[] = [];
 
     // Compute offline BOM stock_depletions (recipe + add-ons) & product_depletions from in-memory snapshot
     const offlineStockDepletions: NonNullable<OfflineTransaction["stock_depletions"]> = [];
@@ -8812,7 +8893,10 @@ function PosPage({
 
       for (const ing of ingredientsToDeplete) {
         const targetInv = resolveLocalTargetInv(ing);
-        if (!targetInv) continue;
+        if (!targetInv) {
+          unconfirmedDepletion.push(ing.label);
+          continue;
+        }
         const rawNeeded = (Number(ing.quantity) || 1) * cartItem.quantity;
         const convertedQty = convertRecipeToInventoryQuantity(
           rawNeeded,
@@ -8830,6 +8914,10 @@ function PosPage({
           });
           deductedInventory[targetInv.id] =
             (deductedInventory[targetInv.id] || 0) + convertedQty;
+        } else {
+          // Units are incompatible and no yield is configured: stock will NOT be
+          // deducted. Surface it instead of silently reporting a clean sale.
+          unconfirmedDepletion.push(`${targetInv.name} (${rawNeeded} ${ing.unit || "gram"} -> ${targetInv.unit})`);
         }
       }
     }
@@ -9063,6 +9151,21 @@ function PosPage({
       });
     }
 
+    // Bahan yang stoknya TIDAK terpotong karena satuan resep tidak sepadan dan
+    // yield belum diisi. Kasir harus tahu sekarang, bukan bulan depan saat stok
+    // fisik dan sistem sudah berbeda jauh.
+    if (unconfirmedDepletion.length > 0) {
+      const unique = Array.from(new Set(unconfirmedDepletion));
+      console.warn("[BOM Depletion] Stok tidak terpotong untuk:", unique);
+      toast.warning("Stok bahan tidak terpotong otomatis", {
+        description:
+          `Satuan resep tidak sepadan untuk: ${unique.slice(0, 3).join(", ")}` +
+          (unique.length > 3 ? ` (+${unique.length - 3} lagi)` : "") +
+          ". Isi 'yield per unit' bahan tersebut di menu Inventori agar stok terpotong otomatis.",
+        duration: 12000,
+      });
+    }
+
     // Jalankan tugas pasca-transaksi secara asinkron di latar belakang tanpa menghambat kasir
     if (!isQueuedOffline && order && order.id) {
       const persistedOrderId = order.id;
@@ -9145,6 +9248,7 @@ function PosPage({
         // 3. Automated Recipe / BOM Inventory Depletion WITH UNIT CONVERSION & Products Stock
         (async () => {
           if (checkoutExtras?.bomDeduct === false) return;
+          const unresolvedDepletion: string[] = [];
           try {
             let outletRecsQuery = supabase.from("outlets").select("settings");
             if (chosenOutletId) {
@@ -9166,7 +9270,7 @@ function PosPage({
               if (recipe && Array.isArray(recipe.items)) {
                 for (const ing of recipe.items) {
                   if (ing.inventory_item_id || (ing as any).ingredient_name) {
-                    await depleteIngredientStock({
+                    const result = await depleteIngredientStock({
                       ingredient: ing,
                       cartItemQuantity: cartItem.quantity,
                       cartItemName: cartItem.name,
@@ -9176,6 +9280,18 @@ function PosPage({
                       orderNumber,
                       prefixNote: "POS",
                     });
+                    // null = ingredient not found in this business/branch.
+                    // deductedQuantity 0 = units incompatible and yield missing,
+                    // so the stock was silently left untouched.
+                    if (!result) {
+                      unresolvedDepletion.push(
+                        `${(ing as any).ingredient_name || ing.inventory_item_id} (bahan tidak ditemukan)`,
+                      );
+                    } else if (!(result.deductedQuantity > 0)) {
+                      unresolvedDepletion.push(
+                        `${ing.inventory_item_id || (ing as any).ingredient_name} (${ing.quantity} ${ing.unit || "gram"} tidak bisa dikonversi)`,
+                      );
+                    }
                   }
                 }
               }
@@ -9204,6 +9320,17 @@ function PosPage({
             }
           } catch (bomErr) {
             console.warn("[Background BOM] Depletion warning:", bomErr);
+          }
+          if (unresolvedDepletion.length > 0) {
+            const unique = Array.from(new Set(unresolvedDepletion));
+            console.warn("[Background BOM] Stok tidak terpotong untuk:", unique);
+            toast.warning("Sebagian stok bahan tidak terpotong", {
+              description:
+                `Order #${orderNumber}: ${unique.slice(0, 3).join(", ")}` +
+                (unique.length > 3 ? ` (+${unique.length - 3} lagi)` : "") +
+                ". Lengkapi 'yield per unit' di menu Inventori.",
+              duration: 12000,
+            });
           }
         })(),
 
@@ -9346,6 +9473,30 @@ function PosPage({
                   : "Mode Offline"}
               </span>
             </span>
+          )}
+
+          {/* Antrean offline: tombol sinkron manual. Tanpa ini, antrean yang
+              tersisa saat tablet menyala dalam kondisi online tidak pernah
+              dikirim karena event "online" tidak pernah terpicu. */}
+          {networkStatus.pendingCount > 0 && isPosBrowserOnline && (
+            <button
+              type="button"
+              onClick={() => void handleManualSync()}
+              disabled={isManualSyncing}
+              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-secondary text-[0.6875rem] font-bold text-foreground whitespace-nowrap shrink-0 border border-border hover:bg-secondary/70 disabled:opacity-60 transition-colors"
+              title={
+                language === "en"
+                  ? `${networkStatus.pendingCount} transactions waiting to reach the server. Click to sync now.`
+                  : `${networkStatus.pendingCount} transaksi menunggu dikirim ke server. Klik untuk sinkronkan sekarang.`
+              }
+            >
+              {isManualSyncing ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              <span>{language === "en" ? "Sync" : "Sinkronkan"}</span>
+            </button>
           )}
 
           {/* Badge Cabang & Status Shift (Klik Langsung ke /pos/shift-cash) */}

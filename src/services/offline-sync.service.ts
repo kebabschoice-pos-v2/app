@@ -237,7 +237,12 @@ export async function getCachedOutletCatalog(outletId: string): Promise<CachedCa
 }
 
 /**
- * Queue a new transaction in IndexedDB pending_transactions store
+ * Queue a new transaction in IndexedDB pending_transactions store.
+ *
+ * Idempotent by `idempotency_key`: re-queueing the same key never creates a
+ * second copy. Without this, a checkout that retries (double tap, restored
+ * page) could enqueue the same sale twice and both copies would later insert
+ * as separate orders whenever their order_number differed.
  */
 export async function queueOfflineTransaction(transaction: OfflineTransaction): Promise<void> {
   const db = await openOfflineDatabase();
@@ -245,9 +250,12 @@ export async function queueOfflineTransaction(transaction: OfflineTransaction): 
   if (!db) {
     try {
       if (typeof localStorage !== "undefined") {
-        const existing = JSON.parse(localStorage.getItem(FALLBACK_TX_STORAGE_KEY) || "[]");
-        existing.push(transaction);
-        localStorage.setItem(FALLBACK_TX_STORAGE_KEY, JSON.stringify(existing));
+        const existing: OfflineTransaction[] = JSON.parse(
+          localStorage.getItem(FALLBACK_TX_STORAGE_KEY) || "[]",
+        );
+        const deduped = existing.filter((t) => t.idempotency_key !== transaction.idempotency_key);
+        deduped.push(transaction);
+        localStorage.setItem(FALLBACK_TX_STORAGE_KEY, JSON.stringify(deduped));
       }
     } catch {}
     await refreshPendingCount();
@@ -258,6 +266,8 @@ export async function queueOfflineTransaction(transaction: OfflineTransaction): 
     try {
       const tx = db.transaction("pending_transactions", "readwrite");
       const store = tx.objectStore("pending_transactions");
+      // put() is an upsert on the idempotency_key primary key, so the same
+      // transaction can never be stored twice.
       store.put(transaction);
       tx.oncomplete = async () => {
         await refreshPendingCount();
@@ -297,6 +307,68 @@ export async function getPendingTransactions(): Promise<OfflineTransaction[]> {
       request.onerror = () => resolve([]);
     } catch (e) {
       resolve([]);
+    }
+  });
+}
+
+/**
+ * Persist a sync failure onto the queued transaction: bump retry_count so a
+ * permanently-rejected order is visible in the UI instead of retrying forever
+ * with no trace, and record the last error message for the cashier.
+ *
+ * The transaction is NEVER removed here — the sale must stay on the device
+ * until the server truly accepts it.
+ */
+export async function markPendingTransactionFailed(
+  idempotencyKey: string,
+  errorMessage: string,
+): Promise<void> {
+  const db = await openOfflineDatabase();
+
+  const apply = (items: OfflineTransaction[]): OfflineTransaction[] =>
+    items.map((t) =>
+      t.idempotency_key === idempotencyKey
+        ? {
+            ...t,
+            status: "failed",
+            retry_count: (Number(t.retry_count) || 0) + 1,
+            error_message: String(errorMessage || "").slice(0, 500),
+          }
+        : t,
+    );
+
+  if (!db) {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const existing: OfflineTransaction[] = JSON.parse(
+          localStorage.getItem(FALLBACK_TX_STORAGE_KEY) || "[]",
+        );
+        localStorage.setItem(FALLBACK_TX_STORAGE_KEY, JSON.stringify(apply(existing)));
+      }
+    } catch {
+      // Storage unavailable (private mode / quota): the queue itself is unaffected.
+    }
+    await refreshPendingCount();
+    return;
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction("pending_transactions", "readwrite");
+      const store = tx.objectStore("pending_transactions");
+      const req = store.get(idempotencyKey);
+      req.onsuccess = () => {
+        const row = req.result as OfflineTransaction | undefined;
+        if (!row) return;
+        store.put(apply([row])[0] as OfflineTransaction);
+      };
+      tx.oncomplete = async () => {
+        await refreshPendingCount();
+        resolve();
+      };
+      tx.onerror = () => resolve();
+    } catch (e) {
+      resolve();
     }
   });
 }
@@ -683,6 +755,12 @@ export async function syncPendingTransactions(
     } catch (err: any) {
       console.warn(`[OfflineSync] Transaction #${tx.order_number} sync failed:`, err);
       failedCount++;
+      // Record the failure on the queued row so the cashier can see which
+      // offline sales still need attention. It stays in the queue.
+      await markPendingTransactionFailed(
+        tx.idempotency_key,
+        err?.message || "Gagal sinkron ke server",
+      ).catch(() => {});
       reportNetworkFailure(err);
     }
 
@@ -696,6 +774,71 @@ export async function syncPendingTransactions(
   await refreshPendingCount();
 
   return { success: successCount, failed: failedCount };
+}
+
+/**
+ * Drain the queue once at app start and whenever the app returns to the
+ * foreground.
+ *
+ * The browser "online" event is NOT enough: a tablet that was switched off
+ * while offline, whose process was killed by Android, or that woke up already
+ * connected never fires it — its queued sales would sit on the device
+ * indefinitely while HQ sees nothing. Returns a cleanup function.
+ */
+export function startOfflineAutoSync(): () => void {
+  if (!isClient()) return () => {};
+
+  let stopped = false;
+  const drain = (reason: string) => {
+    if (stopped || !isOnline() || currentNetworkStatus.isSyncing) return;
+    console.log(`[OfflineSync] Auto-sync (${reason})`);
+    syncPendingTransactions().catch((err) => {
+      console.warn("[OfflineSync] Auto-sync failed:", err);
+    });
+  };
+
+  // 1. Immediately after boot (give IndexedDB/Supabase a moment to warm up).
+  const bootTimer = window.setTimeout(() => drain("startup"), 1500);
+
+  // 2. Android resume / iOS active.
+  let removeAppListener: (() => void) | null = null;
+  import("@capacitor/app")
+    .then(({ App }) => {
+      if (stopped) return;
+      App.addListener("appStateChange", ({ isActive }: { isActive: boolean }) => {
+        if (isActive) drain("resume");
+      })
+        .then((handle) => {
+          removeAppListener = () => {
+            try {
+              handle.remove();
+            } catch {
+              // Listener already gone.
+            }
+          };
+        })
+        .catch(() => {});
+    })
+    .catch(() => {
+      // Plain web build: @capacitor/app is a no-op shim, nothing to do.
+    });
+
+  // 3. Document becoming visible again (web + Android WebView).
+  const handleVisibility = () => {
+    if (document.visibilityState === "visible") drain("visible");
+  };
+  document.addEventListener("visibilitychange", handleVisibility);
+
+  return () => {
+    stopped = true;
+    window.clearTimeout(bootTimer);
+    document.removeEventListener("visibilitychange", handleVisibility);
+    try {
+      removeAppListener?.();
+    } catch {
+      // Listener already gone.
+    }
+  };
 }
 
 /**

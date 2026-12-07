@@ -673,22 +673,17 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
           }
           const lowerName = String(item.name || "").toLowerCase().trim();
           let costPrice = Number(item.cost_price ?? 0);
-          let yieldPerUnit = Number(item.yield_per_unit) || null;
-          let yieldUnit = item.yield_unit || null;
-          if (lowerName.includes("daging") || lowerName.includes("beef")) {
-            if (costPrice <= 0) costPrice = 120000;
-            if (!yieldPerUnit || yieldPerUnit <= 1) {
-              yieldPerUnit = 2000;
-              yieldUnit = "gram";
+          const yieldPerUnit = Number(item.yield_per_unit) || null;
+          const yieldUnit = item.yield_unit || null;
+          // Cost may fall back to a category estimate, but yield must NEVER be
+          // invented: a guessed yield silently deducts the wrong stock amount.
+          // Leave it null so the UI can flag "yield belum diisi".
+          if (costPrice <= 0) {
+            if (lowerName.includes("daging") || lowerName.includes("beef")) {
+              costPrice = 120000;
+            } else if (lowerName.includes("tortilla") || lowerName.includes("kulit")) {
+              costPrice = 25000;
             }
-            if (!yieldUnit) yieldUnit = "gram";
-          } else if (lowerName.includes("tortilla") || lowerName.includes("kulit")) {
-            if (costPrice <= 0) costPrice = 25000;
-            if (!yieldPerUnit || yieldPerUnit <= 1) {
-              yieldPerUnit = 20;
-              yieldUnit = "pcs";
-            }
-            if (!yieldUnit) yieldUnit = "pcs";
           }
           return {
             ...item,
@@ -821,28 +816,15 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
     const key = `${(item.outlet_id || "hq").toLowerCase()}___${item.name.trim().toLowerCase()}`;
     const keyName = item.name.toLowerCase().trim();
 
-    // Default fallbacks only if uninitialized (cost_price <= 0). Never overwrite user customizations!
+    // Cost fallbacks only when uninitialized. Yield is deliberately NOT guessed
+    // here — an invented yield gives wrong stock math that looks correct.
     if (keyName.includes("daging") || keyName.includes("beef")) {
       if (item.cost_price <= 0) {
         item.cost_price = 120000;
       }
-      if (!item.yield_per_unit || item.yield_per_unit <= 1) {
-        item.yield_per_unit = 2000;
-        item.yield_unit = "gram";
-      }
-      if (!item.yield_unit) {
-        item.yield_unit = "gram";
-      }
     } else if (keyName.includes("tortilla") || keyName.includes("kulit")) {
       if (item.cost_price <= 0) {
         item.cost_price = 25000;
-      }
-      if (!item.yield_per_unit || item.yield_per_unit <= 1) {
-        item.yield_per_unit = 20;
-        item.yield_unit = "pcs";
-      }
-      if (!item.yield_unit) {
-        item.yield_unit = "pcs";
       }
     }
 

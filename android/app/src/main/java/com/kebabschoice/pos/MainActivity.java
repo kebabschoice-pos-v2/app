@@ -43,7 +43,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PaymentAutoConfirmPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(ScreenBrightnessPlugin.class);
-        registerPlugin(ShopeePartnerLauncherPlugin.class);
 
         cameraPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),

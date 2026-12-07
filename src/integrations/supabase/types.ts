@@ -196,6 +196,9 @@ export type Database = {
           active: boolean;
           ai_alert: string | null;
           business_id: string;
+          outlet_id: string | null;
+          yield_per_unit: number | null;
+          yield_unit: string | null;
           category: string;
           cost_price: number;
           created_at: string;
@@ -214,6 +217,9 @@ export type Database = {
           active?: boolean;
           ai_alert?: string | null;
           business_id: string;
+          outlet_id?: string | null;
+          yield_per_unit?: number | null;
+          yield_unit?: string | null;
           category: string;
           cost_price?: number;
           created_at?: string;
@@ -232,6 +238,9 @@ export type Database = {
           active?: boolean;
           ai_alert?: string | null;
           business_id?: string;
+          outlet_id?: string | null;
+          yield_per_unit?: number | null;
+          yield_unit?: string | null;
           category?: string;
           cost_price?: number;
           created_at?: string;

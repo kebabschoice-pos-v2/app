@@ -99,7 +99,7 @@ AS $$
          SELECT 1 FROM public.business_members m
           WHERE m.business_id = p_business_id
             AND m.user_id = auth.uid()
-            AND m.role = ANY (p_roles)
+            AND m.role::text = ANY (p_roles)
        )
      );
 $$;

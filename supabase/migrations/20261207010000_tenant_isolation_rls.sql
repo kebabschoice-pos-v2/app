@@ -183,19 +183,23 @@ DROP POLICY IF EXISTS "Anon users can view and update qris_transactions for paym
 --    UPDATE: hanya Owner (mencegah admin menaikkan dirinya jadi owner)
 --    DELETE: hanya Owner
 -- ----------------------------------------------------------------------------
+DROP POLICY IF EXISTS "strict_businesses_select" ON public.businesses;
 CREATE POLICY "strict_businesses_select" ON public.businesses
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(id));
 
+DROP POLICY IF EXISTS "strict_businesses_insert" ON public.businesses;
 CREATE POLICY "strict_businesses_insert" ON public.businesses
   FOR INSERT TO authenticated
   WITH CHECK (owner_id = auth.uid());
 
+DROP POLICY IF EXISTS "strict_businesses_update" ON public.businesses;
 CREATE POLICY "strict_businesses_update" ON public.businesses
   FOR UPDATE TO authenticated
   USING (owner_id = auth.uid())
   WITH CHECK (owner_id = auth.uid());
 
+DROP POLICY IF EXISTS "strict_businesses_delete" ON public.businesses;
 CREATE POLICY "strict_businesses_delete" ON public.businesses
   FOR DELETE TO authenticated
   USING (owner_id = auth.uid());
@@ -206,19 +210,23 @@ CREATE POLICY "strict_businesses_delete" ON public.businesses
 --    INSERT/UPDATE/DELETE: owner/admin bisnis tersebut
 --    (Mencegah user menambahkan dirinya ke bisnis lain.)
 -- ----------------------------------------------------------------------------
+DROP POLICY IF EXISTS "strict_business_members_select" ON public.business_members;
 CREATE POLICY "strict_business_members_select" ON public.business_members
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
 
+DROP POLICY IF EXISTS "strict_business_members_insert" ON public.business_members;
 CREATE POLICY "strict_business_members_insert" ON public.business_members
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
+DROP POLICY IF EXISTS "strict_business_members_update" ON public.business_members;
 CREATE POLICY "strict_business_members_update" ON public.business_members
   FOR UPDATE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']))
   WITH CHECK (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
+DROP POLICY IF EXISTS "strict_business_members_delete" ON public.business_members;
 CREATE POLICY "strict_business_members_delete" ON public.business_members
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
@@ -230,241 +238,354 @@ CREATE POLICY "strict_business_members_delete" ON public.business_members
 -- ----------------------------------------------------------------------------
 
 -- outlets
+DROP POLICY IF EXISTS "strict_outlets_select" ON public.outlets;
 CREATE POLICY "strict_outlets_select" ON public.outlets
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_outlets_insert" ON public.outlets;
 CREATE POLICY "strict_outlets_insert" ON public.outlets
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_outlets_update" ON public.outlets;
 CREATE POLICY "strict_outlets_update" ON public.outlets
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_outlets_delete" ON public.outlets;
 CREATE POLICY "strict_outlets_delete" ON public.outlets
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- products
+DROP POLICY IF EXISTS "strict_products_select" ON public.products;
 CREATE POLICY "strict_products_select" ON public.products
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_products_insert" ON public.products;
 CREATE POLICY "strict_products_insert" ON public.products
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_products_update" ON public.products;
 CREATE POLICY "strict_products_update" ON public.products
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_products_delete" ON public.products;
 CREATE POLICY "strict_products_delete" ON public.products
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- menu_categories
+DROP POLICY IF EXISTS "strict_menu_categories_select" ON public.menu_categories;
 CREATE POLICY "strict_menu_categories_select" ON public.menu_categories
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_categories_insert" ON public.menu_categories;
 CREATE POLICY "strict_menu_categories_insert" ON public.menu_categories
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_categories_update" ON public.menu_categories;
 CREATE POLICY "strict_menu_categories_update" ON public.menu_categories
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_categories_delete" ON public.menu_categories;
 CREATE POLICY "strict_menu_categories_delete" ON public.menu_categories
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- menu_items
+DROP POLICY IF EXISTS "strict_menu_items_select" ON public.menu_items;
 CREATE POLICY "strict_menu_items_select" ON public.menu_items
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_items_insert" ON public.menu_items;
 CREATE POLICY "strict_menu_items_insert" ON public.menu_items
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_items_update" ON public.menu_items;
 CREATE POLICY "strict_menu_items_update" ON public.menu_items
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_items_delete" ON public.menu_items;
 CREATE POLICY "strict_menu_items_delete" ON public.menu_items
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- menu_variant_groups
+DROP POLICY IF EXISTS "strict_menu_variant_groups_select" ON public.menu_variant_groups;
 CREATE POLICY "strict_menu_variant_groups_select" ON public.menu_variant_groups
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_variant_groups_insert" ON public.menu_variant_groups;
 CREATE POLICY "strict_menu_variant_groups_insert" ON public.menu_variant_groups
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_variant_groups_update" ON public.menu_variant_groups;
 CREATE POLICY "strict_menu_variant_groups_update" ON public.menu_variant_groups
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_variant_groups_delete" ON public.menu_variant_groups;
 CREATE POLICY "strict_menu_variant_groups_delete" ON public.menu_variant_groups
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- menu_recipes
+DROP POLICY IF EXISTS "strict_menu_recipes_select" ON public.menu_recipes;
 CREATE POLICY "strict_menu_recipes_select" ON public.menu_recipes
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_recipes_insert" ON public.menu_recipes;
 CREATE POLICY "strict_menu_recipes_insert" ON public.menu_recipes
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_recipes_update" ON public.menu_recipes;
 CREATE POLICY "strict_menu_recipes_update" ON public.menu_recipes
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_menu_recipes_delete" ON public.menu_recipes;
 CREATE POLICY "strict_menu_recipes_delete" ON public.menu_recipes
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- recipes
+DROP POLICY IF EXISTS "strict_recipes_select" ON public.recipes;
 CREATE POLICY "strict_recipes_select" ON public.recipes
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_recipes_insert" ON public.recipes;
 CREATE POLICY "strict_recipes_insert" ON public.recipes
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_recipes_update" ON public.recipes;
 CREATE POLICY "strict_recipes_update" ON public.recipes
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_recipes_delete" ON public.recipes;
 CREATE POLICY "strict_recipes_delete" ON public.recipes
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- ingredients
+DROP POLICY IF EXISTS "strict_ingredients_select" ON public.ingredients;
 CREATE POLICY "strict_ingredients_select" ON public.ingredients
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_ingredients_insert" ON public.ingredients;
 CREATE POLICY "strict_ingredients_insert" ON public.ingredients
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_ingredients_update" ON public.ingredients;
 CREATE POLICY "strict_ingredients_update" ON public.ingredients
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_ingredients_delete" ON public.ingredients;
 CREATE POLICY "strict_ingredients_delete" ON public.ingredients
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- inventory_items
+DROP POLICY IF EXISTS "strict_inventory_items_select" ON public.inventory_items;
 CREATE POLICY "strict_inventory_items_select" ON public.inventory_items
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_inventory_items_insert" ON public.inventory_items;
 CREATE POLICY "strict_inventory_items_insert" ON public.inventory_items
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_inventory_items_update" ON public.inventory_items;
 CREATE POLICY "strict_inventory_items_update" ON public.inventory_items
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_inventory_items_delete" ON public.inventory_items;
 CREATE POLICY "strict_inventory_items_delete" ON public.inventory_items
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- sales_orders
+DROP POLICY IF EXISTS "strict_sales_orders_select" ON public.sales_orders;
 CREATE POLICY "strict_sales_orders_select" ON public.sales_orders
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_sales_orders_insert" ON public.sales_orders;
 CREATE POLICY "strict_sales_orders_insert" ON public.sales_orders
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_sales_orders_update" ON public.sales_orders;
 CREATE POLICY "strict_sales_orders_update" ON public.sales_orders
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_sales_orders_delete" ON public.sales_orders;
 CREATE POLICY "strict_sales_orders_delete" ON public.sales_orders
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- staff_profiles
+-- staff_profiles
+--
+-- PENTING: memakai user_has_staff_descriptor_access(), BUKAN
+-- user_has_business_access(). Akun tablet POS cabang TIDAK punya baris di
+-- business_members; aksesnya tercatat di outlets.settings
+-- (outlet_login_email / outlet_login_account.user_id / manager_user_id).
+-- Helper itu sudah menangani ketiga jalur tersebut dan sudah dipakai policy
+-- 20261204000000. Memakai user_has_business_access() di sini akan membuat
+-- akun tablet kehilangan akses ke baris absensi cabangnya sendiri, sehingga
+-- pendaftaran & verifikasi wajah gagal dengan "Wajah gagal disimpan".
+DROP POLICY IF EXISTS "strict_staff_profiles_select" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_select" ON public.staff_profiles
   FOR SELECT TO authenticated
-  USING (public.user_has_business_access(business_id));
+  USING (public.user_has_staff_descriptor_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_profiles_insert" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_insert" ON public.staff_profiles
   FOR INSERT TO authenticated
-  WITH CHECK (public.user_has_business_access(business_id));
+  WITH CHECK (public.user_has_staff_descriptor_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_profiles_update" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_update" ON public.staff_profiles
   FOR UPDATE TO authenticated
-  USING (public.user_has_business_access(business_id))
-  WITH CHECK (public.user_has_business_access(business_id));
+  USING (public.user_has_staff_descriptor_access(business_id))
+  WITH CHECK (public.user_has_staff_descriptor_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_profiles_delete" ON public.staff_profiles;
 CREATE POLICY "strict_staff_profiles_delete" ON public.staff_profiles
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
+-- customers
+-- Sudah punya policy scoped (private.is_business_member) dari 20260922194831.
+-- Ditambahkan di sini supaya daftar tabel terlindungi konsisten dan tidak
+-- bergantung pada fungsi private.* yang bisa hilang saat schema di-reset.
+DROP POLICY IF EXISTS "strict_customers_select" ON public.customers;
+CREATE POLICY "strict_customers_select" ON public.customers
+  FOR SELECT TO authenticated
+  USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_customers_insert" ON public.customers;
+CREATE POLICY "strict_customers_insert" ON public.customers
+  FOR INSERT TO authenticated
+  WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_customers_update" ON public.customers;
+CREATE POLICY "strict_customers_update" ON public.customers
+  FOR UPDATE TO authenticated
+  USING (public.user_has_business_access(business_id))
+  WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_customers_delete" ON public.customers;
+CREATE POLICY "strict_customers_delete" ON public.customers
+  FOR DELETE TO authenticated
+  USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
+
+-- stock_movements
+-- Sudah punya policy scoped (owner + business_members) dari 20260929120000;
+-- ditambahkan agar deplesi stok POS punya jalur yang sama dengan tabel lain.
+DROP POLICY IF EXISTS "strict_stock_movements_select" ON public.stock_movements;
+CREATE POLICY "strict_stock_movements_select" ON public.stock_movements
+  FOR SELECT TO authenticated
+  USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_stock_movements_insert" ON public.stock_movements;
+CREATE POLICY "strict_stock_movements_insert" ON public.stock_movements
+  FOR INSERT TO authenticated
+  WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_stock_movements_update" ON public.stock_movements;
+CREATE POLICY "strict_stock_movements_update" ON public.stock_movements
+  FOR UPDATE TO authenticated
+  USING (public.user_has_business_access(business_id))
+  WITH CHECK (public.user_has_business_access(business_id));
+
 -- staff_shifts
+DROP POLICY IF EXISTS "strict_staff_shifts_select" ON public.staff_shifts;
 CREATE POLICY "strict_staff_shifts_select" ON public.staff_shifts
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_shifts_insert" ON public.staff_shifts;
 CREATE POLICY "strict_staff_shifts_insert" ON public.staff_shifts
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_shifts_update" ON public.staff_shifts;
 CREATE POLICY "strict_staff_shifts_update" ON public.staff_shifts
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_shifts_delete" ON public.staff_shifts;
 CREATE POLICY "strict_staff_shifts_delete" ON public.staff_shifts
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- staff_attendances
+DROP POLICY IF EXISTS "strict_staff_attendances_select" ON public.staff_attendances;
 CREATE POLICY "strict_staff_attendances_select" ON public.staff_attendances
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_attendances_insert" ON public.staff_attendances;
 CREATE POLICY "strict_staff_attendances_insert" ON public.staff_attendances
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_attendances_update" ON public.staff_attendances;
 CREATE POLICY "strict_staff_attendances_update" ON public.staff_attendances
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_attendances_delete" ON public.staff_attendances;
 CREATE POLICY "strict_staff_attendances_delete" ON public.staff_attendances
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- staff_payrolls
+DROP POLICY IF EXISTS "strict_staff_payrolls_select" ON public.staff_payrolls;
 CREATE POLICY "strict_staff_payrolls_select" ON public.staff_payrolls
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_payrolls_insert" ON public.staff_payrolls;
 CREATE POLICY "strict_staff_payrolls_insert" ON public.staff_payrolls
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_payrolls_update" ON public.staff_payrolls;
 CREATE POLICY "strict_staff_payrolls_update" ON public.staff_payrolls
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_staff_payrolls_delete" ON public.staff_payrolls;
 CREATE POLICY "strict_staff_payrolls_delete" ON public.staff_payrolls
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- pos_shifts
+DROP POLICY IF EXISTS "strict_pos_shifts_select" ON public.pos_shifts;
 CREATE POLICY "strict_pos_shifts_select" ON public.pos_shifts
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_pos_shifts_insert" ON public.pos_shifts;
 CREATE POLICY "strict_pos_shifts_insert" ON public.pos_shifts
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_pos_shifts_update" ON public.pos_shifts;
 CREATE POLICY "strict_pos_shifts_update" ON public.pos_shifts
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_pos_shifts_delete" ON public.pos_shifts;
 CREATE POLICY "strict_pos_shifts_delete" ON public.pos_shifts
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
 
 -- cash_movements
+DROP POLICY IF EXISTS "strict_cash_movements_select" ON public.cash_movements;
 CREATE POLICY "strict_cash_movements_select" ON public.cash_movements
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_cash_movements_insert" ON public.cash_movements;
 CREATE POLICY "strict_cash_movements_insert" ON public.cash_movements
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_cash_movements_update" ON public.cash_movements;
 CREATE POLICY "strict_cash_movements_update" ON public.cash_movements
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_cash_movements_delete" ON public.cash_movements;
 CREATE POLICY "strict_cash_movements_delete" ON public.cash_movements
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
@@ -473,16 +594,20 @@ CREATE POLICY "strict_cash_movements_delete" ON public.cash_movements
 -- Tidak ada policy anon. Browser dengan JWT member hanya bisa membaca transaksi
 -- bisnisnya sendiri; pembuatan/update status dilakukan server via service_role
 -- (webhook QRIS). DELETE dibatasi owner/admin.
+DROP POLICY IF EXISTS "strict_qris_transactions_select" ON public.qris_transactions;
 CREATE POLICY "strict_qris_transactions_select" ON public.qris_transactions
   FOR SELECT TO authenticated
   USING (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_qris_transactions_insert" ON public.qris_transactions;
 CREATE POLICY "strict_qris_transactions_insert" ON public.qris_transactions
   FOR INSERT TO authenticated
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_qris_transactions_update" ON public.qris_transactions;
 CREATE POLICY "strict_qris_transactions_update" ON public.qris_transactions
   FOR UPDATE TO authenticated
   USING (public.user_has_business_access(business_id))
   WITH CHECK (public.user_has_business_access(business_id));
+DROP POLICY IF EXISTS "strict_qris_transactions_delete" ON public.qris_transactions;
 CREATE POLICY "strict_qris_transactions_delete" ON public.qris_transactions
   FOR DELETE TO authenticated
   USING (public.user_has_business_role(business_id, ARRAY['owner', 'admin']));
@@ -492,6 +617,7 @@ CREATE POLICY "strict_qris_transactions_delete" ON public.qris_transactions
 -- ----------------------------------------------------------------------------
 
 -- sales_order_items -> sales_orders.business_id
+DROP POLICY IF EXISTS "strict_sales_order_items_select" ON public.sales_order_items;
 CREATE POLICY "strict_sales_order_items_select" ON public.sales_order_items
   FOR SELECT TO authenticated
   USING (
@@ -501,6 +627,7 @@ CREATE POLICY "strict_sales_order_items_select" ON public.sales_order_items
          AND public.user_has_business_access(so.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_sales_order_items_insert" ON public.sales_order_items;
 CREATE POLICY "strict_sales_order_items_insert" ON public.sales_order_items
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -510,6 +637,7 @@ CREATE POLICY "strict_sales_order_items_insert" ON public.sales_order_items
          AND public.user_has_business_access(so.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_sales_order_items_update" ON public.sales_order_items;
 CREATE POLICY "strict_sales_order_items_update" ON public.sales_order_items
   FOR UPDATE TO authenticated
   USING (
@@ -526,6 +654,7 @@ CREATE POLICY "strict_sales_order_items_update" ON public.sales_order_items
          AND public.user_has_business_access(so.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_sales_order_items_delete" ON public.sales_order_items;
 CREATE POLICY "strict_sales_order_items_delete" ON public.sales_order_items
   FOR DELETE TO authenticated
   USING (
@@ -537,6 +666,7 @@ CREATE POLICY "strict_sales_order_items_delete" ON public.sales_order_items
   );
 
 -- menu_variant_options -> menu_variant_groups.business_id
+DROP POLICY IF EXISTS "strict_menu_variant_options_select" ON public.menu_variant_options;
 CREATE POLICY "strict_menu_variant_options_select" ON public.menu_variant_options
   FOR SELECT TO authenticated
   USING (
@@ -546,6 +676,7 @@ CREATE POLICY "strict_menu_variant_options_select" ON public.menu_variant_option
          AND public.user_has_business_access(g.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_menu_variant_options_insert" ON public.menu_variant_options;
 CREATE POLICY "strict_menu_variant_options_insert" ON public.menu_variant_options
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -555,6 +686,7 @@ CREATE POLICY "strict_menu_variant_options_insert" ON public.menu_variant_option
          AND public.user_has_business_access(g.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_menu_variant_options_update" ON public.menu_variant_options;
 CREATE POLICY "strict_menu_variant_options_update" ON public.menu_variant_options
   FOR UPDATE TO authenticated
   USING (
@@ -571,6 +703,7 @@ CREATE POLICY "strict_menu_variant_options_update" ON public.menu_variant_option
          AND public.user_has_business_access(g.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_menu_variant_options_delete" ON public.menu_variant_options;
 CREATE POLICY "strict_menu_variant_options_delete" ON public.menu_variant_options
   FOR DELETE TO authenticated
   USING (
@@ -582,6 +715,7 @@ CREATE POLICY "strict_menu_variant_options_delete" ON public.menu_variant_option
   );
 
 -- recipe_items -> recipes.business_id
+DROP POLICY IF EXISTS "strict_recipe_items_select" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_select" ON public.recipe_items
   FOR SELECT TO authenticated
   USING (
@@ -591,6 +725,7 @@ CREATE POLICY "strict_recipe_items_select" ON public.recipe_items
          AND public.user_has_business_access(r.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_recipe_items_insert" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_insert" ON public.recipe_items
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -600,6 +735,7 @@ CREATE POLICY "strict_recipe_items_insert" ON public.recipe_items
          AND public.user_has_business_access(r.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_recipe_items_update" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_update" ON public.recipe_items
   FOR UPDATE TO authenticated
   USING (
@@ -616,6 +752,7 @@ CREATE POLICY "strict_recipe_items_update" ON public.recipe_items
          AND public.user_has_business_access(r.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_recipe_items_delete" ON public.recipe_items;
 CREATE POLICY "strict_recipe_items_delete" ON public.recipe_items
   FOR DELETE TO authenticated
   USING (
@@ -627,6 +764,7 @@ CREATE POLICY "strict_recipe_items_delete" ON public.recipe_items
   );
 
 -- outlet_menu_items -> outlets.business_id
+DROP POLICY IF EXISTS "strict_outlet_menu_items_select" ON public.outlet_menu_items;
 CREATE POLICY "strict_outlet_menu_items_select" ON public.outlet_menu_items
   FOR SELECT TO authenticated
   USING (
@@ -636,6 +774,7 @@ CREATE POLICY "strict_outlet_menu_items_select" ON public.outlet_menu_items
          AND public.user_has_business_access(o.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_outlet_menu_items_insert" ON public.outlet_menu_items;
 CREATE POLICY "strict_outlet_menu_items_insert" ON public.outlet_menu_items
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -645,6 +784,7 @@ CREATE POLICY "strict_outlet_menu_items_insert" ON public.outlet_menu_items
          AND public.user_has_business_access(o.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_outlet_menu_items_update" ON public.outlet_menu_items;
 CREATE POLICY "strict_outlet_menu_items_update" ON public.outlet_menu_items
   FOR UPDATE TO authenticated
   USING (
@@ -661,6 +801,7 @@ CREATE POLICY "strict_outlet_menu_items_update" ON public.outlet_menu_items
          AND public.user_has_business_access(o.business_id)
     )
   );
+DROP POLICY IF EXISTS "strict_outlet_menu_items_delete" ON public.outlet_menu_items;
 CREATE POLICY "strict_outlet_menu_items_delete" ON public.outlet_menu_items
   FOR DELETE TO authenticated
   USING (

@@ -849,7 +849,11 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     .from("businesses")
     .select("id, name, category, city, owner_id, logo, created_at")
     .eq("owner_id", userId)
-    .order("created_at", { ascending: true });
+    // `created_at` is not unique across businesses seeded together; without the `id`
+    // tiebreaker the primary business (and therefore every Dashboard/Orders figure) is
+    // whatever row PostgREST happens to return first.
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
 
   if (ownedError) throw ownedError;
 
@@ -857,7 +861,9 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   const { data: memberRecords } = await (supabase
     .from("business_members" as any)
     .select("business_id, role, outlet_id, businesses(*)")
-    .eq("user_id", userId) as any);
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true })
+    .order("business_id", { ascending: true }) as any);
 
   let userBusinesses = [...(ownedBusinesses || [])];
   for (const m of memberRecords || []) {
@@ -3402,6 +3408,10 @@ function DashboardPage({
   const [periodCloudKey, setPeriodCloudKey] = useState<string>("");
   const [periodCloudOrders, setPeriodCloudOrders] = useState<SalesOrder[] | null>(null);
   const [periodCloudOrderItems, setPeriodCloudOrderItems] = useState<any[] | null>(null);
+  // True while the current period/business query is still in flight. The KPI cards must show a
+  // loading state instead of a literal "Rp 0 / 0 transaksi" until the real numbers land — a
+  // stale zero painted during hydration is indistinguishable from "no sales" to the user.
+  const [isPeriodQueryPending, setIsPeriodQueryPending] = useState<boolean>(true);
 
   const roleLower = String(snapshot.role || "owner").toLowerCase();
   const isOwnerDashboard =
@@ -3469,8 +3479,11 @@ function DashboardPage({
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
+        setIsPeriodQueryPending(false);
         return;
       }
+
+      setIsPeriodQueryPending(true);
 
       let businessId = snapshot.businessId || "";
 
@@ -3483,6 +3496,7 @@ function DashboardPage({
       }
 
       if (!businessId || cancelled) {
+        if (!cancelled) setIsPeriodQueryPending(false);
         return;
       }
 
@@ -3494,9 +3508,9 @@ function DashboardPage({
         endDate: periodFilter === "custom" ? customEndDate : undefined,
       };
       if (periodFilter === "custom" && !customStartDate && !customEndDate) {
-        setPeriodCloudKey(queryKey);
-        setPeriodCloudOrders([]);
-        setPeriodCloudOrderItems([]);
+        // No dates chosen yet: keep the all-time fallback below instead of forcing an empty
+        // period, so the cards never flip to Rp 0 while the user is still picking a range.
+        setIsPeriodQueryPending(false);
         return;
       }
       let rawRows: any[] | null = null;
@@ -3515,6 +3529,7 @@ function DashboardPage({
         // Do not blank out previously rendered revenue; fall back to snapshot-derived orders.
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
+        setIsPeriodQueryPending(false);
         return;
       }
 
@@ -3543,6 +3558,7 @@ function DashboardPage({
         setPeriodCloudKey(queryKey);
         setPeriodCloudOrders(refined);
         setPeriodCloudOrderItems(refined.length === 0 ? [] : null);
+        setIsPeriodQueryPending(false);
       }
 
       let items: any[] = [];
@@ -3561,12 +3577,14 @@ function DashboardPage({
 
       if (!cancelled) {
         setPeriodCloudOrderItems(items);
+        setIsPeriodQueryPending(false);
       }
     })().catch((err) => {
       console.error("[DashboardPage] order pipeline failed, keeping snapshot orders:", err);
       if (!cancelled) {
         setPeriodCloudOrders(null);
         setPeriodCloudOrderItems(null);
+        setIsPeriodQueryPending(false);
       }
     });
 
@@ -3642,6 +3660,11 @@ function DashboardPage({
     () => calculateSnapshotMetrics(periodFilteredSnapshot),
     [periodFilteredSnapshot],
   );
+
+  // The snapshot may not have hydrated a businessId yet on a cold load, so the very first paint
+  // has literally nothing to sum. Rendering "Rp 0 / 0 transaksi" there is a false reading, not a
+  // real period with no sales — show loading placeholders until the period query resolves.
+  const isPeriodKpiPending = isPeriodQueryPending && metrics.orders === 0;
 
   const periodLabel =
     periodFilter === "today"
@@ -3910,14 +3933,18 @@ function DashboardPage({
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
         <StatCard
           label={revenueCardLabel}
-          value={formatRupiah(metrics.todayRevenue || 0)}
-          trend={`${metrics.orders || 0} transaksi · ${periodLabel}`}
+          value={isPeriodKpiPending ? "…" : formatRupiah(metrics.todayRevenue || 0)}
+          trend={
+            isPeriodKpiPending
+              ? `Memuat transaksi · ${periodLabel}`
+              : `${metrics.orders || 0} transaksi · ${periodLabel}`
+          }
           icon={DollarSign}
         />
         <StatCard
           label={t("dashboard.total_orders", "Total Transaksi")}
-          value={`${metrics.orders || 0}`}
-          trend={`Periode: ${periodLabel}`}
+          value={isPeriodKpiPending ? "…" : `${metrics.orders || 0}`}
+          trend={isPeriodKpiPending ? `Memuat · ${periodLabel}` : `Periode: ${periodLabel}`}
           icon={ReceiptText}
           tone="success"
         />

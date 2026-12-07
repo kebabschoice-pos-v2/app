@@ -220,8 +220,8 @@ export function resolveWibRangeBounds(
  * Client-side refinement of `resolveWibRangeBounds`. Returns true when the
  * instant falls inside the WIB window described by `preset` / custom dates.
  *
- * A `custom` preset with no dates filled in matches NOTHING (never falls back
- * to all-time data), matching the historical behaviour of `isDateWithinFilter`.
+ * A `custom` preset with no dates filled in is unbounded (matches everything), mirroring
+ * `resolveWibRangeBounds`, which returns `{startIso: null, endIso: null}` for it.
  */
 export function isInstantWithinWibRange(
   input: Date | string | number | null | undefined,
@@ -240,7 +240,12 @@ export function isInstantWithinWibRange(
   if (!range || range === "all") return true;
 
   if (range === "custom") {
-    if (!startDate && !endDate) return false;
+    // A `custom` preset with neither date filled in has NO bounds — `resolveWibRangeBounds`
+    // already returns `{startIso: null, endIso: null}` for it, so the server sends every row.
+    // Discarding those rows here would make the same query render revenue on one page and
+    // Rp 0 / 0 transaksi on another. Treat it as unbounded so client refinement matches the
+    // server-side bounds exactly.
+    if (!startDate && !endDate) return true;
     if (startDate) {
       const startParts = parseWibDateString(startDate);
       if (startParts && date < wibDayStart(startDate)) return false;

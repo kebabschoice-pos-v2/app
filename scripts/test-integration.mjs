@@ -8896,6 +8896,122 @@ test("Money Allocation report pipeline keeps the 73 production paid orders and n
   assert.ok(moneySource.includes("filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId)"));
 });
 
+test("Filter kustom tanpa tanggal tidak boleh mengosongkan omzet (server & klien harus identik)", () => {
+  // Repro produksi: Dashboard mode "Kustom" tanpa tanggal menghasilkan Rp 0 / 0 transaksi
+  // karena resolveWibRangeBounds mengembalikan {startIso:null,endIso:null} (server kirim SEMUA
+  // baris) sementara isInstantWithinWibRange membuang semuanya (klien → 0). Keduanya wajib sama.
+  const emptyCustomBounds = indonesiaDateLogic.resolveWibRangeBounds("custom", {});
+  assert.deepStrictEqual(emptyCustomBounds, { startIso: null, endIso: null });
+
+  const productionRows = Array.from({ length: 73 }, (_, index) => ({
+    id: `custom-empty-${index}`,
+    status: "paid",
+    total: index === 0 ? 22622 : 23681,
+    created_at: "2026-12-05T04:30:00Z",
+  }));
+
+  const refined = orderReportingLogic.filterRevenueOrders(productionRows, (order) =>
+    indonesiaDateLogic.isInstantWithinWibRange(
+      orderReportingLogic.getOrderReportTimestamp(order),
+      "custom",
+      {},
+    ),
+  );
+  assert.strictEqual(
+    refined.length,
+    73,
+    "custom tanpa tanggal harus meloloskan semua baris yang dikirim server (bukan 0)",
+  );
+  assert.ok(orderReportingLogic.sumReportOrderRevenue(refined) > 0);
+
+  // Tanggal yang benar-benar diisi tetap menyaring seperti biasa.
+  assert.strictEqual(
+    indonesiaDateLogic.isInstantWithinWibRange("2026-12-05T04:30:00Z", "custom", {
+      startDate: "2026-12-06",
+    }),
+    false,
+  );
+  assert.strictEqual(
+    indonesiaDateLogic.isInstantWithinWibRange("2026-12-05T04:30:00Z", "custom", {
+      startDate: "2026-12-01",
+      endDate: "2026-12-10",
+    }),
+    true,
+  );
+});
+
+test("Resolver businessId punya tie-break deterministik (created_at bisa identik)", () => {
+  const serviceSource = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/sales-orders.service.ts"),
+    "utf8",
+  );
+  // Dua bisnis produksi punya created_at identik (2026-09-26T14:32:55.062174+00:00);
+  // tanpa tie-break urutan baris bebas, sehingga omzet bisa berganti 73 <-> 11 antar reload.
+  assert.ok(
+    /from\("businesses"\)[\s\S]{0,240}?\.order\("created_at", \{ ascending: true \}\)[\s\S]{0,120}?\.order\("id", \{ ascending: true \}\)/.test(
+      serviceSource,
+    ),
+    "fetchUserBusinessIds wajib memakai .order('id') sebagai tie-break setelah created_at",
+  );
+  assert.ok(
+    /from\("business_members"\)[\s\S]{0,240}?\.order\("created_at", \{ ascending: true \}\)[\s\S]{0,120}?\.order\("business_id", \{ ascending: true \}\)/.test(
+      serviceSource,
+    ),
+    "membership juga wajib memakai .order('business_id') sebagai tie-break",
+  );
+});
+
+test("loadSnapshot memilih bisnis primer secara deterministik (created_at bisa identik)", () => {
+  // snapshot.businessId adalah sumber utama businessId untuk Dashboard & Orders. Kalau
+  // loadSnapshot memilih bisnis secara acak, seluruh angka omzet ikut berubah antar reload.
+  assert.ok(
+    /\.eq\("owner_id", userId\)[\s\S]{0,400}?\.order\("created_at", \{ ascending: true \}\)[\s\S]{0,80}?\.order\("id", \{ ascending: true \}\)/.test(
+      appSource,
+    ),
+    "loadSnapshot wajib mengurutkan businesses milik user dengan tie-break id",
+  );
+  assert.ok(
+    /\.select\("business_id, role, outlet_id, businesses\(\*\)"\)[\s\S]{0,200}?\.order\("created_at", \{ ascending: true \}\)[\s\S]{0,80}?\.order\("business_id", \{ ascending: true \}\)/.test(
+      appSource,
+    ),
+    "loadSnapshot wajib mengurutkan business_members dengan tie-break business_id",
+  );
+});
+
+test("Dashboard tidak merender 'Rp 0 / 0 transaksi' sebagai nilai final saat query masih berjalan", () => {
+  const dashboardStart = appSource.indexOf("function DashboardPage(");
+  const dashboardEnd = appSource.indexOf("function OrdersPage(");
+  const dashboardSource = appSource.slice(dashboardStart, dashboardEnd);
+
+  assert.ok(
+    dashboardSource.includes("isPeriodQueryPending"),
+    "DashboardPage wajib melacak status pending query periode",
+  );
+  assert.ok(
+    dashboardSource.includes("setIsPeriodQueryPending(true)"),
+    "query periode wajib menandai pending saat mulai",
+  );
+  assert.ok(
+    dashboardSource.includes("isPeriodKpiPending"),
+    "KPI card wajib memakai flag pending untuk placeholder memuat",
+  );
+  assert.ok(
+    /isPeriodKpiPending \? "…" : formatRupiah\(metrics\.todayRevenue \|\| 0\)/.test(dashboardSource),
+    "nilai revenue wajib menampilkan placeholder '…' selama query pending, bukan Rp 0",
+  );
+  assert.ok(
+    /isPeriodKpiPending \? "…" : `\$\{metrics\.orders \|\| 0\}`/.test(dashboardSource),
+    "jumlah transaksi wajib menampilkan placeholder '…' selama query pending, bukan 0",
+  );
+  // Mode Kustom tanpa tanggal tidak boleh memaksa periode kosong.
+  assert.ok(
+    !/periodFilter === "custom" && !customStartDate && !customEndDate\) \{\s*setPeriodCloudKey\(queryKey\);\s*setPeriodCloudOrders\(\[\]\);/.test(
+      dashboardSource,
+    ),
+    "Kustom tanpa tanggal tidak boleh mengosongkan periodCloudOrders",
+  );
+});
+
 test("Routing Voucher & Promo merender halaman pengelolaan Voucher", () => {
   assert.ok(appSource.includes('if (page === "vouchers")'));
   assert.ok(appSource.includes("<VoucherManagementPage"));

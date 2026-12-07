@@ -60,17 +60,22 @@ async function fetchUserBusinessIds(uid: string): Promise<string[]> {
     return cachedUserBusinessLookup.businessIds;
   }
 
+  // `created_at` alone is NOT unique (two businesses seeded in the same transaction share
+  // the exact same timestamp), so the primary business — and therefore the revenue shown on
+  // Dashboard / Money Allocation — would flip between page loads. `id` is a stable tiebreaker.
   const [ownedRes, memberRes] = await Promise.all([
     supabase
       .from("businesses")
       .select("id")
       .eq("owner_id", uid)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true }),
     supabase
       .from("business_members")
       .select("business_id")
       .eq("user_id", uid)
-      .order("created_at", { ascending: true }),
+      .order("created_at", { ascending: true })
+      .order("business_id", { ascending: true }),
   ]);
 
   if (ownedRes.error) {

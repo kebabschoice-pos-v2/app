@@ -301,6 +301,7 @@ import {
 import { computeSplitByItemLines } from "@/lib/split-bill";
 import { shouldDeductBomForSplitPayment } from "@/lib/split-bill-payment";
 import { calculatePosTaxAmount, resolvePosTaxSettings } from "@/lib/pos-tax";
+import { resolveTenantScope } from "@/lib/tenant-scope";
 import {
   applyOpenBillPayment,
   saveOpenBill,
@@ -983,11 +984,24 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     typeof window !== "undefined"
       ? localStorage.getItem("kebabschoicepos_active_business_id")
       : null;
+  // `kebabschoicepos_active_business_id` can still hold a business that has since been
+  // archived or deleted (consolidation leaves the old id in localStorage). That value is
+  // only honored while it is still one of the user's reachable businesses — otherwise the
+  // snapshot (and every checkout/shift write derived from it) would target a dead tenant.
+  const savedBizStillReachable = Boolean(savedBizId && allUserBusinessIds.includes(savedBizId));
+  if (savedBizId && !savedBizStillReachable && typeof window !== "undefined") {
+    console.warn(
+      `[loadSnapshot] business_id tersimpan ${savedBizId} sudah tidak dapat diakses; memakai bisnis aktif.`,
+    );
+    try {
+      localStorage.removeItem("kebabschoicepos_active_business_id");
+    } catch {}
+  }
   const business =
     (matchedOutletAccount?.business_id
       ? userBusinesses.find((b) => b.id === matchedOutletAccount.business_id)
       : null) ||
-    userBusinesses.find((b) => b.id === savedBizId) ||
+    (savedBizStillReachable ? userBusinesses.find((b) => b.id === savedBizId) : null) ||
     userBusinesses[0];
 
   if (!business) {
@@ -7726,7 +7740,29 @@ function PosPage({
       };
     });
 
-    const businessId = snapshot.businessId || "";
+    let businessId = snapshot.businessId || "";
+
+    // Same authority rule as checkout(): `outlets.business_id` in the DB outranks the
+    // cached business_id. QRIS settlement is money already received, so the order must
+    // land under the outlet's real tenant, never an archived one.
+    if (isValidUuid(chosenOutletId)) {
+      try {
+        const scope = await resolveTenantScope({
+          businessId: snapshot.businessId,
+          outletId: chosenOutletId,
+        });
+        if (isValidUuid(scope.businessId)) {
+          if (businessId && businessId !== scope.businessId) {
+            console.warn(
+              `[QRIS] business_id ${businessId} tidak cocok dengan outlet ${chosenOutletId}; memakai ${scope.businessId}.`,
+            );
+          }
+          businessId = scope.businessId;
+        }
+      } catch (scopeErr) {
+        console.warn("[QRIS] Verifikasi tenant scope gagal, memakai businessId snapshot:", scopeErr);
+      }
+    }
 
     // Stop-the-line handler: payment is PAID but the order could not be persisted.
     // Do NOT print the receipt and do NOT clear the cart — offer a retry instead.
@@ -8340,6 +8376,33 @@ function PosPage({
       return;
     }
 
+    // `sales_orders.business_id` must match `outlets.business_id` in the database. A stale
+    // business_id from localStorage / the SWR snapshot (an archived or deleted business)
+    // used to be written straight into the order, orphaning the sale from the active tenant.
+    let orderBusinessId = snapshot.businessId || "";
+    try {
+      const scope = await resolveTenantScope({
+        businessId: snapshot.businessId,
+        outletId: chosenOutletId,
+      });
+      if (isValidUuid(scope.businessId)) {
+        if (orderBusinessId && orderBusinessId !== scope.businessId) {
+          console.warn(
+            `[POS] business_id ${orderBusinessId} tidak cocok dengan outlet ${chosenOutletId}; memakai ${scope.businessId}.`,
+          );
+        }
+        orderBusinessId = scope.businessId;
+      }
+    } catch (scopeErr) {
+      console.warn("[POS] Verifikasi tenant scope gagal, memakai businessId snapshot:", scopeErr);
+    }
+
+    if (!orderBusinessId) {
+      playSound("error_alert");
+      toast.error("Bisnis aktif tidak terdeteksi. Muat ulang halaman lalu coba lagi.");
+      return;
+    }
+
     // Sanitize all monetary numbers via parseNumberFromDots to prevent any NaN or dotted string misparse
     const safeSubtotal = parseNumberFromDots(subtotal);
     const safeDiscountAmount = parseNumberFromDots(discountAmount);
@@ -8398,7 +8461,7 @@ function PosPage({
           const { data: createdCust } = await supabase
             .from("customers")
             .insert({
-              business_id: snapshot.businessId,
+              business_id: orderBusinessId,
               name: effectiveCustomerName,
               phone: trimmedCustomerPhone || null,
               visits: 1,
@@ -8435,7 +8498,7 @@ function PosPage({
     );
 
     const orderPayload: any = {
-      business_id: snapshot.businessId,
+      business_id: orderBusinessId,
       order_number: orderNumber,
       discount_amount: safeDiscountAmount,
       service_amount: safeServiceCharge,
@@ -8511,7 +8574,7 @@ function PosPage({
 
       try {
         const qrisRes = await generateDynamicQris({
-          businessId: snapshot.businessId,
+          businessId: orderBusinessId,
           outletId: chosenOutletId,
           orderNumber,
           amount: checkoutTotal,
@@ -8646,7 +8709,7 @@ function PosPage({
 
           // Core columns strictly matching public.sales_orders schema in database
           const corePayload: any = {
-            business_id: snapshot.businessId,
+            business_id: orderBusinessId,
             order_number: orderNumber,
             total: checkoutTotal,
             payment_method: paymentMethod.toLowerCase(),
@@ -8726,7 +8789,7 @@ function PosPage({
             .from("sales_orders")
             .delete()
             .eq("id", orderId)
-            .eq("business_id", snapshot.businessId);
+            .eq("business_id", orderBusinessId);
           if (rollbackErr) {
             console.error("[POS] Rollback order tanpa item gagal:", rollbackErr.message);
           }
@@ -8742,10 +8805,10 @@ function PosPage({
         kdsEnabled &&
         !checkoutExtras?.openBillId &&
         chosenOutletId &&
-        snapshot.businessId
+        orderBusinessId
       ) {
         void pushKdsTicketsFromLines({
-          businessId: snapshot.businessId,
+          businessId: orderBusinessId,
           outletId: chosenOutletId,
           orderNumber,
           orderChannel,
@@ -8758,7 +8821,7 @@ function PosPage({
       }
 
       if (loyaltyVouchersEnabled && appliedVoucher?.code) {
-        void incrementVoucherUsedCountByCode(appliedVoucher.code, snapshot.businessId || undefined);
+        void incrementVoucherUsedCountByCode(appliedVoucher.code, orderBusinessId || undefined);
       }
     }
 
@@ -8927,7 +8990,7 @@ function PosPage({
       const offlineTx: OfflineTransaction = {
         idempotency_key: idempotencyKey,
         order_number: orderNumber,
-        business_id: snapshot.businessId,
+        business_id: orderBusinessId,
         outlet_id: chosenOutletId || "all",
         shift_id: activeShift?.id || null,
         cash_amount: paymentMethod === "cash" ? safeTotal : 0,
@@ -9006,7 +9069,7 @@ function PosPage({
       orderNumber: receiptOrderNumber,
       outletName: resolvedCheckoutOutletName,
       outletId: chosenOutletId,
-      businessId: snapshot.businessId,
+      businessId: orderBusinessId,
       cashierName: effectiveCashierName,
       paymentMethod: paymentMethod.toUpperCase(),
       customerName: effectiveCustomerName,
@@ -9174,7 +9237,7 @@ function PosPage({
         (async () => {
           if (chosenOutletId && persistedOrderId) {
             try {
-              await recordOrderOutletMetadata(snapshot.businessId || "", chosenOutletId, persistedOrderId, {
+              await recordOrderOutletMetadata(orderBusinessId, chosenOutletId, persistedOrderId, {
                 userId: profile?.email || "staff",
                 displayName: effectiveCashierName,
                 outletName: chosenOutlet?.name,
@@ -9212,7 +9275,7 @@ function PosPage({
               );
               const loyaltyResult = await persistCustomerLoyaltyCheckout({
                 customerId: selectedCustomerId,
-                businessId: snapshot.businessId || "",
+                businessId: orderBusinessId,
                 pointsToRedeem: safeLoyaltyPointsRedeemed,
                 payableBeforeLoyalty: Math.max(
                   0,
@@ -9254,7 +9317,7 @@ function PosPage({
             if (chosenOutletId) {
               outletRecsQuery = outletRecsQuery.eq("id", chosenOutletId);
             } else {
-              outletRecsQuery = outletRecsQuery.eq("business_id", snapshot.businessId || "");
+              outletRecsQuery = outletRecsQuery.eq("business_id", orderBusinessId);
             }
 
             const { data: outletRecs } = await outletRecsQuery.limit(1);
@@ -9263,7 +9326,7 @@ function PosPage({
             for (const cartItem of cart) {
               const recipe = await resolveMenuRecipe(
                 cartItem,
-                snapshot.businessId || "",
+                orderBusinessId,
                 chosenOutletId,
                 cachedRecipes,
               );
@@ -9275,7 +9338,7 @@ function PosPage({
                       cartItemQuantity: cartItem.quantity,
                       cartItemName: cartItem.name,
                       chosenOutletId,
-                      businessId: snapshot.businessId || "",
+                      businessId: orderBusinessId,
                       orderId: persistedOrderId,
                       orderNumber,
                       prefixNote: "POS",
@@ -9298,7 +9361,7 @@ function PosPage({
               // Deplete add-ons / toppings with POS Addon note
               await depleteCartItemAddons(cartItem, {
                 chosenOutletId: chosenOutletId || null,
-                businessId: snapshot.businessId || "",
+                businessId: orderBusinessId,
                 orderId: persistedOrderId,
                 orderNumber,
                 prefixNote: "POS Addon",
@@ -9346,7 +9409,7 @@ function PosPage({
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", updatedShiftObj.id)
-                .eq("business_id", snapshot.businessId || "")
+                .eq("business_id", orderBusinessId)
                 .eq("status", "open");
               if (shiftUpdErr) {
                 console.warn("[Background POS] pos_shifts cash_sales update warning:", shiftUpdErr.message);
@@ -13456,10 +13519,30 @@ function OrdersPage({
   const handleConfirmAction = async () => {
     if (!actionModal.order) return;
 
-    const businessId = snapshot.businessId || "";
+    let businessId = snapshot.businessId || "";
     if (!businessId) {
       toast.error("Bisnis tidak terdeteksi. Muat ulang halaman lalu coba lagi.");
       return;
+    }
+
+    // A refund/void reverses real cash and stock. It must be scoped to the tenant that
+    // actually owns the order's outlet, not to a stale cached business_id — otherwise the
+    // CAS update matches nothing and the reversal is silently skipped.
+    const orderOutletId = (actionModal.order as any)?.outlet_id || null;
+    if (isValidUuid(orderOutletId)) {
+      try {
+        const scope = await resolveTenantScope({ businessId, outletId: orderOutletId });
+        if (isValidUuid(scope.businessId)) {
+          if (businessId !== scope.businessId) {
+            console.warn(
+              `[Refund/Void] business_id ${businessId} tidak cocok dengan outlet ${orderOutletId}; memakai ${scope.businessId}.`,
+            );
+          }
+          businessId = scope.businessId;
+        }
+      } catch (scopeErr) {
+        console.warn("[Refund/Void] Verifikasi tenant scope gagal:", scopeErr);
+      }
     }
 
     // 0. Guard in-memory order status against double void/refund

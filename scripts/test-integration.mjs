@@ -9320,6 +9320,115 @@ test("Resolver businessId bersama memvalidasi UUID, cache lokal, dan fallback Su
 });
 
 
+console.log("\n▶ 133. TENANT SCOPE: outlets.business_id MENANG ATAS business_id LAMA DI LOCALSTORAGE");
+test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () => {
+  const core = await loadTypeScriptModule("src/lib/tenant-scope-core.ts");
+
+  const ARCHIVED_BIZ = "5fecce3d-92ee-430b-af5c-fbc9e9951bcb";
+  const ACTIVE_BIZ = "eec6999f-d71e-427a-8c0b-c104e198c063";
+  const OUTLET = "2d459a1e-00ea-406b-99e4-55bee87c0368";
+
+  // The exact production incident: shift efba670c was written under the archived business
+  // 5fecce3d while its outlet 2d459a1e belonged to eec6999f.
+  const decided = core.decideTenantScopeFromOutlet(
+    { id: OUTLET, name: "kebab pasar jumat", business_id: ACTIVE_BIZ },
+    ARCHIVED_BIZ,
+  );
+  assert.strictEqual(
+    decided?.businessId,
+    ACTIVE_BIZ,
+    "outlet.business_id harus menang atas business_id arsip dari localStorage",
+  );
+  assert.strictEqual(decided?.outletId, OUTLET);
+  assert.strictEqual(decided?.outletName, "kebab pasar jumat");
+  assert.strictEqual(decided?.corrected, true, "koreksi harus ditandai agar bisa di-log");
+
+  // Matching values are not flagged as a correction.
+  const agree = core.decideTenantScopeFromOutlet(
+    { id: OUTLET, business_id: ACTIVE_BIZ },
+    ACTIVE_BIZ,
+  );
+  assert.strictEqual(agree?.corrected, false);
+
+  // An outlet row without a usable business_id can never become the authority.
+  assert.strictEqual(core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: null }, ARCHIVED_BIZ), null);
+  assert.strictEqual(core.decideTenantScopeFromOutlet(null, ARCHIVED_BIZ), null);
+
+  // Whitespace / uppercase UUIDs are normalized, junk is rejected.
+  assert.strictEqual(
+    core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: ` ${ACTIVE_BIZ.toUpperCase()} ` }, null)
+      ?.businessId,
+    ACTIVE_BIZ.toUpperCase(),
+  );
+  assert.strictEqual(core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: "all" }, null), null);
+
+  // A stored business is only trusted while still reachable by the user.
+  assert.strictEqual(
+    core.isStoredBusinessStillReachable(ARCHIVED_BIZ, [ACTIVE_BIZ]),
+    false,
+    "business_id arsip yang sudah dihapus tidak boleh dianggap aktif",
+  );
+  assert.strictEqual(core.isStoredBusinessStillReachable(ACTIVE_BIZ, [ACTIVE_BIZ]), true);
+  assert.strictEqual(core.isStoredBusinessStillReachable(ACTIVE_BIZ, []), false);
+  assert.strictEqual(core.isStoredBusinessStillReachable(null, [ACTIVE_BIZ]), false);
+
+  // The write sites must actually consult the resolver, otherwise the guard is decorative.
+  const posAppSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const shiftPageSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
+    "utf8",
+  );
+  const shiftCtxSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/pos-shift-context.ts"),
+    "utf8",
+  );
+
+  assert.ok(
+    posAppSrc.includes('import { resolveTenantScope } from "@/lib/tenant-scope"'),
+    "KebabsChoicePOSApp harus memakai resolver tenant scope bersama",
+  );
+  assert.ok(
+    posAppSrc.includes("let orderBusinessId = snapshot.businessId || \"\"") &&
+      posAppSrc.includes("business_id: orderBusinessId,") &&
+      !posAppSrc.includes("business_id: snapshot.businessId,"),
+    "sales_orders insert harus memakai business_id yang sudah diverifikasi outlet, bukan snapshot apa adanya",
+  );
+  assert.ok(
+    shiftPageSrc.includes("resolveTenantScope") &&
+      shiftPageSrc.includes("resolvedBusinessId = scope.businessId"),
+    "Buka Shift harus menyelaraskan business_id dengan outlets.business_id sebelum INSERT pos_shifts",
+  );
+  assert.ok(
+    shiftCtxSrc.includes("decideTenantScopeFromOutlet"),
+    "pos-shift-context harus mengarbitrase business_id memakai outlet yang cocok",
+  );
+
+  // The SQL cleanup must close/remove the stray open shift, not merely abort on it.
+  const cleanupSql = fs.readFileSync(
+    path.join(process.cwd(), "supabase/ops/01_CLEANUP_TEST_DATA.sql"),
+    "utf8",
+  );
+  assert.ok(
+    cleanupSql.includes("efba670c"),
+    "SQL pembersihan harus menangani shift nyasar efba670c secara eksplisit",
+  );
+  assert.ok(
+    cleanupSql.includes("UPDATE public.pos_shifts") &&
+      cleanupSql.includes("efba670c-") &&
+      cleanupSql.includes("status = 'closed'"),
+    "Shift nyasar berstatus open harus ditutup sebelum guard 'shift OPEN' dijalankan",
+  );
+  assert.ok(
+    !/RAISE EXCEPTION 'Ditemukan % shift OPEN\. Tutup dulu sebelum cleanup\.';\s*\n\s*END IF;\s*\n\s*-- Shift uji = closed/.test(
+      cleanupSql,
+    ),
+    "Guard shift OPEN tidak boleh lagi menggagalkan seluruh transaksi pembersihan",
+  );
+});
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

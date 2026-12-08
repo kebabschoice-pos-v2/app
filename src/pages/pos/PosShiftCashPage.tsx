@@ -40,6 +40,7 @@ import {
   resolveShiftContextOnDemand,
   type InitialShiftContext,
 } from "@/lib/pos-shift-context";
+import { resolveTenantScope } from "@/lib/tenant-scope";
 
 export { readInitialShiftContext, resolveShiftContextOnDemand, type InitialShiftContext };
 import { getTodayOutletRoster, getStaffShifts, type StaffShift } from "@/services/hr.service";
@@ -173,7 +174,14 @@ export async function resolveShiftBusinessAndOutlet(params?: {
         if (outRow?.name) {
           resolvedOname = outRow.name;
         }
+        // `outlets.business_id` adalah sumber kebenaran: business_id lama dari
+        // localStorage/SWR (mis. bisnis arsip yang sudah dihapus) tidak boleh menang.
         if (isValidUuid(outRow?.business_id)) {
+          if (resolvedBid && resolvedBid !== outRow.business_id) {
+            console.warn(
+              `[PosShift] business_id ${resolvedBid} tidak cocok dengan outlet ${outRow.id}; memakai ${outRow.business_id}.`,
+            );
+          }
           resolvedBid = outRow.business_id;
         }
       } catch {}
@@ -1114,10 +1122,41 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
         if (resolvedUserId) setUserId(resolvedUserId);
       }
 
+      // Final arbitration before the INSERT: `outlets.business_id` in the database is the
+      // only authority. A business_id cached in localStorage for an archived/consolidated
+      // business must never become `pos_shifts.business_id` again (that is exactly how the
+      // stray open shift landed under 5fecce3d while the outlet belonged to eec6999f).
+      try {
+        const scope = await resolveTenantScope({
+          businessId: resolvedBusinessId,
+          outletId: resolvedOutletId,
+        });
+        if (isValidUuid(scope.businessId)) {
+          if (resolvedBusinessId && resolvedBusinessId !== scope.businessId) {
+            console.warn(
+              `[PosShift] business_id ${resolvedBusinessId} diganti ${scope.businessId} sesuai outlet.business_id.`,
+            );
+          }
+          resolvedBusinessId = scope.businessId;
+        }
+        if (scope.outletId && scope.outletId !== resolvedOutletId) {
+          resolvedOutletId = scope.outletId;
+        }
+        if (scope.outletName && scope.outletName !== "Outlet Utama") {
+          resolvedOutletName = scope.outletName;
+        }
+      } catch (scopeErr) {
+        console.warn("[PosShift] Verifikasi tenant scope gagal, memakai nilai resolusi:", scopeErr);
+      }
+
       if (!resolvedBusinessId) {
         toast.error("Bisnis belum terdeteksi. Muat ulang halaman lalu coba lagi.");
         return;
       }
+
+      if (isValidUuid(resolvedBusinessId)) setBusinessId(resolvedBusinessId);
+      if (resolvedOutletId) setOutletId(resolvedOutletId);
+      if (resolvedOutletName) setOutletName(resolvedOutletName);
 
       const localShiftId = `shift-${Date.now()}`;
       let createdShiftId = localShiftId;

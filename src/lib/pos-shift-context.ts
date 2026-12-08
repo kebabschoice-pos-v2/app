@@ -1,4 +1,5 @@
 import { resolveActivePosOutletName } from "./receipt-settings-cache.ts";
+import { decideTenantScopeFromOutlet } from "./tenant-scope-core.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,7 +36,10 @@ export function readInitialShiftContext(snapshotProp?: any): InitialShiftContext
         ? snapshotProp.outlets[0]
         : null;
     if (matchedFromSnap) {
-      if (!businessId && isShiftValidUuid(matchedFromSnap.business_id)) {
+      // The matched outlet's own `business_id` outranks a stale cached `businessId`:
+      // an archived/consolidated business left in localStorage or the SWR snapshot
+      // must never be written into `pos_shifts.business_id` again.
+      if (isShiftValidUuid(matchedFromSnap.business_id)) {
         businessId = matchedFromSnap.business_id;
       }
       if (!outletId && isShiftValidUuid(matchedFromSnap.id)) {
@@ -62,7 +66,7 @@ export function readInitialShiftContext(snapshotProp?: any): InitialShiftContext
         if (!outletId && isShiftValidUuid(parsedOut?.id)) {
           outletId = parsedOut.id;
         }
-        if (!businessId && isShiftValidUuid(parsedOut?.business_id)) {
+        if (isShiftValidUuid(parsedOut?.business_id)) {
           businessId = parsedOut.business_id;
         }
         if (!outletName && (parsedOut?.name || parsedOut?.outlet_name)) {
@@ -89,7 +93,7 @@ export function readInitialShiftContext(snapshotProp?: any): InitialShiftContext
               ? snap.outlets[0]
               : null;
           if (matchedSwrOut) {
-            if (!businessId && isShiftValidUuid(matchedSwrOut.business_id)) {
+            if (isShiftValidUuid(matchedSwrOut.business_id)) {
               businessId = matchedSwrOut.business_id;
             }
             if (!outletName && (matchedSwrOut.name || matchedSwrOut.outlet_name)) {
@@ -204,6 +208,25 @@ export async function resolveShiftContextOnDemand(params: {
       }
       if (remoteRes?.userId) resolvedUid = remoteRes.userId;
     } catch {}
+  }
+
+  // Final arbitration: when the caller supplied the snapshot's outlet rows, the matched
+  // outlet's `business_id` outranks a `business_id` cached in localStorage / the SWR
+  // snapshot / a parent prop. A stale value from an archived or deleted business must
+  // never reach `pos_shifts.business_id`. (The DB-authoritative check for values that are
+  // not present in the snapshot happens in resolveShiftBusinessAndOutlet / handleOpenShift.)
+  if (Array.isArray(params.snapshot?.outlets) && resolvedOid) {
+    const matchedOutlet = params.snapshot.outlets.find((o: any) => o?.id === resolvedOid);
+    const decided = decideTenantScopeFromOutlet(matchedOutlet, resolvedBid);
+    if (decided?.businessId && decided.businessId !== resolvedBid) {
+      console.warn(
+        `[pos-shift-context] business_id ${resolvedBid} diganti ${decided.businessId} sesuai outlet.business_id.`,
+      );
+      resolvedBid = decided.businessId;
+    }
+    if (decided?.outletName && decided.outletName !== "Outlet Utama") {
+      resolvedOname = decided.outletName;
+    }
   }
 
   return {

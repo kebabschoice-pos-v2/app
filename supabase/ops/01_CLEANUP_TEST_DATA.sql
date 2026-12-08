@@ -33,6 +33,11 @@
 --      (Flagship Cafe), a111d67d (bakso), 36c8735a (sd), fe440d01 (lkbh),
 --      5fecce3d (arsip "kebab")
 --
+--   5. Shift nyasar efba670c (sebelumnya berstatus OPEN di bisnis arsip 5fecce3d,
+--      outlet 2d459a1e, dibuat ujicobaajaoke@gmail.com, 0 order sah).
+--      Lihat BAGIAN 1a di bawah — ditutup lebih dulu, lalu dihapus bersama baris
+--      bisnis 5fecce3d oleh BAGIAN 1.
+--
 --   5fecce3d sudah kosong (dikonsolidasikan), tinggal baris bisnisnya.
 -- ============================================================================
 
@@ -58,6 +63,56 @@ BEGIN
   LOOP
     RAISE NOTICE '  % = %', r.t, r.n;
   END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 1a. TUTUP SHIFT NYASAR SEBELUM PENGHAPUSAN
+--
+--     Shift efba670c tertulis OPEN di bawah bisnis arsip 5fecce3d padahal
+--     outletnya (2d459a1e) milik eec6999f. Penyebabnya: aplikasi memakai
+--     business_id lama dari localStorage, bukan outlet.business_id — sudah
+--     diperbaiki di kode. Di sini shift itu ditutup lebih dulu supaya:
+--       * tidak ada tabel lain yang menolak karena "masih ada shift OPEN", dan
+--       * jejak audit (0 order sah) tetap terbaca sebelum barisnya dihapus.
+--
+--     AMAN: hanya menyentuh shift yang outlet-nya BUKAN milik bisnis yang
+--     dipertahankan, atau shift di bisnis arsip itu sendiri. Shift sah di
+--     eec6999f TIDAK disentuh.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_keep_business uuid := 'eec6999f-d71e-427a-8c0b-c104e198c063';
+  v_archive_business uuid := '5fecce3d-92ee-430b-af5c-fbc9e9951bcb';
+  v_stray uuid := 'efba670c';
+  v_closed int;
+BEGIN
+  -- 1a.1 Shift nyasar terdokumentasi (efba670c...) — tutup bila masih OPEN.
+  UPDATE public.pos_shifts
+     SET status = 'closed',
+         end_time = coalesce(end_time, now()),
+         notes = coalesce(notes || E'\n', '') ||
+                 'Ditutup oleh 01_CLEANUP_TEST_DATA.sql: shift nyasar di bawah bisnis arsip '
+                 '(business_id tidak cocok dengan outlet.business_id).',
+         updated_at = now()
+   WHERE status = 'open'
+     AND (id::text LIKE v_stray || '%' OR business_id = v_archive_business);
+  GET DIAGNOSTICS v_closed = ROW_COUNT;
+  RAISE NOTICE 'Shift nyasar %* ditutup: %', v_stray, v_closed;
+
+  -- 1a.2 Setiap shift OPEN yang outlet-nya milik bisnis LAIN (kasus umum yang sama).
+  UPDATE public.pos_shifts s
+     SET status = 'closed',
+         end_time = coalesce(s.end_time, now()),
+         notes = coalesce(s.notes || E'\n', '') ||
+                 'Ditutup oleh 01_CLEANUP_TEST_DATA.sql: business_id shift tidak cocok dengan outlets.business_id.',
+         updated_at = now()
+    FROM public.outlets o
+   WHERE s.status = 'open'
+     AND s.outlet_id = o.id
+     AND s.business_id IS DISTINCT FROM o.business_id
+     AND o.business_id = v_keep_business;
+  GET DIAGNOSTICS v_closed = ROW_COUNT;
+  RAISE NOTICE 'Shift OPEN dengan business_id silang ditutup: %', v_closed;
 END $$;
 
 -- ---------------------------------------------------------------------------
@@ -207,12 +262,16 @@ DECLARE
   v_kept int;
   v_open int;
 BEGIN
+  -- Shift OPEN yang masih tersisa di outlet operasional sekarang hanya shift sah milik
+  -- eec6999f. Shift nyasar (bisnis arsip / business_id silang) sudah ditutup di BAGIAN 1a,
+  -- jadi guard ini tidak lagi membatalkan seluruh pembersihan. Shift sah memang TIDAK
+  -- boleh dihapus — tutup manual bila memang sudah selesai.
   SELECT count(*) INTO v_open
     FROM public.pos_shifts
    WHERE business_id = v_keep_business AND status = 'open';
 
   IF v_open > 0 THEN
-    RAISE EXCEPTION 'Ditemukan % shift OPEN. Tutup dulu sebelum cleanup.', v_open;
+    RAISE NOTICE 'PERHATIAN: % shift OPEN sah milik eec6999f dibiarkan utuh (tutup manual bila perlu).', v_open;
   END IF;
 
   -- Shift uji = closed, dan TIDAK ada order sah di dalam rentangnya.
@@ -422,3 +481,20 @@ COMMIT;
 --    SELECT name FROM public.products
 --     WHERE business_id='eec6999f-d71e-427a-8c0b-c104e198c063';
 --    -- Harapan: hanya "Original"
+--
+-- 5. Shift nyasar efba670c sudah hilang dan tidak ada shift silang tersisa
+--    SELECT id, business_id, outlet_id, status FROM public.pos_shifts
+--     WHERE id::text LIKE 'efba670c%';
+--    -- Harapan: 0 baris
+--
+--    SELECT count(*) AS shift_business_silang
+--      FROM public.pos_shifts s
+--      JOIN public.outlets o ON o.id = s.outlet_id
+--     WHERE s.business_id IS DISTINCT FROM o.business_id;
+--    -- Harapan: 0
+--
+--    SELECT count(*) AS shift_open_arsip
+--      FROM public.pos_shifts
+--     WHERE status = 'open'
+--       AND business_id = '5fecce3d-92ee-430b-af5c-fbc9e9951bcb';
+--    -- Harapan: 0

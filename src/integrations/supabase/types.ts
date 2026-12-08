@@ -1003,11 +1003,17 @@ export type Database = {
           external_reference_id: string;
           amount: number;
           qris_payload: string;
+          provider: string | null;
           status: string;
-          customer_name: string | null;
+          /** Diisi trigger `trg_sync_qris_payment_time` dari `paid_at`. */
           payment_time: string | null;
+          /** Kolom asli produksi; dicerminkan ke `payment_time` oleh trigger. */
+          paid_at: string | null;
           settlement_reference: string | null;
+          customer_name: string | null;
+          expires_at: string | null;
           metadata: Json | null;
+          webhook_payload: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -1020,11 +1026,15 @@ export type Database = {
           external_reference_id: string;
           amount: number;
           qris_payload: string;
+          provider?: string | null;
           status?: string;
-          customer_name?: string | null;
           payment_time?: string | null;
+          paid_at?: string | null;
           settlement_reference?: string | null;
+          customer_name?: string | null;
+          expires_at?: string | null;
           metadata?: Json | null;
+          webhook_payload?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1037,11 +1047,15 @@ export type Database = {
           external_reference_id?: string;
           amount?: number;
           qris_payload?: string;
+          provider?: string | null;
           status?: string;
-          customer_name?: string | null;
           payment_time?: string | null;
+          paid_at?: string | null;
           settlement_reference?: string | null;
+          customer_name?: string | null;
+          expires_at?: string | null;
           metadata?: Json | null;
+          webhook_payload?: Json | null;
           created_at?: string;
           updated_at?: string;
         };

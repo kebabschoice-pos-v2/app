@@ -732,11 +732,19 @@ export async function syncPendingTransactions(
               const totalCashOut = Number(shiftRow.total_cash_out) || 0;
               const newExpected = baseStartCash + newCashSales + totalCashIn - totalCashOut;
 
+              // Revenue totals, not just cash: a shift that took QRIS/transfer
+              // used to keep `total_sales = 0` forever.
+              const orderTotal = Number(tx.total) || 0;
+              const newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal;
+              const newTotalOrders = (Number(shiftRow.total_orders) || 0) + 1;
+
               await supabase
                 .from("pos_shifts" as any)
                 .update({
                   cash_sales: newCashSales,
                   expected_ending_cash: newExpected,
+                  total_sales: newTotalSales,
+                  total_orders: newTotalOrders,
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", shiftRow.id)

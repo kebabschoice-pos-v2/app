@@ -5795,6 +5795,14 @@ function PosPage({
 
   // Active shift state for live status strictly bound to selected outlet
   const [activeShift, setActiveShift] = useState<any>(null);
+  /**
+   * Last totals successfully written for a shift — diagnostics only. The
+   * write itself is read-modify-write against the DB (a tablet restart or a
+   * second terminal must not reset or double-count the shift's revenue).
+   */
+  const shiftTotalsRef = useRef<Map<string, { totalSales: number; totalOrders: number }>>(
+    new Map(),
+  );
   useEffect(() => {
     let isCancelled = false;
 
@@ -9036,25 +9044,32 @@ function PosPage({
 
     // Update active shift cash sales in localStorage immediately if cash payment
     let updatedShiftObj: any = null;
-    if (paymentMethod === "cash") {
+    {
+      // Every paid order needs the shift object — not only cash ones — because
+      // `cash_sales` is not revenue: `total_sales`/`total_orders` are.
       try {
         const outletShiftKey = getOutletShiftKey(chosenOutletId);
         const savedShift = outletShiftKey ? localStorage.getItem(outletShiftKey) : null;
         if (outletShiftKey && savedShift) {
           const shiftObj = JSON.parse(savedShift);
-          const newCashSales = (Number(shiftObj.cashSales) || 0) + total;
-          const newExpected =
-            (Number(shiftObj.startingCash) || 0) +
-            newCashSales +
-            (Number(shiftObj.totalCashIn) || 0) -
-            (Number(shiftObj.totalCashOut) || 0);
-          shiftObj.cashSales = newCashSales;
-          shiftObj.expectedEndingCash = newExpected;
+          if (paymentMethod === "cash") {
+            const newCashSales = (Number(shiftObj.cashSales) || 0) + total;
+            const newExpected =
+              (Number(shiftObj.startingCash) || 0) +
+              newCashSales +
+              (Number(shiftObj.totalCashIn) || 0) -
+              (Number(shiftObj.totalCashOut) || 0);
+            shiftObj.cashSales = newCashSales;
+            shiftObj.expectedEndingCash = newExpected;
+          }
+          shiftObj.totalSales =
+            (Number(shiftObj.totalSales) || 0) + (Number(total) || 0);
+          shiftObj.totalOrders = (Number(shiftObj.totalOrders) || 0) + 1;
           localStorage.setItem(outletShiftKey, JSON.stringify(shiftObj));
           updatedShiftObj = shiftObj;
         }
       } catch (shiftErr) {
-        console.warn("[POS] Shift cash sales sync warning:", shiftErr);
+        console.warn("[POS] Shift sales sync warning:", shiftErr);
       }
     }
 
@@ -9397,26 +9412,60 @@ function PosPage({
           }
         })(),
 
-        // 4. Sync pos_shifts cash sales
+        // 4. Sync pos_shifts sales totals.
+        // `cash_sales` alone made shift reports disagree with reality:
+        // `total_sales`/`total_orders` stayed 0 for every shift, so the DB
+        // showed a shift with Rp 0 revenue while orders existed. Every paid
+        // order (cash or not) must move `total_sales`.
+        //
+        // The increment is read-modify-write against the DB, never against
+        // localStorage: a tablet restart or a second terminal must not reset
+        // or double-count the shift's running totals.
         (async () => {
-          if (paymentMethod === "cash" && updatedShiftObj && isValidUuid(updatedShiftObj.id)) {
-            try {
-              const { error: shiftUpdErr } = await supabase
-                .from("pos_shifts" as any)
-                .update({
-                  cash_sales: updatedShiftObj.cashSales,
-                  expected_ending_cash: updatedShiftObj.expectedEndingCash,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("id", updatedShiftObj.id)
-                .eq("business_id", orderBusinessId)
-                .eq("status", "open");
-              if (shiftUpdErr) {
-                console.warn("[Background POS] pos_shifts cash_sales update warning:", shiftUpdErr.message);
-              }
-            } catch (shiftErr) {
-              console.warn("[Background POS] Shift cash sync warning:", shiftErr);
+          if (!updatedShiftObj || !isValidUuid(updatedShiftObj.id)) return;
+          const shiftId = updatedShiftObj.id;
+          try {
+            const { data: current, error: readErr } = await supabase
+              .from("pos_shifts" as any)
+              .select("total_sales, total_orders")
+              .eq("id", shiftId)
+              .eq("business_id", orderBusinessId)
+              .eq("status", "open")
+              .maybeSingle();
+            if (readErr) {
+              console.warn("[Background POS] pos_shifts totals read warning:", readErr.message);
+              return;
             }
+            if (!current) return; // shift already closed — do not resurrect totals
+
+            const nextSales = (Number((current as any).total_sales) || 0) + (Number(total) || 0);
+            const nextOrders = (Number((current as any).total_orders) || 0) + 1;
+
+            const update: Record<string, unknown> = {
+              total_sales: nextSales,
+              total_orders: nextOrders,
+              updated_at: new Date().toISOString(),
+            };
+            if (paymentMethod === "cash") {
+              update.cash_sales = updatedShiftObj.cashSales;
+              update.expected_ending_cash = updatedShiftObj.expectedEndingCash;
+            }
+
+            const { error: shiftUpdErr } = await supabase
+              .from("pos_shifts" as any)
+              .update(update)
+              .eq("id", shiftId)
+              .eq("business_id", orderBusinessId)
+              .eq("status", "open");
+            if (shiftUpdErr) {
+              console.warn("[Background POS] pos_shifts totals update warning:", shiftUpdErr.message);
+            }
+            shiftTotalsRef.current.set(shiftId, {
+              totalSales: nextSales,
+              totalOrders: nextOrders,
+            });
+          } catch (shiftErr) {
+            console.warn("[Background POS] Shift totals sync warning:", shiftErr);
           }
         })(),
 

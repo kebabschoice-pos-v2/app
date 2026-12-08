@@ -75,6 +75,10 @@ interface PosShift {
   endTime?: string;
   status: "open" | "closed";
   cashSales: number;
+  /** Total revenue (cash + non-cash). Mirrors `pos_shifts.total_sales`. */
+  totalSales?: number;
+  /** Number of paid orders in the shift. Mirrors `pos_shifts.total_orders`. */
+  totalOrders?: number;
   totalCashIn: number;
   totalCashOut: number;
   expectedEndingCash: number;
@@ -1058,6 +1062,24 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
   // Expected Cash calculation:
   // Saldo Awal + Penjualan Cash + Cash In - Cash Out = Saldo Akhir
+  /**
+   * Shift revenue (cash + non-cash), and its order count.
+   *
+   * `cash_sales` alone is not revenue: a shift that took QRIS or transfer used
+   * to close with `total_sales = 0`. Online, these come from the same live DB
+   * query the cash figures use; offline they fall back to the cached shift.
+   */
+  const effectiveShiftTotalSales = useMemo(() => {
+    if (isOnline() && hasLoadedLiveSales) return liveCashSales + liveNonCashSales;
+    if (!isOnline()) return Number(activeShift?.totalSales) || 0;
+    return liveCashSales + liveNonCashSales;
+  }, [isOnline, hasLoadedLiveSales, liveCashSales, liveNonCashSales, activeShift?.totalSales]);
+
+  const effectiveShiftOrderCount = useMemo(() => {
+    if (isOnline() && hasLoadedLiveSales) return liveOrderCount;
+    if (!isOnline()) return Number(activeShift?.totalOrders) || 0;
+    return liveOrderCount;
+  }, [isOnline, hasLoadedLiveSales, liveOrderCount, activeShift?.totalOrders]);
   const expectedEndingCash = useMemo(() => {
     if (!activeShift) return 0;
     const start = Number(activeShift.startingCash) || 0;
@@ -1441,9 +1463,16 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
           .from("pos_shifts" as any)
           .update({
             end_time: endTime,
+            // `closed_at` is the column reports read. Writing only `end_time`
+            // left two closed shifts with closed_at = NULL in production.
+            closed_at: endTime,
             status: "closed",
             outlet_name: resolvedCloseOutletName,
             cash_sales: effectiveCashSales,
+            // Total shift revenue. Before this, `total_sales` was never
+            // written, so every shift closed with Rp 0 revenue in the DB.
+            total_sales: effectiveShiftTotalSales,
+            total_orders: effectiveShiftOrderCount,
             total_cash_in: totalCashIn,
             total_cash_out: totalCashOut,
             expected_ending_cash: computedExpected,
@@ -1463,9 +1492,12 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             .from("pos_shifts" as any)
             .update({
               end_time: endTime,
+              closed_at: endTime,
               status: "closed",
               outlet_name: resolvedCloseOutletName,
               cash_sales: effectiveCashSales,
+              total_sales: effectiveShiftTotalSales,
+              total_orders: effectiveShiftOrderCount,
               total_cash_in: totalCashIn,
               total_cash_out: totalCashOut,
               expected_ending_cash: computedExpected,

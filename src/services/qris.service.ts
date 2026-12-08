@@ -1,5 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
+  buildQrisInsertPayload,
+  buildQrisSettlementUpdate,
+  isUnknownColumnError,
+  readQrisPaymentTime,
+} from "@/lib/qris-schema";
+import {
   applyQrisConversionMode,
   computeCrc16Ccitt,
   convertStaticQrisToDynamic,
@@ -275,6 +281,33 @@ export async function loadStaticQrisSettings(
 }
 
 /**
+ * Persist a QRIS row with the production-safe column set, falling back to the
+ * core columns when the server still rejects an alignment column (42703 /
+ * PGRST204). Before this existed, every insert silently failed and
+ * `qris_transactions` stayed empty even for payments that had already settled.
+ */
+async function insertQrisRow(
+  row: Record<string, unknown>,
+  nowIso: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const full = buildQrisInsertPayload(row, "full", nowIso);
+  const first = await supabase.from("qris_transactions" as any).insert(full as any);
+  if (!first.error) return { ok: true };
+
+  if (!isUnknownColumnError(first.error)) {
+    return { ok: false, error: first.error.message };
+  }
+
+  // Schema still behind the alignment migration: retry with columns that have
+  // existed since 20261022100000 so the audit trail is never lost.
+  const core = buildQrisInsertPayload(row, "core", nowIso);
+  const retry = await supabase.from("qris_transactions" as any).insert(core as any);
+  if (!retry.error) return { ok: true };
+
+  return { ok: false, error: `${first.error.message} | fallback: ${retry.error.message}` };
+}
+
+/**
  * Audit trail for a cashier-confirmed static QRIS payment.
  * Best-effort: a logging failure must never block a real sale.
  */
@@ -289,29 +322,34 @@ export async function logStaticQrisConfirmation(params: {
   const now = new Date().toISOString();
   const reference = params.referenceId || `QRIS-STATIC-${Date.now()}`;
   try {
-    const { error } = await (supabase.from("qris_transactions" as any) as any).insert({
-      business_id: params.businessId,
-      outlet_id: params.outletId || null,
-      order_number: params.orderNumber,
-      external_reference_id: reference,
-      amount: params.amount,
-      qris_payload: "STATIC_QRIS_OFFICIAL",
-      status: "PAID",
-      payment_time: now,
-      settlement_reference: `CASHIER-${Date.now()}`,
-      metadata: {
-        mode: "static",
-        source: "cashier_confirmation",
-        confirmed_by: params.confirmedBy || null,
+    const { ok, error } = await insertQrisRow(
+      {
+        business_id: params.businessId,
+        outlet_id: params.outletId || null,
+        order_number: params.orderNumber,
+        external_reference_id: reference,
+        amount: params.amount,
+        qris_payload: "STATIC_QRIS_OFFICIAL",
+        status: "PAID",
+        payment_time: now,
+        paid_at: now,
+        settlement_reference: `CASHIER-${Date.now()}`,
+        metadata: {
+          mode: "static",
+          source: "cashier_confirmation",
+          confirmed_by: params.confirmedBy || null,
+          merchant_name: null,
+        },
+        created_at: now,
+        updated_at: now,
       },
-      created_at: now,
-      updated_at: now,
-    });
-    if (error) {
-      console.warn("[QRIS] Gagal mencatat konfirmasi QRIS statis:", error.message);
+      now,
+    );
+    if (!ok) {
+      console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:", error);
     }
   } catch (err) {
-    console.warn("[QRIS] Network error mencatat konfirmasi QRIS statis:", err);
+    console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:", err);
   }
 }
 
@@ -555,14 +593,19 @@ export async function generateDynamicQris(params: {
   // Persist locally first for offline instant access
   persistFallbackTx(txData);
 
-  // Persist to Supabase qris_transactions table if online
+  // Persist to Supabase qris_transactions table if online. `expires_at` already
+  // exists in production; keep it in its own column instead of burying it in
+  // `metadata`, so the two do not drift apart again.
   try {
-    const { error } = await supabase.from("qris_transactions" as any).insert(txData);
-    if (error) {
-      console.warn("[QRIS] Failed inserting to qris_transactions in Supabase, using fallback:", error.message);
+    const { ok, error } = await insertQrisRow(
+      { ...txData, expires_at: expiresAt },
+      txData.created_at as string,
+    );
+    if (!ok) {
+      console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase:", error);
     }
   } catch (err) {
-    console.warn("[QRIS] Network error saving qris_transaction:", err);
+    console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase (network):", err);
   }
 
   return {
@@ -589,28 +632,42 @@ export async function checkQrisPaymentStatus(
 }> {
   loadFallbackStore();
 
-  // Try Supabase first
+  // Try Supabase first. `payment_time` only exists after the alignment
+  // migration, so ask for `paid_at` too and normalise whichever arrived.
   try {
-    const { data, error } = await supabase
+    const first = await supabase
       .from("qris_transactions" as any)
-      .select("status, payment_time, settlement_reference, amount")
+      .select("status, payment_time, settlement_reference, amount, paid_at")
       .eq("external_reference_id", externalReferenceId)
       .maybeSingle();
 
+    let data: any = first.data;
+    let error: any = first.error;
+    if (error && isUnknownColumnError(error)) {
+      const fallback = await supabase
+        .from("qris_transactions" as any)
+        .select("status, paid_at, amount")
+        .eq("external_reference_id", externalReferenceId)
+        .maybeSingle();
+      data = fallback.data;
+      error = fallback.error;
+    }
+
     if (!error && data) {
       const resData = data as any;
+      const paymentTime = readQrisPaymentTime(resData);
       // Sync fallback store
       const local = inMemoryQrisStore.get(externalReferenceId);
       if (local && resData.status) {
         local.status = resData.status;
-        local.payment_time = resData.payment_time;
-        local.settlement_reference = resData.settlement_reference;
+        local.payment_time = paymentTime;
+        local.settlement_reference = resData.settlement_reference ?? null;
         persistFallbackTx(local);
       }
       return {
         status: resData.status,
-        payment_time: resData.payment_time,
-        settlement_reference: resData.settlement_reference,
+        payment_time: paymentTime,
+        settlement_reference: resData.settlement_reference ?? null,
         amount: resData.amount,
       };
     }
@@ -658,17 +715,27 @@ export async function simulateQrisPayment(
     persistFallbackTx(local);
   }
 
-  // Update in Supabase
+  // Update in Supabase. Settlement used to fail silently here because
+  // `payment_time` / `settlement_reference` were missing in production.
   try {
-    await supabase
+    const full = buildQrisSettlementUpdate(now, ref, "full");
+    let { error } = await supabase
       .from("qris_transactions" as any)
-      .update({
-        status: "PAID",
-        payment_time: now,
-        settlement_reference: ref,
-        updated_at: now,
-      })
+      .update({ ...full, updated_at: now } as any)
       .eq("external_reference_id", externalReferenceId);
+
+    if (error && isUnknownColumnError(error)) {
+      const core = buildQrisSettlementUpdate(now, ref, "core");
+      const retry = await supabase
+        .from("qris_transactions" as any)
+        .update({ ...core, updated_at: now } as any)
+        .eq("external_reference_id", externalReferenceId);
+      error = retry.error;
+    }
+
+    if (error) {
+      console.error("[QRIS] Gagal memperbarui status QRIS menjadi PAID:", error.message);
+    }
 
     // If order is linked, update sales_orders to paid
     if (local?.order_number) {
@@ -724,8 +791,8 @@ export function subscribeQrisStatus(
         const newRecord = payload.new as any;
         if (newRecord?.status) {
           onStatusChange(newRecord.status, {
-            payment_time: newRecord.payment_time,
-            settlement_reference: newRecord.settlement_reference,
+            payment_time: readQrisPaymentTime(newRecord),
+            settlement_reference: newRecord.settlement_reference ?? null,
           });
         }
       },

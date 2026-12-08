@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isUnknownColumnError } from "@/lib/qris-schema";
 
 /**
  * Validate the webhook callback token against QRIS_WEBHOOK_SECRET.
@@ -61,8 +62,10 @@ async function loadQrisTransaction(params: {
   orderNumber?: string;
 }): Promise<StoredQrisTransaction | null> {
   try {
+    // `payment_time` / `settlement_reference` are alignment columns: select a
+    // production-safe set first and normalise `paid_at` into `payment_time`.
     let query = (supabaseAdmin.from("qris_transactions" as any) as any).select(
-      "external_reference_id, business_id, order_number, amount, status, payment_time, settlement_reference",
+      "external_reference_id, business_id, order_number, amount, status, paid_at",
     );
     if (params.referenceId) {
       query = query.eq("external_reference_id", params.referenceId);
@@ -80,7 +83,13 @@ async function loadQrisTransaction(params: {
       console.warn("[Webhook] Gagal membaca qris_transactions:", error.message);
       return null;
     }
-    return (data as StoredQrisTransaction) || null;
+    if (!data) return null;
+    const row = data as any;
+    return {
+      ...row,
+      payment_time: row.payment_time ?? row.paid_at ?? null,
+      settlement_reference: row.settlement_reference ?? null,
+    } as StoredQrisTransaction;
   } catch (err) {
     console.warn("[Webhook] Error membaca qris_transactions:", err);
     return null;
@@ -213,22 +222,51 @@ export const Route = createFileRoute("/api/qris-webhook")({
             );
           }
 
-          // 4. Process Settlement
+          // 4. Process Settlement. Production historically lacked
+          // `payment_time` / `settlement_reference` (they live only in repo
+          // migrations); a strict update silently failed and the row stayed
+          // PENDING. Always write `paid_at`, then the alignment columns when
+          // the server accepts them.
           const paidAt = new Date().toISOString();
 
-          const { error: qrisUpdateErr } = await (supabaseAdmin.from(
+          const fullUpdate: Record<string, unknown> = {
+            status: "PAID",
+            paid_at: paidAt,
+            payment_time: paidAt,
+            settlement_reference: settlementReference,
+            updated_at: paidAt,
+          };
+          const coreUpdate: Record<string, unknown> = {
+            status: "PAID",
+            paid_at: paidAt,
+            updated_at: paidAt,
+          };
+
+          let { error: qrisUpdateErr } = await (supabaseAdmin.from(
             "qris_transactions" as any,
           ) as any)
-            .update({
-              status: "PAID",
-              payment_time: paidAt,
-              settlement_reference: settlementReference,
-              updated_at: paidAt,
-            })
+            .update(fullUpdate)
             .eq("external_reference_id", targetRef);
 
+          if (qrisUpdateErr && isUnknownColumnError(qrisUpdateErr)) {
+            const retry = await (supabaseAdmin.from(
+              "qris_transactions" as any,
+            ) as any)
+              .update(coreUpdate)
+              .eq("external_reference_id", targetRef);
+            qrisUpdateErr = retry.error;
+          }
+
           if (qrisUpdateErr) {
-            console.warn("[Webhook] Gagal update qris_transactions:", qrisUpdateErr.message);
+            console.error("[Webhook] Gagal menandai QRIS PAID:", qrisUpdateErr.message);
+            return Response.json(
+              {
+                error:
+                  "Pembayaran diterima tetapi status QRIS gagal disimpan. Periksa log server; jangan ulangi webhook sebelum diverifikasi.",
+                detail: qrisUpdateErr.message,
+              },
+              { status: 500 },
+            );
           }
 
           // Also ensure the owning sales order is updated — scoped to the QRIS business.

@@ -62,6 +62,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/receipt-settings-timeout.ts"),
 ]);
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
+const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -9390,11 +9391,19 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
     posAppSrc.includes('import { resolveTenantScope } from "@/lib/tenant-scope"'),
     "KebabsChoicePOSApp harus memakai resolver tenant scope bersama",
   );
+  // `business_id: snapshot.businessId` legitimately appears elsewhere (open bills,
+  // KDS); what matters is that the sales_orders payload never uses it.
+  const salesOrderPayloadSrc = posAppSrc.slice(
+    posAppSrc.indexOf('const orderPayload'),
+    posAppSrc.indexOf('const orderPayload') + 1200,
+  );
   assert.ok(
-    posAppSrc.includes("let orderBusinessId = snapshot.businessId || \"\"") &&
-      posAppSrc.includes("business_id: orderBusinessId,") &&
-      !posAppSrc.includes("business_id: snapshot.businessId,"),
+    salesOrderPayloadSrc.includes("business_id: orderBusinessId"),
     "sales_orders insert harus memakai business_id yang sudah diverifikasi outlet, bukan snapshot apa adanya",
+  );
+  assert.ok(
+    !salesOrderPayloadSrc.includes("business_id: snapshot.businessId"),
+    "sales_orders insert tidak boleh memakai snapshot.businessId apa adanya",
   );
   assert.ok(
     shiftPageSrc.includes("resolveTenantScope") &&
@@ -9417,8 +9426,9 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
   );
   assert.ok(
     cleanupSql.includes("UPDATE public.pos_shifts") &&
-      cleanupSql.includes("efba670c-") &&
-      cleanupSql.includes("status = 'closed'"),
+      cleanupSql.includes("id::text LIKE v_stray || '%'") &&
+      cleanupSql.includes("status = 'closed'") &&
+      cleanupSql.includes("v_stray uuid := 'efba670c'"),
     "Shift nyasar berstatus open harus ditutup sebelum guard 'shift OPEN' dijalankan",
   );
   assert.ok(
@@ -9426,6 +9436,229 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
       cleanupSql,
     ),
     "Guard shift OPEN tidak boleh lagi menggagalkan seluruh transaksi pembersihan",
+  );
+});
+
+console.log("\n▶ QRIS WRITE-PATH SCHEMA ALIGNMENT");
+test("QRIS insert payload never carries columns production does not have", () => {
+  const payload = qrisSchema.buildQrisInsertPayload(
+    {
+      business_id: "biz",
+      order_number: "KP-1",
+      external_reference_id: "QRIS-1",
+      amount: 9000,
+      qris_payload: "payload",
+      status: "PENDING",
+      customer_name: "Budi",
+      metadata: { mode: "static" },
+      payment_time: "2026-12-08T10:00:00.000Z",
+      paid_at: "2026-12-08T10:00:00.000Z",
+      expires_at: "2026-12-08T10:05:00.000Z",
+      webhook_payload: { raw: true },
+      settlement_reference: "CASHIER-1",
+      // Columns that must be dropped at the client, not sent and hoped for.
+      id: "some-generated-id",
+      unknown_future_column: "x",
+    },
+    "full",
+    "2026-12-08T10:00:00.000Z",
+  );
+
+  const allowed = qrisSchema.qrisInsertColumns("full");
+  for (const key of Object.keys(payload)) {
+    assert.ok(allowed.has(key), `kolom tak terduga terkirim ke qris_transactions: ${key}`);
+  }
+  assert.ok(!("unknown_future_column" in payload), "kolom asing harus dibuang");
+  assert.ok(!("webhook_payload" in payload), "webhook_payload tidak boleh ditulis aplikasi");
+  assert.ok(!("id" in payload), "id dibiarkan server");
+  assert.deepStrictEqual(payload.metadata, { mode: "static" });
+  assert.strictEqual(payload.paid_at, "2026-12-08T10:00:00.000Z");
+  assert.strictEqual(payload.payment_time, "2026-12-08T10:00:00.000Z");
+});
+
+test("Core fallback payload survives a schema without alignment columns", () => {
+  const payload = qrisSchema.buildQrisInsertPayload(
+    {
+      business_id: "biz",
+      order_number: "KP-1",
+      external_reference_id: "QRIS-1",
+      amount: 9000,
+      qris_payload: "payload",
+      status: "PAID",
+      payment_time: "2026-12-08T10:00:00.000Z",
+      paid_at: "2026-12-08T10:00:00.000Z",
+      settlement_reference: "CASHIER-1",
+      metadata: { mode: "static" },
+    },
+    "core",
+    "2026-12-08T10:00:00.000Z",
+  );
+
+  for (const absent of [
+    "payment_time",
+    "settlement_reference",
+    "metadata",
+    "customer_name",
+    "paid_at",
+    "expires_at",
+  ]) {
+    assert.ok(!(absent in payload), `${absent} harus hilang pada set core`);
+  }
+  // The money-side data must still be written.
+  assert.strictEqual(payload.status, "PAID");
+  assert.strictEqual(payload.amount, 9000);
+  assert.strictEqual(payload.external_reference_id, "QRIS-1");
+});
+
+test("Settlement update mirrors payment_time into production paid_at", () => {
+  const full = qrisSchema.buildQrisSettlementUpdate(
+    "2026-12-08T10:00:00.000Z",
+    "CASHIER-9",
+    "full",
+  );
+  assert.strictEqual(full.status, "PAID");
+  assert.strictEqual(full.payment_time, "2026-12-08T10:00:00.000Z");
+  assert.strictEqual(full.paid_at, "2026-12-08T10:00:00.000Z");
+  assert.strictEqual(full.settlement_reference, "CASHIER-9");
+
+  const core = qrisSchema.buildQrisSettlementUpdate(
+    "2026-12-08T10:00:00.000Z",
+    "CASHIER-9",
+    "core",
+  );
+  assert.strictEqual(core.paid_at, "2026-12-08T10:00:00.000Z");
+  assert.ok(!("payment_time" in core), "set core tidak boleh menyentuh kolom penyelaras");
+});
+
+test("Unknown-column errors are recognised so the fallback actually runs", () => {
+  assert.ok(qrisSchema.isUnknownColumnError({ code: "42703", message: "column does not exist" }));
+  assert.ok(
+    qrisSchema.isUnknownColumnError({ code: "PGRST204", message: "Could not find the column" }),
+  );
+  assert.ok(
+    qrisSchema.isUnknownColumnError({
+      code: "",
+      message: "column qris_transactions.payment_time does not exist",
+    }),
+  );
+  assert.strictEqual(
+    qrisSchema.isUnknownColumnError({ code: "23505", message: "duplicate key value" }),
+    false,
+  );
+  assert.strictEqual(qrisSchema.isUnknownColumnError(null), false);
+});
+
+test("Payment time reads whichever column production actually stored", () => {
+  assert.strictEqual(qrisSchema.readQrisPaymentTime({ payment_time: "A", paid_at: "B" }), "A");
+  assert.strictEqual(qrisSchema.readQrisPaymentTime({ payment_time: null, paid_at: "B" }), "B");
+  assert.strictEqual(qrisSchema.readQrisPaymentTime({ paid_at: "B" }), "B");
+  assert.strictEqual(qrisSchema.readQrisPaymentTime(null), null);
+});
+
+test("QRIS service never silently swallows a failed ledger write", () => {
+  const serviceSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/qris.service.ts"),
+    "utf8",
+  );
+  assert.ok(
+    serviceSrc.includes("insertQrisRow") &&
+      serviceSrc.includes('buildQrisInsertPayload(row, "full"') &&
+      serviceSrc.includes('buildQrisInsertPayload(row, "core"'),
+    "qris.service harus memakai set kolom full lalu mundur ke core",
+  );
+  assert.ok(
+    serviceSrc.includes('console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:"'),
+    "Kegagalan audit QRIS statis harus console.error, bukan console.warn",
+  );
+  assert.ok(
+    !/console\.warn\("\[QRIS\] Gagal mencatat konfirmasi QRIS statis:/.test(serviceSrc),
+    "Tidak boleh kembali ke warn yang bisa hilang dari pandangan",
+  );
+
+  const webhookSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/qris-webhook.ts"),
+    "utf8",
+  );
+  assert.ok(
+    webhookSrc.includes("isUnknownColumnError") &&
+      webhookSrc.includes("coreUpdate") &&
+      webhookSrc.includes("paid_at: paidAt"),
+    "webhook harus menulis paid_at dan mundur ke core bila kolom penyelaras belum ada",
+  );
+  assert.ok(
+    webhookSrc.includes("gagal disimpan"),
+    "webhook harus mengembalikan error, bukan mengklaim sukses saat update gagal",
+  );
+});
+
+test("Alignment migration adds every column the QRIS writer sends", () => {
+  const sql = fs.readFileSync(
+    path.join(
+      process.cwd(),
+      "supabase/migrations/20261208000000_qris_transactions_schema_alignment.sql",
+    ),
+    "utf8",
+  );
+  for (const col of ["payment_time", "settlement_reference", "customer_name", "metadata"]) {
+    assert.ok(sql.includes(`ADD COLUMN IF NOT EXISTS ${col}`), `migrasi harus menambah ${col}`);
+  }
+  assert.ok(
+    sql.includes("ALTER TABLE public.cash_movements") &&
+      sql.includes("ADD COLUMN IF NOT EXISTS notes"),
+    "migrasi juga harus memastikan cash_movements.notes ada",
+  );
+  assert.ok(
+    sql.includes("RAISE EXCEPTION 'SKEMA MASIH MENYIMPANG"),
+    "guard harus menggagalkan transaksi bila kolom masih hilang (tidak boleh sukses palsu)",
+  );
+  const sqlColumns = qrisSchema.qrisInsertColumns("full");
+  for (const col of sqlColumns) {
+    assert.ok(sql.includes("'" + col + "'"), `daftar guard migrasi harus memuat kolom ${col}`);
+  }
+});
+
+console.log("\n▶ SHIFT REVENUE LEDGER");
+test("Shift close writes total_sales, total_orders and closed_at", () => {
+  const shiftPageSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    shiftPageSrc.includes("total_sales: effectiveShiftTotalSales") &&
+      shiftPageSrc.includes("total_orders: effectiveShiftOrderCount"),
+    "tutup shift harus menulis total_sales & total_orders (cash_sales bukan omzet)",
+  );
+  assert.ok(
+    (shiftPageSrc.match(/closed_at: endTime/g) || []).length >= 2,
+    "closed_at harus ditulis pada update utama DAN pada retry",
+  );
+  assert.ok(
+    shiftPageSrc.includes("liveCashSales + liveNonCashSales"),
+    "omzet shift harus mencakup pembayaran non-tunai (QRIS/transfer)",
+  );
+});
+
+test("Checkout increments shift totals from the DB, not from a stale cache", () => {
+  const posAppSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    posAppSrc.includes(".select(\"total_sales, total_orders\")"),
+    "checkout harus membaca total_sales terbaru dari DB sebelum menambah",
+  );
+  assert.ok(
+    posAppSrc.includes("nextSales = (Number((current as any).total_sales) || 0)"),
+    "total_sales harus read-modify-write terhadap DB (bukan mulai dari 0)",
+  );
+  assert.ok(
+    !/const prevTotals = shiftTotalsRef\.current\.get/.test(posAppSrc),
+    "total tidak boleh dihitung dari cache in-memory yang bisa hilang saat tablet restart",
+  );
+  // Non-cash payments must reach the shift too.
+  assert.ok(
+    /shiftObj\.totalSales\s*=\s*\n?\s*\(Number\(shiftObj\.totalSales\) \|\| 0\)/.test(posAppSrc),
+    "objek shift lokal harus menambah totalSales untuk SEMUA metode bayar",
   );
 });
 

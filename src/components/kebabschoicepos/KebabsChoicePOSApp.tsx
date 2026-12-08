@@ -13636,19 +13636,24 @@ function OrdersPage({
             }
           }
 
-          // Log cash movement in DB: NEVER pass a non-UUID "shift-..." to the uuid column shift_id
-          let { error: cashMovErr } = await supabase.from("cash_movements" as any).insert({
+          // Log cash movement in DB: NEVER pass a non-UUID "shift-..." to the uuid column shift_id.
+          // Production schema has `description` (text) but NO `notes` column, and `created_by` is
+          // uuid -> a supervisor NAME would fail the insert with 22P02. Only send real schema
+          // columns, and surface a persistent failure instead of swallowing it.
+          const cashMovementPayload: Record<string, any> = {
             shift_id: validShiftUuid,
             business_id: businessId,
             outlet_id: isValidUuid(resolvedOutletId) ? resolvedOutletId : null,
             type: "out",
             amount: ordTotal,
             description: movementDescription,
-            notes: movementDescription,
             authorized_by: authorizedBy,
-            created_by: authorizedBy,
             created_at: new Date().toISOString(),
-          });
+          };
+
+          const { error: cashMovErr } = await supabase
+            .from("cash_movements" as any)
+            .insert(cashMovementPayload);
 
           if (cashMovErr) {
             // Fallback to core columns defined in 20260930000000_pos_shifts_and_cash_movements.sql
@@ -13662,7 +13667,17 @@ function OrdersPage({
               created_at: new Date().toISOString(),
             });
             if (coreMovErr) {
-              console.warn("[Shift] cash_movements insert warning:", coreMovErr.message);
+              // Do not fail silently: cash that never reaches the ledger breaks shift reconciliation.
+              console.error(
+                "[Shift] GAGAL mencatat kas keluar ke cash_movements:",
+                cashMovErr.message,
+                "| fallback:",
+                coreMovErr.message,
+              );
+              toast.warning("Catatan kas keluar gagal disimpan ke server", {
+                description: `Pesanan ${ordNumber} tetap tercatat. Laporkan: ${coreMovErr.message}`,
+                duration: 10000,
+              });
             }
           }
         } catch (shiftErr) {

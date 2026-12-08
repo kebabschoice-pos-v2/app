@@ -1315,7 +1315,37 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       if (!error && (inserted as any)?.id) {
         movementDbId = (inserted as any).id;
       } else if (error) {
-        console.warn("[cash_movements] DB insert error:", error.message);
+        // Production `cash_movements` has `description` but no `notes`, and `created_by` is uuid.
+        // Retry once with the minimal column set so kas masuk/keluar is never lost.
+        console.warn("[cash_movements] DB insert error, retrying minimal:", error.message);
+        const { data: retryRow, error: retryErr } = await supabase
+          .from("cash_movements" as any)
+          .insert({
+            business_id: businessId,
+            outlet_id: isValidUuid(outletId) ? outletId : null,
+            shift_id: isDbShift ? activeShift.id : null,
+            type: movementType,
+            amount,
+            description: `${movementNotes.trim()}${localShiftNote}`,
+            created_at: new Date().toISOString(),
+          })
+          .select("id")
+          .maybeSingle();
+
+        if (!retryErr && (retryRow as any)?.id) {
+          movementDbId = (retryRow as any).id;
+        } else {
+          console.error(
+            "[cash_movements] GAGAL menyimpan kas ke server:",
+            error.message,
+            "| retry:",
+            retryErr?.message || "-",
+          );
+          toast.error("Catatan kas gagal disimpan ke server", {
+            description: `Tersimpan lokal saja. ${retryErr?.message || error.message}`,
+            duration: 10000,
+          });
+        }
       }
     } catch (err) {
       console.warn("[cash_movements] DB insert warning, local saved:", err);

@@ -8283,8 +8283,15 @@ function PosPage({
       setQrisStatus("PAID");
       toast.success("Pembayaran QRIS Statis dikonfirmasi diterima kasir");
     } catch (err) {
+      // Ledger QRIS gagal tersimpan: JANGAN tampilkan status PAID. Pesanan tetap
+      // tercatat di sales_orders, tetapi uang masuk belum punya jejak yang bisa
+      // direkonsiliasi — kasir harus tahu dan mengulang / mencatat manual.
       console.error("[QRIS] Gagal konfirmasi QRIS statis:", err);
-      toast.error("Gagal mengonfirmasi pembayaran QRIS");
+      toast.error("Pembayaran BELUM tercatat di server", {
+        description:
+          "Konfirmasi QRIS gagal disimpan. Periksa koneksi lalu ulangi, atau catat pembayaran ini manual. Pesanan tetap tersimpan.",
+        duration: 15000,
+      });
     } finally {
       setIsCheckingQris(false);
     }

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
+  assertQrisLedgerWritten,
   buildQrisInsertPayload,
   buildQrisSettlementUpdate,
   isUnknownColumnError,
@@ -309,7 +310,15 @@ async function insertQrisRow(
 
 /**
  * Audit trail for a cashier-confirmed static QRIS payment.
- * Best-effort: a logging failure must never block a real sale.
+ *
+ * PENTING: kegagalan menulis ledger TIDAK boleh ditelan. Sebelum ini fungsi
+ * hanya `console.warn`, sementara pemanggilnya tetap menjalankan
+ * `setQrisStatus("PAID")` + `toast.success` — kasir melihat "dikonfirmasi"
+ * padahal tidak ada baris di `qris_transactions` (uang masuk, catatan hilang).
+ *
+ * Sekarang fungsi melempar `QrisLedgerError` bila kedua percobaan insert gagal,
+ * sehingga `try/catch` pemanggil menyala dan kasir diberi tahu. Pesanannya
+ * sendiri sudah tersimpan di `sales_orders`; hanya ledger QRIS yang gagal.
  */
 export async function logStaticQrisConfirmation(params: {
   businessId: string;
@@ -321,35 +330,33 @@ export async function logStaticQrisConfirmation(params: {
 }): Promise<void> {
   const now = new Date().toISOString();
   const reference = params.referenceId || `QRIS-STATIC-${Date.now()}`;
-  try {
-    const { ok, error } = await insertQrisRow(
-      {
-        business_id: params.businessId,
-        outlet_id: params.outletId || null,
-        order_number: params.orderNumber,
-        external_reference_id: reference,
-        amount: params.amount,
-        qris_payload: "STATIC_QRIS_OFFICIAL",
-        status: "PAID",
-        payment_time: now,
-        paid_at: now,
-        settlement_reference: `CASHIER-${Date.now()}`,
-        metadata: {
-          mode: "static",
-          source: "cashier_confirmation",
-          confirmed_by: params.confirmedBy || null,
-          merchant_name: null,
-        },
-        created_at: now,
-        updated_at: now,
+  const result = await insertQrisRow(
+    {
+      business_id: params.businessId,
+      outlet_id: params.outletId || null,
+      order_number: params.orderNumber,
+      external_reference_id: reference,
+      amount: params.amount,
+      qris_payload: "STATIC_QRIS_OFFICIAL",
+      status: "PAID",
+      payment_time: now,
+      paid_at: now,
+      settlement_reference: `CASHIER-${Date.now()}`,
+      metadata: {
+        mode: "static",
+        source: "cashier_confirmation",
+        confirmed_by: params.confirmedBy || null,
+        merchant_name: null,
       },
-      now,
-    );
-    if (!ok) {
-      console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:", error);
-    }
-  } catch (err) {
-    console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:", err);
+      created_at: now,
+      updated_at: now,
+    },
+    now,
+  );
+
+  if (!result.ok) {
+    console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:", result.error);
+    assertQrisLedgerWritten(result, { orderNumber: params.orderNumber });
   }
 }
 

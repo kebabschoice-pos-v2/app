@@ -170,3 +170,57 @@ export function readQrisPaymentTime(row: {
   if (!row) return null;
   return row.payment_time ?? row.paid_at ?? null;
 }
+
+/**
+ * Kegagalan menulis ledger QRIS yang HARUS sampai ke kasir.
+ *
+ * Sebelum ini `logStaticQrisConfirmation` hanya `console.warn`, sehingga
+ * pemanggil tetap menampilkan "Pembayaran dikonfirmasi" + status PAID
+ * padahal tidak ada satu baris pun tercatat di server (uang masuk, catatan
+ * hilang). Error ini sengaja dilempar agar `try/catch` di pemanggil menyala.
+ */
+export class QrisLedgerError extends Error {
+  /** Kode PostgREST/Postgres bila ada (mis. 42703, PGRST204). */
+  readonly code: string | null;
+  /** Pesan mentah dari server, untuk log teknis. */
+  readonly detail: string | null;
+
+  constructor(message: string, options?: { code?: string | null; detail?: string | null }) {
+    super(message);
+    this.name = "QrisLedgerError";
+    this.code = options?.code ?? null;
+    this.detail = options?.detail ?? null;
+  }
+}
+
+/** Bentuk hasil penulisan satu baris `qris_transactions`. */
+export interface QrisWriteResult {
+  ok: boolean;
+  error?: string | null;
+  /** true bila percobaan pertama gagal karena kolom hilang (bukan sebab lain). */
+  fellBack?: boolean;
+}
+
+/**
+ * Lempar `QrisLedgerError` bila baris ledger QRIS tidak tertulis.
+ *
+ * Ini satu-satunya gerbang antara "insert gagal" dan "kasir melihat sukses".
+ * Dipisah ke modul bebas-dependensi supaya bisa diuji tanpa Supabase.
+ */
+export function assertQrisLedgerWritten(
+  result: QrisWriteResult | null | undefined,
+  context?: { orderNumber?: string | null },
+): void {
+  if (result?.ok) return;
+
+  const detail = String(result?.error || "").trim();
+  const order = String(context?.orderNumber || "").trim();
+  const where = order ? ` untuk pesanan ${order}` : "";
+  const why = detail ? `: ${detail}` : "";
+
+  throw new QrisLedgerError(
+    `Gagal mencatat pembayaran QRIS${where}${why}. ` +
+      "Pembayaran TIDAK boleh dianggap lunas sebelum catatan ini tersimpan.",
+    { code: isUnknownColumnError({ code: null, message: detail }) ? "column-missing" : null, detail: detail || null },
+  );
+}

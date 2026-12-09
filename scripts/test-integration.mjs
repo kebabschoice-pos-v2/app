@@ -17,8 +17,27 @@ import ts from "typescript";
 let passedTests = 0;
 let totalTests = 0;
 
+/** Antrean test async; dijalankan setelah semua test sinkron selesai. */
+const pendingAsyncTests = [];
+
 function test(name, fn) {
   totalTests++;
+  // Test yang mengembalikan Promise TIDAK boleh dianggap lulus sebelum selesai.
+  if (fn.constructor.name === "AsyncFunction") {
+    pendingAsyncTests.push(
+      (async () => {
+        try {
+          await fn();
+          console.log(`  ✅ [PASS] ${name}`);
+          passedTests++;
+        } catch (err) {
+          console.error(`  ❌ [FAIL] ${name}:`, err.message);
+          throw err;
+        }
+      })(),
+    );
+    return;
+  }
   try {
     fn();
     console.log(`  ✅ [PASS] ${name}`);
@@ -27,6 +46,12 @@ function test(name, fn) {
     console.error(`  ❌ [FAIL] ${name}:`, err.message);
     throw err;
   }
+}
+
+/** Tunggu semua test async; gagal keras bila ada yang reject. */
+async function settleAsyncTests() {
+  if (pendingAsyncTests.length === 0) return;
+  await Promise.all(pendingAsyncTests);
 }
 
 console.log("\n==================================================");
@@ -9555,24 +9580,156 @@ test("Payment time reads whichever column production actually stored", () => {
   assert.strictEqual(qrisSchema.readQrisPaymentTime(null), null);
 });
 
-test("QRIS service never silently swallows a failed ledger write", () => {
+test("A failed QRIS ledger write REJECTS to the caller (kasir tidak boleh lihat sukses)", () => {
+  // 1. Perilaku inti: hasil tulis yang gagal harus melempar, bukan ditelan.
+  assert.throws(
+    () => qrisSchema.assertQrisLedgerWritten({ ok: false, error: "RLS policy violation" }),
+    (err) => err instanceof qrisSchema.QrisLedgerError,
+    "insert gagal harus melempar QrisLedgerError",
+  );
+  assert.throws(
+    () => qrisSchema.assertQrisLedgerWritten(null),
+    (err) => err instanceof qrisSchema.QrisLedgerError,
+    "hasil null (insert tidak pernah jalan) juga harus ditolak",
+  );
+  assert.throws(
+    () => qrisSchema.assertQrisLedgerWritten({ ok: false, error: null }),
+    (err) => err instanceof qrisSchema.QrisLedgerError,
+    "error tanpa pesan tetap harus ditolak",
+  );
+
+  // Pesan harus menyebut nomor pesanan agar bisa ditelusuri kasir.
+  try {
+    qrisSchema.assertQrisLedgerWritten(
+      { ok: false, error: "permission denied for table qris_transactions" },
+      { orderNumber: "KP-22853551-T71N" },
+    );
+    assert.fail("seharusnya melempar");
+  } catch (err) {
+    assert.ok(
+      err.message.includes("KP-22853551-T71N"),
+      "pesan error harus memuat nomor pesanan",
+    );
+    assert.ok(
+      /TIDAK boleh dianggap lunas/.test(err.message),
+      "pesan error harus menegaskan pembayaran belum lunas",
+    );
+    assert.ok(
+      err.detail.includes("permission denied"),
+      "detail server harus ikut terbawa untuk log teknis",
+    );
+  }
+
+  // Jalur sukses tidak boleh melempar apa pun.
+  assert.doesNotThrow(() => qrisSchema.assertQrisLedgerWritten({ ok: true }));
+});
+
+test("logStaticQrisConfirmation propagates a rejected write end-to-end", async () => {
+  // Uji nyata (bukan grep): jalankan qris.service dengan Supabase yang SELALU
+  // menolak insert, lalu pastikan kegagalannya sampai ke pemanggil.
+  const serviceSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/qris.service.ts"),
+    "utf8",
+  );
+
+  // Stub: `supabase.from(...).insert(...)` mengembalikan error seperti PostgREST.
+  const rejectAll = () => ({
+    insert: () => ({ error: { code: "42501", message: "new row violates row-level security policy" } }),
+    update: () => ({ error: null, eq: () => ({ error: null }) }),
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+  });
+
+  // `new Function` hanya menerima script: buang seluruh sintaks module
+  // (import / export / import.meta) supaya tidak ada preamble `exports`.
+  const stubSource = serviceSrc
+    .replace(/^import[^;]*;$/gm, "")
+    .replace(/^export \{[\s\S]*?\};?$/gm, "")
+    .replace(/^export\s+/gm, "")
+    .replace(/import\.meta\.env\?\.PROD/g, "undefined")
+    .replace(/\bfrom\("qris_transactions" as any\)/g, "from(QT)")
+    .replace(/\bfrom\("qris_transactions"\)/g, "from(QT)");
+
+  const { outputText } = ts.transpileModule(stubSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.None,
+      target: ts.ScriptTarget.ES5,
+      // `new Function` hanya menerima script, bukan module: tanpa ES5
+      // `export class`/`export async function` tetap tertinggal dan gagal parse.
+      esModuleInterop: true,
+    },
+  });
+
+  const factory = new Function(
+    "QT",
+    "supabase",
+    "assertQrisLedgerWritten",
+    "buildQrisInsertPayload",
+    "buildQrisSettlementUpdate",
+    "isUnknownColumnError",
+    "readQrisPaymentTime",
+    "qrisEmv",
+    `${outputText}\nreturn { logStaticQrisConfirmation };`,
+  );
+
+  const emv = await loadTypeScriptModule("src/lib/qris-emv.ts");
+  const mod = factory(
+    "qris_transactions",
+    { from: rejectAll },
+    qrisSchema.assertQrisLedgerWritten,
+    qrisSchema.buildQrisInsertPayload,
+    qrisSchema.buildQrisSettlementUpdate,
+    qrisSchema.isUnknownColumnError,
+    qrisSchema.readQrisPaymentTime,
+    emv,
+  );
+
+  await assert.rejects(
+    () =>
+      mod.logStaticQrisConfirmation({
+        businessId: "eec6999f-d71e-427a-8c0b-c104e198c063",
+        outletId: "2d459a1e-00ea-406b-99e4-55bee87c0368",
+        orderNumber: "KP-UJI-REJECT",
+        amount: 9000,
+        referenceId: "KP-UJI-REJECT",
+      }),
+    (err) => err instanceof qrisSchema.QrisLedgerError && err.message.includes("KP-UJI-REJECT"),
+    "logStaticQrisConfirmation harus reject saat insert qris_transactions ditolak server",
+  );
+});
+
+test("QRIS caller refuses to show PAID when the ledger write fails", () => {
+  const posAppSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  // Toast sukses & status PAID harus berada SETELAH await yang bisa melempar,
+  // dan blok catch harus memberi tahu kasir bahwa pembayaran belum tercatat.
+  assert.ok(
+    /await logStaticQrisConfirmation\(/.test(posAppSrc),
+    "konfirmasi QRIS harus di-await (agar rejection tertangkap)",
+  );
+  assert.ok(
+    /catch[\s\S]{0,400}toast\.error\("Pembayaran BELUM tercatat di server"/.test(posAppSrc),
+    "catch harus menampilkan toast bahwa pembayaran BELUM tercatat",
+  );
+  assert.ok(
+    !/catch[\s\S]{0,200}setQrisStatus\("PAID"\)/.test(posAppSrc),
+    "blok catch TIDAK boleh men-set status PAID",
+  );
+
   const serviceSrc = fs.readFileSync(
     path.join(process.cwd(), "src/services/qris.service.ts"),
     "utf8",
   );
   assert.ok(
-    serviceSrc.includes("insertQrisRow") &&
-      serviceSrc.includes('buildQrisInsertPayload(row, "full"') &&
-      serviceSrc.includes('buildQrisInsertPayload(row, "core"'),
-    "qris.service harus memakai set kolom full lalu mundur ke core",
+    serviceSrc.includes("assertQrisLedgerWritten("),
+    "service harus memakai assertQrisLedgerWritten agar error sampai ke pemanggil",
   );
   assert.ok(
-    serviceSrc.includes('console.error("[QRIS] Gagal mencatat konfirmasi QRIS statis:"'),
-    "Kegagalan audit QRIS statis harus console.error, bukan console.warn",
-  );
-  assert.ok(
-    !/console\.warn\("\[QRIS\] Gagal mencatat konfirmasi QRIS statis:/.test(serviceSrc),
-    "Tidak boleh kembali ke warn yang bisa hilang dari pandangan",
+    !/catch\s*\([^)]*\)\s*\{\s*console\.error\(\s*"\[QRIS\] Gagal mencatat konfirmasi QRIS statis:/.test(
+      serviceSrc,
+    ),
+    "logStaticQrisConfirmation tidak boleh membungkus insert dengan catch yang menelan error",
   );
 
   const webhookSrc = fs.readFileSync(
@@ -9661,6 +9818,67 @@ test("Checkout increments shift totals from the DB, not from a stale cache", () 
     "objek shift lokal harus menambah totalSales untuk SEMUA metode bayar",
   );
 });
+
+test("Merge-inventory + shift-backfill SQL is transactional, reference-safe and guarded", () => {
+  const sqlPath = path.join(
+    process.cwd(),
+    "supabase/ops/02_MERGE_INVENTORY_AND_BACKFILL_SHIFT.sql",
+  );
+  assert.ok(fs.existsSync(sqlPath), "file ops 02 harus ada");
+  const sql = fs.readFileSync(sqlPath, "utf8");
+
+  // Transaksional: satu BEGIN, satu COMMIT (bukan autocommit per statement).
+  assert.strictEqual((sql.match(/^BEGIN;$/gm) || []).length, 1, "harus ada tepat satu BEGIN;");
+  assert.strictEqual((sql.match(/^COMMIT;$/gm) || []).length, 1, "harus ada tepat satu COMMIT;");
+
+  // Tidak boleh ada DDL destruktif di luar komentar.
+  const code = sql
+    .split("\n")
+    .map((l) => l.replace(/--.*$/, ""))
+    .join("\n");
+  assert.ok(!/DROP\s+TABLE/i.test(code), "tidak boleh DROP TABLE");
+  assert.ok(!/DROP\s+COLUMN/i.test(code), "tidak boleh DROP COLUMN");
+
+  // Delimiter plpgsql seimbang.
+  assert.strictEqual((sql.match(/DO \$\$/g) || []).length, 5, "harus ada 5 blok DO $$");
+  assert.strictEqual((sql.match(/^\$\$;$/gm) || []).length, 5, "setiap blok DO $$ harus ditutup");
+
+  // Referensi WAJIB dipindah sebelum DELETE, karena stock_movements ON DELETE CASCADE.
+  const deleteIdx = sql.indexOf("DELETE FROM public.inventory_items");
+  assert.ok(deleteIdx > 0, "harus ada DELETE untuk baris duplikat");
+  for (const table of ["stock_movements", "recipe_items"]) {
+    const updateIdx = sql.indexOf(`UPDATE public.${table}`);
+    assert.ok(updateIdx > 0, `${table} harus dialihkan referensinya`);
+    assert.ok(
+      updateIdx < deleteIdx,
+      `UPDATE public.${table} harus terjadi SEBELUM DELETE inventory_items (ON DELETE CASCADE)`,
+    );
+  }
+
+  // Id produksi yang benar (diverifikasi read-only terhadap produksi).
+  for (const id of [
+    "6520271a-052e-49ed-868d-6cfbac38f407", // Tortilla dipakai POS
+    "dbe1d904-3433-45c7-afeb-9bde97ff74dc", // Tortilla stok 20, outlet NULL
+    "ea4473be-77b9-463e-b41a-571ea13eef87", // Daging dipakai resep
+    "62c57680-d213-427c-acb5-9c8221087bae", // Daging duplikat
+    "d1da067c-ba16-4427-b4bf-5f7853cd8310", // Daging duplikat (outlet arsip)
+    "c4540159-106a-4edd-a650-ce97bad3fafa", // Shift yang di-backfill
+  ]) {
+    assert.ok(sql.includes(id), `SQL harus menargetkan ${id}`);
+  }
+
+  // Guard akhir harus menggagalkan transaksi, bukan sekadar memberi notice.
+  assert.ok(
+    sql.includes("RAISE EXCEPTION 'GUARD GAGAL"),
+    "guard akhir harus RAISE EXCEPTION (tidak boleh sukses diam-diam)",
+  );
+  assert.ok(
+    sql.includes("seharusnya 20") && sql.includes("total_sales"),
+    "guard harus memeriksa stok Tortilla dan omzet shift",
+  );
+});
+
+await settleAsyncTests();
 
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);

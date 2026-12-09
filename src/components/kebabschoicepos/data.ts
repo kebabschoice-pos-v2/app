@@ -28,6 +28,8 @@ import {
   TrendingUp,
   Globe2,
   Wallet,
+  ListTodo,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { estimateOrdersBomMetrics, normalizeOrderOutletId } from "@/lib/bom-analytics";
@@ -50,6 +52,8 @@ export type NavKey =
   | "performance-outlet"
   | "performance-menu"
   | "insight-analytics"
+  | "owner-tasks"
+  | "outlet-maintenance"
   | "money-allocation"
   | "profile"
   | "staff"
@@ -291,6 +295,20 @@ export const navItems: NavItem[] = [
     label: "Insight Analytics",
     href: "/insight-analytics",
     icon: BarChart3,
+    group: "report",
+  },
+  {
+    key: "owner-tasks",
+    label: "Tugas Owner",
+    href: "/owner-tasks",
+    icon: ListTodo,
+    group: "report",
+  },
+  {
+    key: "outlet-maintenance",
+    label: "Perbaikan Outlet",
+    href: "/outlet-maintenance",
+    icon: Wrench,
     group: "report",
   },
   {

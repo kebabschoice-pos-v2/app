@@ -3,11 +3,8 @@
  * background) and export it as a real PNG `File` so it can be shared to WhatsApp
  * as an IMAGE via the Web Share API (Android tablet: Bagikan -> WhatsApp).
  */
-import {
-  normalizeWhatsAppPhone,
-  openWhatsAppReceipt,
-  type WhatsAppReceiptPayload,
-} from "@/lib/whatsapp-receipt";
+import { sharePngFile } from "@/lib/image-share";
+import type { WhatsAppReceiptPayload } from "@/lib/whatsapp-receipt";
 import {
   getActiveReceiptSettings,
   resolveActivePosOutletName,
@@ -74,7 +71,7 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   qr_size_px?: number;
 }
 
-export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "text";
+export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "failed";
 
 const PAD_X = 30;
 const CONTENT_W = RECEIPT_IMAGE_WIDTH - PAD_X * 2;
@@ -372,6 +369,7 @@ function layoutReceipt(
   divider(false);
   row("TOTAL", formatIdr(payload.total), { size: 28, weight: 800 });
   row("Metode Bayar", (payload.paymentMethod || "CASH").toUpperCase(), { weight: 600 });
+  row("Status", "LUNAS", { weight: 800, size: 22, valueColor: "#15803D" });
   const isCash = (payload.paymentMethod || "").toUpperCase() === "CASH";
   if (isCash) {
     const cash = payload.cashReceived ?? payload.total;
@@ -509,82 +507,33 @@ export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise
   return new File([blob], getReceiptImageFileName(payload.orderNumber), { type: "image/png" });
 }
 
-function downloadFile(file: File): void {
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-function isNativeCapacitor(): boolean {
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  return Boolean(cap?.isNativePlatform?.());
-}
-
 /**
- * "Kirim Struk WA": share the receipt as a real PNG image through the Web Share API
- * (`navigator.share({ files: [pngFile], title: "Struk KebabsChoice" })`).
- * Fallbacks: download PNG + open WhatsApp text chat (desktop), or WhatsApp text only
- * (native WebView / canvas unavailable).
+ * "Kirim Struk WA": share locked PNG via native Android bridge (APK), Web Share
+ * API, or download — never editable text.
+ *
+ * Di APK, `navigator.share({ files })` di dalam WebView sering gagal sehingga
+ * WhatsApp tidak pernah terbuka; `sharePngFile` memakai Intent.ACTION_SEND +
+ * FileProvider di sana. Tombol ini memang tombol WhatsApp, jadi target native
+ * diarahkan ke WhatsApp (fallback otomatis ke chooser bila WA tidak terpasang).
  */
 export async function shareReceiptImage(
   payload: ReceiptImagePayload,
-  explicitPhone?: string | null,
+  _explicitPhone?: string | null,
 ): Promise<ShareReceiptImageResult> {
-  if (typeof window === "undefined") return "text";
-  const textPayload: WhatsAppReceiptPayload = {
-    ...payload,
-    items: (payload.items || []).map((it) => ({
-      name: it.variant ? `${it.name} (${it.variant})` : it.name,
-      quantity: it.quantity,
-      price: it.price,
-      subtotal: it.subtotal,
-    })),
-  };
+  if (typeof window === "undefined") return "failed";
+  void _explicitPhone;
 
-  let pngFile: File | null = null;
+  let pngFile: File;
   try {
     pngFile = await buildReceiptPngFile(payload);
   } catch (err) {
-    console.warn("[Receipt Image] Gagal render struk PNG, fallback teks WA:", err);
+    console.warn("[Receipt Image] Gagal render struk PNG:", err);
+    return "failed";
   }
 
-  const nav = navigator as Navigator & {
-    canShare?: (data: ShareData) => boolean;
-  };
-  if (pngFile && typeof nav.share === "function") {
-    const shareData: ShareData = { files: [pngFile], title: "Struk KebabsChoice" };
-    let canShareFiles = true;
-    if (typeof nav.canShare === "function") {
-      try {
-        canShareFiles = nav.canShare(shareData) || nav.canShare({ files: [pngFile] });
-      } catch {
-        canShareFiles = false;
-      }
-    }
-    if (canShareFiles) {
-      try {
-        await nav.share({ files: [pngFile], title: "Struk KebabsChoice" });
-        return "shared";
-      } catch (err) {
-        if ((err as DOMException)?.name === "AbortError") return "cancelled";
-        console.warn("[Receipt Image] navigator.share gagal, fallback:", err);
-      }
-    }
-  }
-
-  // Desktop / browsers without file sharing: save PNG so it can be attached, then open WA chat.
-  if (pngFile && !isNativeCapacitor()) {
-    downloadFile(pngFile);
-    openWhatsAppReceipt(textPayload, normalizeWhatsAppPhone(explicitPhone ?? payload.customerPhone) || undefined);
-    return "downloaded";
-  }
-
-  openWhatsAppReceipt(textPayload, explicitPhone ?? payload.customerPhone);
-  return "text";
+  const res = await sharePngFile(pngFile, "Struk KebabsChoice", {
+    androidTarget: "whatsapp",
+  });
+  if (res === "failed") return "failed";
+  return res;
 }

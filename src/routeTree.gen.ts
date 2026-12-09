@@ -30,7 +30,9 @@ import { Route as AuthenticatedMoneyAllocationRouteImport } from './routes/_auth
 import { Route as AuthenticatedOrderRouteImport } from './routes/_authenticated/order'
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedOutletRouteImport } from './routes/_authenticated/outlet'
+import { Route as AuthenticatedOutletMaintenanceRouteImport } from './routes/_authenticated/outlet-maintenance'
 import { Route as AuthenticatedOutletsRouteImport } from './routes/_authenticated/outlets'
+import { Route as AuthenticatedOwnerTasksRouteImport } from './routes/_authenticated/owner-tasks'
 import { Route as AuthenticatedPaymentRouteImport } from './routes/_authenticated/payment'
 import { Route as AuthenticatedPerformanceMenuRouteImport } from './routes/_authenticated/performance-menu'
 import { Route as AuthenticatedPerformanceOutletRouteImport } from './routes/_authenticated/performance-outlet'
@@ -184,9 +186,20 @@ const AuthenticatedOutletRoute = AuthenticatedOutletRouteImport.update({
   path: '/outlet',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedOutletMaintenanceRoute =
+  AuthenticatedOutletMaintenanceRouteImport.update({
+    id: '/outlet-maintenance',
+    path: '/outlet-maintenance',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedOutletsRoute = AuthenticatedOutletsRouteImport.update({
   id: '/outlets',
   path: '/outlets',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOwnerTasksRoute = AuthenticatedOwnerTasksRouteImport.update({
+  id: '/owner-tasks',
+  path: '/owner-tasks',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPaymentRoute = AuthenticatedPaymentRouteImport.update({
@@ -430,7 +443,9 @@ export interface FileRoutesByFullPath {
   '/order': typeof AuthenticatedOrderRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/outlet': typeof AuthenticatedOutletRoute
+  '/outlet-maintenance': typeof AuthenticatedOutletMaintenanceRoute
   '/outlets': typeof AuthenticatedOutletsRoute
+  '/owner-tasks': typeof AuthenticatedOwnerTasksRoute
   '/payment': typeof AuthenticatedPaymentRoute
   '/performance-menu': typeof AuthenticatedPerformanceMenuRoute
   '/performance-outlet': typeof AuthenticatedPerformanceOutletRoute
@@ -494,7 +509,9 @@ export interface FileRoutesByTo {
   '/order': typeof AuthenticatedOrderRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/outlet': typeof AuthenticatedOutletRoute
+  '/outlet-maintenance': typeof AuthenticatedOutletMaintenanceRoute
   '/outlets': typeof AuthenticatedOutletsRoute
+  '/owner-tasks': typeof AuthenticatedOwnerTasksRoute
   '/payment': typeof AuthenticatedPaymentRoute
   '/performance-menu': typeof AuthenticatedPerformanceMenuRoute
   '/performance-outlet': typeof AuthenticatedPerformanceOutletRoute
@@ -560,7 +577,9 @@ export interface FileRoutesById {
   '/_authenticated/order': typeof AuthenticatedOrderRoute
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/outlet': typeof AuthenticatedOutletRoute
+  '/_authenticated/outlet-maintenance': typeof AuthenticatedOutletMaintenanceRoute
   '/_authenticated/outlets': typeof AuthenticatedOutletsRoute
+  '/_authenticated/owner-tasks': typeof AuthenticatedOwnerTasksRoute
   '/_authenticated/payment': typeof AuthenticatedPaymentRoute
   '/_authenticated/performance-menu': typeof AuthenticatedPerformanceMenuRoute
   '/_authenticated/performance-outlet': typeof AuthenticatedPerformanceOutletRoute
@@ -626,7 +645,9 @@ export interface FileRouteTypes {
     | '/order'
     | '/orders'
     | '/outlet'
+    | '/outlet-maintenance'
     | '/outlets'
+    | '/owner-tasks'
     | '/payment'
     | '/performance-menu'
     | '/performance-outlet'
@@ -690,7 +711,9 @@ export interface FileRouteTypes {
     | '/order'
     | '/orders'
     | '/outlet'
+    | '/outlet-maintenance'
     | '/outlets'
+    | '/owner-tasks'
     | '/payment'
     | '/performance-menu'
     | '/performance-outlet'
@@ -755,7 +778,9 @@ export interface FileRouteTypes {
     | '/_authenticated/order'
     | '/_authenticated/orders'
     | '/_authenticated/outlet'
+    | '/_authenticated/outlet-maintenance'
     | '/_authenticated/outlets'
+    | '/_authenticated/owner-tasks'
     | '/_authenticated/payment'
     | '/_authenticated/performance-menu'
     | '/_authenticated/performance-outlet'
@@ -969,11 +994,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOutletRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/outlet-maintenance': {
+      id: '/_authenticated/outlet-maintenance'
+      path: '/outlet-maintenance'
+      fullPath: '/outlet-maintenance'
+      preLoaderRoute: typeof AuthenticatedOutletMaintenanceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/outlets': {
       id: '/_authenticated/outlets'
       path: '/outlets'
       fullPath: '/outlets'
       preLoaderRoute: typeof AuthenticatedOutletsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/owner-tasks': {
+      id: '/_authenticated/owner-tasks'
+      path: '/owner-tasks'
+      fullPath: '/owner-tasks'
+      preLoaderRoute: typeof AuthenticatedOwnerTasksRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/payment': {
@@ -1283,7 +1322,9 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedOrderRoute: typeof AuthenticatedOrderRoute
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedOutletRoute: typeof AuthenticatedOutletRoute
+  AuthenticatedOutletMaintenanceRoute: typeof AuthenticatedOutletMaintenanceRoute
   AuthenticatedOutletsRoute: typeof AuthenticatedOutletsRoute
+  AuthenticatedOwnerTasksRoute: typeof AuthenticatedOwnerTasksRoute
   AuthenticatedPaymentRoute: typeof AuthenticatedPaymentRoute
   AuthenticatedPerformanceMenuRoute: typeof AuthenticatedPerformanceMenuRoute
   AuthenticatedPerformanceOutletRoute: typeof AuthenticatedPerformanceOutletRoute
@@ -1331,7 +1372,9 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedOrderRoute: AuthenticatedOrderRoute,
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedOutletRoute: AuthenticatedOutletRoute,
+  AuthenticatedOutletMaintenanceRoute: AuthenticatedOutletMaintenanceRoute,
   AuthenticatedOutletsRoute: AuthenticatedOutletsRoute,
+  AuthenticatedOwnerTasksRoute: AuthenticatedOwnerTasksRoute,
   AuthenticatedPaymentRoute: AuthenticatedPaymentRoute,
   AuthenticatedPerformanceMenuRoute: AuthenticatedPerformanceMenuRoute,
   AuthenticatedPerformanceOutletRoute: AuthenticatedPerformanceOutletRoute,

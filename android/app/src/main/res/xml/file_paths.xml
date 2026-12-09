@@ -2,5 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- PNG yang dibagikan ke WhatsApp lewat ImageSharePlugin (ACTION_SEND) -->
+    <cache-path name="share_images" path="share/" />
     <cache-path name="apk_updates" path="updates/" />
 </paths>

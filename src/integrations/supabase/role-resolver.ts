@@ -40,7 +40,9 @@ export type HQRouteKey =
   | "tax"
   | "payment"
   | "integration"
-  | "security";
+  | "security"
+  | "owner-tasks"
+  | "outlet-maintenance";
 
 const OWNER_ADMIN_ROLES = ["owner", "admin"];
 const HQ_ROLES = ["owner", "admin", "manager"];
@@ -211,6 +213,8 @@ export function canManagerAccessHQRoute(
     case "performance-outlet":
     case "performance-menu":
     case "insight-analytics":
+    case "owner-tasks":
+    case "outlet-maintenance":
     case "customers":
     case "vouchers":
       return permissions.can_view_branch_reports === true;

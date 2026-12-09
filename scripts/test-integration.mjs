@@ -4934,14 +4934,16 @@ test("Verifies all 6 feature groups across PaymentSettings, Receipt Image PNG, P
     "qris.service.ts, PaymentSettingsPage.tsx, and /pos must wire static QRIS payload auto-decode, outlets.settings.qris_static_payload persistence, and dynamic QR rendering",
   );
 
-  // 2. PNG Receipt Image (580px canvas -> struk-<orderNumber>.png -> navigator.share files)
+  const imageShareCode = read("src/lib/image-share.ts");
+  // 2. PNG Receipt Image (580px canvas -> struk-<orderNumber>.png -> locked PNG share)
   assert.ok(
     receiptImgCode.includes("RECEIPT_IMAGE_WIDTH = 580") &&
       receiptImgCode.includes("`struk-${sanitizeFilePart(orderNumber)}.png`") &&
-      receiptImgCode.includes('title: "Struk KebabsChoice"') &&
-      receiptImgCode.includes("nav.share") &&
+      receiptImgCode.includes("sharePngFile") &&
+      receiptImgCode.includes('"Struk KebabsChoice"') &&
+      imageShareCode.includes("nav.share") &&
       posAppCode.includes("shareReceiptImage"),
-    "receipt-image.ts must render 580px white thermal canvas to struk-<orderNumber>.png and share via navigator.share({ files: [pngFile], title: 'Struk KebabsChoice' })",
+    "receipt-image.ts must render 580px white thermal canvas to struk-<orderNumber>.png and share locked PNG via sharePngFile / Web Share API",
   );
 
   // 3. POS Payment & Customer Modals: no LANGKAH 2/3 DARI 3, no numpad, no +10rb..Reset, Tahan button in both modals
@@ -9878,13 +9880,282 @@ test("Merge-inventory + shift-backfill SQL is transactional, reference-safe and 
   );
 });
 
+console.log("\n▶ Wave 4: WA matcher, PNG receipt/QRIS, owner task rollover, maintenance status");
+
+const waMatcher = await import("../src/lib/wa-payment-matcher.ts");
+const qrisBillImg = await import("../src/lib/qris-wa-bill-image.ts");
+const ownerRec = await import("../src/lib/owner-task-recurrence.ts");
+const imageShare = await import("../src/lib/image-share.ts");
+const { convertStaticQrisWithAmount } = qrisEmvMod;
+
+const now = Date.now();
+const mkRow = (id, total, minsAgo) => ({
+  id,
+  order_number: `WA-${id}`,
+  customer_name: `Cust ${id}`,
+  grand_total: total,
+  created_at: new Date(now - minsAgo * 60_000).toISOString(),
+  expires_at: new Date(now + 30 * 60_000).toISOString(),
+  status: "awaiting_payment",
+});
+
+test("matchWaPendingPayment: unique, ambiguous, expired, physical modal conflict", () => {
+  const { matchWaPendingPayment } = waMatcher;
+  const pending = [mkRow("a", 25000, 10)];
+  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 25000, pendingOrders: pending, physicalQrisModalOpen: false }).kind, "unique");
+  assert.strictEqual(
+    matchWaPendingPayment({ notificationAmount: 25000, pendingOrders: pending, physicalQrisModalOpen: true, physicalQrisModalAmount: 25000 }).kind,
+    "none",
+  );
+  const amb = [mkRow("b1", 30000, 20), mkRow("b2", 30000, 5)];
+  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 30000, pendingOrders: amb, physicalQrisModalOpen: false }).kind, "ambiguous");
+  const expired = [{ ...mkRow("c", 12000, 60), expires_at: new Date(now - 1000).toISOString() }];
+  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 12000, pendingOrders: expired, physicalQrisModalOpen: false, nowMs: now }).kind, "none");
+});
+
+test("validateWaQrisBillPayload enforces 010211 + tag 54 exact amount", () => {
+  const { validateWaQrisBillPayload } = qrisBillImg;
+  const { formatTLV, computeCrc16Ccitt } = qrisEmvMod;
+  const staticBodyWithoutCrc =
+    formatTLV("00", "01") +
+    formatTLV("01", "11") +
+    formatTLV("26", formatTLV("00", "ID.CO.SHOPEE.WWW") + formatTLV("01", "936009180020001234")) +
+    formatTLV("51", formatTLV("00", "ID.CO.QRIS.WWW") + formatTLV("02", "ID1025334455667")) +
+    formatTLV("52", "5812") +
+    formatTLV("53", "360") +
+    formatTLV("58", "ID") +
+    formatTLV("59", "OUTLET") +
+    formatTLV("60", "JAKARTA") +
+    "6304";
+  const staticPayload = `${staticBodyWithoutCrc}${computeCrc16Ccitt(staticBodyWithoutCrc)}`;
+  const amount = 12345;
+  const payload = convertStaticQrisWithAmount(staticPayload, amount);
+  assert.ok(payload.includes("010211"), "WA bill must keep static POI 010211");
+  assert.ok(validateWaQrisBillPayload(payload, amount), "tag 54 amount must match grand total");
+});
+
+test("buildRolloverOwnerTask creates next daily schedule", () => {
+  const { buildRolloverOwnerTask } = ownerRec;
+  const next = buildRolloverOwnerTask({
+    business_id: "00000000-0000-4000-8000-000000000001",
+    outlet_id: null,
+    title: "Cek stok",
+    description: null,
+    priority: "medium",
+    recurrence: "daily",
+    category: null,
+    created_by: null,
+    due_at: "2026-12-09T08:00:00.000Z",
+    completed_at: "2026-12-09T09:00:00.000Z",
+  });
+  assert.ok(next);
+  assert.strictEqual(next.recurrence, "daily");
+  assert.ok(next.due_at && next.due_at > "2026-12-09T08:00:00.000Z");
+});
+
+test("MAINTENANCE_STATUS_LABEL covers reported → resolved cycle labels", () => {
+  const maintCode = fs.readFileSync(path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"), "utf8");
+  assert.ok(maintCode.includes('reported: "Dilaporkan"'));
+  assert.ok(maintCode.includes('in_progress: "Diproses"'));
+  assert.ok(maintCode.includes('resolved: "Selesai"'));
+});
+
+test("Receipt PNG share uses locked image path without editable text fallback", () => {
+  assert.ok(imageShare.sharePngFile);
+  const src = fs.readFileSync(path.join(process.cwd(), "src/lib/receipt-image.ts"), "utf8");
+  assert.ok(!src.includes("openWhatsAppReceipt"), "no editable WA text fallback");
+  assert.ok(src.includes("Status") && src.includes("LUNAS"), "receipt PNG must show LUNAS status");
+  assert.ok(src.includes("sharePngFile"), "receipt share must use sharePngFile");
+  const nativeShare = fs.readFileSync(path.join(process.cwd(), "src/lib/native-image-share.ts"), "utf8");
+  const androidJava = fs.readFileSync(
+    path.join(process.cwd(), "android/app/src/main/java/com/kebabschoice/pos/ImageSharePlugin.java"),
+    "utf8",
+  );
+  const imageShareSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/image-share.ts"), "utf8");
+  assert.ok(imageShareSrc.includes("sharePngNativeAndroid"), "APK must use native PNG share bridge");
+  assert.ok(androidJava.includes("Intent.ACTION_SEND") && androidJava.includes("FileProvider"));
+  assert.ok(nativeShare.includes('registerPlugin<ImageSharePlugin>("ImageShare")'));
+});
+
+test("Native PNG share bridge is registered in MainActivity and covered by FileProvider", () => {
+  const root = process.cwd();
+  const mainActivity = fs.readFileSync(
+    path.join(root, "android/app/src/main/java/com/kebabschoice/pos/MainActivity.java"),
+    "utf8",
+  );
+  const plugin = fs.readFileSync(
+    path.join(root, "android/app/src/main/java/com/kebabschoice/pos/ImageSharePlugin.java"),
+    "utf8",
+  );
+  const filePaths = fs.readFileSync(path.join(root, "android/app/src/main/res/xml/file_paths.xml"), "utf8");
+  const manifest = fs.readFileSync(path.join(root, "android/app/src/main/AndroidManifest.xml"), "utf8");
+
+  // Tanpa registerPlugin sebelum super.onCreate, plugin tidak ada di WebView.
+  // Buang komentar dulu: ada komentar peringatan yang menyebut super.onCreate.
+  // Pakai [^\r\n]* agar tetap benar pada file berakhiran CRLF.
+  const mainCode = mainActivity.replace(/\/\/[^\r\n]*/g, "");
+  const registerIdx = mainCode.indexOf("registerPlugin(ImageSharePlugin.class)");
+  const superIdx = mainCode.indexOf("super.onCreate(savedInstanceState)");
+  assert.ok(registerIdx > -1, "ImageSharePlugin must be registered");
+  assert.ok(
+    superIdx > -1 && superIdx > registerIdx,
+    "registerPlugin must run BEFORE super.onCreate",
+  );
+
+  assert.ok(manifest.includes('android:authorities="${applicationId}.fileprovider"'));
+  assert.ok(filePaths.includes('path="share/"'), "cache share dir must be exposed to FileProvider");
+  assert.ok(plugin.includes('send.setType("image/png")'), "must send image/png");
+  assert.ok(plugin.includes("ClipData.newRawUri"), "Android 11+ needs ClipData for URI grants");
+  assert.ok(plugin.includes("runOnUiThread"), "startActivity must run on the UI thread");
+  assert.ok(plugin.includes("trimShareCache"), "share cache must be bounded on POS tablets");
+});
+
+test("Receipt/QRIS bill buttons target WhatsApp on APK, generic share stays chooser", () => {
+  const root = process.cwd();
+  const receiptSrc = fs.readFileSync(path.join(root, "src/lib/receipt-image.ts"), "utf8");
+  const billSrc = fs.readFileSync(path.join(root, "src/lib/qris-wa-bill-image.ts"), "utf8");
+  const shareSrc = fs.readFileSync(path.join(root, "src/lib/image-share.ts"), "utf8");
+
+  assert.ok(
+    /androidTarget:\s*"whatsapp"/.test(receiptSrc),
+    "Kirim Struk WA must target WhatsApp on APK",
+  );
+  assert.ok(
+    /androidTarget:\s*"whatsapp"/.test(billSrc),
+    "Bagikan Tagihan WA must target WhatsApp on APK",
+  );
+  assert.ok(
+    shareSrc.includes('options?.androidTarget ?? "chooser"'),
+    "generic share must stay neutral (chooser)",
+  );
+});
+
+test("Wave 4 migration keeps tablet POS access and blocks anon", () => {
+  const root = process.cwd();
+  const sql = fs.readFileSync(
+    path.join(root, "supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql"),
+    "utf8",
+  );
+  // Komentar boleh menyebut apa saja; yang diperiksa hanya kode.
+  const code = sql
+    .split("\n")
+    .map((l) => l.replace(/--.*$/, ""))
+    .join("\n");
+
+  assert.ok(!/DO\s*\$\$/.test(code), "no bare DO $$ blocks");
+  assert.ok(!/\b(CREATE|ALTER)\s+TYPE\b/i.test(code), "must not touch existing enums");
+
+  const policies = code.match(/CREATE POLICY[\s\S]*?;/g) || [];
+  assert.ok(policies.length >= 12, "expected 4 policies x 3 tables");
+  for (const p of policies) {
+    assert.ok(/TO authenticated/.test(p), "every policy must target authenticated only");
+    assert.ok(!/TO anon/i.test(p), "anon must never be granted access");
+  }
+
+  // Tablet kasir: SELECT/INSERT/UPDATE wajib lewat user_has_tenant_access
+  // (bukan user_has_business_role, yang hanya owner/business_members).
+  for (const table of ["wa_pending_orders", "owner_tasks", "outlet_maintenance_tickets"]) {
+    for (const cmd of ["SELECT", "INSERT", "UPDATE"]) {
+      const re = new RegExp(
+        `CREATE POLICY strict_${table}_${cmd.toLowerCase()}[\\s\\S]*?;`,
+      );
+      const pol = code.match(re);
+      assert.ok(pol, `missing ${cmd} policy for ${table}`);
+      assert.ok(
+        pol[0].includes("user_has_tenant_access(business_id)"),
+        `${table}.${cmd} must allow tenant device accounts`,
+      );
+    }
+  }
+
+  assert.ok(
+    !/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(code),
+    "no blanket true policies",
+  );
+  for (const table of ["wa_pending_orders", "owner_tasks", "outlet_maintenance_tickets"]) {
+    assert.ok(
+      code.includes(`REVOKE ALL ON TABLE public.${table} FROM anon;`),
+      `${table} must revoke anon privileges`,
+    );
+  }
+});
+
+test("Owner monitoring shift cash variance prefers actual_ending_cash", async () => {
+  const cash = await import("../src/lib/owner-monitoring-cash.ts");
+  assert.equal(cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: 125000, ending_cash: 100000 }), 125000);
+  assert.equal(cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: null, ending_cash: 99000 }), 99000);
+  const alert = cash.mapCashVarianceShiftAlert({
+    id: "s1",
+    outlet_id: "o1",
+    cashier_name: "Kasir A",
+    actual_ending_cash: 90_000,
+    ending_cash: 100_000,
+    expected_ending_cash: 100_000,
+    end_time: "2026-12-09T10:00:00Z",
+  });
+  assert.ok(alert && alert.variance === -10_000);
+  const noAlert = cash.mapCashVarianceShiftAlert({
+    id: "s2",
+    outlet_id: "o1",
+    cashier_name: "Kasir B",
+    actual_ending_cash: 100_300,
+    expected_ending_cash: 100_000,
+    end_time: null,
+  });
+  assert.equal(noAlert, null);
+});
+
+test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts", () => {
+  const src = fs.readFileSync(path.join(process.cwd(), "src/services/owner-tasks.service.ts"), "utf8");
+  assert.ok(src.includes("actual_ending_cash"), "pos_shifts select must include actual_ending_cash");
+  assert.ok(src.includes("mapCashVarianceShiftAlert"), "must use shared cash variance mapper");
+});
+
+test("Outlet device account revoke clears settings and is wired in create-staff", async () => {
+  const access = await import("../src/lib/outlet-device-access.ts");
+  const oldUid = "11111111-1111-4111-8111-111111111111";
+  const cleaned = access.stripOutletDeviceAccountFromSettings(
+    {
+      outlet_login_email: "old-pos@example.com",
+      outlet_login_account: { email: "old-pos@example.com", user_id: oldUid, status: "active" },
+      manager_user_id: oldUid,
+      assigned_staff_ids: [oldUid],
+    },
+    { userIds: [oldUid], emails: ["old-pos@example.com"] },
+  );
+  assert.equal(cleaned.outlet_login_email, undefined);
+  assert.equal(cleaned.outlet_login_account, undefined);
+  assert.equal(cleaned.manager_user_id, undefined);
+  assert.deepEqual(cleaned.assigned_staff_ids, []);
+
+  const createStaffSrc = fs.readFileSync(path.join(process.cwd(), "src/routes/api/create-staff.ts"), "utf8");
+  assert.ok(
+    createStaffSrc.includes("revokePreviousOutletDeviceAccount"),
+    "create-staff must revoke previous outlet device before provisioning baru",
+  );
+  assert.ok(
+    createStaffSrc.includes("outlet_login_account") && createStaffSrc.includes("user_id: newUserId"),
+    "new outlet device must persist auth user_id on outlet settings",
+  );
+});
+
+test("POS enforces tenant access after snapshot refresh when device revoked", () => {
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(posApp.includes("userHasTenantAccessForBusiness"));
+  assert.ok(posApp.includes("forcePosSignOutDeviceRevoked"));
+  const authExp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/AuthExperience.tsx"),
+    "utf8",
+  );
+  assert.ok(authExp.includes("consumePosRevokedNotice"));
+});
+
 await settleAsyncTests();
 
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");
-
-
-
-
 

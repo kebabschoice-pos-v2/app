@@ -553,18 +553,30 @@ export function OutletManagement({
       if (!res.ok) {
         throw new Error(json.error || "Gagal membuat akun login perangkat outlet");
       }
+      const newDeviceUserId =
+        json?.user?.id && typeof json.user.id === "string" ? json.user.id : null;
 
       const token = "tok_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
       const originUrl = typeof window !== "undefined" ? window.location.origin : "";
       const activationLink = `${originUrl}/outlets?confirm_outlet=${outletLoginTarget.id}&token=${token}`;
 
-      // Update outlets.settings directly with pending_confirmation and security token
+      const { data: freshOutletRow } = await supabase
+        .from("outlets")
+        .select("settings")
+        .eq("id", outletLoginTarget.id)
+        .maybeSingle();
+
+      // Base on server-cleaned settings (auto-revoke lama sudah jalan di /api/create-staff)
       const currSettings: Record<string, any> =
-        outletLoginTarget.settings &&
-        typeof outletLoginTarget.settings === "object" &&
-        !Array.isArray(outletLoginTarget.settings)
-          ? (outletLoginTarget.settings as Record<string, any>)
-          : {};
+        freshOutletRow?.settings &&
+        typeof freshOutletRow.settings === "object" &&
+        !Array.isArray(freshOutletRow.settings)
+          ? (freshOutletRow.settings as Record<string, any>)
+          : outletLoginTarget.settings &&
+              typeof outletLoginTarget.settings === "object" &&
+              !Array.isArray(outletLoginTarget.settings)
+            ? (outletLoginTarget.settings as Record<string, any>)
+            : {};
 
       await supabase
         .from("outlets")
@@ -574,7 +586,12 @@ export function OutletManagement({
             outlet_login_email: outletLoginEmail.trim().toLowerCase(),
             outlet_login_created_at: new Date().toISOString(),
             outlet_login_account: {
+              ...(currSettings.outlet_login_account &&
+              typeof currSettings.outlet_login_account === "object"
+                ? currSettings.outlet_login_account
+                : {}),
               email: outletLoginEmail.trim().toLowerCase(),
+              ...(newDeviceUserId ? { user_id: newDeviceUserId } : {}),
               status: "pending_confirmation",
               token: token,
               activation_link: activationLink,
@@ -903,7 +920,7 @@ export function OutletManagement({
         </div>
       ) : viewMode === "grid" ? (
         /* Grid Card View */
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
           {filteredItems.map((outlet, oIdx) => {
             const isActive = outlet.status === "active";
             return (
@@ -991,7 +1008,7 @@ export function OutletManagement({
                       <div className="mt-3.5 space-y-2.5">
                         {/* Kotak 1: Akun Login Outlet Terdaftar */}
                         <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-3 text-xs space-y-2">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 font-bold text-foreground">
                               <KeyRound className="size-3.5 text-primary" />
                               <span>Akun Login Outlet Terdaftar</span>
@@ -1015,7 +1032,10 @@ export function OutletManagement({
                                   <span className="size-1.5 rounded-full bg-muted animate-ping shrink-0" />
                                   <span>Menunggu Konfirmasi Gmail Owner</span>
                                 </div>
-                                <p className="font-mono text-xs text-muted-foreground break-all">
+                                <p
+                                  className="font-mono text-xs text-muted-foreground min-w-0 truncate"
+                                  title={(outlet.settings as any).outlet_login_email}
+                                >
                                   {(outlet.settings as any).outlet_login_email}
                                 </p>
                                 <a
@@ -1028,11 +1048,11 @@ export function OutletManagement({
                                 </a>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                   <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                                   <span
-                                    className="font-mono font-bold text-foreground break-all leading-snug"
+                                    className="min-w-0 truncate font-mono font-bold leading-snug text-foreground"
                                     title={(outlet.settings as any).outlet_login_email}
                                   >
                                     {(outlet.settings as any).outlet_login_email}
@@ -1060,12 +1080,12 @@ export function OutletManagement({
 
                         {/* Kotak 2: Karyawan Cabang Ini (Otomatis dari Staff Management) */}
                         <div className="rounded-xl border border-border/80 bg-card p-3 text-xs space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 font-bold text-foreground">
-                              <Users className="size-3.5 text-foreground/75" />
-                              <span>Karyawan Cabang Ini ({branchEmployees.length})</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5 font-bold text-foreground">
+                              <Users className="size-3.5 shrink-0 text-foreground/75" />
+                              <span className="truncate">Karyawan Cabang Ini ({branchEmployees.length})</span>
                             </div>
-                            <span className="text-xs text-muted-foreground">
+                            <span className="text-xs text-muted-foreground shrink-0">
                               Otomatis dari Staff Management
                             </span>
                           </div>
@@ -1098,68 +1118,64 @@ export function OutletManagement({
                 </div>
 
                 {/* Card Action Buttons */}
-                <div className="mt-5 flex items-center justify-between border-t border-border/60 pt-3">
-                  <div className="flex items-center gap-1.5">
+                <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1 rounded-xl text-xs font-bold"
+                    onClick={() => handleOpenDetail(outlet)}
+                  >
+                    <Eye className="size-3.5" />
+                    Detail
+                  </Button>
+
+                  {!isCashier && parseOutletOperationalConfig(outlet).enable_table_management && (
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-8 gap-1 rounded-xl text-xs font-bold"
-                      onClick={() => handleOpenDetail(outlet)}
+                      onClick={() => setTablesManageOutlet(outlet)}
                     >
-                      <Eye className="size-3.5" />
-                      Detail
+                      <TableIcon className="size-3.5" />
+                      Kelola Meja
                     </Button>
+                  )}
 
-                    {!isCashier && parseOutletOperationalConfig(outlet).enable_table_management && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 gap-1 rounded-xl text-xs font-bold"
-                        onClick={() => setTablesManageOutlet(outlet)}
-                      >
-                        <TableIcon className="size-3.5" />
-                        Kelola Meja
-                      </Button>
-                    )}
+                  {!isCashier && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 rounded-xl text-xs font-bold text-primary border-primary/30 hover:bg-primary/10"
+                      onClick={() => handleOpenOutletLogin(outlet)}
+                      title="Kelola Akun Login Outlet"
+                    >
+                      <KeyRound className="size-3.5" />
+                      Akun Login Outlet
+                    </Button>
+                  )}
 
-                    {!isCashier && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 gap-1.5 rounded-xl text-xs font-bold text-primary border-primary/30 hover:bg-primary/10"
-                        onClick={() => handleOpenOutletLogin(outlet)}
-                        title="Kelola Akun Login Outlet"
-                      >
-                        <KeyRound className="size-3.5" />
-                        Akun Login Outlet
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {!isCashier && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="size-8 p-0 rounded-xl"
-                        onClick={() => handleOpenEdit(outlet)}
-                        title="Edit Cabang"
-                      >
-                        <Edit2 className="size-3.5 text-muted-foreground hover:text-foreground" />
-                      </Button>
-                    )}
-                    {isOwner && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="size-8 p-0 rounded-xl text-destructive hover:bg-destructive/10"
-                        onClick={() => handleOpenDelete(outlet)}
-                        title="Hapus Cabang"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    )}
-                  </div>
+                  {!isCashier && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="size-8 p-0 rounded-xl"
+                      onClick={() => handleOpenEdit(outlet)}
+                      title="Edit Cabang"
+                    >
+                      <Edit2 className="size-3.5 text-muted-foreground hover:text-foreground" />
+                    </Button>
+                  )}
+                  {isOwner && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="size-8 p-0 rounded-xl text-destructive hover:bg-destructive/10"
+                      onClick={() => handleOpenDelete(outlet)}
+                      title="Hapus Cabang"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
                 </div>
               </div>
             );

@@ -22,6 +22,7 @@ import {
   type LoginType,
 } from "@/integrations/supabase/role-resolver";
 import { getManagerPermissions } from "@/services/manager-permissions.service";
+import { consumePosRevokedNotice } from "@/lib/pos-tenant-access";
 
 type Props = { loginType?: LoginType };
 
@@ -53,6 +54,13 @@ export function AuthExperience({ loginType }: Props) {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [message, setMessage] = useState("");
   const [showGoToHqButton, setShowGoToHqButton] = useState(false);
+
+  useEffect(() => {
+    if (loginType === "pos") {
+      const revokedMsg = consumePosRevokedNotice();
+      if (revokedMsg) setMessage(revokedMsg);
+    }
+  }, [loginType]);
 
   useEffect(() => {
     let isMounted = true;

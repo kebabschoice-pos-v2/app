@@ -124,8 +124,13 @@ import {
   clearAuthSessionCache,
 } from "@/integrations/supabase/auth-guard";
 import {
+  forcePosSignOutDeviceRevoked,
+  userHasTenantAccessForBusiness,
+} from "@/lib/pos-tenant-access";
+import {
   canManagerAccessHQRoute,
   getDefaultManagerHQRoute,
+  getUserRole,
   isHQRole as isHQRoleCheck,
   isStrictPOSOnlyRole,
 } from "@/integrations/supabase/role-resolver";
@@ -196,6 +201,7 @@ import {
 } from "@/services/offline-sync.service";
 import {
   generateDynamicQris,
+  buildAutoAmountQrisPayload,
   checkQrisPaymentStatus,
   simulateQrisPayment,
   logStaticQrisConfirmation,
@@ -369,6 +375,12 @@ import { playPosSound } from "@/lib/pos-sound";
 import { playSound } from "@/lib/pos-sound-engine";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
+import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
+import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from "@/services/wa-pending-orders.service";
+import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
+import { OwnerTasksPage } from "@/pages/hq/OwnerTasksPage";
+import { OutletMaintenanceHqPage } from "@/pages/hq/OutletMaintenanceHqPage";
+import { PosMaintenanceReportPanel } from "@/components/pos/PosMaintenanceReportPanel";
 import { getSmartCashSuggestions } from "@/lib/cash-suggestions";
 import { normalizeQrisPayload, validateQrisPayload } from "@/lib/qris-emv";
 import { isCapacitorAndroid, openWhatsAppHomeNative } from "@/lib/native-whatsapp";
@@ -402,6 +414,8 @@ import {
 
 type AppPage =
   | "dashboard"
+  | "owner-tasks"
+  | "outlet-maintenance"
   | "pos"
   | "pos-orders"
   | "pos-receipt"
@@ -6325,6 +6339,7 @@ function PosPage({
   const [qrisSettlementRef, setQrisSettlementRef] = useState<string>("");
   const [isCheckingQris, setIsCheckingQris] = useState(false);
   const [qrisPendingOrder, setQrisPendingOrder] = useState<any>(null);
+  const waPendingLayerRef = useRef<PosWaPendingLayerHandle>(null);
   const [isSettlingQris, setIsSettlingQris] = useState(false);
   // Error persisting a PAID QRIS order (order/items insert failed) — cart is kept & retry is offered
   const [qrisPersistError, setQrisPersistError] = useState<string | null>(null);
@@ -8256,6 +8271,17 @@ function PosPage({
     }
   };
 
+  const handleWaPendingConfirm = async (row: WaPendingOrderRow, settlementRef: string) => {
+    const ctx = row.order_context;
+    if (!ctx || typeof ctx !== "object") {
+      throw new Error("Konteks order WA tidak valid");
+    }
+    await finalizePaidQrisOrder(ctx as Record<string, unknown>, settlementRef);
+    const bizId = snapshot.businessId || row.business_id;
+    if (!bizId) throw new Error("business_id tidak terdeteksi");
+    await markWaPendingPaid(row.id, bizId);
+  };
+
   /**
    * QRIS Statis resmi toko: kasir mengonfirmasi dana sudah masuk.
    * Tidak ada NMID/payload palsu yang dibuat — hanya audit trail konfirmasi manual.
@@ -8582,6 +8608,99 @@ function PosPage({
     const receiptOrderNumber = checkoutExtras?.receiptSuffix
       ? `${orderNumber}${checkoutExtras.receiptSuffix}`
       : orderNumber;
+
+    // Order WhatsApp + QRIS: parkir ke antrean DB (tanpa potong stok / KDS) + PNG Tag 54 / 010211
+    if (paymentMethod === "qris" && orderType === "whatsapp") {
+      if (!paymentSettings.qrisStaticPayload || !validateQrisPayload(paymentSettings.qrisStaticPayload).ok) {
+        playSound("error_alert");
+        toast.error("QRIS Statis outlet belum valid. Atur di Pengaturan Pembayaran.");
+        return;
+      }
+      const qrisPayload = buildAutoAmountQrisPayload(
+        paymentSettings.qrisStaticPayload,
+        checkoutTotal,
+        "static_with_amount",
+      );
+      if (!qrisPayload || !validateWaQrisBillPayload(qrisPayload, checkoutTotal)) {
+        playSound("error_alert");
+        toast.error("Gagal membuat QRIS nominal untuk order WhatsApp.");
+        return;
+      }
+      const waExtRef = `WA-${orderNumber}`;
+      const waPendingContext = {
+        orderNumber,
+        chosenOutletId,
+        effectiveCustomerId,
+        effectiveCustomerName,
+        customerQueueName: trimmedQueueName,
+        ojolOrderCode,
+        subtotal: safeSubtotal,
+        discountAmount: safeDiscountAmount,
+        voucherDiscountAmount: safeVoucherDiscount,
+        loyaltyDiscountAmount: safeLoyaltyDiscount,
+        loyaltyPointsRedeemed: safeLoyaltyPointsRedeemed,
+        voucherCode: loyaltyVouchersEnabled ? appliedVoucher?.code ?? null : null,
+        serviceChargeAmount: safeServiceCharge,
+        taxAmount: safeTaxAmount,
+        orderType,
+        tableNumber,
+        total: checkoutTotal,
+        cartItems: [...cart],
+        orderPayload: {
+          ...orderPayload,
+          status: "pending_payment",
+          paid_at: null,
+          payment_method: "qris",
+        },
+        outletName: chosenOutlet?.name || null,
+      };
+      const itemsJson = cart.map((item) => ({
+        name: item.variant_name ? `${item.name} (${item.variant_name})` : item.name,
+        quantity: item.quantity,
+        subtotal: (item.unit_price || item.price) * item.quantity,
+      }));
+      try {
+        setIsSubmittingCheckout(true);
+        const row = await createWaPendingOrder({
+          businessId: orderBusinessId,
+          outletId: chosenOutletId,
+          orderNumber,
+          customerName: effectiveCustomerName,
+          customerPhone: trimmedCustomerPhone || null,
+          itemsJson,
+          orderContext: waPendingContext,
+          grandTotal: checkoutTotal,
+          qrisPayload,
+          qrisExternalReferenceId: waExtRef,
+        });
+        const bill: QrisWaBillPayload = {
+          outletName: chosenOutlet?.name || "Outlet",
+          orderNumber,
+          customerName: effectiveCustomerName,
+          customerPhone: trimmedCustomerPhone || null,
+          items: itemsJson,
+          grandTotal: checkoutTotal,
+          qrisPayload,
+        };
+        waPendingLayerRef.current?.showNewBill(row, bill);
+        setCart([]);
+        setDiscountValue(0);
+        setAppliedVoucher(null);
+        setIsPaymentModalOpen(false);
+        setIsCustomerStepModalOpen(false);
+        playSound("payment_success");
+        toast.success("Order WA diparkir — menunggu pembayaran QRIS");
+        void waPendingLayerRef.current?.refresh();
+      } catch (err) {
+        console.error("[WA Pending] park error:", err);
+        toast.error("Gagal menyimpan antrean order WA", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        setIsSubmittingCheckout(false);
+      }
+      return;
+    }
 
     // Dynamic QRIS Interception (Tahap 4)
     if (paymentMethod === "qris") {
@@ -10024,6 +10143,21 @@ function PosPage({
                 <span>Tertahan ({heldOrders.length})</span>
               )}
             </button>
+            <PosWaPendingLayer
+              ref={waPendingLayerRef}
+              businessId={snapshot.businessId || ""}
+              outletId={selectedOutletId}
+              isQrisModalOpen={isQrisModalOpen}
+              qrisModalAmount={Math.round(
+                Number(qrisPendingOrder?.total ?? qrisModalData?.amount ?? 0) || 0,
+              )}
+              onConfirmPaid={handleWaPendingConfirm}
+            />
+            <PosMaintenanceReportPanel
+              businessId={snapshot.businessId || ""}
+              outletId={selectedOutletId}
+              reporterName={activeCashierName || profile?.displayName || "Kasir"}
+            />
             <button
               type="button"
               disabled={cart.length === 0}
@@ -16120,6 +16254,37 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       }
 
       const nextSnapshot = await loadSnapshot(authUser.id, nextProfile);
+
+      if (isPosMode && !isCurrentlyOffline) {
+        const storedBizId =
+          typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id")
+            : null;
+        const bizToCheck = nextSnapshot.businessId || storedBizId || "";
+        const sessionEmail = authUser.email ?? "";
+        if (bizToCheck) {
+          const allowed = await userHasTenantAccessForBusiness(
+            bizToCheck,
+            authUser.id,
+            sessionEmail,
+          );
+          if (!allowed) {
+            clearSwrSnapshot();
+            await forcePosSignOutDeviceRevoked();
+            await navigate({ to: "/login/pos", replace: true });
+            return;
+          }
+        } else if (!nextSnapshot.businessId) {
+          const roleForAccess = await getUserRole(authUser.id);
+          if (isStrictPOSOnlyRole(roleForAccess)) {
+            clearSwrSnapshot();
+            await forcePosSignOutDeviceRevoked();
+            await navigate({ to: "/login/pos", replace: true });
+            return;
+          }
+        }
+      }
+
       const committedProfile = { ...nextProfile };
       setProfile(committedProfile);
       setSnapshot(nextSnapshot);
@@ -16658,6 +16823,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
     if (page === "login-activity") {
       return <LoginActivityPage />;
+    }
+    if (page === "owner-tasks") {
+      return <OwnerTasksPage businessId={snapshot.businessId || ""} />;
+    }
+    if (page === "outlet-maintenance") {
+      return <OutletMaintenanceHqPage businessId={snapshot.businessId || ""} />;
     }
     return <DashboardPage snapshot={snapshot} userName={profile.displayName} />;
   }, [page, snapshot, profile, activeCashierName, appManagerPermissions, isSnapshotLoading]);

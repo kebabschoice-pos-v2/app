@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { isUuid, outletBelongsToBusinesses, requireBusinessRole } from "@/lib/server-auth";
+import { revokePreviousOutletDeviceAccount } from "@/lib/server/revoke-outlet-device-account.server";
 
 export const Route = createFileRoute("/api/create-staff")({
   server: {
@@ -103,6 +104,32 @@ export const Route = createFileRoute("/api/create-staff")({
             manager_permissions: Array.isArray(manager_permissions) ? manager_permissions : undefined,
             is_outlet_account: !!is_outlet_account,
           });
+
+          let preResolvedOutletId: string | null = null;
+          if (mappedRole !== "owner") {
+            if (outlet_id) {
+              preResolvedOutletId = String(outlet_id);
+            } else {
+              const { data: existingOutlets } = await supabaseAdmin
+                .from("outlets")
+                .select("id")
+                .eq("business_id", creatorBusinessId)
+                .order("created_at", { ascending: true })
+                .limit(1);
+              preResolvedOutletId = existingOutlets?.[0]?.id ?? null;
+            }
+          }
+
+          if (is_outlet_account && preResolvedOutletId) {
+            try {
+              await revokePreviousOutletDeviceAccount(supabaseAdmin, {
+                businessId: creatorBusinessId,
+                outletId: preResolvedOutletId,
+              });
+            } catch (revokeErr) {
+              console.warn("[create-staff] revoke previous outlet device account:", revokeErr);
+            }
+          }
 
           // 1. Create user in Supabase Auth
           const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
@@ -284,8 +311,22 @@ export const Route = createFileRoute("/api/create-staff")({
                 };
               }
 
-              // If creating an outlet device login, record login email
-              if (is_outlet_account || mappedRole === "cashier") {
+              // If creating an outlet device login, record login email + auth user id
+              if (is_outlet_account) {
+                const priorAcct =
+                  currentSettings.outlet_login_account &&
+                  typeof currentSettings.outlet_login_account === "object"
+                    ? currentSettings.outlet_login_account
+                    : {};
+                updatedSettings.outlet_login_email = email.trim().toLowerCase();
+                updatedSettings.outlet_login_account = {
+                  ...priorAcct,
+                  email: email.trim().toLowerCase(),
+                  user_id: newUserId,
+                  status: priorAcct.status || "active",
+                  updated_at: new Date().toISOString(),
+                };
+              } else if (mappedRole === "cashier") {
                 updatedSettings.outlet_login_email = email.trim().toLowerCase();
               }
 

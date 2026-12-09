@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PaymentAutoConfirmPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(ScreenBrightnessPlugin.class);
+        registerPlugin(ImageSharePlugin.class);
 
         cameraPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),

@@ -125,42 +125,66 @@ export async function createOwnerTask(input: {
   return data as OwnerTaskRow;
 }
 
+/**
+ * Kunci in-flight per task ID.
+ *
+ * Satu klik "Selesai" tidak boleh memicu dua request (double-tap, event ganda,
+ * atau refetch yang memanggil ulang). Selama promise untuk ID yang sama masih
+ * berjalan, pemanggil berikutnya menerima promise yang SAMA — bukan request baru.
+ */
+const statusUpdateLocks = new Map<string, Promise<OwnerTaskRow | null>>();
+
 export async function updateOwnerTaskStatus(
   id: string,
   businessId: string,
   status: OwnerTaskStatus,
 ): Promise<OwnerTaskRow | null> {
-  const completedAt = status === "done" ? new Date().toISOString() : null;
-  const updated = await updateOwnerTaskRow(id, businessId, {
-    status,
-    completed_at: completedAt,
-  });
-  if (!updated) return null;
+  const lockKey = `${businessId}:${id}:${status}`;
+  const existing = statusUpdateLocks.get(lockKey);
+  if (existing) return existing;
 
-  if (status === "done") {
-    const row = updated as OwnerTaskRow;
-    const rollover = buildRolloverOwnerTask({
-      business_id: row.business_id,
-      outlet_id: row.outlet_id,
-      title: row.title,
-      description: row.description,
-      priority: row.priority,
-      recurrence: row.recurrence,
-      category: row.category,
-      created_by: row.created_by,
-      due_at: row.due_at,
-      completed_at: completedAt!,
+  const run = async (): Promise<OwnerTaskRow | null> => {
+    const completedAt = status === "done" ? new Date().toISOString() : null;
+    const updated = await updateOwnerTaskRow(id, businessId, {
+      status,
+      completed_at: completedAt,
     });
-    if (rollover) {
-      await insertOwnerTaskRow({
-        ...rollover,
-        status: "todo",
-        entry_type: row.entry_type ?? "task",
-        location: row.location ?? null,
+    if (!updated) return null;
+
+    if (status === "done") {
+      const row = updated as OwnerTaskRow;
+      // Pakai completed_at dari baris hasil update (otoritatif), bukan waktu lokal.
+      const rollover = buildRolloverOwnerTask({
+        business_id: row.business_id,
+        outlet_id: row.outlet_id,
+        title: row.title,
+        description: row.description,
+        priority: row.priority,
+        recurrence: row.recurrence,
+        category: row.category,
+        created_by: row.created_by,
+        due_at: row.due_at,
+        completed_at: row.completed_at ?? completedAt!,
       });
+      // TEPAT satu baris jadwal berikutnya; jika insert gagal, status "done"
+      // tetap dipertahankan dan error dilaporkan agar UI bisa rollback.
+      if (rollover) {
+        await insertOwnerTaskRow({
+          ...rollover,
+          status: "todo",
+          entry_type: row.entry_type ?? "task",
+          location: row.location ?? null,
+        });
+      }
     }
-  }
-  return updated as OwnerTaskRow;
+    return updated as OwnerTaskRow;
+  };
+
+  const promise = run().finally(() => {
+    statusUpdateLocks.delete(lockKey);
+  });
+  statusUpdateLocks.set(lockKey, promise);
+  return promise;
 }
 
 /** Ubah tanggal/jam atau isi agenda (tanpa mengubah status). */

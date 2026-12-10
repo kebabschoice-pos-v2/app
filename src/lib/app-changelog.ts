@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.39";
+export const APP_RELEASE_VERSION = "2.0.40";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,37 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.40",
+    badge: "Peningkatan",
+    title: "Animasi pembuka baru, tampil satu kali",
+    summary: "Layar pembuka kini tampil mulus sekali saat aplikasi dibuka, dengan logo, nama brand, dan garis loading yang halus.",
+    location: "Saat membuka aplikasi",
+  },
+  {
+    version: "2.0.40",
+    badge: "Perbaikan",
+    title: "Tugas rutin tidak lagi dobel",
+    summary: "Menekan Selesai pada tugas rutin kini membuat tepat satu jadwal berikutnya dengan tanggal dan jam yang selalu maju.",
+    location: "HQ -> Utama -> Tugas Owner",
+    targetRoute: "/owner-tasks",
+  },
+  {
+    version: "2.0.40",
+    badge: "Peningkatan",
+    title: "Klik Selesai terasa instan",
+    summary: "Centang hijau, teks tercoret, dan perpindahan ke kelompok Selesai muncul seketika tanpa menunggu jaringan.",
+    location: "HQ -> Utama -> Tugas Owner",
+    targetRoute: "/owner-tasks",
+  },
+  {
+    version: "2.0.40",
+    badge: "Fitur Baru",
+    title: "Tugas Owner pindah ke menu Utama",
+    summary: "Menu Tugas Owner kini ada di grup Utama tepat di bawah Alokasi & Celengan agar lebih cepat dijangkau.",
+    location: "HQ -> Sidebar -> Utama",
+    targetRoute: "/owner-tasks",
+  },
   {
     version: "2.0.39",
     badge: "Fitur Baru",

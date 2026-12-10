@@ -194,9 +194,14 @@ test("Every changelog entry has valid owner-facing details and a supported badge
 test("Unseen changelog filters older releases and stays seen after marking the latest version", () => {
   assert.ok(appChangelog.getUnseenChangelog("2.0.38").length > 0);
   assert.ok(
-    appChangelog.getUnseenChangelog("2.0.38").every((entry) => entry.version === "2.0.39"),
+    appChangelog
+      .getUnseenChangelog("2.0.38")
+      .every((entry) => ["2.0.39", "2.0.40"].includes(entry.version)),
   );
-  assert.strictEqual(appChangelog.getUnseenChangelog("2.0.39").length, 0);
+  assert.ok(
+    appChangelog.getUnseenChangelog("2.0.39").every((entry) => entry.version === "2.0.40"),
+  );
+  assert.strictEqual(appChangelog.getUnseenChangelog("2.0.40").length, 0);
 
   const originalWindow = globalThis.window;
   const hadWindow = Object.hasOwn(globalThis, "window");
@@ -10676,13 +10681,18 @@ test("Sidebar HQ (desktop + mobile drawer) memuat link /owner-tasks dan /outlet-
     "Outlet maintenance link must highlight when active",
   );
 
-  // Grup akordeon "Cabang & Tim" harus terbuka saat halaman baru aktif (desktop + drawer).
+  // "Tugas Owner" sekarang berada di grup UTAMA, jadi hanya /outlet-maintenance
+  // yang harus membuka akordeon "Cabang & Tim" (desktop + drawer).
   const branchTeamActiveBlocks = posApp.match(
-    /isBranchTeamActive\s*=\s*[\s\S]{0,420}?owner-tasks[\s\S]{0,120}?outlet-maintenance/g,
+    /isBranchTeamActive\s*=\s*[\s\S]{0,420}?outlet-maintenance/g,
   );
   assert.ok(
     Array.isArray(branchTeamActiveBlocks) && branchTeamActiveBlocks.length >= 2,
-    "Both sidebar variants must treat the new routes as active",
+    "Both sidebar variants must treat /outlet-maintenance as active in Cabang & Tim",
+  );
+  assert.ok(
+    !/isBranchTeamActive\s*=\s*[\s\S]{0,420}?owner-tasks/.test(posApp),
+    "Tugas Owner must no longer open the Cabang & Tim accordion",
   );
 });
 
@@ -11280,6 +11290,240 @@ test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", 
   assert.ok(chatSrc.includes("toWibClockLabel") || chatSrc.includes("toWibDateLabel"), "bubbles must show WIB time");
   assert.ok(chatSrc.includes("sender_role === \"hq\"") || chatSrc.includes('"HQ / Owner"'), "HQ vs outlet bubbles must differ");
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(chatSrc), "chat UI must not use emoji");
+});
+
+// ---------------------------------------------------------------
+// Batch Des 2026: splash sekali-tampil, rollover tugas rutin, menu
+// ---------------------------------------------------------------
+console.log("\n▶ SPLASH SEKALI-TAMPIL, ROLLOVER TUGAS RUTIN, MENU UTAMA");
+
+test("Splash guard menulis penanda saat DIMULAI sehingga tidak bisa tampil dua kali", () => {
+  // claimBrandSplash = guard yang dipakai BrandSplashScreen. Penanda ditulis
+  // segera, jadi remount / pindah rute / re-render tidak memicu animasi ulang.
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  assert.strictEqual(brandSplash.claimBrandSplash({ storage }), true);
+  assert.strictEqual(values.get(brandSplash.BRAND_SPLASH_SESSION_KEY), "true");
+  assert.strictEqual(brandSplash.claimBrandSplash({ storage }), false);
+  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage }), false);
+});
+
+test("Splash guard tetap sekali-tampil walau sessionStorage diblokir", () => {
+  const blocked = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+  };
+  // Panggilan pertama (modul masih bersih) boleh tampil, panggilan berikutnya tidak.
+  const first = brandSplash.claimBrandSplash({ storage: blocked });
+  const second = brandSplash.claimBrandSplash({ storage: blocked });
+  assert.strictEqual(typeof first, "boolean");
+  assert.strictEqual(second, false, "splash tidak boleh tampil dua kali tanpa storage");
+});
+
+test("Durasi splash berada di rentang nyaman 1.6-1.8 detik", () => {
+  assert.ok(brandSplash.BRAND_SPLASH_DURATION_MS >= 1600);
+  assert.ok(brandSplash.BRAND_SPLASH_DURATION_MS <= 1800);
+  const component = fs.readFileSync(
+    path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
+    "utf8",
+  );
+  assert.ok(component.includes("claimBrandSplash"), "komponen splash wajib memakai guard sesi");
+  assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(component), "splash tanpa emoji");
+});
+
+test("Splash native polos: tanpa Theme.SplashScreen agar tidak dobel dengan splash web", () => {
+  const styles = fs.readFileSync(
+    path.join(process.cwd(), "android/app/src/main/res/values/styles.xml"),
+    "utf8",
+  );
+  assert.ok(
+    !styles.includes("Theme.SplashScreen"),
+    "tema launch tidak boleh memakai Theme.SplashScreen (sumber splash kedua)",
+  );
+  assert.ok(styles.includes("@color/splash_background"), "latar launch harus warna brand");
+
+  const colors = fs.readFileSync(
+    path.join(process.cwd(), "android/app/src/main/res/values/colors.xml"),
+    "utf8",
+  );
+  assert.ok(
+    /#F5F0DC/i.test(colors),
+    "latar launch harus krem brand #F5F0DC agar transisi ke splash web mulus",
+  );
+});
+
+test("Rollover harian dengan due_at terisi maju tepat 1 hari di jam yang sama", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z"); // 10 Des 10:00 WIB
+  const next = ownerRec.buildRolloverOwnerTask(
+    {
+      business_id: "b",
+      outlet_id: null,
+      title: "nyuci piring",
+      description: null,
+      priority: "medium",
+      recurrence: "daily",
+      category: null,
+      created_by: null,
+      due_at: "2026-12-10T02:00:00.000Z", // 10 Des 09:00 WIB
+      completed_at: now.toISOString(),
+    },
+    now,
+  );
+  assert.ok(next);
+  assert.strictEqual(next.due_at, "2026-12-11T02:00:00.000Z", "jadwal baru harus 11 Des 09:00 WIB");
+  assert.notStrictEqual(next.due_at, "2026-12-10T02:00:00.000Z", "jangan sama dengan tugas yang selesai");
+});
+
+test("Rollover tanpa due_at selalu ke depan (besok 09:00 WIB untuk harian)", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z"); // 10 Des 10:00 WIB
+  const daily = ownerRec.buildRolloverOwnerTask(
+    {
+      business_id: "b",
+      outlet_id: null,
+      title: "nyuci piring",
+      description: null,
+      priority: "medium",
+      recurrence: "daily",
+      category: null,
+      created_by: null,
+      due_at: null,
+      completed_at: now.toISOString(),
+    },
+    now,
+  );
+  assert.ok(daily);
+  assert.strictEqual(daily.due_at, "2026-12-11T02:00:00.000Z", "harian tanpa due_at = besok 09:00 WIB");
+  assert.ok(new Date(daily.due_at).getTime() > now.getTime(), "jadwal wajib di masa depan");
+});
+
+test("Rollover due_at yang sudah lewat tetap maju dan tidak dobel", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z");
+  const cases = [
+    { recurrence: "daily", expected: "2026-12-11T02:00:00.000Z" },
+    { recurrence: "weekly", expected: "2026-12-16T02:00:00.000Z" },
+    { recurrence: "monthly", expected: "2027-01-09T02:00:00.000Z" },
+  ];
+  for (const item of cases) {
+    const next = ownerRec.buildRolloverOwnerTask(
+      {
+        business_id: "b",
+        outlet_id: null,
+        title: "serba rutin",
+        description: null,
+        priority: "medium",
+        recurrence: item.recurrence,
+        category: null,
+        created_by: null,
+        due_at: "2026-12-09T02:00:00.000Z", // kemarin 09:00 WIB
+        completed_at: now.toISOString(),
+      },
+      now,
+    );
+    assert.ok(next, `${item.recurrence} harus menghasilkan jadwal`);
+    assert.strictEqual(next.due_at, item.expected, `${item.recurrence} harus maju ke ${item.expected}`);
+    assert.ok(new Date(next.due_at).getTime() > now.getTime());
+  }
+});
+
+test("Rollover tanpa due_at untuk mingguan & bulanan memakai slot 09:00 WIB", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z");
+  const weekly = ownerRec.buildRolloverOwnerTask(
+    {
+      business_id: "b", outlet_id: null, title: "cuci mobil", description: null,
+      priority: "medium", recurrence: "weekly", category: null, created_by: null,
+      due_at: null, completed_at: now.toISOString(),
+    },
+    now,
+  );
+  const monthly = ownerRec.buildRolloverOwnerTask(
+    {
+      business_id: "b", outlet_id: null, title: "bayar sewa", description: null,
+      priority: "medium", recurrence: "monthly", category: null, created_by: null,
+      due_at: null, completed_at: now.toISOString(),
+    },
+    now,
+  );
+  assert.strictEqual(weekly.due_at, "2026-12-17T02:00:00.000Z");
+  assert.strictEqual(monthly.due_at, "2027-01-10T02:00:00.000Z");
+});
+
+test("Rollover tugas sekali (none) tidak membuat jadwal baru", () => {
+  const none = ownerRec.buildRolloverOwnerTask({
+    business_id: "b", outlet_id: null, title: "sekali saja", description: null,
+    priority: "medium", recurrence: "none", category: null, created_by: null,
+    due_at: null, completed_at: new Date("2026-12-10T03:00:00.000Z").toISOString(),
+  });
+  assert.strictEqual(none, null);
+});
+
+test("updateOwnerTaskStatus memakai lock in-flight per task ID", () => {
+  const svc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/owner-tasks.service.ts"),
+    "utf8",
+  );
+  assert.ok(svc.includes("statusUpdateLocks"), "service wajib punya peta lock in-flight");
+  assert.ok(
+    svc.includes("if (existing) return existing"),
+    "pemanggil kedua harus menerima promise yang sama, bukan request baru",
+  );
+  assert.ok(svc.includes("statusUpdateLocks.delete"), "lock wajib dilepas setelah selesai");
+  assert.ok(
+    svc.includes("buildRolloverOwnerTask"),
+    "status done tetap membuat tepat satu jadwal berikutnya",
+  );
+});
+
+test("OwnerTasksPage menerapkan optimistic UI + rollback saat gagal", () => {
+  const page = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"),
+    "utf8",
+  );
+  assert.ok(page.includes("pendingDoneIds"), "harus ada state optimistic per ID");
+  assert.ok(page.includes("pendingDoneRef"), "harus ada lock in-flight di UI");
+  assert.ok(page.includes("optimisticTasks"), "daftar tampilan memakai state optimistic");
+  assert.ok(
+    page.includes("toast.error(\"Gagal memperbarui status\")"),
+    "kegagalan harus memunculkan toast error",
+  );
+  assert.ok(
+    page.includes("line-through") && page.includes("#15803D"),
+    "kartu selesai memakai coretan + hijau brand",
+  );
+  assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(page), "halaman tugas tanpa emoji");
+});
+
+test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", () => {
+  const app = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const ownerTaskLinks = app.match(/<Link to="\/owner-tasks"/g) ?? [];
+  assert.strictEqual(ownerTaskLinks.length, 2, "harus ada tepat 2 link (desktop + drawer mobile)");
+
+  // Setiap label grup "Utama" harus memuat Tugas Owner tepat setelah Alokasi & Celengan.
+  const utamaLabels = app.split(/[\s>]Utama\n\s*<\/p>/);
+  assert.strictEqual(utamaLabels.length - 1, 2, "harus ada dua label grup UTAMA (desktop & mobile)");
+  for (const tail of utamaLabels.slice(1)) {
+    const block = tail.slice(0, tail.indexOf("</div>"));
+    assert.ok(block.includes("/owner-tasks"), "grup UTAMA wajib memuat Tugas Owner");
+    assert.ok(
+      block.indexOf("/money-allocation") > -1 &&
+        block.indexOf("/money-allocation") < block.indexOf("/owner-tasks"),
+      "Tugas Owner harus tepat di bawah Alokasi & Celengan",
+    );
+  }
+
+  assert.ok(
+    !app.includes('active === "owner-tasks" ||\n    active === "outlet-maintenance"'),
+    "Tugas Owner tidak boleh lagi ikut grup Cabang & Tim",
+  );
 });
 
 await settleAsyncTests();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
@@ -72,6 +72,10 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [recurrence, setRecurrence] = useState<OwnerTaskRecurrence>("none");
   const [saving, setSaving] = useState(false);
+  /** ID tugas yang sudah di-klik "Selesai" di UI (optimistic, menunggu jaringan). */
+  const [pendingDoneIds, setPendingDoneIds] = useState<Set<string>>(() => new Set());
+  /** Lock in-flight UI: satu klik per tugas, tidak pernah request ganda. */
+  const pendingDoneRef = useRef<Set<string>>(new Set());
 
   const [monthCursor, setMonthCursor] = useState(() => {
     const key = toWibDayKey();
@@ -95,12 +99,29 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     void reload();
   }, [reload]);
 
-  const groups = useMemo(() => groupOwnerAgenda(tasks), [tasks]);
-  const dayCounts = useMemo(() => agendaDayCounts(tasks), [tasks]);
+  /**
+   * Daftar tugas yang ditampilkan.
+   *
+   * Optimistic UI: begitu owner menekan "Selesai", baris tugas langsung dibaca
+   * sebagai `done` di UI (centang hijau + teks tercoret + pindah ke kelompok
+   * Selesai) TANPA menunggu jaringan. Jadwal rutin berikutnya muncul setelah
+   * server merespons, lalu `reload()` menyelaraskan data.
+   */
+  const optimisticTasks = useMemo<OwnerTaskRow[]>(() => {
+    if (pendingDoneIds.size === 0) return tasks;
+    return tasks.map((task) =>
+      pendingDoneIds.has(task.id)
+        ? { ...task, status: "done" as const, completed_at: task.completed_at ?? new Date().toISOString() }
+        : task,
+    );
+  }, [tasks, pendingDoneIds]);
+
+  const groups = useMemo(() => groupOwnerAgenda(optimisticTasks), [optimisticTasks]);
+  const dayCounts = useMemo(() => agendaDayCounts(optimisticTasks), [optimisticTasks]);
   const grid = useMemo(() => buildMonthGrid(monthCursor.year, monthCursor.month), [monthCursor]);
   const dayAgenda = useMemo(
-    () => tasks.filter((task) => task.due_at && toWibDayKey(task.due_at) === selectedDay),
-    [tasks, selectedDay],
+    () => optimisticTasks.filter((task) => task.due_at && toWibDayKey(task.due_at) === selectedDay),
+    [optimisticTasks, selectedDay],
   );
 
   const resetForm = () => {
@@ -153,15 +174,57 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     }
   };
 
-  const markDone = async (task: OwnerTaskRow) => {
-    try {
-      await updateOwnerTaskStatus(task.id, businessId, "done");
-      toast.success("Ditandai selesai");
-      await reload();
-    } catch {
-      toast.error("Gagal memperbarui status");
-    }
-  };
+  /**
+   * Klik "Selesai" — optimistic, instan.
+   *
+   * 1. Lock in-flight per task ID (ref sinkron) → satu klik = satu request.
+   * 2. UI langsung berubah (centang + coret + pindah ke Selesai) dalam 0ms.
+   * 3. Update Supabase + pembuatan jadwal rutin berikutnya berjalan di background.
+   * 4. Gagal → baris dikembalikan (rollback) dan toast error ditampilkan.
+   */
+  const markDone = useCallback(
+    async (task: OwnerTaskRow) => {
+      if (task.status === "done") return;
+      if (pendingDoneRef.current.has(task.id)) return;
+      pendingDoneRef.current.add(task.id);
+
+      const completedSnapshot = new Date().toISOString();
+      setPendingDoneIds((prev) => new Set(prev).add(task.id));
+      // Sembunyikan baris dari kelompok aktif segera (state lokal) agar tidak
+      // menunggu refetch; sumber kebenaran tetap `pendingDoneIds`.
+      setTasks((prev) =>
+        prev.map((row) =>
+          row.id === task.id
+            ? { ...row, status: "done" as const, completed_at: row.completed_at ?? completedSnapshot }
+            : row,
+        ),
+      );
+
+      try {
+        await updateOwnerTaskStatus(task.id, businessId, "done");
+        toast.success(task.recurrence !== "none" ? "Selesai, jadwal berikutnya dibuat" : "Ditandai selesai");
+        await reload();
+      } catch {
+        // Rollback optimistic state.
+        setTasks((prev) =>
+          prev.map((row) =>
+            row.id === task.id
+              ? { ...row, status: task.status, completed_at: task.completed_at }
+              : row,
+          ),
+        );
+        toast.error("Gagal memperbarui status");
+      } finally {
+        pendingDoneRef.current.delete(task.id);
+        setPendingDoneIds((prev) => {
+          const next = new Set(prev);
+          next.delete(task.id);
+          return next;
+        });
+      }
+    },
+    [businessId, reload],
+  );
 
   const outletOptions = useMemo(
     () => Object.entries(outletNames).sort((a, b) => a[1].localeCompare(b[1], "id")),
@@ -628,7 +691,7 @@ function AgendaCard({
   return (
     <article
       className={cn(
-        "rounded-xl border border-border bg-background p-2.5 space-y-2",
+        "rounded-xl border border-border bg-background p-2.5 space-y-2 transition-all duration-300 ease-out",
         done && "opacity-70",
       )}
     >
@@ -645,14 +708,29 @@ function AgendaCard({
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm font-bold break-words">{task.title}</p>
+          <p
+            className={cn(
+              "mt-1 text-sm font-bold break-words transition-all duration-300 ease-out",
+              done && "text-muted-foreground line-through decoration-[#15803D]/50 decoration-1",
+            )}
+          >
+            {task.title}
+          </p>
         </div>
-        {!done && (
+        {done ? (
+          <span
+            aria-label="Selesai"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#15803D] px-2 py-1 text-[0.6875rem] font-black text-white brand-done-check"
+          >
+            <CheckCircle2 className="size-3.5" />
+            Selesai
+          </span>
+        ) : (
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="shrink-0 font-bold text-xs"
+            className="shrink-0 font-bold text-xs transition-transform duration-150 ease-out active:scale-95"
             onClick={() => onDone(task)}
           >
             <CheckCircle2 className="size-3.5 mr-1" />

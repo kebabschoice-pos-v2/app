@@ -2292,7 +2292,6 @@ function Sidebar({
     "staff",
     "customers",
     "vouchers",
-    "owner-tasks",
     "outlet-maintenance",
   ].includes(active);
   const isSettingsActive = [
@@ -2651,6 +2650,12 @@ function Sidebar({
                 <span>Alokasi &amp; Celengan</span>
               </Link>
             )}
+            {canSeeReports && (
+              <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
+                <ListTodo className="size-4 shrink-0" />
+                <span>Tugas Owner</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -2803,12 +2808,6 @@ function Sidebar({
               <Link to="/vouchers" className={hqLinkClass(active === "vouchers")}>
                 <TicketPercent className="size-3.5 shrink-0" />
                 <span>Voucher &amp; Promo</span>
-              </Link>
-            )}
-            {canSeeReports && (
-              <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
-                <ListTodo className="size-3.5 shrink-0" />
-                <span>Tugas Owner</span>
               </Link>
             )}
             {(canSeeReports || canSeeOutlets) && (
@@ -3084,7 +3083,6 @@ function MobileHqDrawer({
     active === "staff" ||
     active === "customers" ||
     active === "vouchers" ||
-    active === "owner-tasks" ||
     active === "outlet-maintenance";
 
   const isSettingsActive =
@@ -3192,6 +3190,12 @@ function MobileHqDrawer({
                   <Link to="/money-allocation" className={hqLinkClass(active === "money-allocation")}>
                     <WalletCards className="size-4 shrink-0" />
                     <span>Alokasi &amp; Celengan</span>
+                  </Link>
+                )}
+                {canSeeReports && (
+                  <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
+                    <ListTodo className="size-4 shrink-0" />
+                    <span>Tugas Owner</span>
                   </Link>
                 )}
               </div>
@@ -3338,12 +3342,6 @@ function MobileHqDrawer({
                   <Link to="/vouchers" className={hqLinkClass(active === "vouchers")}>
                     <TicketPercent className="size-3.5 shrink-0" />
                     <span>Voucher &amp; Promo</span>
-                  </Link>
-                )}
-                {canSeeReports && (
-                  <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
-                    <ListTodo className="size-3.5 shrink-0" />
-                    <span>Tugas Owner</span>
                   </Link>
                 )}
                 {(canSeeReports || canSeeOutlets) && (

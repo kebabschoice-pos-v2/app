@@ -334,6 +334,61 @@ export function buildGoogleCalendarUrlForTask(
 
 export type OutletLookupRow = { id: string; name: string };
 
+/**
+ * Filter outlet yang boleh muncul di dropdown/filter cabang HQ.
+ *
+ * Aturannya SAMA PERSIS dengan OutletManagement.tsx (`effectiveOutlets`) dan
+ * `isOutletDeletedOrArchived` di outlet.service.ts — modul ini sengaja bebas
+ * dependensi agar dipakai ulang oleh service mana pun tanpa impor melingkar:
+ *  - `settings.archived === true`     → outlet sudah diarsipkan
+ *  - `settings.deleted_at` terisi     → soft-delete dari Outlet Management
+ *  - `deleted_at` / `is_deleted`      → penanda hapus di level baris
+ *  - `active === false`               → outlet dinonaktifkan (status "inactive")
+ * Outlet yang dihapus/dinonaktifkan tidak boleh muncul lagi sebagai pilihan.
+ */
+export function isActiveOutletRow(
+  row:
+    | {
+        settings?: unknown;
+        deleted_at?: string | null;
+        is_deleted?: boolean | null;
+        active?: boolean | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!row) return false;
+  const settings =
+    row.settings && typeof row.settings === "object"
+      ? (row.settings as Record<string, unknown>)
+      : {};
+  if (settings.archived === true) return false;
+  if (settings.deleted_at) return false;
+  if (row.deleted_at) return false;
+  if (row.is_deleted === true) return false;
+  if (row.active === false) return false;
+  return true;
+}
+
+/** Saring + petakan baris `public.outlets` menjadi lookup id → nama (hanya yang aktif). */
+export function buildActiveOutletLookup(rows: unknown[]): OutletLookupRow[] {
+  const list: OutletLookupRow[] = [];
+  for (const raw of rows || []) {
+    const row = raw as {
+      id?: string | null;
+      name?: string | null;
+      settings?: unknown;
+      deleted_at?: string | null;
+      is_deleted?: boolean | null;
+      active?: boolean | null;
+    };
+    if (!row?.id) continue;
+    if (!isActiveOutletRow(row)) continue;
+    list.push({ id: String(row.id), name: String(row.name || "Cabang") });
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name, "id"));
+}
+
 /** id cabang → nama cabang, untuk badge di HQ & POS. */
 export function buildOutletNameMap(rows: OutletLookupRow[]): Record<string, string> {
   const map: Record<string, string> = {};

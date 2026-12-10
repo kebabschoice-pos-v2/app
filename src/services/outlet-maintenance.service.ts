@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveTenantScope } from "@/lib/tenant-scope";
+import { buildActiveOutletLookup } from "@/lib/owner-agenda";
 import { countMessagesByTicket } from "@/services/outlet-maintenance-messages.service";
 
 export type MaintenanceCategory =
@@ -34,17 +35,21 @@ export type MaintenanceTicketWithOutlet = MaintenanceTicketRow & {
 
 const TABLE = "outlet_maintenance_tickets";
 
-/** id cabang → nama cabang; gagal lookup tidak boleh memblokir daftar tiket. */
+/** id cabang → nama cabang; gagal lookup tidak boleh memblokir daftar tiket.
+ *
+ * Filter outlet aktif WAJIB sama dengan OutletManagement.tsx: outlet yang sudah
+ * dihapus/dinonaktifkan tidak boleh muncul lagi di dropdown filter HQ.
+ */
 export async function fetchMaintenanceOutletLookup(
   businessId: string,
 ): Promise<Record<string, string>> {
   const { data, error } = await (supabase.from("outlets" as any) as any)
-    .select("id,name")
+    .select("id,name,settings,deleted_at,is_deleted,active")
     .eq("business_id", businessId);
   if (error) return {};
   const map: Record<string, string> = {};
-  for (const row of (data || []) as any[]) {
-    if (row?.id) map[String(row.id)] = String(row.name || "").trim() || "Cabang";
+  for (const row of buildActiveOutletLookup((data || []) as any[])) {
+    map[row.id] = row.name;
   }
   return map;
 }

@@ -174,7 +174,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           type="button"
           onClick={() => setListOpen(true)}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
+            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
             badgeCount > 0
               ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-200"
               : "border-border bg-muted text-muted-foreground",

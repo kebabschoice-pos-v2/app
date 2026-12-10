@@ -10153,6 +10153,224 @@ test("POS enforces tenant access after snapshot refresh when device revoked", ()
   assert.ok(authExp.includes("consumePosRevokedNotice"));
 });
 
+console.log("\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK");
+
+test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat flex-wrap", () => {
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const headerRowIdx = posApp.indexOf('data-testid="pos-cart-header-row"');
+  const quickActionsIdx = posApp.indexOf('data-testid="pos-cart-quick-actions"');
+  assert.ok(headerRowIdx > 0, "Smart Cart must render a dedicated header row");
+  assert.ok(quickActionsIdx > 0, "Smart Cart must render a dedicated quick-actions row");
+  assert.ok(
+    quickActionsIdx > headerRowIdx,
+    "Quick-actions row must be rendered below the Smart Cart header row",
+  );
+
+  const headerBlock = posApp.slice(headerRowIdx, quickActionsIdx);
+  const quickBlock = posApp.slice(quickActionsIdx, quickActionsIdx + 2600);
+
+  // Baris 1 hanya boleh berisi judul, badge, dan tombol kosongkan/tutup.
+  assert.ok(headerBlock.includes('{t("cart.title", "Smart Cart")}'), "Header row keeps title");
+  assert.ok(headerBlock.includes("Kosongkan keranjang"), "Header row keeps the clear-cart button");
+  assert.ok(
+    !headerBlock.includes("Tertahan ({heldOrders.length})"),
+    "Held button must NOT sit in the cramped header row",
+  );
+  assert.ok(
+    !headerBlock.includes("<PosWaPendingLayer"),
+    "Menunggu Bayar layer must NOT sit in the cramped header row",
+  );
+  assert.ok(
+    !headerBlock.includes("<PosMaintenanceReportPanel"),
+    "Lapor Kerusakan panel must NOT sit in the cramped header row",
+  );
+
+  // Baris 2: strip aksi cepat harus flex-wrap agar tidak terpotong di tablet/HP.
+  assert.ok(
+    /className="[^"]*flex flex-wrap items-center gap-1\.5[^"]*"/.test(quickBlock),
+    "Quick-actions row must use flex flex-wrap items-center gap-1.5",
+  );
+  assert.ok(
+    quickBlock.includes("Tertahan ({heldOrders.length})"),
+    "Held button must live in the quick-actions row",
+  );
+  assert.ok(quickBlock.includes("<PosWaPendingLayer"), "Menunggu Bayar must live in quick-actions row");
+  assert.ok(
+    quickBlock.includes("<PosMaintenanceReportPanel"),
+    "Lapor Kerusakan must live in quick-actions row",
+  );
+});
+
+test("Tombol quick-action POS mempertahankan shrink-0 agar label tidak terlipat", () => {
+  const waLayer = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosWaPendingLayer.tsx"),
+    "utf8",
+  );
+  const maintenance = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosMaintenanceReportPanel.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    waLayer.includes('"inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2'),
+    "Menunggu Bayar trigger must be shrink-0 inside the wrapping strip",
+  );
+  assert.ok(
+    maintenance.includes('"inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2'),
+    "Lapor Kerusakan trigger must be shrink-0 inside the wrapping strip",
+  );
+});
+
+test("Sidebar HQ (desktop + mobile drawer) memuat link /owner-tasks dan /outlet-maintenance", () => {
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+
+  const ownerTaskLinks = posApp.match(/to="\/owner-tasks"/g) ?? [];
+  const maintenanceLinks = posApp.match(/to="\/outlet-maintenance"/g) ?? [];
+  assert.ok(
+    ownerTaskLinks.length >= 2,
+    `HQ desktop sidebar AND mobile drawer must both link /owner-tasks (found ${ownerTaskLinks.length})`,
+  );
+  assert.ok(
+    maintenanceLinks.length >= 2,
+    `HQ desktop sidebar AND mobile drawer must both link /outlet-maintenance (found ${maintenanceLinks.length})`,
+  );
+
+  const ownerLabels = posApp.match(/<span>Tugas Owner<\/span>/g) ?? [];
+  const maintenanceLabels = posApp.match(/<span>Perbaikan Outlet<\/span>/g) ?? [];
+  assert.ok(ownerLabels.length >= 2, "Both HQ sidebars must label /owner-tasks as 'Tugas Owner'");
+  assert.ok(
+    maintenanceLabels.length >= 2,
+    "Both HQ sidebars must label /outlet-maintenance as 'Perbaikan Outlet'",
+  );
+
+  // Highlight status aktif untuk kedua halaman baru.
+  assert.ok(
+    posApp.includes('hqLinkClass(active === "owner-tasks")'),
+    "Owner tasks link must highlight when active",
+  );
+  assert.ok(
+    posApp.includes('hqLinkClass(active === "outlet-maintenance")'),
+    "Outlet maintenance link must highlight when active",
+  );
+
+  // Grup akordeon "Cabang & Tim" harus terbuka saat halaman baru aktif (desktop + drawer).
+  const branchTeamActiveBlocks = posApp.match(
+    /isBranchTeamActive\s*=\s*[\s\S]{0,420}?owner-tasks[\s\S]{0,120}?outlet-maintenance/g,
+  );
+  assert.ok(
+    Array.isArray(branchTeamActiveBlocks) && branchTeamActiveBlocks.length >= 2,
+    "Both sidebar variants must treat the new routes as active",
+  );
+});
+
+test("apk-version.json workflow menyertakan releaseNotes array & popup update menampilkannya", () => {
+  const workflow = fs.readFileSync(
+    path.join(process.cwd(), ".github/workflows/build-android-apk.yml"),
+    "utf8",
+  );
+  assert.ok(
+    workflow.includes('payload["releaseNotes"] = json.load(fh)'),
+    "Workflow must inject releaseNotes into apk-version.json",
+  );
+  assert.ok(
+    workflow.includes('id: release_notes'),
+    "Workflow must derive release notes from recent commits",
+  );
+  assert.ok(
+    workflow.includes("len(seen) >= 5"),
+    "Release notes must be capped at 5 points",
+  );
+
+  const routeSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/apk-version.ts"),
+    "utf8",
+  );
+  assert.ok(
+    routeSrc.includes("function normalizeReleaseNotes"),
+    "apk-version proxy must normalize array or text release notes",
+  );
+
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    posApp.includes("Yang baru di versi ini:"),
+    "POS update banner must show the release-notes heading",
+  );
+  assert.ok(
+    posApp.includes('data-testid="apk-release-notes"'),
+    "POS update banner must render a release-notes list",
+  );
+
+  const profileTabs = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    profileTabs.includes('data-testid="profile-apk-release-notes"'),
+    "Profile update card must render the release-notes list",
+  );
+});
+
+test("parseReleaseNotes menormalkan array JSON, string berbutir, dan body markdown GitHub", async () => {
+  const { parseReleaseNotes, extractReleaseNotesFromPayload } = await import(
+    "../src/lib/release-notes.ts"
+  );
+
+  const fromArray = parseReleaseNotes([
+    "Fix A",
+    "- Fix B",
+    "Fix A",
+    "",
+    "## Full Changelog",
+  ]);
+  assert.deepEqual(fromArray, ["Fix A", "Fix B"], "Array JSON dirapikan & de-duplikasi");
+
+  const fromString = parseReleaseNotes("- Tambah Tugas Owner\n* Perbaikan sidebar\n1. Aktifkan Qris");
+  assert.deepEqual(
+    fromString,
+    ["Tambah Tugas Owner", "Perbaikan sidebar", "Aktifkan Qris"],
+    "String berbutir dipisah menjadi poin",
+  );
+
+  const fromMarkdown = parseReleaseNotes(
+    "Release **2.0.42**\n\n- Kartu keranjang tidak terpotong\n- Link HQ baru\n\n## Full Changelog\nhttps://example.com/x",
+  );
+  assert.deepEqual(
+    fromMarkdown,
+    ["Release 2.0.42", "Kartu keranjang tidak terpotong", "Link HQ baru"],
+    "Markdown GitHub dibersihkan, heading Full Changelog dibuang",
+  );
+
+  assert.deepEqual(parseReleaseNotes(""), [], "Catatan kosong menjadi array kosong");
+  assert.deepEqual(parseReleaseNotes(null), [], "null menjadi array kosong");
+
+  const long = parseReleaseNotes(["x".repeat(400)]);
+  assert.strictEqual(long.length, 1);
+  assert.ok(long[0].length <= 180 && long[0].endsWith("…"), "Poin panjang dipotong dengan elipsis");
+
+  const many = parseReleaseNotes(Array.from({ length: 20 }, (_, i) => `Poin ${i}`));
+  assert.strictEqual(many.length, 8, "Maksimal 8 poin ditampilkan");
+
+  const extracted = extractReleaseNotesFromPayload({ versionName: "2.0.1", releaseNotes: ["A", "B"] });
+  assert.deepEqual(extracted, ["A", "B"], "Payload apk-version diekstrak dari kunci releaseNotes");
+
+  const posAppUpdate = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/app-updater.ts"),
+    "utf8",
+  );
+  assert.ok(
+    posAppUpdate.includes("string | string[]"),
+    "ApkVersionManifest must accept array releaseNotes",
+  );
+});
+
 await settleAsyncTests();
 
 console.log("\n==================================================");

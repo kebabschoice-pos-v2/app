@@ -86,7 +86,7 @@ export function PosMaintenanceReportPanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-muted px-2 text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2 text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground"
         title="Lapor kerusakan outlet ke HQ"
       >
         <Wrench className="size-3" />

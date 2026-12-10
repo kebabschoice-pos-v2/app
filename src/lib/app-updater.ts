@@ -133,10 +133,11 @@ export interface ApkVersionManifest {
   tagName?: string;
   apkUrl?: string;
   publishedAt?: string;
-  releaseNotes?: string;
-  release_notes?: string;
-  changelog?: string;
-  notes?: string;
+  /** Array poin (workflow APK), string berbutir, atau body markdown rilis GitHub. */
+  releaseNotes?: string | string[];
+  release_notes?: string | string[];
+  changelog?: string | string[];
+  notes?: string | string[];
 }
 
 export interface AppUpdateState {
@@ -427,9 +428,15 @@ export function parseApkVersionManifest(
   const latestVersion = normalizeAppVersion(manifest.versionName || tagName || releaseName);
   const publishedAt = String(manifest.publishedAt || "").trim();
   const downloadUrl = String(manifest.apkUrl || GITHUB_LATEST_APK_DOWNLOAD_URL).trim();
-  const releaseNotes = String(
-    manifest.releaseNotes || manifest.release_notes || manifest.changelog || manifest.notes || "",
-  ).trim();
+  const rawReleaseNotes =
+    manifest.releaseNotes || manifest.release_notes || manifest.changelog || manifest.notes || "";
+  const releaseNotes = Array.isArray(rawReleaseNotes)
+    ? rawReleaseNotes
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean)
+        .map((item) => `- ${item}`)
+        .join("\n")
+    : String(rawReleaseNotes).trim();
 
   const hasUpdate = Boolean(
     latestVersion && downloadUrl && compareAppVersions(latestVersion, safeInstalled) > 0,

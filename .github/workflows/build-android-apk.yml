@@ -50,6 +50,91 @@ jobs:
           SUPABASE_URL: "https://adnsqnzbtvqycpqizlso.supabase.co"
         run: npm run build
 
+      - name: Collect release notes from recent commits
+        id: release_notes
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Ambil commit pada push ini; fallback ke 10 commit terakhir (workflow_dispatch).
+          NOTES_FILE="$RUNNER_TEMP/release-notes.txt"
+          : > "$NOTES_FILE"
+
+          if [ -n "${BEFORE_SHA:-}" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git log "${BEFORE_SHA}..${AFTER_SHA}" --no-merges --pretty=format:"%s" > "$NOTES_FILE" || true
+          fi
+
+          if [ ! -s "$NOTES_FILE" ]; then
+            git log -10 --no-merges --pretty=format:"%s" > "$NOTES_FILE"
+          fi
+
+          if [ ! -s "$NOTES_FILE" ]; then
+            git log -10 --no-merges --pretty=format:"%s" > "$NOTES_FILE"
+          fi
+
+          # Rapikan judul commit (buang prefix konvensional) lalu ambil maksimal 5 poin.
+          python3 - "$NOTES_FILE" > "${NOTES_FILE}.clean" <<'PY'
+          import re
+          import sys
+
+          seen = []
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              for line in fh:
+                  title = line.strip()
+                  if not title:
+                      continue
+                  title = re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", title)
+                  title = re.sub(r"\s+", " ", title).strip()
+                  if not title:
+                      continue
+                  title = title[0].upper() + title[1:]
+                  if title in seen:
+                      continue
+                  seen.append(title)
+                  if len(seen) >= 5:
+                      break
+          for item in seen:
+              print(item)
+          PY
+
+          POINTS=$(wc -l < "${NOTES_FILE}.clean" | tr -d ' ')
+          echo "points=${POINTS}" >> "$GITHUB_OUTPUT"
+          if [ "$POINTS" = "0" ]; then
+            echo "Perbaikan stabilitas dan performa aplikasi" > "${NOTES_FILE}.clean"
+            echo "points=1" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Bangun JSON array yang aman (escape kutip/backslash per baris).
+          python3 - "${NOTES_FILE}.clean" > "$RUNNER_TEMP/release-notes.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              points = [line.strip() for line in fh if line.strip()]
+          print(json.dumps(points, ensure_ascii=False, indent=2))
+          PY
+
+          cat "$RUNNER_TEMP/release-notes.json"
+
+          # Siapkan bullet markdown untuk body rilis GitHub.
+          python3 - "${NOTES_FILE}.clean" > "${NOTES_FILE}.bullets" <<'PY'
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              for line in fh:
+                  point = line.strip()
+                  if point:
+                      print(f"- {point}")
+          PY
+
+          {
+            echo "bullets<<RELEASE_NOTES_EOF"
+            cat "${NOTES_FILE}.bullets"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 
@@ -84,7 +169,7 @@ jobs:
           EOF
 
           PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          cat <<EOF > app/build/outputs/apk/release/apk-version.json
+          cat <<EOF > /tmp/apk-version.template.json
           {
             "versionName": "${APP_VERSION_NAME}",
             "versionCode": ${APP_VERSION_CODE},
@@ -93,6 +178,24 @@ jobs:
             "publishedAt": "${PUBLISHED_AT}"
           }
           EOF
+
+          # Sisipkan releaseNotes (array 3-5 poin) memakai Python agar JSON valid.
+          python3 - /tmp/apk-version.template.json "$RUNNER_TEMP/release-notes.json" \
+            app/build/outputs/apk/release/apk-version.json <<'PY'
+          import json
+          import sys
+
+          template_path, notes_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          with open(template_path, encoding="utf-8") as fh:
+              payload = json.load(fh)
+          with open(notes_path, encoding="utf-8") as fh:
+              payload["releaseNotes"] = json.load(fh)
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(payload, fh, ensure_ascii=False, indent=2)
+              fh.write("\n")
+          PY
+
+          cat app/build/outputs/apk/release/apk-version.json
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -108,6 +211,9 @@ jobs:
           name: KebabsChoice POS v${{ steps.apk_meta.outputs.version_name }}
           body: |
             Rilis otomatis aplikasi tablet Android **KebabsChoice POS v${{ steps.apk_meta.outputs.version_name }}** (`versionCode: ${{ steps.apk_meta.outputs.version_code }}`).
+
+            ### Yang baru di versi ini
+            ${{ steps.release_notes.outputs.bullets }}
 
             - Ditandatangani dengan fixed keystore resmi sehingga tablet langsung **Update/Timpa** tanpa perlu Uninstall & tanpa kehilangan login/Akses Notifikasi.
             - Klik tombol **Unduh & Update** pada banner atau menu Profil di dalam aplikasi POS tablet.

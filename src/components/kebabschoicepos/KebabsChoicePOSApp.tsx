@@ -90,6 +90,8 @@ import {
   MessageCircle,
   TicketPercent,
   ChefHat,
+  ListTodo,
+  Wrench,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -400,6 +402,7 @@ import {
   subscribeAppUpdateState,
   type AppUpdateState,
 } from "@/lib/app-updater";
+import { parseReleaseNotes } from "@/lib/release-notes";
 import {
   fetchServerWebVersion,
   hasNewerWebBuild,
@@ -2281,7 +2284,15 @@ function Sidebar({
     "purchase-orders",
     "stock-transfer",
   ].includes(active);
-  const isBranchTeamActive = ["outlets", "outlet", "staff", "customers", "vouchers"].includes(active);
+  const isBranchTeamActive = [
+    "outlets",
+    "outlet",
+    "staff",
+    "customers",
+    "vouchers",
+    "owner-tasks",
+    "outlet-maintenance",
+  ].includes(active);
   const isSettingsActive = [
     "business",
     "business-profile",
@@ -2792,6 +2803,21 @@ function Sidebar({
                 <span>Voucher &amp; Promo</span>
               </Link>
             )}
+            {canSeeReports && (
+              <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
+                <ListTodo className="size-3.5 shrink-0" />
+                <span>Tugas Owner</span>
+              </Link>
+            )}
+            {(canSeeReports || canSeeOutlets) && (
+              <Link
+                to="/outlet-maintenance"
+                className={hqLinkClass(active === "outlet-maintenance")}
+              >
+                <Wrench className="size-3.5 shrink-0" />
+                <span>Perbaikan Outlet</span>
+              </Link>
+            )}
             {canSeeReports && hqAnyOutletKds(snapshot) && (
               <Link to="/kds" className={hqLinkClass(false)}>
                 <ChefHat className="size-3.5 shrink-0" />
@@ -3055,7 +3081,9 @@ function MobileHqDrawer({
     active === "outlet" ||
     active === "staff" ||
     active === "customers" ||
-    active === "vouchers";
+    active === "vouchers" ||
+    active === "owner-tasks" ||
+    active === "outlet-maintenance";
 
   const isSettingsActive =
     active === "business-profile" ||
@@ -3308,6 +3336,21 @@ function MobileHqDrawer({
                   <Link to="/vouchers" className={hqLinkClass(active === "vouchers")}>
                     <TicketPercent className="size-3.5 shrink-0" />
                     <span>Voucher &amp; Promo</span>
+                  </Link>
+                )}
+                {canSeeReports && (
+                  <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
+                    <ListTodo className="size-3.5 shrink-0" />
+                    <span>Tugas Owner</span>
+                  </Link>
+                )}
+                {(canSeeReports || canSeeOutlets) && (
+                  <Link
+                    to="/outlet-maintenance"
+                    className={hqLinkClass(active === "outlet-maintenance")}
+                  >
+                    <Wrench className="size-3.5 shrink-0" />
+                    <span>Perbaikan Outlet</span>
                   </Link>
                 )}
                 {canSeeReports && hqAnyOutletKds(snapshot) && (
@@ -10107,8 +10150,11 @@ function PosPage({
             : "hidden min-[680px]:flex",
         )}
       >
-        {/* Header Smart Cart Ringkas: Smart Cart (X item) + Tertahan + Hapus */}
-        <div className="shrink-0 px-3 py-2.5 border-b border-border/60 flex items-center justify-between gap-2">
+        {/* Baris 1 Header Smart Cart: Judul + Badge Jumlah Item + Kosongkan Keranjang (selalu 1 baris) */}
+        <div
+          data-testid="pos-cart-header-row"
+          className="shrink-0 px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2"
+        >
           <div className="flex items-center gap-1.5 min-w-0">
             <h2 className="text-xs sm:text-sm font-black tracking-tight text-foreground truncate">
               {t("cart.title", "Smart Cart")}
@@ -10122,42 +10168,6 @@ function PosPage({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                playPosSound("option");
-                setHeldOrdersModalOpen(true);
-              }}
-              className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap active:scale-95 transition-transform duration-100",
-                heldOrders.length > 0
-                  ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                  : "border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-secondary",
-              )}
-              title="Lihat pesanan tertahan (Hold)"
-            >
-              <Clock className="size-3 shrink-0" />
-              {language === "en" ? (
-                <span>Held ({heldOrders.length})</span>
-              ) : (
-                <span>Tertahan ({heldOrders.length})</span>
-              )}
-            </button>
-            <PosWaPendingLayer
-              ref={waPendingLayerRef}
-              businessId={snapshot.businessId || ""}
-              outletId={selectedOutletId}
-              isQrisModalOpen={isQrisModalOpen}
-              qrisModalAmount={Math.round(
-                Number(qrisPendingOrder?.total ?? qrisModalData?.amount ?? 0) || 0,
-              )}
-              onConfirmPaid={handleWaPendingConfirm}
-            />
-            <PosMaintenanceReportPanel
-              businessId={snapshot.businessId || ""}
-              outletId={selectedOutletId}
-              reporterName={activeCashierName || profile?.displayName || "Kasir"}
-            />
             <button
               type="button"
               disabled={cart.length === 0}
@@ -10185,6 +10195,49 @@ function PosPage({
               <X className="size-3.5" />
             </button>
           </div>
+        </div>
+
+        {/* Baris 2 Strip Aksi Cepat: Tertahan + Menunggu Bayar + Lapor Kerusakan (flex-wrap agar tak terpotong) */}
+        <div
+          data-testid="pos-cart-quick-actions"
+          className="shrink-0 px-3 pb-2 border-b border-border/60 flex flex-wrap items-center gap-1.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              playPosSound("option");
+              setHeldOrdersModalOpen(true);
+            }}
+            className={cn(
+              "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap active:scale-95 transition-transform duration-100",
+              heldOrders.length > 0
+                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                : "border-border bg-muted text-muted-foreground hover:text-foreground hover:bg-secondary",
+            )}
+            title="Lihat pesanan tertahan (Hold)"
+          >
+            <Clock className="size-3 shrink-0" />
+            {language === "en" ? (
+              <span>Held ({heldOrders.length})</span>
+            ) : (
+              <span>Tertahan ({heldOrders.length})</span>
+            )}
+          </button>
+          <PosWaPendingLayer
+            ref={waPendingLayerRef}
+            businessId={snapshot.businessId || ""}
+            outletId={selectedOutletId}
+            isQrisModalOpen={isQrisModalOpen}
+            qrisModalAmount={Math.round(
+              Number(qrisPendingOrder?.total ?? qrisModalData?.amount ?? 0) || 0,
+            )}
+            onConfirmPaid={handleWaPendingConfirm}
+          />
+          <PosMaintenanceReportPanel
+            businessId={snapshot.businessId || ""}
+            outletId={selectedOutletId}
+            reporterName={activeCashierName || profile?.displayName || "Kasir"}
+          />
         </div>
 
         {/* Daftar Item Pesanan yang Lega */}
@@ -15860,6 +15913,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   // Banner Update .apk Otomatis di Tablet Android (GitHub Releases — In-App Progress Bar)
   const [apkUpdateState, setApkUpdateState] = useState<AppUpdateState>(() => getAppUpdateState());
   const [apkUpdateDismissedForTag, setApkUpdateDismissedForTag] = useState<string>("");
+  const apkUpdateReleaseNotes = useMemo(
+    () => parseReleaseNotes(apkUpdateState.releaseNotes),
+    [apkUpdateState.releaseNotes],
+  );
 
   useEffect(() => {
     if (!isNativeApkEnvironment()) return;
@@ -16924,6 +16981,26 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               )}
             </div>
           </div>
+          {!apkUpdateState.downloading && apkUpdateReleaseNotes.length > 0 && (
+            <div data-testid="apk-release-notes" className="space-y-1">
+              <p className="text-[0.6875rem] font-black uppercase tracking-wide opacity-90">
+                Yang baru di versi ini:
+              </p>
+              <ul className="space-y-0.5">
+                {apkUpdateReleaseNotes.map((note) => (
+                  <li
+                    key={note}
+                    className="flex items-start gap-1.5 text-[0.6875rem] leading-snug opacity-95"
+                  >
+                    <span aria-hidden="true" className="mt-[0.15rem] shrink-0">
+                      •
+                    </span>
+                    <span className="min-w-0">{note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {apkUpdateState.downloading && (
             <div className="w-full h-1.5 rounded-full bg-primary-foreground/25 overflow-hidden">
               <div

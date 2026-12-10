@@ -96,6 +96,7 @@ import {
   type AppUpdateState,
 } from "@/lib/app-updater";
 import { getChangelogSummary } from "@/lib/app-changelog";
+import { parseReleaseNotes } from "@/lib/release-notes";
 
 export type ProfileMenuSection =
   | "display"
@@ -172,8 +173,9 @@ export function UnifiedProfileTabs({
   const [recentNotifLogs, setRecentNotifLogs] = useState<RecentNotificationLogItem[]>([]);
   const [isLoadingNotifLogs, setIsLoadingNotifLogs] = useState<boolean>(false);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState>(() => getAppUpdateState());
+  const appUpdateReleaseNotes = parseReleaseNotes(appUpdate.releaseNotes);
   const appUpdateReleaseSummary =
-    appUpdate.releaseNotes?.trim() || getChangelogSummary(appUpdate.latestVersion);
+    appUpdateReleaseNotes.join(" • ") || getChangelogSummary(appUpdate.latestVersion);
 
   // Security: Password & Supervisor PIN
   const [newPassword, setNewPassword] = useState("");
@@ -741,13 +743,32 @@ export function UnifiedProfileTabs({
           )}
         >
           {appUpdate.hasUpdate && appUpdateReleaseSummary && (
-            <div className="rounded-xl border border-primary/20 bg-background/70 px-3 py-2.5">
+            <div
+              data-testid="profile-apk-release-notes"
+              className="rounded-xl border border-primary/20 bg-background/70 px-3 py-2.5"
+            >
               <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                Ringkasan perubahan v{appUpdate.latestVersion}
+                Yang baru di v{appUpdate.latestVersion}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-foreground">
-                {appUpdateReleaseSummary}
-              </p>
+              {appUpdateReleaseNotes.length > 0 ? (
+                <ul className="mt-1 space-y-0.5">
+                  {appUpdateReleaseNotes.map((note) => (
+                    <li
+                      key={note}
+                      className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground"
+                    >
+                      <span aria-hidden="true" className="mt-0.5 shrink-0 text-primary">
+                        •
+                      </span>
+                      <span className="min-w-0">{note}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-xs leading-relaxed text-foreground">
+                  {appUpdateReleaseSummary}
+                </p>
+              )}
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -88,6 +88,8 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
 ]);
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
+const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
+const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -10109,6 +10111,251 @@ test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts",
   const src = fs.readFileSync(path.join(process.cwd(), "src/services/owner-tasks.service.ts"), "utf8");
   assert.ok(src.includes("actual_ending_cash"), "pos_shifts select must include actual_ending_cash");
   assert.ok(src.includes("mapCashVarianceShiftAlert"), "must use shared cash variance mapper");
+  assert.ok(
+    src.includes("entry_type") && src.includes("location"),
+    "owner_tasks service must read/write the agenda columns",
+  );
+  assert.ok(
+    src.includes("isMissingColumnError"),
+    "agenda columns must degrade gracefully when the migration is not applied yet",
+  );
+  assert.ok(
+    src.includes("fetchOutletLookup") && src.includes(".select(\"id,name\")"),
+    "owner HQ must look up branch names from public.outlets",
+  );
+});
+
+test("Owner command center: agenda grouping, calendar grid & Google Calendar link", () => {
+  const {
+    groupOwnerAgenda,
+    agendaDayCounts,
+    buildMonthGrid,
+    buildGoogleCalendarUrl,
+    buildGoogleCalendarUrlForTask,
+    composeWibInstant,
+    resolveOutletName,
+    buildOutletNameMap,
+    formatRelativeWibTime,
+    toWibDayKey,
+    toWibClockLabel,
+    AGENDA_WIB_OFFSET_MINUTES,
+  } = ownerAgenda;
+  const indonesiaDate = fs.readFileSync(path.join(process.cwd(), "src/lib/indonesia-date.ts"), "utf8");
+  const offsetMatch = /WIB_OFFSET_MINUTES\s*=\s*(\d+)\s*\*\s*60/.exec(indonesiaDate);
+  assert.ok(offsetMatch, "indonesia-date must expose WIB_OFFSET_MINUTES");
+  assert.strictEqual(
+    AGENDA_WIB_OFFSET_MINUTES,
+    Number(offsetMatch[1]) * 60,
+    "owner-agenda WIB offset must match indonesia-date",
+  );
+
+  const now = "2026-12-10T03:00:00.000Z"; // 10:00 WIB, 10 Des 2026
+  assert.strictEqual(toWibDayKey(now), "2026-12-10");
+  assert.strictEqual(toWibDayKey("2026-12-09T20:00:00.000Z"), "2026-12-10");
+  assert.strictEqual(toWibClockLabel("2026-12-10T03:30:00.000Z"), "10:30");
+
+  const rows = [
+    { id: "a", title: "Appointment supplier ayam", due_at: "2026-12-09T02:00:00.000Z", status: "todo", entry_type: "appointment", location: "Pasar Induk" },
+    { id: "b", title: "Cek kasir cabang A", due_at: "2026-12-10T04:00:00.000Z", status: "todo", recurrence: "none" },
+    { id: "c", title: "Rapat tim", due_at: "2026-12-15T02:00:00.000Z", status: "todo" },
+    { id: "d", title: "Closing harian", due_at: "2026-12-10T14:00:00.000Z", recurrence: "daily", status: "todo" },
+    { id: "e", title: "Cek stok gudang", recurrence: "weekly", status: "todo", due_at: null },
+    { id: "f", title: "Bayar supplier", due_at: "2026-12-08T02:00:00.000Z", status: "done" },
+  ];
+  const groups = groupOwnerAgenda(rows, now);
+  assert.deepStrictEqual(groups.overdue.map((r) => r.id), ["a"]);
+  assert.deepStrictEqual(groups.today.map((r) => r.id), ["b", "d"], "recurring due today stays in Hari Ini");
+  assert.deepStrictEqual(groups.upcoming.map((r) => r.id), ["c"]);
+  assert.deepStrictEqual(groups.routine.map((r) => r.id), ["e"]);
+  assert.deepStrictEqual(groups.done.map((r) => r.id), ["f"]);
+  const flattened = [
+    ...groups.overdue,
+    ...groups.today,
+    ...groups.upcoming,
+    ...groups.routine,
+    ...groups.done,
+  ];
+  assert.strictEqual(flattened.length, rows.length, "every entry lands in exactly one group");
+
+  const counts = agendaDayCounts(rows);
+  assert.strictEqual(counts["2026-12-09"], 1);
+  assert.strictEqual(counts["2026-12-10"], 2);
+  assert.strictEqual(counts["2026-12-08"], undefined, "done entries never paint calendar dots");
+
+  const grid = buildMonthGrid(2026, 12);
+  assert.strictEqual(grid.length, 6, "calendar grid is 6 weeks");
+  assert.ok(grid.every((week) => week.length === 7), "calendar grid is 7 columns");
+  assert.strictEqual(grid[0][0].key, "2026-11-30", "Dec 2026 starts Tuesday, grid starts Monday");
+  assert.ok(grid.flat().some((d) => d.key === "2026-12-31" && d.inMonth));
+
+  const startIso = composeWibInstant("2026-12-15", "08:30");
+  assert.strictEqual(startIso, "2026-12-15T01:30:00.000Z", "08:30 WIB = 01:30 UTC");
+  assert.strictEqual(composeWibInstant("15-12-2026", "08:30"), null);
+  assert.strictEqual(composeWibInstant("2026-12-15", "99:00"), null);
+
+  const url = buildGoogleCalendarUrl({
+    title: "Janji: Supplier ayam",
+    startIso,
+    details: "Cabang: Kebabs Pasar",
+    location: "Pasar Induk",
+  });
+  assert.ok(url.startsWith("https://calendar.google.com/calendar/render?action=TEMPLATE&"));
+  assert.ok(url.includes("dates=20261215T013000Z/20261215T023000Z"), "60-minute default window");
+  assert.ok(url.includes("ctz=Asia%2FJakarta"), "event must be created in WIB");
+  assert.ok(url.includes("text=Janji%3A%20Supplier%20ayam"));
+  assert.ok(url.includes("location=Pasar%20Induk"));
+
+  const appointmentUrl = buildGoogleCalendarUrlForTask(
+    { id: "a", title: "Meeting supplier", due_at: startIso, entry_type: "appointment", location: "Pasar Induk" },
+    { outletName: "Kebabs Pasar" },
+  );
+  assert.ok(appointmentUrl && appointmentUrl.includes("text=Janji%3A%20Meeting%20supplier"));
+  assert.ok(appointmentUrl.includes("details=Cabang%3A%20Kebabs%20Pasar"));
+  assert.strictEqual(
+    buildGoogleCalendarUrlForTask({ id: "x", title: "Tanpa tanggal", due_at: null }),
+    null,
+    "tasks without a date get no Google Calendar button",
+  );
+
+  const names = buildOutletNameMap([
+    { id: "o1", name: "Kebabs Pasar" },
+    { id: "o2", name: "  " },
+  ]);
+  assert.strictEqual(resolveOutletName(names, "o1"), "Kebabs Pasar");
+  assert.strictEqual(resolveOutletName(names, "o2"), "Cabang");
+  assert.strictEqual(resolveOutletName(names, null), "Pusat / semua cabang");
+  assert.strictEqual(resolveOutletName(names, "hilang"), "Cabang tidak dikenal");
+
+  assert.strictEqual(formatRelativeWibTime("2026-12-10T01:00:00.000Z", now), "2 jam lalu");
+  assert.strictEqual(formatRelativeWibTime("2026-12-09T03:00:00.000Z", now), "1 hari lalu");
+});
+
+test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () => {
+  const maintSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"),
+    "utf8",
+  );
+  assert.ok(
+    maintSrc.includes("fetchMaintenanceOutletLookup") && maintSrc.includes(".select(\"id,name\")"),
+    "HQ tickets must join outlet names from public.outlets",
+  );
+  assert.ok(
+    maintSrc.includes("outlet_name:"),
+    "every ticket row must carry outlet_name for the branch badge",
+  );
+  assert.ok(
+    /listMaintenanceTicketsForOutlet\(\s*businessId: string,\s*outletId: string,?\s*\): Promise<MaintenanceTicketWithOutlet\[\]>/.test(
+      maintSrc,
+    ),
+    "POS list must expose outlet names too",
+  );
+
+  const hqSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/hq/OutletMaintenanceHqPage.tsx"),
+    "utf8",
+  );
+  assert.ok(hqSrc.includes("row.outlet_name"), "HQ card must render the branch name badge");
+  assert.ok(hqSrc.includes("filterMaintenanceTickets"), "HQ must filter branch/status/urgency");
+  assert.ok(hqSrc.includes("summarizeMaintenanceTickets"), "HQ must show summary numbers");
+  assert.ok(hqSrc.includes("setZoomPhoto"), "HQ damage photo must open a fullscreen lightbox");
+  assert.ok(
+    hqSrc.includes("buildOwnerTaskFromMaintenanceTicket") && hqSrc.includes("Jadikan Jadwal/Tugas Owner"),
+    "HQ ticket must convert into an owner task/appointment",
+  );
+  assert.ok(hqSrc.includes("hq_notes") || hqSrc.includes("Catatan balasan HQ"));
+
+  const posSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosMaintenanceReportPanel.tsx"),
+    "utf8",
+  );
+  assert.ok(posSrc.includes("row.hq_notes"), "POS must show HQ reply notes");
+  assert.ok(posSrc.includes("MAINTENANCE_STATUS_LABEL"), "POS must show the current ticket status");
+
+  const {
+    summarizeMaintenanceTickets,
+    filterMaintenanceTickets,
+    toWibMonthKey,
+    maintenanceProgressIndex,
+  } = maintenanceAgenda;
+  const summary = summarizeMaintenanceTickets(
+    [
+      { status: "reported", urgency: "urgent", repair_cost: 0, created_at: "2026-12-02T03:00:00.000Z" },
+      { status: "in_progress", urgency: "normal", repair_cost: 0, created_at: "2026-12-03T03:00:00.000Z" },
+      { status: "resolved", urgency: "normal", repair_cost: 250000, created_at: "2026-12-04T03:00:00.000Z", resolved_at: "2026-12-05T03:00:00.000Z" },
+      { status: "resolved", urgency: "urgent", repair_cost: 100000, created_at: "2026-11-04T03:00:00.000Z", resolved_at: "2026-11-05T03:00:00.000Z" },
+    ],
+    "2026-12",
+  );
+  assert.strictEqual(summary.open, 2);
+  assert.strictEqual(summary.urgent, 1, "only unresolved urgent tickets count");
+  assert.strictEqual(summary.resolved, 2);
+  assert.strictEqual(summary.monthlyRepairCost, 250000, "monthly cost filters by WIB month");
+  assert.strictEqual(toWibMonthKey("2026-11-30T17:30:00.000Z"), "2026-12", "00:30 WIB is next month");
+
+  const tickets = [
+    { id: "1", outlet_id: "o1", status: "reported", urgency: "urgent" },
+    { id: "2", outlet_id: "o2", status: "resolved", urgency: "normal" },
+    { id: "3", outlet_id: "o1", status: "in_progress", urgency: "normal" },
+  ];
+  assert.deepStrictEqual(
+    filterMaintenanceTickets(tickets, { outletId: "o1" }).map((t) => t.id),
+    ["1", "3"],
+  );
+  assert.deepStrictEqual(
+    filterMaintenanceTickets(tickets, { status: "reported" }).map((t) => t.id),
+    ["1"],
+  );
+  assert.deepStrictEqual(
+    filterMaintenanceTickets(tickets, { urgentOnly: true }).map((t) => t.id),
+    ["1"],
+  );
+  assert.strictEqual(maintenanceProgressIndex("reported"), 0);
+  assert.strictEqual(maintenanceProgressIndex("resolved"), 2);
+});
+
+test("Tiket kerusakan dapat dikonversi menjadi tugas owner dengan cabang terisi", () => {
+  const { buildOwnerTaskFromMaintenanceTicket } = ownerAgenda;
+  const seed = buildOwnerTaskFromMaintenanceTicket(
+    {
+      id: "tkt-1",
+      title: "Freezer mati",
+      outlet_id: "o1",
+      urgency: "urgent",
+      description: "Suhu naik sejak pagi",
+      reported_by_name: "Kasir Budi",
+    },
+    "Kebabs Pasar",
+  );
+  assert.strictEqual(seed.title, "Tindak lanjut teknisi: Freezer mati (Kebabs Pasar)");
+  assert.strictEqual(seed.priority, "high", "urgent ticket must prefill high priority");
+  assert.strictEqual(seed.outlet_id, "o1");
+  assert.strictEqual(seed.due_at, null, "owner fills the appointment slot themselves");
+  assert.strictEqual(seed.category, "maintenance");
+  assert.ok(seed.description.includes("tkt-1") && seed.description.includes("Kasir Budi"));
+
+  const normal = buildOwnerTaskFromMaintenanceTicket({ id: "tkt-2", title: "Lampu redup" }, "");
+  assert.strictEqual(normal.title, "Tindak lanjut teknisi: Lampu redup");
+  assert.strictEqual(normal.priority, "medium");
+});
+
+test("Migrasi kolom agenda owner_tasks ringkas & idempoten", () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20261210120000_owner_tasks_agenda_columns.sql"),
+    "utf8",
+  );
+  const code = sql
+    .split("\n")
+    .map((line) => line.replace(/--.*$/, ""))
+    .join("\n");
+  assert.ok(!/\$\$/.test(code), "migration must not contain any dollar-quote blocks");
+  assert.ok(!/\bDO\b\s*$/m.test(code), "migration must not use DO blocks");
+  assert.ok(!/\bDROP\b/i.test(code), "migration must never drop anything");
+  for (const col of ["entry_type", "location"]) {
+    assert.ok(
+      code.includes(`ALTER TABLE public.owner_tasks ADD COLUMN IF NOT EXISTS ${col} text;`),
+      `migration must add owner_tasks.${col} idempotently`,
+    );
+  }
 });
 
 test("Outlet device account revoke clears settings and is wired in create-staff", async () => {

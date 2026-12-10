@@ -28,31 +28,69 @@ export type MaintenanceTicketRow = {
   created_at: string;
 };
 
+/** Baris tiket + nama cabang (hasil lookup public.outlets). */
+export type MaintenanceTicketWithOutlet = MaintenanceTicketRow & {
+  outlet_name: string;
+};
+
 const TABLE = "outlet_maintenance_tickets";
+
+/** id cabang → nama cabang; gagal lookup tidak boleh memblokir daftar tiket. */
+export async function fetchMaintenanceOutletLookup(
+  businessId: string,
+): Promise<Record<string, string>> {
+  const { data, error } = await (supabase.from("outlets" as any) as any)
+    .select("id,name")
+    .eq("business_id", businessId);
+  if (error) return {};
+  const map: Record<string, string> = {};
+  for (const row of (data || []) as any[]) {
+    if (row?.id) map[String(row.id)] = String(row.name || "").trim() || "Cabang";
+  }
+  return map;
+}
+
+export function attachOutletNames(
+  rows: MaintenanceTicketRow[],
+  outletNames: Record<string, string>,
+): MaintenanceTicketWithOutlet[] {
+  return rows.map((row) => ({
+    ...row,
+    outlet_name:
+      outletNames[row.outlet_id] || (row.outlet_id ? "Cabang tidak dikenal" : "Pusat / semua cabang"),
+  }));
+}
+
+async function queryTickets(
+  businessId: string,
+  build: (query: any) => any,
+): Promise<MaintenanceTicketWithOutlet[]> {
+  const scope = await resolveTenantScope({ businessId });
+  const base = (supabase.from(TABLE as any) as any)
+    .select("*")
+    .eq("business_id", scope.businessId || businessId)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const { data, error } = await build(base);
+  if (error) throw new Error(error.message);
+  const outletNames = await fetchMaintenanceOutletLookup(scope.businessId || businessId);
+  return attachOutletNames((data || []) as MaintenanceTicketRow[], outletNames);
+}
 
 export async function listMaintenanceTicketsForOutlet(
   businessId: string,
   outletId: string,
-): Promise<MaintenanceTicketRow[]> {
+): Promise<MaintenanceTicketWithOutlet[]> {
   const scope = await resolveTenantScope({ businessId, outletId });
-  const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("*")
-    .eq("business_id", scope.businessId)
-    .eq("outlet_id", scope.outletId || outletId)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) throw new Error(error.message);
-  return (data || []) as MaintenanceTicketRow[];
+  return queryTickets(scope.businessId || businessId, (query) =>
+    query.eq("outlet_id", scope.outletId || outletId).limit(50),
+  );
 }
 
-export async function listMaintenanceTicketsForHq(businessId: string): Promise<MaintenanceTicketRow[]> {
-  const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("*")
-    .eq("business_id", businessId)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) throw new Error(error.message);
-  return (data || []) as MaintenanceTicketRow[];
+export async function listMaintenanceTicketsForHq(
+  businessId: string,
+): Promise<MaintenanceTicketWithOutlet[]> {
+  return queryTickets(businessId, (query) => query.limit(100));
 }
 
 export async function createMaintenanceTicket(input: {

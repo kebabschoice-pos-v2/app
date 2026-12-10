@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { buildRolloverOwnerTask, type OwnerTaskRecurrence } from "@/lib/owner-task-recurrence";
 import { mapCashVarianceShiftAlert } from "@/lib/owner-monitoring-cash";
+import type { OutletLookupRow, OwnerTaskEntryType } from "@/lib/owner-agenda";
 
 export type OwnerTaskPriority = "low" | "medium" | "high";
 export type OwnerTaskStatus = "todo" | "in_progress" | "done";
@@ -19,9 +20,70 @@ export type OwnerTaskRow = {
   created_by: string | null;
   completed_at: string | null;
   created_at: string;
+  /** Kolom baru (migrasi 20261210120000). Absen = dianggap "task". */
+  entry_type?: OwnerTaskEntryType | null;
+  /** Kolom baru: pihak / lokasi (supplier, tempat ketemu, dst). */
+  location?: string | null;
 };
 
 const TABLE = "owner_tasks";
+
+/** Kolom yang hanya ada setelah migrasi 20261210120000 dijalankan. */
+const AGENDA_COLUMNS = ["entry_type", "location"] as const;
+
+/** Postgres: undefined column / unknown column name. */
+function isMissingColumnError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("does not exist") ||
+    lower.includes("unknown column") ||
+    lower.includes("schema cache")
+  );
+}
+
+/**
+ * Insert yang tetap jalan walau migrasi agenda belum dijalankan: kalau Supabase
+ * menolak kolom baru, baris dikirim ulang tanpa kolom tersebut.
+ */
+async function insertOwnerTaskRow(
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const first = await (supabase.from(TABLE as any) as any).insert(payload).select("*").single();
+  if (!first.error) return first.data as Record<string, unknown>;
+  if (!isMissingColumnError(String(first.error.message || ""))) throw new Error(first.error.message);
+
+  const legacy = { ...payload };
+  for (const col of AGENDA_COLUMNS) delete legacy[col];
+  const retry = await (supabase.from(TABLE as any) as any).insert(legacy).select("*").single();
+  if (retry.error) throw new Error(retry.error.message);
+  console.warn("[owner-tasks] kolom agenda belum ada; jalan ulang migrasi 20261210120000.");
+  return retry.data as Record<string, unknown>;
+}
+
+/** Patch yang jatuh ke payload lama bila kolom agenda belum tersedia. */
+async function updateOwnerTaskRow(
+  id: string,
+  businessId: string,
+  patch: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  const run = (body: Record<string, unknown>) =>
+    (supabase.from(TABLE as any) as any)
+      .update(body)
+      .eq("id", id)
+      .eq("business_id", businessId)
+      .select("*")
+      .single();
+
+  const first = await run(patch);
+  if (!first.error) return (first.data ?? null) as Record<string, unknown> | null;
+  if (!isMissingColumnError(String(first.error.message || ""))) throw new Error(first.error.message);
+
+  const legacy = { ...patch };
+  for (const col of AGENDA_COLUMNS) delete legacy[col];
+  const retry = await run(legacy);
+  if (retry.error) throw new Error(retry.error.message);
+  return (retry.data ?? null) as Record<string, unknown> | null;
+}
 
 export async function listOwnerTasks(businessId: string): Promise<OwnerTaskRow[]> {
   const { data, error } = await (supabase.from(TABLE as any) as any)
@@ -43,23 +105,23 @@ export async function createOwnerTask(input: {
   recurrence?: OwnerTaskRecurrence;
   category?: string | null;
   createdBy?: string | null;
+  entryType?: OwnerTaskEntryType;
+  location?: string | null;
 }): Promise<OwnerTaskRow> {
-  const { data, error } = await (supabase.from(TABLE as any) as any)
-    .insert({
-      business_id: input.businessId,
-      outlet_id: input.outletId ?? null,
-      title: input.title.trim(),
-      description: input.description?.trim() || null,
-      priority: input.priority || "medium",
-      status: "todo",
-      due_at: input.dueAt ?? null,
-      recurrence: input.recurrence || "none",
-      category: input.category ?? null,
-      created_by: input.createdBy ?? null,
-    })
-    .select("*")
-    .single();
-  if (error) throw new Error(error.message);
+  const data = await insertOwnerTaskRow({
+    business_id: input.businessId,
+    outlet_id: input.outletId ?? null,
+    title: input.title.trim(),
+    description: input.description?.trim() || null,
+    priority: input.priority || "medium",
+    status: "todo",
+    due_at: input.dueAt ?? null,
+    recurrence: input.recurrence || "none",
+    category: input.category ?? null,
+    created_by: input.createdBy ?? null,
+    entry_type: input.entryType || "task",
+    location: input.location?.trim() || null,
+  });
   return data as OwnerTaskRow;
 }
 
@@ -69,15 +131,13 @@ export async function updateOwnerTaskStatus(
   status: OwnerTaskStatus,
 ): Promise<OwnerTaskRow | null> {
   const completedAt = status === "done" ? new Date().toISOString() : null;
-  const { data: updated, error } = await (supabase.from(TABLE as any) as any)
-    .update({ status, completed_at: completedAt })
-    .eq("id", id)
-    .eq("business_id", businessId)
-    .select("*")
-    .single();
-  if (error) throw new Error(error.message);
+  const updated = await updateOwnerTaskRow(id, businessId, {
+    status,
+    completed_at: completedAt,
+  });
+  if (!updated) return null;
 
-  if (status === "done" && updated) {
+  if (status === "done") {
     const row = updated as OwnerTaskRow;
     const rollover = buildRolloverOwnerTask({
       business_id: row.business_id,
@@ -92,13 +152,58 @@ export async function updateOwnerTaskStatus(
       completed_at: completedAt!,
     });
     if (rollover) {
-      await (supabase.from(TABLE as any) as any).insert({
+      await insertOwnerTaskRow({
         ...rollover,
         status: "todo",
+        entry_type: row.entry_type ?? "task",
+        location: row.location ?? null,
       });
     }
   }
   return updated as OwnerTaskRow;
+}
+
+/** Ubah tanggal/jam atau isi agenda (tanpa mengubah status). */
+export async function updateOwnerTaskSchedule(
+  id: string,
+  businessId: string,
+  patch: {
+    dueAt?: string | null;
+    location?: string | null;
+    entryType?: OwnerTaskEntryType;
+    description?: string | null;
+  },
+): Promise<OwnerTaskRow | null> {
+  const body: Record<string, unknown> = {};
+  if (patch.dueAt !== undefined) body.due_at = patch.dueAt;
+  if (patch.location !== undefined) body.location = patch.location?.trim() || null;
+  if (patch.entryType !== undefined) body.entry_type = patch.entryType;
+  if (patch.description !== undefined) body.description = patch.description;
+  if (Object.keys(body).length === 0) return null;
+  const updated = await updateOwnerTaskRow(id, businessId, body);
+  return (updated ?? null) as OwnerTaskRow | null;
+}
+
+export async function deleteOwnerTask(id: string, businessId: string): Promise<void> {
+  const { error } = await (supabase.from(TABLE as any) as any)
+    .delete()
+    .eq("id", id)
+    .eq("business_id", businessId);
+  if (error) throw new Error(error.message);
+}
+
+export type OutletLookup = OutletLookupRow;
+
+/** id → nama cabang (satu query untuk seluruh halaman). */
+export async function fetchOutletLookup(businessId: string): Promise<OutletLookup[]> {
+  const { data, error } = await (supabase.from("outlets" as any) as any)
+    .select("id,name")
+    .eq("business_id", businessId)
+    .order("name", { ascending: true });
+  if (error) return [];
+  return ((data || []) as any[])
+    .filter((o) => o?.id)
+    .map((o) => ({ id: String(o.id), name: String(o.name || "Cabang") }));
 }
 
 export type OwnerMonitoringSnapshot = {
@@ -110,7 +215,13 @@ export type OwnerMonitoringSnapshot = {
     variance: number;
     end_time: string | null;
   }>;
-  openMaintenanceTickets: Array<{ id: string; outlet_id: string; title: string; urgency: string }>;
+  openMaintenanceTickets: Array<{
+    id: string;
+    outlet_id: string;
+    title: string;
+    urgency: string;
+    created_at?: string | null;
+  }>;
 };
 
 export async function fetchOwnerMonitoring(
@@ -131,7 +242,7 @@ export async function fetchOwnerMonitoring(
     .limit(40);
 
   const maintP = ((supabase.from("outlet_maintenance_tickets" as any) as any) as any)
-    .select("id,outlet_id,title,urgency")
+    .select("id,outlet_id,title,urgency,created_at")
     .eq("business_id", businessId)
     .in("status", ["reported", "in_progress"])
     .order("created_at", { ascending: false })

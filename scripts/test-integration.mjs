@@ -10126,8 +10126,10 @@ test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts",
     "agenda columns must degrade gracefully when the migration is not applied yet",
   );
   assert.ok(
-    src.includes("fetchOutletLookup") && src.includes(".select(\"id,name\")"),
-    "owner HQ must look up branch names from public.outlets",
+    src.includes("fetchOutletLookup") &&
+      src.includes('.select("id,name,settings,deleted_at,is_deleted,active")') &&
+      src.includes("buildActiveOutletLookup"),
+    "owner HQ must look up branch names from public.outlets AND drop deleted/inactive branches",
   );
 });
 
@@ -10242,8 +10244,10 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
     "utf8",
   );
   assert.ok(
-    maintSrc.includes("fetchMaintenanceOutletLookup") && maintSrc.includes(".select(\"id,name\")"),
-    "HQ tickets must join outlet names from public.outlets",
+    maintSrc.includes("fetchMaintenanceOutletLookup") &&
+      maintSrc.includes('.select("id,name,settings,deleted_at,is_deleted,active")') &&
+      maintSrc.includes("buildActiveOutletLookup"),
+    "HQ tickets must join outlet names from public.outlets AND hide deleted/inactive branches",
   );
   assert.ok(
     maintSrc.includes("outlet_name:"),
@@ -11338,6 +11342,56 @@ test("Durasi splash berada di rentang nyaman 1.6-1.8 detik", () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(component), "splash tanpa emoji");
 });
 
+test("Motion logo murni: tanpa nama brand, tagline, atau garis loading", () => {
+  const component = fs.readFileSync(
+    path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
+    "utf8",
+  );
+  // Satu-satunya isi layar adalah <img> logo.
+  assert.ok(component.includes("brand-splash-logo"), "isi splash hanya elemen logo");
+  assert.ok(!component.includes("brand-splash-badge"), "bingkai kotak logo harus hilang");
+  assert.ok(!component.includes("brand-splash-content"), "wadah teks harus hilang");
+  assert.ok(!component.includes("brand-splash-wordmark"), "nama brand tidak boleh dirender");
+  assert.ok(!component.includes("brand-splash-tagline"), "tagline tidak boleh dirender");
+  assert.ok(!component.includes("brand-splash-progress"), "garis loading tidak boleh dirender");
+  assert.ok(!component.includes("<p"), "splash tidak boleh memuat paragraf teks");
+  assert.ok(
+    component.includes("BRAND_SPLASH_LOGO_SRC"),
+    "logo diambil dari konstanta bersama (aset transparan)",
+  );
+  // Latar hijau brand penuh + animasi spring pop-in.
+  assert.strictEqual(brandSplash.BRAND_SPLASH_BACKGROUND, "#15803D");
+  const css = fs.readFileSync(path.join(process.cwd(), "src/styles/pos-motion.css"), "utf8");
+  assert.ok(/\.brand-splash-screen\s*\{[^}]*background:\s*#15803d/i.test(css), "latar splash hijau penuh");
+  assert.ok(/\.brand-splash-logo\s*\{/.test(css), "kelas logo splash wajib ada");
+  const popStart = css.indexOf("@keyframes brand-splash-pop");
+  assert.ok(popStart >= 0, "keyframe spring pop-in wajib ada");
+  const popEnd = css.indexOf("@keyframes brand-splash-pulse", popStart);
+  const popBody = css.slice(popStart, popEnd > popStart ? popEnd : popStart + 600);
+  for (const token of ["scale(0.65)", "scale(1.08)", "-6deg", "scale(0.96)", "3deg"]) {
+    assert.ok(popBody.includes(token), `motion logo harus memuat ${token}`);
+  }
+  assert.ok(/@keyframes brand-splash-pulse/.test(css), "pulse halus sebelum keluar wajib ada");
+  assert.ok(
+    /@keyframes brand-splash-exit\s*\{[\s\S]*?scale\(1\.06\)/.test(css),
+    "keluar dengan scale-up tipis + fade-out",
+  );
+  assert.ok(!/brand-splash-(wordmark|tagline|progress|badge|content|dot|sheen)/.test(css), "CSS splash lama harus dibuang");
+});
+
+test("Logo splash transparan tersedia sebagai aset publik", () => {
+  const asset = fs.readFileSync(path.join(process.cwd(), "public/logo-brand-splash.png"));
+  assert.ok(asset.length > 1000, "aset logo splash harus ada");
+  // PNG signature + color type 6 (RGBA) = latar transparan, glyph putih.
+  assert.strictEqual(asset.readUInt32BE(0), 0x89504e47);
+  assert.strictEqual(asset.toString("ascii", 12, 16), "IHDR");
+  assert.strictEqual(asset[25], 6, "aset splash wajib RGBA (transparan)");
+  assert.ok(
+    brandSplash.BRAND_SPLASH_LOGO_SRC.startsWith("/logo-brand-splash.png"),
+    "komponen memakai aset splash transparan",
+  );
+});
+
 test("Splash native polos: tanpa Theme.SplashScreen agar tidak dobel dengan splash web", () => {
   const styles = fs.readFileSync(
     path.join(process.cwd(), "android/app/src/main/res/values/styles.xml"),
@@ -11354,8 +11408,12 @@ test("Splash native polos: tanpa Theme.SplashScreen agar tidak dobel dengan spla
     "utf8",
   );
   assert.ok(
-    /#F5F0DC/i.test(colors),
-    "latar launch harus krem brand #F5F0DC agar transisi ke splash web mulus",
+    /#15803D/i.test(colors),
+    "latar launch harus hijau brand #15803D agar transisi native -> web mulus",
+  );
+  assert.ok(
+    !/#F5F0DC/i.test(colors),
+    "latar launch tidak boleh krem: transisi ke motion logo hijau akan berkedip",
   );
 });
 
@@ -11498,6 +11556,261 @@ test("OwnerTasksPage menerapkan optimistic UI + rollback saat gagal", () => {
   );
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(page), "halaman tugas tanpa emoji");
 });
+
+// ---------------------------------------------------------------
+// Batch Des 2026 (lanjutan): kunci periode rutin, anti-dobel,
+// tab anti-scroll, filter outlet aktif
+// ---------------------------------------------------------------
+console.log("\n▶ KUNCI PERIODE RUTIN, ANTI-DOBEL, TAB ANTI-SCROLL, FILTER OUTLET AKTIF");
+
+test("Jadwal rutin periode berikutnya terkunci sampai tanggalnya tiba", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z"); // 10 Des 10:00 WIB
+  const history = [
+    {
+      id: "tugas-lama",
+      title: "Cuci piring",
+      business_id: "b",
+      outlet_id: "o1",
+      recurrence: "daily",
+      status: "done",
+      due_at: "2026-12-10T02:00:00.000Z",
+      completed_at: "2026-12-10T02:30:00.000Z",
+    },
+  ];
+  const nextDaily = {
+    id: "tugas-besok",
+    title: "Cuci piring",
+    business_id: "b",
+    outlet_id: "o1",
+    recurrence: "daily",
+    status: "todo",
+    due_at: "2026-12-11T02:00:00.000Z",
+    completed_at: null,
+  };
+  assert.strictEqual(
+    ownerRec.routineLockState(nextDaily, [...history, nextDaily], now),
+    "completed-this-period",
+    "harian yang periode ini sudah selesai harus terkunci",
+  );
+
+  // Mingguan & bulanan: induknya ada di periode sebelumnya.
+  const weeklyParent = {
+    id: "w0", title: "Cek stok gudang", business_id: "b", outlet_id: null,
+    recurrence: "weekly", status: "done",
+    due_at: "2026-12-09T02:00:00.000Z", completed_at: "2026-12-09T03:00:00.000Z",
+  };
+  const weeklyNext = {
+    id: "w1", title: "Cek stok gudang", business_id: "b", outlet_id: null,
+    recurrence: "weekly", status: "todo", due_at: "2026-12-16T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(
+    ownerRec.routineLockState(weeklyNext, [weeklyParent, weeklyNext], now),
+    "completed-this-period",
+  );
+
+  const monthlyParent = {
+    id: "m0", title: "Bayar sewa", business_id: "b", outlet_id: null,
+    recurrence: "monthly", status: "done",
+    due_at: "2026-12-09T02:00:00.000Z", completed_at: "2026-12-09T03:00:00.000Z",
+  };
+  const monthlyNext = {
+    id: "m1", title: "Bayar sewa", business_id: "b", outlet_id: null,
+    recurrence: "monthly", status: "todo", due_at: "2027-01-09T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(
+    ownerRec.routineLockState(monthlyNext, [monthlyParent, monthlyNext], now),
+    "completed-this-period",
+  );
+});
+
+test("Tugas rutin yang jatuh tempo hari ini / terlewat tetap bisa dicentang", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z");
+  const dueToday = {
+    id: "r1", title: "Closing harian", business_id: "b", outlet_id: null,
+    recurrence: "daily", status: "todo", due_at: "2026-12-10T14:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(ownerRec.routineLockState(dueToday, [dueToday], now), "actionable");
+
+  const overdue = {
+    id: "r2", title: "Closing harian", business_id: "b", outlet_id: null,
+    recurrence: "daily", status: "todo", due_at: "2026-12-08T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(ownerRec.routineLockState(overdue, [overdue], now), "actionable");
+
+  const once = {
+    id: "r3", title: "Sekali saja", business_id: "b", outlet_id: null,
+    recurrence: "none", status: "todo", due_at: "2026-12-20T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(ownerRec.routineLockState(once, [once], now), "actionable", "tugas sekali tetap aktif");
+});
+
+test("Rutin baru bertanggal depan (belum pernah selesai) = scheduled, bukan terkunci", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z");
+  const fresh = {
+    id: "f1", title: "Servis freezer", business_id: "b", outlet_id: null,
+    recurrence: "weekly", status: "todo", due_at: "2026-12-20T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(ownerRec.routineLockState(fresh, [fresh], now), "scheduled");
+});
+
+test("Kunci periode tidak bocor ke seri rutin lain (judul/cabang/irama beda)", () => {
+  const now = new Date("2026-12-10T03:00:00.000Z");
+  const other = {
+    id: "x0", title: "Cuci piring", business_id: "b", outlet_id: "o2",
+    recurrence: "daily", status: "done",
+    due_at: "2026-12-10T02:00:00.000Z", completed_at: "2026-12-10T02:10:00.000Z",
+  };
+  const target = {
+    id: "x1", title: "Cuci piring", business_id: "b", outlet_id: "o1",
+    recurrence: "daily", status: "todo", due_at: "2026-12-11T02:00:00.000Z", completed_at: null,
+  };
+  assert.strictEqual(ownerRec.routineLockState(target, [other, target], now), "scheduled");
+});
+
+test("findActiveRoutineDuplicate mencegah baris rutin dobel di periode yang sama", () => {
+  const existing = [
+    {
+      id: "dup", title: "Cuci piring", business_id: "b", recurrence: "daily", status: "todo",
+      due_at: "2026-12-11T02:00:00.000Z",
+    },
+  ];
+  const seed = {
+    title: "Cuci Piring ", recurrence: "daily", due_at: "2026-12-11T09:30:00.000Z",
+    outlet_id: null, business_id: "b",
+  };
+  assert.ok(
+    ownerRec.findActiveRoutineDuplicate(existing, seed),
+    "periode sama (walau jam beda) harus dianggap dobel",
+  );
+  assert.strictEqual(
+    ownerRec.findActiveRoutineDuplicate(
+      [{ ...existing[0], status: "done" }],
+      seed,
+    ),
+    null,
+    "baris selesai bukan duplikat",
+  );
+  assert.strictEqual(
+    ownerRec.findActiveRoutineDuplicate(existing, { ...seed, due_at: "2026-12-12T02:00:00.000Z" }),
+    null,
+    "periode berbeda boleh dibuat",
+  );
+});
+
+test("Kunci periode: periode harian/mingguan/bulanan dihitung di WIB", () => {
+  assert.strictEqual(ownerRec.routinePeriodKey("2026-12-10T17:30:00.000Z", "daily"), "2026-12-11");
+  assert.strictEqual(
+    ownerRec.routinePeriodKey("2026-12-13T02:00:00.000Z", "weekly"),
+    "2026-12-07",
+    "minggu dimulai Senin",
+  );
+  assert.strictEqual(ownerRec.routinePeriodKey("2026-12-31T02:00:00.000Z", "monthly"), "2026-12");
+  assert.strictEqual(
+    ownerRec.previousRoutinePeriodKey("2027-01-01T02:00:00.000Z", "monthly"),
+    "2026-12",
+  );
+});
+
+test("Service tidak membuat jadwal rutin kedua untuk periode yang sudah punya baris aktif", () => {
+  const svc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/owner-tasks.service.ts"),
+    "utf8",
+  );
+  assert.ok(svc.includes("findRoutinePeriodRow"), "service wajib memeriksa periode tujuan lebih dulu");
+  assert.ok(
+    svc.includes("findActiveRoutineDuplicate") && svc.includes("if (!duplicate)"),
+    "insert jadwal berikutnya hanya boleh jalan bila belum ada baris aktif",
+  );
+  assert.ok(
+    svc.includes("routinePeriodKey"),
+    "anti-dobel berbasis periode (bukan timestamp persis)",
+  );
+});
+
+test("OwnerTasksPage memakai tab horizontal ber-badge tanpa tumpukan vertikal", () => {
+  const page = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"),
+    "utf8",
+  );
+  assert.ok(page.includes('role="tablist"'), "kelompok tugas harus jadi tablist horizontal");
+
+  // Lima tab ber-badge + satu tombol Kalender (tab horizontal keenam).
+  const tabLabels = page
+    .slice(page.indexOf("const tabs:"), page.indexOf("const activeRows"))
+    .match(/label: "([^"]+)"/g)
+    .map((entry) => entry.slice(8, -1));
+  assert.deepStrictEqual(
+    tabLabels,
+    ["Hari Ini", "Terlambat", "Mendatang", "Rutin", "Selesai"],
+    "urutan tab wajib Hari Ini / Terlambat / Mendatang / Rutin / Selesai",
+  );
+  assert.ok(page.includes("Kalender") && page.includes("setCalendarOpen"), "tab Kalender wajib ada");
+  assert.ok(page.includes("counts[item.key]"), "tiap tab wajib menampilkan angka badge");
+  assert.ok(!page.includes("<AgendaSection"), "tumpukan 5 seksi vertikal harus diganti tab");
+  assert.ok(page.includes("jumpedToLateRef"), "default Terlambat bila ada yang terlambat");
+  assert.ok(page.includes('placeholder="Cari tugas atau janji..."'), "baris filter pencarian wajib ada");
+  assert.ok(page.includes("aria-label=\"Filter cabang\""), "filter cabang wajib ada");
+  assert.ok(page.includes("DONE_PAGE_SIZE") && page.includes("Tampilkan lebih banyak"), "riwayat selesai bertahap");
+  assert.ok(page.includes("setMonitorOpen") && page.includes("aria-expanded"), "pantauan otomatis bisa dilipat");
+  assert.ok(
+    page.includes("Tambah Tugas / Janji") && page.includes("<Dialog"),
+    "form dipindah ke modal dari tombol kanan atas",
+  );
+  assert.ok(page.includes("Terkunci") && page.includes("aktif lagi"), "status rutin terkunci informatif");
+});
+
+test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown HQ", () => {
+  const {
+    isActiveOutletRow,
+    buildActiveOutletLookup,
+    buildOutletNameMap,
+  } = ownerAgenda;
+  const rows = [
+    { id: "o1", name: "Kebabs Pusat", settings: {}, active: true },
+    { id: "o2", name: "Outlet Test", settings: { archived: true }, active: true },
+    { id: "o3", name: "Outlet Soft Delete", settings: { deleted_at: "2026-12-01T00:00:00Z" }, active: true },
+    { id: "o4", name: "Outlet Nonaktif", settings: {}, active: false },
+    { id: "o5", name: "Outlet Hapus Baris", settings: {}, deleted_at: "2026-12-02T00:00:00Z" },
+    { id: "o6", name: "Outlet Flag Hapus", settings: {}, is_deleted: true },
+    { id: "o7", name: "Kebabs Cabang B", settings: { archived: false } },
+  ];
+  assert.strictEqual(isActiveOutletRow(rows[0]), true);
+  for (const dead of rows.slice(1, 6)) {
+    assert.strictEqual(isActiveOutletRow(dead), false, `${dead.name} tidak boleh dianggap aktif`);
+  }
+  const lookup = buildActiveOutletLookup(rows);
+  assert.deepStrictEqual(lookup.map((o) => o.id), ["o7", "o1"], "hanya outlet aktif, urut nama");
+  const map = buildOutletNameMap(lookup);
+  assert.strictEqual(map.o2, undefined, "outlet arsip tidak boleh ada di map nama");
+  assert.strictEqual(map.o4, undefined, "outlet nonaktif tidak boleh ada di map nama");
+  assert.strictEqual(map.o3, undefined, "outlet soft-deleted tidak boleh ada di map nama");
+
+  // Kedua service HQ wajib memakai filter yang sama.
+  for (const rel of [
+    "src/services/owner-tasks.service.ts",
+    "src/services/outlet-maintenance.service.ts",
+  ]) {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    assert.ok(src.includes("buildActiveOutletLookup"), `${rel} wajib memakai filter outlet aktif bersama`);
+    assert.ok(
+      src.includes('"id,name,settings,deleted_at,is_deleted,active"'),
+      `${rel} wajib membaca kolom penanda hapus/nonaktif`,
+    );
+  }
+
+  // OutletManagement.tsx = sumber aturan; filter bersama harus sepakat dengannya.
+  const om = fs.readFileSync(path.join(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
+  assert.ok(om.includes("s.archived === true || s.deleted_at"), "aturan acuan Outlet Management tidak boleh berubah");
+  const outletService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/outlet.service.ts"),
+    "utf8",
+  );
+  assert.ok(
+    outletService.includes("s.archived === true || s.deleted_at || o.deleted_at || o.is_deleted === true"),
+    "isOutletDeletedOrArchived tetap jadi acuan bersama",
+  );
+});
+
 
 test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", () => {
   const app = fs.readFileSync(

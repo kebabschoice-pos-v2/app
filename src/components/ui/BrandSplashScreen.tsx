@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getReduceMotionPreference } from "@/lib/pos-motion";
 import {
   BRAND_SPLASH_DURATION_MS,
+  BRAND_SPLASH_LOGO_SRC,
   BRAND_SPLASH_PREVIEW_EVENT,
   claimBrandSplash,
   markBrandSplashComplete,
@@ -17,14 +18,19 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Animasi pembuka — tepat SATU kali per cold-launch.
+ * Pembuka murni motion logo — tepat SATU kali per cold-launch.
  *
- * Sumber double-splash sebelumnya: splash native Android (theme
- * `AppTheme.NoActionBarLaunch` + `androidx.core-splashscreen`) tampil lebih dulu,
- * lalu komponen web ini tampil lagi. Sekarang splash native ditahan sekadar
- * sebagai latar warna brand (tanpa logo animasi), dan komponen ini memegang
- * animasi sebenarnya dengan guard `claimBrandSplash` (sessionStorage + in-memory)
- * sehingga tidak pernah muncul dua kali saat pindah rute atau re-render.
+ * Tampilan sengaja 100% bersih: latar hijau brand penuh (#15803D) dan HANYA
+ * logo di tengah. Tidak ada nama brand, tagline, maupun garis loading, sehingga
+ * yang terlihat semata animasi logo (spring pop-in → pulse → fade keluar).
+ *
+ * Latar native Android (`windowBackground` di styles.xml) memakai hijau yang
+ * sama, jadi transisi native → web tidak pernah berkedip.
+ *
+ * Sumber double-splash sebelumnya adalah splash native yang tampil lebih dulu
+ * lalu komponen ini tampil lagi. Komponen ini memegang animasi sebenarnya
+ * dengan guard `claimBrandSplash` (sessionStorage + in-memory) sehingga tidak
+ * pernah muncul dua kali saat pindah rute atau re-render.
  */
 export function BrandSplashScreen() {
   const [visible, setVisible] = useState(false);
@@ -100,16 +106,7 @@ export function BrandSplashScreen() {
         if (event.key === "Enter" || event.key === " ") finishSplash();
       }}
     >
-      <div className="brand-splash-content">
-        <div className="brand-splash-badge">
-          <img src="/logo-brand.png?v=2" alt="Kebab's Choice" />
-        </div>
-        <p className="brand-splash-wordmark">Kebab&apos;s Choice</p>
-        <p className="brand-splash-tagline">Harga Bersahabat, Rasa Juara</p>
-        <span className="brand-splash-progress" aria-hidden="true">
-          <span className="brand-splash-progress-fill" />
-        </span>
-      </div>
+      <img className="brand-splash-logo" src={BRAND_SPLASH_LOGO_SRC} alt="Kebab's Choice" />
     </div>
   );
 }

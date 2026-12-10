@@ -2,8 +2,20 @@ export const BRAND_SPLASH_SESSION_KEY = "kebabschoice_brand_splash_seen";
 export const BRAND_SPLASH_PREVIEW_EVENT = "kebabschoice:preview-brand-splash";
 
 /**
- * Durasi total animasi pembuka (fade-in + nama brand + garis loading + fade-out).
- * Target nyaman di 1.7 detik: cukup untuk membaca brand, tidak menahan kasir.
+ * Logo khusus splash: glyph putih di atas latar transparan.
+ * Versi berwarna (public/logo-brand.png) tidak terbaca di atas hijau #15803D.
+ */
+export const BRAND_SPLASH_LOGO_SRC = "/logo-brand-splash.png?v=1";
+
+/**
+ * Latar splash web dan windowBackground native Android WAJIB sama persis,
+ * supaya transisi native → web tidak berkedip.
+ */
+export const BRAND_SPLASH_BACKGROUND = "#15803D";
+
+/**
+ * Durasi total animasi pembuka (spring pop-in → pulse → fade-out).
+ * Target nyaman di 1.7 detik: cukup untuk menikmati motion, tidak menahan kasir.
  */
 export const BRAND_SPLASH_DURATION_MS = 1700;
 

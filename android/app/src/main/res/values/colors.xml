@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Krem hangat brand; harus sama dengan frame pertama BrandSplashScreen web. -->
-    <color name="splash_background">#F5F0DC</color>
+    <!--
+        Hijau brand; WAJIB sama dengan latar BrandSplashScreen web (#15803D di
+        src/styles/pos-motion.css) agar transisi native -> web tanpa kedipan.
+    -->
+    <color name="splash_background">#15803D</color>
 </resources>

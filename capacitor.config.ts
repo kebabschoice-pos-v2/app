@@ -22,7 +22,8 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      backgroundColor: "#1b7f4e",
+      /** Harus sama dengan @color/splash_background agar transisi native → web tanpa kedipan. */
+      backgroundColor: "#15803D",
       launchShowDuration: 0,
     },
   },

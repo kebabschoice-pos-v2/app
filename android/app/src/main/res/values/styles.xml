@@ -17,13 +17,16 @@
 
 
     <!--
-        Layar pembuka native sengaja dibuat POLOS: hanya latar krem brand (#F5F0DC)
-        tanpa ikon/animasi. Animasi pembuka sebenarnya dipegang BrandSplashScreen
-        di web, sehingga tidak ada lagi splash native + splash web yang tampil
-        bergantian (penyebab animasi pembuka terasa dua kali).
+        Layar pembuka native sengaja dibuat POLOS: hanya latar hijau brand
+        (#15803D) tanpa ikon/animasi. Warna ini WAJIB sama persis dengan latar
+        .brand-splash-screen di src/styles/pos-motion.css, sehingga transisi
+        native Android -> motion logo web terasa 100% mulus (tanpa kedipan atau
+        splash yang terlihat dobel).
     -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>
-        <item name="android:background">@null</item>
+        <item name="android:background">@color/splash_background</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 </resources>

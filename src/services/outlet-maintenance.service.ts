@@ -1,12 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveTenantScope } from "@/lib/tenant-scope";
+import { countMessagesByTicket } from "@/services/outlet-maintenance-messages.service";
 
 export type MaintenanceCategory =
-  | "kompor_gas"
-  | "freezer_kulkas"
-  | "printer_tablet"
-  | "listrik_air"
-  | "lainnya";
+  "kompor_gas" | "freezer_kulkas" | "printer_tablet" | "listrik_air" | "lainnya";
 
 export type MaintenanceUrgency = "normal" | "urgent";
 export type MaintenanceStatus = "reported" | "in_progress" | "resolved";
@@ -31,6 +28,8 @@ export type MaintenanceTicketRow = {
 /** Baris tiket + nama cabang (hasil lookup public.outlets). */
 export type MaintenanceTicketWithOutlet = MaintenanceTicketRow & {
   outlet_name: string;
+  /** Jumlah pesan chat tiket ini (0 bila chat belum aktif / tabel belum dibuat). */
+  message_count?: number;
 };
 
 const TABLE = "outlet_maintenance_tickets";
@@ -57,7 +56,8 @@ export function attachOutletNames(
   return rows.map((row) => ({
     ...row,
     outlet_name:
-      outletNames[row.outlet_id] || (row.outlet_id ? "Cabang tidak dikenal" : "Pusat / semua cabang"),
+      outletNames[row.outlet_id] ||
+      (row.outlet_id ? "Cabang tidak dikenal" : "Pusat / semua cabang"),
   }));
 }
 
@@ -73,8 +73,18 @@ async function queryTickets(
     .limit(200);
   const { data, error } = await build(base);
   if (error) throw new Error(error.message);
+  const rows = (data || []) as MaintenanceTicketRow[];
   const outletNames = await fetchMaintenanceOutletLookup(scope.businessId || businessId);
-  return attachOutletNames((data || []) as MaintenanceTicketRow[], outletNames);
+  const withNames = attachOutletNames(rows, outletNames);
+  // Jumlah pesan chat: satu query agregat untuk semua tiket, dan kegagalan
+  // (mis. migrasi chat belum dijalankan) TIDAK boleh menggagalkan daftar.
+  const counts = await countMessagesByTicket({
+    businessId: scope.businessId || businessId,
+    ticketIds: withNames.map((row) => row.id),
+  })
+    .then((res) => res.counts)
+    .catch(() => ({}) as Record<string, number>);
+  return withNames.map((row) => ({ ...row, message_count: counts[row.id] ?? 0 }));
 }
 
 export async function listMaintenanceTicketsForOutlet(

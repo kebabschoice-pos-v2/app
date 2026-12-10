@@ -1,7 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { MessageSquare, Store, Wrench, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  Clock3,
+  FileText,
+  ImagePlus,
+  Loader2,
+  MessageSquare,
+  RotateCw,
+  Store,
+  TriangleAlert,
+  Wrench,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { compressPhotoToDataUrl } from "@/lib/photo-compress";
@@ -11,16 +25,38 @@ import {
   MAINTENANCE_CATEGORY_LABEL,
   MAINTENANCE_STATUS_LABEL,
   type MaintenanceCategory,
+  type MaintenanceStatus,
   type MaintenanceTicketWithOutlet,
 } from "@/services/outlet-maintenance.service";
 import { formatRelativeWibTime, toWibDateTimeLabel } from "@/lib/owner-agenda";
-import { maintenanceProgressIndex } from "@/lib/maintenance-agenda";
+import {
+  countMaintenanceByStatus,
+  maintenanceProgressIndex,
+  type MaintenanceFilterStatus,
+} from "@/lib/maintenance-agenda";
+import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
+import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 
-const STATUS_CHIP_CLASS: Record<string, string> = {
-  reported: "border-[#15803D]/40 bg-[#15803D]/10 text-[#0B3B22] dark:text-[#A7F3D0]",
-  in_progress: "border-border bg-muted text-foreground",
-  resolved: "border-border bg-card text-muted-foreground",
-};
+type PosView = "form" | "list" | "detail";
+
+/** Tiga ikon status ala Shopee di layar utama. */
+const STATUS_ICON_TABS: Array<{
+  value: Exclude<MaintenanceFilterStatus, "all">;
+  label: string;
+  Icon: typeof FileText;
+}> = [
+  { value: "reported", label: "Dilaporkan", Icon: FileText },
+  { value: "in_progress", label: "Diproses", Icon: Clock3 },
+  { value: "resolved", label: "Selesai", Icon: CheckCircle2 },
+];
+
+const CATEGORY_ORDER: MaintenanceCategory[] = [
+  "printer_tablet",
+  "kompor_gas",
+  "freezer_kulkas",
+  "listrik_air",
+  "lainnya",
+];
 
 export function PosMaintenanceReportPanel({
   businessId,
@@ -32,20 +68,32 @@ export function PosMaintenanceReportPanel({
   reporterName: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<PosView>("form");
+  const [listStatus, setListStatus] = useState<Exclude<MaintenanceFilterStatus, "all">>("reported");
+  const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [rows, setRows] = useState<MaintenanceTicketWithOutlet[]>([]);
+  const [loading, setLoading] = useState(false);
+
   const [category, setCategory] = useState<MaintenanceCategory>("printer_tablet");
   const [urgency, setUrgency] = useState<"normal" | "urgent">("normal");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    if (!businessId || !outletId) return;
+    if (!businessId || !outletId) {
+      setRows([]);
+      return;
+    }
+    setLoading(true);
     try {
       setRows(await listMaintenanceTicketsForOutlet(businessId, outletId));
     } catch {
       setRows([]);
+    } finally {
+      setLoading(false);
     }
   }, [businessId, outletId]);
 
@@ -53,11 +101,37 @@ export function PosMaintenanceReportPanel({
     if (open) void reload();
   }, [open, reload]);
 
+  // Polling ringan hanya saat panel terbuka dan sedang di daftar/detail chat.
+  useEffect(() => {
+    if (!open || view === "form") return;
+    const timer = setInterval(() => void reload(), 45_000);
+    return () => clearInterval(timer);
+  }, [open, view, reload]);
+
+  const counts = useMemo(() => countMaintenanceByStatus(rows), [rows]);
+  const statusRows = useMemo(
+    () => rows.filter((row) => row.status === listStatus),
+    [rows, listStatus],
+  );
+  const activeTicket = useMemo(
+    () => rows.find((row) => row.id === activeTicketId) ?? null,
+    [rows, activeTicketId],
+  );
+
+  const closePanel = () => {
+    setOpen(false);
+    setView("form");
+    setActiveTicketId(null);
+  };
+
+  const openStatusList = (status: Exclude<MaintenanceFilterStatus, "all">) => {
+    setListStatus(status);
+    setView("list");
+    void reload();
+  };
+
   const onFile = async (file: File | null) => {
-    if (!file) {
-      setPhoto(null);
-      return;
-    }
+    if (!file) return;
     try {
       setPhoto(await compressPhotoToDataUrl(file));
     } catch {
@@ -66,7 +140,11 @@ export function PosMaintenanceReportPanel({
   };
 
   const submit = async () => {
-    if (!outletId || !title.trim()) {
+    if (!outletId) {
+      toast.error("Cabang aktif belum dipilih");
+      return;
+    }
+    if (!title.trim()) {
       toast.error("Isi judul laporan");
       return;
     }
@@ -82,11 +160,14 @@ export function PosMaintenanceReportPanel({
         description,
         photoDataUrl: photo,
       });
-      toast.success("Laporan kerusakan terkirim ke HQ");
+      toast.success("Laporan terkirim ke HQ");
       setTitle("");
       setDescription("");
       setPhoto(null);
+      setUrgency("normal");
       await reload();
+      setListStatus("reported");
+      setView("list");
     } catch {
       toast.error("Gagal mengirim laporan");
     } finally {
@@ -105,166 +186,491 @@ export function PosMaintenanceReportPanel({
         <Wrench className="size-3" />
         Lapor Kerusakan
       </button>
+
       {open &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[10015] flex items-center justify-center bg-black/55 p-3">
-            <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black">Lapor Kerusakan Outlet</h3>
+          <div className="fixed inset-0 z-[10015] flex items-center justify-center bg-black/55 p-2 sm:p-3">
+            <div className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card">
+              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+                {view !== "form" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (view === "detail") setView("list");
+                      else setView("form");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[0.6875rem] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    {view === "detail" ? "Daftar" : "Form Lapor"}
+                  </button>
+                ) : (
+                  <Wrench className="size-4 text-[#15803D] dark:text-[#A7F3D0]" />
+                )}
+                <h3 className="min-w-0 flex-1 truncate text-xs font-black">
+                  {view === "form"
+                    ? "Lapor Kerusakan Outlet"
+                    : view === "list"
+                      ? `${STATUS_ICON_TABS.find((tab) => tab.value === listStatus)?.label ?? "Laporan"} (${statusRows.length})`
+                      : "Detail Tiket"}
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setOpen(false)}
+                  onClick={() => void reload()}
+                  aria-label="Muat ulang"
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <RotateCw className={cn("size-3.5", loading && "animate-spin")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={closePanel}
                   aria-label="Tutup"
-                  className="p-2 rounded-lg hover:bg-muted"
+                  className="rounded-lg p-1.5 hover:bg-muted"
                 >
                   <X className="size-4" />
                 </button>
-              </div>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as MaintenanceCategory)}
-                className="w-full h-10 rounded-lg border px-2 text-xs font-bold bg-background"
-              >
-                {(Object.keys(MAINTENANCE_CATEGORY_LABEL) as MaintenanceCategory[]).map((k) => (
-                  <option key={k} value={k}>
-                    {MAINTENANCE_CATEGORY_LABEL[k]}
-                  </option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  className={
-                    urgency === "normal"
-                      ? "h-9 rounded-lg bg-[#15803D] text-white font-bold text-xs"
-                      : "h-9 rounded-lg border font-bold text-xs"
-                  }
-                  onClick={() => setUrgency("normal")}
-                >
-                  Normal
-                </button>
-                <button
-                  type="button"
-                  className={
-                    urgency === "urgent"
-                      ? "h-9 rounded-lg bg-[#15803D] text-white font-bold text-xs"
-                      : "h-9 rounded-lg border font-bold text-xs"
-                  }
-                  onClick={() => setUrgency("urgent")}
-                >
-                  Urgent
-                </button>
-              </div>
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Judul singkat"
-                className="w-full h-10 rounded-lg border px-3 text-sm"
-              />
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Catatan"
-                className="w-full min-h-[80px] rounded-lg border p-2 text-sm"
-              />
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
-                className="text-xs"
-              />
-              <Button
-                type="button"
-                disabled={submitting}
-                className="w-full font-bold bg-[#15803D] hover:bg-[#166534] text-white"
-                onClick={() => void submit()}
-              >
-                Kirim ke HQ
-              </Button>
+              </header>
 
-              <div className="border-t pt-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-black">Laporan outlet &amp; tindak lanjut HQ</p>
-                  <button
-                    type="button"
-                    onClick={() => void reload()}
-                    className="text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground"
-                  >
-                    Muat ulang
-                  </button>
-                </div>
-                {rows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    Belum ada laporan dari outlet ini.
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                {view === "form" && (
+                  <ReportForm
+                    category={category}
+                    setCategory={setCategory}
+                    urgency={urgency}
+                    setUrgency={setUrgency}
+                    title={title}
+                    setTitle={setTitle}
+                    description={description}
+                    setDescription={setDescription}
+                    photo={photo}
+                    onFile={(file) => void onFile(file)}
+                    onClearPhoto={() => setPhoto(null)}
+                    submitting={submitting}
+                    onSubmit={() => void submit()}
+                    statusCounts={{
+                      reported: counts.reported,
+                      in_progress: counts.in_progress,
+                      resolved: counts.resolved,
+                    }}
+                    onOpenStatus={openStatusList}
+                  />
+                )}
+
+                {view === "list" && (
+                  <StatusTicketList
+                    status={listStatus}
+                    onChangeStatus={openStatusList}
+                    rows={statusRows}
+                    loading={loading}
+                    onOpenTicket={(id) => {
+                      setActiveTicketId(id);
+                      setView("detail");
+                    }}
+                    onBackToForm={() => setView("form")}
+                  />
+                )}
+
+                {view === "detail" && activeTicket && (
+                  <TicketDetail
+                    row={activeTicket}
+                    businessId={businessId}
+                    reporterName={reporterName}
+                    onZoomPhoto={setZoomPhoto}
+                    onChatActivity={() => void reload()}
+                  />
+                )}
+
+                {view === "detail" && !activeTicket && (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    Tiket tidak ditemukan. Muat ulang daftar.
                   </p>
-                ) : (
-                  rows.slice(0, 10).map((row) => {
-                    const activeIndex = maintenanceProgressIndex(row.status);
-                    const hasReply = Boolean(row.hq_notes && row.hq_notes.trim());
-                    return (
-                      <div
-                        key={row.id}
-                        className="rounded-lg border border-border bg-background p-2 space-y-1.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="min-w-0 truncate text-xs font-bold">{row.title}</span>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-md border px-1.5 py-0.5 text-[0.625rem] font-black",
-                              STATUS_CHIP_CLASS[row.status],
-                            )}
-                          >
-                            {MAINTENANCE_STATUS_LABEL[row.status]}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-[0.625rem] text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <Store className="size-2.5" />
-                            {row.outlet_name}
-                          </span>
-                          <span>{formatRelativeWibTime(row.created_at)}</span>
-                          <span>{toWibDateTimeLabel(row.created_at)}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {[0, 1, 2].map((step) => (
-                            <span
-                              key={step}
-                              className={cn(
-                                "h-1 flex-1 rounded-full",
-                                step <= activeIndex ? "bg-[#15803D]" : "bg-muted",
-                              )}
-                            />
-                          ))}
-                        </div>
-                        {hasReply ? (
-                          <div className="flex items-start gap-1.5 rounded-md border border-[#15803D]/30 bg-[#15803D]/5 p-1.5 text-[0.6875rem]">
-                            <MessageSquare className="mt-0.5 size-3 shrink-0 text-[#15803D] dark:text-[#A7F3D0]" />
-                            <span className="min-w-0 break-words text-foreground">
-                              {row.hq_notes}
-                            </span>
-                          </div>
-                        ) : (
-                          <p className="text-[0.625rem] text-muted-foreground">
-                            Belum ada balasan HQ.
-                          </p>
-                        )}
-                        {row.repair_cost > 0 && (
-                          <p className="text-[0.625rem] font-bold text-muted-foreground">
-                            Biaya perbaikan:{" "}
-                            {new Intl.NumberFormat("id-ID").format(row.repair_cost)}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })
                 )}
               </div>
             </div>
           </div>,
           document.body,
         )}
+
+      {zoomPhoto &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10030] flex items-center justify-center bg-black/85 p-3"
+            onClick={() => setZoomPhoto(null)}
+            role="presentation"
+          >
+            <button
+              type="button"
+              aria-label="Tutup foto"
+              onClick={() => setZoomPhoto(null)}
+              className="absolute right-4 top-4 rounded-lg bg-white/10 p-2 text-white hover:bg-white/20"
+            >
+              <X className="size-5" />
+            </button>
+            <img
+              src={zoomPhoto}
+              alt="Foto kerusakan diperbesar"
+              className="max-h-[92dvh] max-w-full rounded-lg object-contain"
+            />
+          </div>,
+          document.body,
+        )}
     </>
+  );
+}
+
+function ReportForm({
+  category,
+  setCategory,
+  urgency,
+  setUrgency,
+  title,
+  setTitle,
+  description,
+  setDescription,
+  photo,
+  onFile,
+  onClearPhoto,
+  submitting,
+  onSubmit,
+  statusCounts,
+  onOpenStatus,
+}: {
+  category: MaintenanceCategory;
+  setCategory: (value: MaintenanceCategory) => void;
+  urgency: "normal" | "urgent";
+  setUrgency: (value: "normal" | "urgent") => void;
+  title: string;
+  setTitle: (value: string) => void;
+  description: string;
+  setDescription: (value: string) => void;
+  photo: string | null;
+  onFile: (file: File | null) => void;
+  onClearPhoto: () => void;
+  submitting: boolean;
+  onSubmit: () => void;
+  statusCounts: { reported: number; in_progress: number; resolved: number };
+  onOpenStatus: (status: Exclude<MaintenanceFilterStatus, "all">) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {/* Ikon status ala Shopee: badge angka, tanpa emoji, tanpa warna amber. */}
+      <div className="grid grid-cols-3 gap-1.5">
+        {STATUS_ICON_TABS.map(({ value, label, Icon }) => {
+          const count = statusCounts[value];
+          return (
+            <button
+              key={value}
+              type="button"
+              data-testid={`pos-maintenance-status-${value}`}
+              onClick={() => onOpenStatus(value)}
+              className="relative flex flex-col items-center gap-0.5 rounded-xl border border-border bg-background px-1 py-2 font-bold text-muted-foreground hover:border-[#15803D]/40 hover:text-foreground"
+            >
+              <Icon className="size-4 text-[#15803D] dark:text-[#A7F3D0]" />
+              <span className="text-[0.5625rem] leading-tight">{label}</span>
+              {count > 0 && (
+                <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[#15803D] px-1 text-[0.5625rem] font-black tabular-nums text-white">
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <label className="block space-y-1">
+        <span className="text-[0.625rem] font-black uppercase tracking-wide text-muted-foreground">
+          Kategori alat
+        </span>
+        <select
+          value={category}
+          onChange={(e) => setCategory(e.target.value as MaintenanceCategory)}
+          className="h-9 w-full rounded-lg border border-border bg-background px-2 text-xs font-bold"
+        >
+          {CATEGORY_ORDER.map((key) => (
+            <option key={key} value={key}>
+              {MAINTENANCE_CATEGORY_LABEL[key]}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="space-y-1">
+        <span className="text-[0.625rem] font-black uppercase tracking-wide text-muted-foreground">
+          Tingkat urgensi
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setUrgency("normal")}
+            className={cn(
+              "h-8 rounded-lg text-[0.6875rem] font-black",
+              urgency === "normal"
+                ? "bg-[#15803D] text-white"
+                : "border border-border text-muted-foreground",
+            )}
+          >
+            Normal
+          </button>
+          <button
+            type="button"
+            onClick={() => setUrgency("urgent")}
+            className={cn(
+              "inline-flex h-8 items-center justify-center gap-1 rounded-lg text-[0.6875rem] font-black",
+              urgency === "urgent"
+                ? "bg-destructive text-white"
+                : "border border-border text-muted-foreground",
+            )}
+          >
+            <TriangleAlert className="size-3" />
+            Urgent
+          </button>
+        </div>
+      </div>
+
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Judul singkat (mis. printer struk macet)"
+        className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs"
+      />
+      <textarea
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        placeholder="Catatan tambahan (opsional)"
+        className="min-h-16 w-full rounded-lg border border-border bg-background p-2 text-xs"
+      />
+
+      {photo ? (
+        <div className="relative">
+          <img
+            src={photo}
+            alt="Pratinjau foto bukti"
+            className="max-h-40 w-full rounded-lg border border-border object-contain"
+          />
+          <button
+            type="button"
+            onClick={onClearPhoto}
+            aria-label="Hapus foto"
+            className="absolute right-1.5 top-1.5 rounded-full bg-destructive p-1 text-white"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      ) : (
+        <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#15803D]/40 bg-[#F5F0DC]/60 px-3 py-3 text-xs font-black text-[#0B3B22] dark:bg-[#15803D]/10 dark:text-[#A7F3D0]">
+          <ImagePlus className="size-4" />
+          Ambil Foto / Pilih Foto Bukti
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={(e) => onFile(e.target.files?.[0] ?? null)}
+          />
+        </label>
+      )}
+
+      <Button
+        type="button"
+        disabled={submitting}
+        onClick={onSubmit}
+        className="h-10 w-full font-black bg-[#15803D] text-white hover:bg-[#166534]"
+      >
+        {submitting ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
+        Kirim Laporan
+      </Button>
+    </div>
+  );
+}
+
+function StatusTicketList({
+  status,
+  onChangeStatus,
+  rows,
+  loading,
+  onOpenTicket,
+  onBackToForm,
+}: {
+  status: Exclude<MaintenanceFilterStatus, "all">;
+  onChangeStatus: (status: Exclude<MaintenanceFilterStatus, "all">) => void;
+  rows: MaintenanceTicketWithOutlet[];
+  loading: boolean;
+  onOpenTicket: (id: string) => void;
+  onBackToForm: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-1.5">
+        {STATUS_ICON_TABS.map(({ value, label, Icon }) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onChangeStatus(value)}
+            className={cn(
+              "inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg text-[0.625rem] font-black",
+              status === value
+                ? "bg-[#15803D] text-white"
+                : "border border-border text-muted-foreground",
+            )}
+          >
+            <Icon className="size-3" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {loading && rows.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">Memuat laporan…</p>
+      ) : rows.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          Tidak ada laporan berstatus {MAINTENANCE_STATUS_LABEL[status as MaintenanceStatus]}.
+        </p>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                onClick={() => onOpenTicket(row.id)}
+                className="flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-muted/40"
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
+                  {row.photo_data_url ? (
+                    <img src={row.photo_data_url} alt="" className="size-10 object-cover" />
+                  ) : (
+                    <ImagePlus className="size-3.5 text-muted-foreground" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1">
+                    <span className="truncate text-xs font-black">{row.title}</span>
+                    {row.urgency === "urgent" && (
+                      <TriangleAlert className="size-3 shrink-0 text-destructive" />
+                    )}
+                  </span>
+                  <span className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+                    <span className="truncate">{MAINTENANCE_CATEGORY_LABEL[row.category]}</span>
+                    <span className="shrink-0">· {formatRelativeWibTime(row.created_at)}</span>
+                    {Boolean(row.message_count) && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 font-bold tabular-nums">
+                        <MessageSquare className="size-2.5" />
+                        {row.message_count}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onBackToForm}
+        className="h-8 w-full text-[0.6875rem] font-bold"
+      >
+        <ArrowLeft className="mr-1 size-3" />
+        Kembali ke Form Lapor
+      </Button>
+    </div>
+  );
+}
+
+function TicketDetail({
+  row,
+  businessId,
+  reporterName,
+  onZoomPhoto,
+  onChatActivity,
+}: {
+  row: MaintenanceTicketWithOutlet;
+  businessId: string;
+  reporterName: string;
+  onZoomPhoto: (src: string) => void;
+  onChatActivity: () => void;
+}) {
+  const activeIndex = maintenanceProgressIndex(row.status);
+  const hasReply = Boolean(row.hq_notes && row.hq_notes.trim());
+
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <p className="text-sm font-black break-words">{row.title}</p>
+        <p className="flex flex-wrap items-center gap-1.5 text-[0.625rem] text-muted-foreground">
+          <span className="inline-flex items-center gap-0.5 font-bold">
+            <Store className="size-2.5" />
+            {row.outlet_name}
+          </span>
+          <span>· {MAINTENANCE_CATEGORY_LABEL[row.category]}</span>
+          <span>· {toWibDateTimeLabel(row.created_at)}</span>
+          {row.urgency === "urgent" && (
+            <span className="inline-flex items-center gap-0.5 font-black text-destructive">
+              <TriangleAlert className="size-2.5" />
+              Urgent
+            </span>
+          )}
+        </p>
+      </div>
+
+      <MaintenanceStatusTracker status={row.status} compact />
+
+      {row.description && (
+        <p className="text-xs leading-relaxed whitespace-pre-wrap">{row.description}</p>
+      )}
+
+      {row.photo_data_url ? (
+        <button
+          type="button"
+          onClick={() => onZoomPhoto(row.photo_data_url as string)}
+          className="block w-full overflow-hidden rounded-lg border border-border bg-muted"
+          title="Klik untuk memperbesar foto"
+        >
+          <img
+            src={row.photo_data_url}
+            alt="Foto kerusakan"
+            className="max-h-44 w-full object-contain"
+          />
+        </button>
+      ) : (
+        <p className="rounded-lg border border-dashed border-border p-2 text-center text-[0.625rem] text-muted-foreground">
+          Tidak ada foto bukti.
+        </p>
+      )}
+
+      <div className="space-y-1 rounded-lg border border-[#15803D]/25 bg-[#F5F0DC]/60 p-2 dark:bg-[#15803D]/10">
+        <p className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-[#0B3B22] dark:text-[#A7F3D0]">
+          <Wrench className="size-3" />
+          Tindak lanjut HQ
+        </p>
+        {hasReply ? (
+          <p className="text-[0.6875rem] leading-snug break-words text-foreground">
+            {row.hq_notes}
+          </p>
+        ) : (
+          <p className="text-[0.625rem] text-muted-foreground">
+            {activeIndex >= 2 ? "Tiket selesai." : "Belum ada balasan HQ."}
+          </p>
+        )}
+        {row.repair_cost > 0 && (
+          <p className="text-[0.625rem] font-bold tabular-nums text-muted-foreground">
+            Biaya perbaikan: {new Intl.NumberFormat("id-ID").format(row.repair_cost)}
+          </p>
+        )}
+      </div>
+
+      <MaintenanceTicketChat
+        businessId={businessId}
+        ticketId={row.id}
+        senderRole="outlet"
+        senderName={reporterName}
+        onActivity={onChatActivity}
+      />
+    </div>
   );
 }

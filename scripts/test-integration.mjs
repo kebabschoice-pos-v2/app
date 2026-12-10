@@ -90,6 +90,7 @@ const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
 const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
 const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda.ts");
+const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -10970,6 +10971,315 @@ test("Klik Nanti menyembunyikan popup untuk versi itu (persisten) tapi cek manua
     else globalThis.window = prevWindow;
     updater.resetAppUpdateStateForTests();
   }
+});
+
+console.log("\n▶ Wave 5: chat tiket kerusakan, tab status Shopee, tracker, dan RLS migrasi chat");
+
+test("Chat tiket: payload insert di-trim, role divalidasi, foto kosong jadi null", () => {
+  const { buildMessageInsertPayload } = maintenanceChat;
+  const payload = buildMessageInsertPayload({
+    ticketId: "  t-1  ",
+    senderRole: "hq",
+    senderName: "  ",
+    message: "  Printer sudah diganti  ",
+    photoDataUrl: "   ",
+  });
+  assert.deepStrictEqual(payload, {
+    ticket_id: "t-1",
+    sender_role: "hq",
+    sender_name: "HQ / Owner",
+    message: "Printer sudah diganti",
+    photo_data_url: null,
+  });
+
+  // Role asing tidak boleh lolos ke CHECK constraint tabel (hanya outlet|hq).
+  assert.strictEqual(
+    buildMessageInsertPayload({
+      ticketId: "t-2",
+      senderRole: "owner",
+      senderName: "Kasir A",
+      message: "halo",
+    }).sender_role,
+    "outlet",
+  );
+  assert.strictEqual(
+    buildMessageInsertPayload({
+      ticketId: "t-2",
+      senderRole: "outlet",
+      senderName: "Kasir A",
+      message: "  ",
+      photoDataUrl: "data:image/jpeg;base64,AAAA",
+    }).photo_data_url,
+    "data:image/jpeg;base64,AAAA",
+  );
+});
+
+test("Chat tiket: draft kosong ditolak, foto saja atau teks saja diterima", () => {
+  const { isValidChatDraft } = maintenanceChat;
+  assert.strictEqual(isValidChatDraft({ message: "   ", photoDataUrl: null }), false);
+  assert.strictEqual(isValidChatDraft({ message: "", photoDataUrl: "  " }), false);
+  assert.strictEqual(isValidChatDraft({ message: "cek", photoDataUrl: null }), true);
+  assert.strictEqual(isValidChatDraft({ message: "", photoDataUrl: "data:image/jpeg;base64,AA" }), true);
+});
+
+test("Chat tiket: merge optimistic tidak menduplikasi pesan & hitung badge per tiket", () => {
+  const { mergeOptimisticMessages, tallyMessagesByTicket } = maintenanceChat;
+  const server = [
+    { id: "m1", ticket_id: "t1", message: "a" },
+    { id: "m2", ticket_id: "t1", message: "b" },
+  ];
+  const pending = [
+    { id: "m2", ticket_id: "t1", message: "b", pending: false },
+    { id: "pending-1", ticket_id: "t1", message: "c", pending: true },
+  ];
+  const merged = mergeOptimisticMessages(server, pending);
+  assert.strictEqual(merged.length, 3, "pesan server yang sudah tersinkron tidak boleh dobel");
+  assert.strictEqual(merged.filter((row) => row.id === "m2").length, 1);
+  assert.ok(
+    merged.some((row) => row.id === "pending-1" && row.pending === true),
+    "pesan optimistis yang belum terkirim harus tetap tampil",
+  );
+
+  assert.deepStrictEqual(
+    tallyMessagesByTicket([
+      { ticket_id: "t1" },
+      { ticket_id: "t1" },
+      { ticket_id: "t2" },
+      { ticket_id: null },
+    ]),
+    { t1: 2, t2: 1 },
+  );
+});
+
+test("Chat tiket: tabel belum dibuat terdeteksi sebagai fallback, bukan error fatal", () => {
+  const { isMaintenanceChatMissingTableError } = maintenanceChat;
+  assert.strictEqual(
+    isMaintenanceChatMissingTableError({ code: "42P01", message: "relation does not exist" }),
+    true,
+  );
+  assert.strictEqual(
+    isMaintenanceChatMissingTableError({
+      code: "PGRST205",
+      message: "Could not find the table 'public.outlet_maintenance_messages' in the schema cache",
+    }),
+    true,
+  );
+  assert.strictEqual(
+    isMaintenanceChatMissingTableError({ code: "23503", message: "violates foreign key constraint" }),
+    false,
+  );
+  assert.strictEqual(isMaintenanceChatMissingTableError(null), false);
+
+  const svc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/outlet-maintenance-messages.service.ts"),
+    "utf8",
+  );
+  assert.ok(svc.includes("export async function listMessages"), "service must expose listMessages");
+  assert.ok(svc.includes("export async function sendMessage"), "service must expose sendMessage");
+  assert.ok(
+    svc.includes("resolveTenantScope"),
+    "chat service must resolve tenant scope authoritatively",
+  );
+  assert.ok(
+    svc.includes("available: false"),
+    "missing chat table must degrade to available:false instead of throwing",
+  );
+  assert.ok(
+    svc.includes("select(\"ticket_id\")"),
+    "ticket list badge must not pull photo_data_url payloads",
+  );
+});
+
+test("Migrasi chat tiket mengisolasi tenant dan memblokir anon", () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20261210130000_outlet_maintenance_messages.sql"),
+    "utf8",
+  );
+  const code = sql
+    .split("\n")
+    .map((l) => l.replace(/--.*$/, ""))
+    .join("\n");
+
+  assert.ok(!/DO\s*\$\$/.test(code), "no bare DO $$ blocks");
+  assert.ok(!/\$\w*\$/.test(code), "migration must not use dollar-quoted blocks at all");
+  assert.ok(!/\b(CREATE|ALTER)\s+TYPE\b/i.test(code), "must not touch existing enums");
+  assert.ok(!/\bDROP\s+TABLE\b/i.test(code), "must never drop tables");
+  assert.ok(
+    /CREATE TABLE IF NOT EXISTS public\.outlet_maintenance_messages/.test(code),
+    "chat table must be created idempotently",
+  );
+  assert.ok(
+    /ticket_id uuid NOT NULL REFERENCES public\.outlet_maintenance_tickets\(id\) ON DELETE CASCADE/.test(
+      code,
+    ),
+    "chat rows must cascade with their ticket",
+  );
+  assert.ok(
+    /sender_role text NOT NULL CHECK \(sender_role IN \('outlet', 'hq'\)\)/.test(code),
+    "sender_role must be constrained to outlet|hq",
+  );
+  assert.ok(
+    /CREATE INDEX IF NOT EXISTS idx_outlet_maint_messages_ticket\s+ON public\.outlet_maintenance_messages\(ticket_id, created_at\)/.test(
+      code,
+    ),
+    "chat must be indexed by (ticket_id, created_at)",
+  );
+  assert.ok(
+    /CREATE INDEX IF NOT EXISTS idx_outlet_maint_messages_business\s+ON public\.outlet_maintenance_messages\(business_id\)/.test(
+      code,
+    ),
+    "chat must be indexed by business_id",
+  );
+  assert.ok(
+    /ALTER TABLE public\.outlet_maintenance_messages ENABLE ROW LEVEL SECURITY/.test(code),
+    "RLS must be enabled",
+  );
+  assert.ok(
+    code.includes("REVOKE ALL ON TABLE public.outlet_maintenance_messages FROM anon;"),
+    "anon privileges must be revoked",
+  );
+
+  const policies = code.match(/CREATE POLICY[\s\S]*?;/g) || [];
+  assert.strictEqual(policies.length, 2, "exactly SELECT + INSERT policies (append-only)");
+  for (const p of policies) {
+    assert.ok(/TO authenticated/.test(p), "every policy must target authenticated only");
+    assert.ok(!/TO anon/i.test(p), "anon must never be granted access");
+    assert.ok(p.includes("user_has_tenant_access(business_id)"), "tenant gate must be authoritative");
+  }
+  assert.ok(
+    /CREATE POLICY strict_outlet_maintenance_messages_select[\s\S]*?FOR SELECT TO authenticated/.test(
+      code,
+    ),
+    "SELECT policy required",
+  );
+  assert.ok(
+    /CREATE POLICY strict_outlet_maintenance_messages_insert[\s\S]*?FOR INSERT TO authenticated/.test(
+      code,
+    ),
+    "INSERT policy required",
+  );
+  assert.ok(
+    /CREATE POLICY strict_outlet_maintenance_messages_insert[\s\S]*?EXISTS \([\s\S]*?FROM public\.outlet_maintenance_tickets t[\s\S]*?t\.id = outlet_maintenance_messages\.ticket_id[\s\S]*?t\.business_id = outlet_maintenance_messages\.business_id/.test(
+      code,
+    ),
+    "INSERT must also prove the ticket belongs to the same business (no cross-tenant chat injection)",
+  );
+  assert.ok(!/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(code), "no blanket true policies");
+});
+
+test("Tab status ala Shopee: hitungan per status konsisten dengan filter", () => {
+  const { countMaintenanceByStatus, filterMaintenanceTickets, nextMaintenanceStatus } =
+    maintenanceAgenda;
+  const rows = [
+    { id: "1", status: "reported", urgency: "urgent", outlet_id: "o1", category: "printer_tablet" },
+    { id: "2", status: "reported", urgency: "normal", outlet_id: "o1", category: "kompor_gas" },
+    { id: "3", status: "in_progress", urgency: "normal", outlet_id: "o2", category: "printer_tablet" },
+    { id: "4", status: "resolved", urgency: "normal", outlet_id: "o1", category: "freezer_kulkas" },
+  ];
+  assert.deepStrictEqual(countMaintenanceByStatus(rows), {
+    reported: 2,
+    in_progress: 1,
+    resolved: 1,
+    all: 4,
+  });
+
+  // Filter kategori melacak riwayat kerusakan berulang pada alat yang sama.
+  const byCategory = filterMaintenanceTickets(rows, { category: "printer_tablet" });
+  assert.deepStrictEqual(
+    byCategory.map((row) => row.id),
+    ["1", "3"],
+  );
+  const byStatusAndCategory = filterMaintenanceTickets(rows, {
+    status: "reported",
+    category: "printer_tablet",
+  });
+  assert.deepStrictEqual(
+    byStatusAndCategory.map((row) => row.id),
+    ["1"],
+  );
+
+  assert.strictEqual(nextMaintenanceStatus("reported"), "in_progress");
+  assert.strictEqual(nextMaintenanceStatus("in_progress"), "resolved");
+  assert.strictEqual(nextMaintenanceStatus("resolved"), null);
+});
+
+test("HQ ringkas: tab Shopee, drawer detail, dan chat 2 arah terpasang", () => {
+  const hqSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/hq/OutletMaintenanceHqPage.tsx"),
+    "utf8",
+  );
+  assert.ok(hqSrc.includes("countMaintenanceByStatus"), "HQ tabs must carry counts");
+  assert.ok(
+    hqSrc.includes('{ value: "reported", label: "Dilaporkan" }') &&
+      hqSrc.includes('{ value: "in_progress", label: "Diproses" }') &&
+      hqSrc.includes('{ value: "resolved", label: "Selesai" }') &&
+      hqSrc.includes('{ value: "all", label: "Semua" }'),
+    "HQ must show Dilaporkan/Diproses/Selesai/Semua tabs",
+  );
+  assert.ok(
+    hqSrc.includes('data-testid="maintenance-hq-row"'),
+    "HQ rows must be compact clickable rows",
+  );
+  assert.ok(
+    hqSrc.includes('data-testid="maintenance-ticket-drawer"'),
+    "clicking a row must open a detail drawer",
+  );
+  assert.ok(hqSrc.includes("<MaintenanceStatusTracker"), "drawer must show the Shopee tracker");
+  assert.ok(hqSrc.includes("<MaintenanceTicketChat"), "drawer must host the 2-way chat");
+  assert.ok(hqSrc.includes('senderRole="hq"'), "HQ chat messages must be sent as role hq");
+  assert.ok(hqSrc.includes("Jadikan Jadwal/Tugas Owner"), "drawer must keep the owner-task shortcut");
+  assert.ok(hqSrc.includes("setZoomPhoto"), "damage photo must open a fullscreen lightbox");
+  assert.ok(hqSrc.includes("row.message_count"), "rows must show the chat message count badge");
+
+  const trackerSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/maintenance/MaintenanceStatusTracker.tsx"),
+    "utf8",
+  );
+  assert.ok(trackerSrc.includes("MAINTENANCE_PROGRESS_STEPS"), "tracker must use the 3 shared steps");
+  assert.ok(
+    trackerSrc.includes("#15803D") && trackerSrc.includes("#F5F0DC"),
+    "tracker must use the TOMORO palette",
+  );
+});
+
+test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", () => {
+  const posSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosMaintenanceReportPanel.tsx"),
+    "utf8",
+  );
+  assert.ok(posSrc.includes('type PosView = "form" | "list" | "detail"'), "POS must use staged views");
+  assert.ok(
+    !/rows\.slice\(0, 10\)\.map/.test(posSrc),
+    "the report list must not be stacked under the form any more",
+  );
+  for (const status of ["reported", "in_progress", "resolved"]) {
+    assert.ok(
+      posSrc.includes(`data-testid={\`pos-maintenance-status-\${value}\`}`) ||
+        posSrc.includes(`data-testid="pos-maintenance-status-${status}"`),
+      `POS must render a status icon button for ${status}`,
+    );
+  }
+  assert.ok(posSrc.includes("Kembali ke Form Lapor"), "status list must offer a back-to-form button");
+  assert.ok(
+    posSrc.includes('capture="environment"'),
+    "photo button must support camera capture",
+  );
+  assert.ok(posSrc.includes("compressPhotoToDataUrl"), "photos must be compressed before upload");
+  assert.ok(posSrc.includes("Ambil Foto / Pilih Foto Bukti"), "POS must show the photo CTA");
+  assert.ok(posSrc.includes("<MaintenanceStatusTracker"), "POS detail must show the tracker");
+  assert.ok(posSrc.includes("<MaintenanceTicketChat"), "POS detail must host the 2-way chat");
+  assert.ok(posSrc.includes('senderRole="outlet"'), "POS chat messages must be sent as role outlet");
+
+  const chatSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/maintenance/MaintenanceTicketChat.tsx"),
+    "utf8",
+  );
+  assert.ok(chatSrc.includes("mergeOptimisticMessages"), "chat must keep optimistic UI rows");
+  assert.ok(chatSrc.includes("mengirim…"), "pending bubbles must show a sending state");
+  assert.ok(chatSrc.includes("compressPhotoToDataUrl"), "chat attachments must be compressed");
+  assert.ok(chatSrc.includes("toWibClockLabel") || chatSrc.includes("toWibDateLabel"), "bubbles must show WIB time");
+  assert.ok(chatSrc.includes("sender_role === \"hq\"") || chatSrc.includes('"HQ / Owner"'), "HQ vs outlet bubbles must differ");
+  assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(chatSrc), "chat UI must not use emoji");
 });
 
 await settleAsyncTests();

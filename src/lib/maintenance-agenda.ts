@@ -81,21 +81,34 @@ export function summarizeMaintenanceTickets(
   return { open, urgent, resolved, monthlyRepairCost };
 }
 
+export const MAINTENANCE_CATEGORIES = [
+  "printer_tablet",
+  "kompor_gas",
+  "freezer_kulkas",
+  "listrik_air",
+  "lainnya",
+] as const;
+
+export type MaintenanceCategoryFilter = "all" | (typeof MAINTENANCE_CATEGORIES)[number];
+
 export type MaintenanceFilterOptions = {
   outletId?: string | "all";
   status?: MaintenanceFilterStatus;
+  category?: MaintenanceCategoryFilter;
   urgentOnly?: boolean;
 };
 
 /** Filter client-side setelah query; tidak pernah mengubah data. */
 export function filterMaintenanceTickets<
-  T extends MaintenanceSummaryInput & { outlet_id?: string | null },
+  T extends MaintenanceSummaryInput & { outlet_id?: string | null; category?: string | null },
 >(rows: T[], options: MaintenanceFilterOptions = {}): T[] {
   const outletId = options.outletId ?? "all";
   const status = options.status ?? "all";
+  const category = options.category ?? "all";
   return rows.filter((row) => {
     if (outletId !== "all" && row.outlet_id !== outletId) return false;
     if (status !== "all" && row.status !== status) return false;
+    if (category !== "all" && row.category !== category) return false;
     if (options.urgentOnly && row.urgency !== "urgent") return false;
     return true;
   });
@@ -106,4 +119,43 @@ export const MAINTENANCE_PROGRESS_STEPS = ["reported", "in_progress", "resolved"
 
 export function maintenanceProgressIndex(status: string): number {
   return MAINTENANCE_PROGRESS_STEPS.findIndex((step) => step === status);
+}
+
+export type MaintenanceStatusCounts = {
+  reported: number;
+  in_progress: number;
+  resolved: number;
+  all: number;
+};
+
+/**
+ * Angka badge tab status ala Shopee. Dihitung dari baris yang SUDAH melewati
+ * filter cabang/kategori (bukan filter status), supaya badge selalu cocok
+ * dengan isi daftar yang muncul saat tab-nya dibuka.
+ */
+export function countMaintenanceByStatus(
+  rows: Array<{ status?: string | null }>,
+): MaintenanceStatusCounts {
+  const counts: MaintenanceStatusCounts = { reported: 0, in_progress: 0, resolved: 0, all: 0 };
+  for (const row of rows) {
+    counts.all += 1;
+    if (row.status === "reported") counts.reported += 1;
+    else if (row.status === "in_progress") counts.in_progress += 1;
+    else if (row.status === "resolved") counts.resolved += 1;
+  }
+  return counts;
+}
+
+/** Tahap berikutnya pada tracker (null bila sudah selesai). */
+export function nextMaintenanceStatus(status: string): "in_progress" | "resolved" | null {
+  if (status === "reported") return "in_progress";
+  if (status === "in_progress") return "resolved";
+  return null;
+}
+
+/** Tahap sebelumnya pada tracker (null bila masih di tahap pertama). */
+export function previousMaintenanceStatus(status: string): "reported" | "in_progress" | null {
+  if (status === "resolved") return "in_progress";
+  if (status === "in_progress") return "reported";
+  return null;
 }

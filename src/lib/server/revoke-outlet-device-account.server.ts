@@ -5,6 +5,7 @@ import {
   normalizeOutletLoginEmail,
   stripOutletDeviceAccountFromSettings,
 } from "@/lib/outlet-device-access";
+import { deleteRevokedStaffProfiles } from "@/lib/revoke-staff-profile-cleanup";
 
 const PROTECTED_MEMBER_ROLES = new Set(["owner", "admin"]);
 
@@ -92,6 +93,7 @@ export async function revokePreviousOutletDeviceAccount(
       .eq("id", out.id);
   }
 
+  const memberDeleteTargets: string[] = [];
   for (const userId of finalRevoked) {
     const { data: memberRows } = await admin
       .from("business_members")
@@ -102,17 +104,30 @@ export async function revokePreviousOutletDeviceAccount(
     const roles = (memberRows ?? []).map((m) => String(m.role || "").toLowerCase());
     if (roles.some((r) => PROTECTED_MEMBER_ROLES.has(r))) continue;
 
+    memberDeleteTargets.push(userId);
+
     await admin
       .from("business_members")
       .delete()
       .eq("business_id", businessId)
       .eq("user_id", userId);
+  }
 
-    await admin
-      .from("staff_profiles" as any)
-      .delete()
-      .eq("business_id", businessId)
-      .eq("user_id", userId);
+  // staff_profiles.user_id is NOT NULL in production: delete the rows instead of
+  // writing NULL, with a FK-safe retry if a reference blocks the DELETE.
+  const staffOutcomes = await deleteRevokedStaffProfiles(admin, {
+    businessId,
+    userIds: memberDeleteTargets,
+  });
+
+  const failedStaffUserIds = Object.entries(staffOutcomes)
+    .filter(([, outcome]) => outcome === "failed")
+    .map(([userId]) => userId);
+  if (failedStaffUserIds.length > 0) {
+    console.warn(
+      "[revoke-device] staff_profiles belum tercabut penuh:",
+      failedStaffUserIds.join(", "),
+    );
   }
 
   return { revokedUserIds: finalRevoked };

@@ -10153,6 +10153,156 @@ test("POS enforces tenant access after snapshot refresh when device revoked", ()
   assert.ok(authExp.includes("consumePosRevokedNotice"));
 });
 
+/** Klien Supabase palsu: merekam operasi dan membalas skrip hasil per operasi. */
+function createFakeStaffProfileAdmin(handlers) {
+  const ops = [];
+  const makeBuilder = (table) => {
+    const op = { table, action: null, filters: [], values: undefined };
+    ops.push(op);
+    const builder = {
+      delete() {
+        op.action = "delete";
+        return builder;
+      },
+      update(values) {
+        op.action = "update";
+        op.values = values;
+        return builder;
+      },
+      select() {
+        op.action = "select";
+        return builder;
+      },
+      eq(column, value) {
+        op.filters.push([column, value]);
+        return builder;
+      },
+      in(column, values) {
+        op.filters.push([column, values]);
+        return builder;
+      },
+      then(resolve, reject) {
+        const result = handlers(op);
+        return Promise.resolve(result).then(resolve, reject);
+      },
+    };
+    return builder;
+  };
+  return { client: { from: (table) => makeBuilder(table) }, ops };
+}
+
+test("Revoke akun perangkat POS menghapus staff_profiles, tidak pernah UPDATE user_id = NULL", async () => {
+  const cleanup = await loadTypeScriptModule("src/lib/revoke-staff-profile-cleanup.ts");
+  const businessId = "44444444-4444-4444-8444-444444444444";
+  const oldUid = "11111111-1111-4111-8111-111111111111";
+
+  const { client, ops } = createFakeStaffProfileAdmin(() => ({ data: null, error: null }));
+  const outcomes = await cleanup.deleteRevokedStaffProfiles(client, {
+    businessId,
+    userIds: [oldUid],
+  });
+
+  assert.deepEqual(outcomes, { [oldUid]: "deleted" });
+  const profileDelete = ops.find((o) => o.table === "staff_profiles" && o.action === "delete");
+  assert.ok(profileDelete, "staff_profiles harus di-DELETE, bukan di-UPDATE");
+  assert.deepEqual(profileDelete.filters, [
+    ["business_id", businessId],
+    ["user_id", oldUid],
+  ]);
+  assert.ok(
+    !ops.some((o) => o.action === "update" && o.table === "staff_profiles"),
+    "pencabutan tidak boleh meng-UPDATE staff_profiles (user_id NOT NULL di produksi)",
+  );
+  assert.ok(
+    !ops.some((o) => o.values && "user_id" in o.values && o.values.user_id === null),
+    "tidak boleh ada UPDATE user_id = NULL (error 23502)",
+  );
+});
+
+test("Revoke staff_profiles tetap berhasil saat FK menolak DELETE (fallback aman)", async () => {
+  const cleanup = await loadTypeScriptModule("src/lib/revoke-staff-profile-cleanup.ts");
+  const businessId = "44444444-4444-4444-8444-444444444444";
+  const oldUid = "11111111-1111-4111-8111-111111111111";
+  const profileId = "55555555-5555-4555-8555-555555555555";
+
+  let profileDeleteAttempts = 0;
+  const { client, ops } = createFakeStaffProfileAdmin((op) => {
+    if (op.table === "staff_profiles" && op.action === "delete") {
+      profileDeleteAttempts += 1;
+      // Percobaan pertama ditolak FK tanpa cascade, percobaan kedua berhasil.
+      return profileDeleteAttempts === 1
+        ? {
+            data: null,
+            error: {
+              code: "23503",
+              message: "update or delete on table violates foreign key constraint",
+            },
+          }
+        : { data: null, error: null };
+    }
+    if (op.table === "staff_profiles" && op.action === "select") {
+      return { data: [{ id: profileId }], error: null };
+    }
+    if (op.table === "staff_attendances" && op.action === "delete") {
+      return { data: null, error: null };
+    }
+    return { data: null, error: null };
+  });
+
+  const outcomes = await cleanup.deleteRevokedStaffProfiles(client, {
+    businessId,
+    userIds: [oldUid],
+  });
+
+  assert.deepEqual(outcomes, { [oldUid]: "deleted" }, "FK fallback harus tetap menghapus baris");
+  const childDelete = ops.find((o) => o.table === "staff_attendances" && o.action === "delete");
+  assert.ok(childDelete, "referensi anak (staff_attendances) harus dibersihkan lebih dulu");
+  assert.deepEqual(childDelete.filters, [["staff_id", [profileId]]]);
+  assert.strictEqual(profileDeleteAttempts, 2, "DELETE staff_profiles harus diulang setelah cleanup");
+  assert.ok(
+    !ops.some((o) => o.action === "update" && o.values && o.values.user_id === null),
+    "fallback tidak boleh menyetel user_id = NULL",
+  );
+});
+
+test("Revoke staff_profiles melaporkan kegagalan non-FK tanpa menulis NULL", async () => {
+  const cleanup = await loadTypeScriptModule("src/lib/revoke-staff-profile-cleanup.ts");
+  const businessId = "44444444-4444-4444-8444-444444444444";
+  const oldUid = "11111111-1111-4111-8111-111111111111";
+
+  const { client, ops } = createFakeStaffProfileAdmin(() => ({
+    data: null,
+    error: { code: "42501", message: "permission denied" },
+  }));
+
+  const outcomes = await cleanup.deleteRevokedStaffProfiles(client, {
+    businessId,
+    userIds: [oldUid],
+  });
+
+  assert.deepEqual(outcomes, { [oldUid]: "failed" });
+  assert.ok(
+    !ops.some((o) => o.action === "update"),
+    "kegagalan non-FK tidak boleh diakali dengan UPDATE",
+  );
+});
+
+test("revoke-outlet-device-account memakai helper delete staff_profiles (bukan NULL)", () => {
+  const src = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/server/revoke-outlet-device-account.server.ts"),
+    "utf8",
+  );
+  assert.ok(
+    src.includes('from "@/lib/revoke-staff-profile-cleanup"'),
+    "revoke server harus memakai helper penghapusan staff_profiles",
+  );
+  assert.ok(src.includes("deleteRevokedStaffProfiles"), "helper harus benar-benar dipanggil");
+  assert.ok(
+    !/user_id\s*:\s*null/.test(src),
+    "revoke server tidak boleh menyetel user_id = NULL (23502 di produksi)",
+  );
+});
+
 console.log("\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK");
 
 test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat flex-wrap, dan Lapor Kerusakan pindah ke toolbar POS", () => {

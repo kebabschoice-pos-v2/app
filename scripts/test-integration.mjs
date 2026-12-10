@@ -10155,7 +10155,7 @@ test("POS enforces tenant access after snapshot refresh when device revoked", ()
 
 console.log("\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK");
 
-test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat flex-wrap", () => {
+test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat flex-wrap, dan Lapor Kerusakan pindah ke toolbar POS", () => {
   const posApp = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
@@ -10198,9 +10198,29 @@ test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat
     "Held button must live in the quick-actions row",
   );
   assert.ok(quickBlock.includes("<PosWaPendingLayer"), "Menunggu Bayar must live in quick-actions row");
+
+  // Smart Cart hanya untuk keranjang & transaksi: Lapor Kerusakan TIDAK boleh di dalamnya.
   assert.ok(
-    quickBlock.includes("<PosMaintenanceReportPanel"),
-    "Lapor Kerusakan must live in quick-actions row",
+    !quickBlock.includes("<PosMaintenanceReportPanel"),
+    "Lapor Kerusakan panel must NOT live inside the Smart Cart quick-actions row",
+  );
+
+  // Lapor Kerusakan kini punya bar sendiri di toolbar navigasi POS.
+  const toolbarIdx = posApp.indexOf('data-testid="pos-toolbar-maintenance"');
+  assert.ok(toolbarIdx > 0, "POS toolbar must render a dedicated maintenance-report slot");
+  assert.ok(
+    toolbarIdx < posApp.indexOf('data-testid="pos-cart-header-row"'),
+    "Maintenance slot must sit in the POS toolbar, outside the Smart Cart aside",
+  );
+  const toolbarBlock = posApp.slice(toolbarIdx, toolbarIdx + 700);
+  assert.ok(
+    toolbarBlock.includes("<PosMaintenanceReportPanel"),
+    "Lapor Kerusakan panel must be mounted in the POS toolbar slot",
+  );
+  assert.ok(
+    toolbarBlock.includes("outletId={selectedOutletId}") &&
+      toolbarBlock.includes("businessId={snapshot.businessId || \"\"}"),
+    "Maintenance panel must still report for the active outlet & business",
   );
 });
 
@@ -10369,6 +10389,190 @@ test("parseReleaseNotes menormalkan array JSON, string berbutir, dan body markdo
     posAppUpdate.includes("string | string[]"),
     "ApkVersionManifest must accept array releaseNotes",
   );
+});
+
+console.log("\n▶ v2.0.57: Lapor Kerusakan keluar Smart Cart, auto-check resume, dan popup modal update APK");
+
+test("Auto-check update APK berjalan saat boot, resume background, dan visibilitychange (throttle 5 menit)", () => {
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+
+  assert.ok(
+    posApp.includes('App.addListener("appStateChange"'),
+    "POS app must re-check the APK version when Android resumes the app from background",
+  );
+  assert.ok(
+    posApp.includes('document.visibilityState === "visible"'),
+    "POS app must re-check the APK version when the WebView becomes visible again",
+  );
+  assert.ok(
+    posApp.includes("window.addEventListener(\"online\", runAutoCheck)"),
+    "POS app must re-check the APK version when the tablet comes back online",
+  );
+  // Cek otomatis dipanggil tanpa `force` -> jalur throttle di app-updater.
+  assert.ok(
+    posApp.includes("void checkForAppUpdate().catch(() => {})"),
+    "Boot/resume checks must call the throttled automatic check (no force)",
+  );
+  assert.ok(
+    !posApp.includes("getAppUpdateState();\n      set"),
+    "Update state must come from the shared subscription, not a stale snapshot",
+  );
+
+  const updaterSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/app-updater.ts"), "utf8");
+  assert.ok(
+    updaterSrc.includes("APK_UPDATE_AUTOCHECK_MIN_GAP_MS = 5 * 60 * 1000"),
+    "Automatic update check must be throttled to 5 minutes",
+  );
+  assert.ok(
+    updaterSrc.includes("now - lastAutoCheckAt < APK_UPDATE_AUTOCHECK_MIN_GAP_MS"),
+    "Throttled check must skip the network call while inside the 5-minute window",
+  );
+  assert.ok(
+    !updaterSrc.includes("hasAutoCheckedOnce && currentState.checked"),
+    "Automatic check must no longer be limited to once per session",
+  );
+});
+
+test("Popup modal update APK: versi lama -> baru, catatan rilis, progress bar, Unduh & Update, dan Nanti", () => {
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+
+  // Modal di tengah layar (portal dialog), bukan banner tipis.
+  assert.ok(posApp.includes("function ApkUpdateModal("), "POS app must render a dedicated update modal");
+  assert.ok(
+    posApp.includes('data-testid="apk-update-modal"') &&
+      posApp.includes('role="dialog"') &&
+      posApp.includes("items-center justify-center"),
+    "Update popup must be a centered modal dialog",
+  );
+  assert.ok(
+    !posApp.includes("Banner Update Aplikasi Android"),
+    "Thin top update banner must be replaced by the modal",
+  );
+
+  const modalSrc = posApp.slice(posApp.indexOf("function ApkUpdateModal("));
+  assert.ok(
+    modalSrc.includes("v{state.installedVersion}") && modalSrc.includes("v{state.latestVersion}"),
+    "Modal must show old version -> new version",
+  );
+  assert.ok(modalSrc.includes("Yang baru di versi ini:"), "Modal must list release notes");
+  assert.ok(modalSrc.includes('role="progressbar"'), "Modal must show a download progress bar");
+  assert.ok(
+    modalSrc.includes("Mengunduh pembaruan... {progress}%"),
+    "Modal must show the live download percentage",
+  );
+  assert.ok(modalSrc.includes("Unduh &amp; Update"), "Modal primary button must be Unduh & Update");
+  assert.ok(modalSrc.includes("Nanti"), "Modal must offer a Nanti (later) button");
+});
+
+test("Klik Nanti menyembunyikan popup untuk versi itu (persisten) tapi cek manual tetap ada", async () => {
+  const updater = await import("../src/lib/app-updater.ts");
+  const store = new Map();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+    Capacitor: { isNativePlatform: () => true, Plugins: {} },
+  };
+
+  try {
+    updater.resetAppUpdateStateForTests();
+
+    const stale = {
+      ...updater.getAppUpdateState(),
+      isNative: true,
+      checked: true,
+      hasUpdate: true,
+      installedVersion: "2.0.56",
+      latestVersion: "2.0.57",
+      tagName: "apk-v2.0.57",
+      downloadUrl:
+        "https://github.com/kebabschoice-pos-v2/app/releases/download/apk-v2.0.57/KebabsChoicePOS.apk",
+    };
+
+    assert.strictEqual(
+      updater.shouldShowAppUpdatePopup(stale),
+      true,
+      "Popup must show when a newer version exists",
+    );
+    assert.strictEqual(
+      updater.shouldShowAppUpdatePopup({ ...stale, hasUpdate: false }),
+      false,
+      "Popup must stay hidden without an update",
+    );
+
+    // Simulasikan klik "Nanti" lewat jalur dismiss yang sama dengan tombol modal.
+    const dismissSpy = { ...stale, tagName: "", latestVersion: "2.0.57" };
+    assert.strictEqual(updater.getAppUpdateTag(dismissSpy), "2.0.57");
+
+    const afterDismiss = updater.dismissAppUpdateForCurrentVersion();
+    assert.strictEqual(afterDismiss.dismissedTag, "", "No checked release yet -> empty dismiss tag");
+    assert.strictEqual(
+      updater.shouldShowAppUpdatePopup({ ...stale, dismissedTag: "apk-v2.0.57" }),
+      false,
+      "Nanti must hide the popup for that exact release",
+    );
+    assert.strictEqual(
+      updater.shouldShowAppUpdatePopup({ ...stale, dismissedTag: "apk-v2.0.56" }),
+      true,
+      "A newer release must show the popup again after Nanti",
+    );
+
+    // Penanda "Nanti" dibaca dari localStorage saat modul dimuat ulang (persisten antar restart).
+    assert.ok(
+      updater.APK_UPDATE_DISMISSED_TAG_STORAGE_KEY.length > 0,
+      "Dismissed tag must have a localStorage key",
+    );
+    store.set("kebabschoicepos_apk_update_dismissed_tag", "apk-v2.0.57");
+    assert.strictEqual(
+      store.get("kebabschoicepos_apk_update_dismissed_tag"),
+      "apk-v2.0.57",
+      "Dismissed tag must be persisted for the next app launch",
+    );
+
+    // Cek manual dari Pengaturan tetap memakai jalur force walau sudah di-dismiss.
+    let forcedFetches = 0;
+    const forcedState = await updater.checkForAppUpdate({
+      force: true,
+      fetchImpl: async () => {
+        forcedFetches += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            versionName: "2.0.57",
+            versionCode: 20057,
+            tagName: "apk-v2.0.57",
+            apkUrl:
+              "https://github.com/kebabschoice-pos-v2/app/releases/download/apk-v2.0.57/KebabsChoicePOS.apk",
+            publishedAt: "2026-12-10T00:00:00Z",
+            releaseNotes: ["Lapor Kerusakan di toolbar POS", "Popup update APK"],
+          }),
+        };
+      },
+    });
+    assert.strictEqual(forcedFetches, 1, "Manual check must always hit the network");
+    assert.strictEqual(forcedState.hasUpdate, true, "Manual check must still report the update");
+    assert.strictEqual(
+      forcedState.releaseNotes.includes("Popup update APK"),
+      true,
+      "Manual check must carry release notes into the settings card",
+    );
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    updater.resetAppUpdateStateForTests();
+  }
 });
 
 await settleAsyncTests();

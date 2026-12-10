@@ -396,9 +396,11 @@ import {
 } from "@/lib/native-qris-auto-confirm";
 import {
   checkForAppUpdate,
+  dismissAppUpdateForCurrentVersion,
   downloadAndInstallApkUpdate,
   formatApkBytes,
   getAppUpdateState,
+  shouldShowAppUpdatePopup,
   subscribeAppUpdateState,
   type AppUpdateState,
 } from "@/lib/app-updater";
@@ -9859,6 +9861,15 @@ function PosPage({
               </button>
             )}
           </div>
+
+          {/* Lapor Kerusakan Outlet ke HQ — bar navigasi POS sendiri, bukan di Smart Cart */}
+          <div data-testid="pos-toolbar-maintenance" className="shrink-0">
+            <PosMaintenanceReportPanel
+              businessId={snapshot.businessId || ""}
+              outletId={selectedOutletId}
+              reporterName={activeCashierName || profile?.displayName || "Kasir"}
+            />
+          </div>
         </div>
 
         {/* Category Filter Pills Horizontal */}
@@ -10197,7 +10208,8 @@ function PosPage({
           </div>
         </div>
 
-        {/* Baris 2 Strip Aksi Cepat: Tertahan + Menunggu Bayar + Lapor Kerusakan (flex-wrap agar tak terpotong) */}
+        {/* Baris 2 Strip Aksi Cepat: Tertahan + Menunggu Bayar (flex-wrap agar tak terpotong).
+            Fokus Smart Cart hanya keranjang & transaksi — "Lapor Kerusakan" ada di toolbar POS. */}
         <div
           data-testid="pos-cart-quick-actions"
           className="shrink-0 px-3 pb-2 border-b border-border/60 flex flex-wrap items-center gap-1.5"
@@ -10232,11 +10244,6 @@ function PosPage({
               Number(qrisPendingOrder?.total ?? qrisModalData?.amount ?? 0) || 0,
             )}
             onConfirmPaid={handleWaPendingConfirm}
-          />
-          <PosMaintenanceReportPanel
-            businessId={snapshot.businessId || ""}
-            outletId={selectedOutletId}
-            reporterName={activeCashierName || profile?.displayName || "Kasir"}
           />
         </div>
 
@@ -15681,6 +15688,184 @@ function PageTitle({ title, subtitle }: { title: string; subtitle: string }) {
 }
 
 
+/**
+ * Popup modal update `.apk` di tengah layar (bukan banner tipis) — muncul otomatis
+ * begitu cek versi menemukan rilis lebih baru, termasuk saat aplikasi kembali aktif
+ * dari background. Tombol "Nanti" menandai versi ini agar popup tidak mengganggu lagi
+ * sampai ada rilis berikutnya; cek manual tetap tersedia di menu Pengaturan.
+ */
+function ApkUpdateModal({
+  state,
+  releaseNotes,
+  onDismiss,
+}: {
+  state: AppUpdateState;
+  releaseNotes: string[];
+  onDismiss: () => void;
+}) {
+  if (typeof document === "undefined") return null;
+
+  const downloading = state.downloading;
+  const progress = Math.max(0, Math.min(100, Math.round(state.downloadProgress || 0)));
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="apk-update-modal-title"
+      aria-label="Pembaruan Aplikasi Tersedia"
+      data-testid="apk-update-modal"
+      className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm animate-in fade-in"
+    >
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-border bg-card shadow-float">
+        <div className="flex items-start gap-3 border-b border-border/70 px-4 py-3.5">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-brand">
+            {downloading ? (
+              <Loader2 className="size-5 animate-spin" />
+            ) : (
+              <Download className="size-5" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 id="apk-update-modal-title" className="text-sm font-black text-foreground">
+              Update Aplikasi Tersedia
+            </h3>
+            <p className="mt-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+              Versi baru siap dipasang di tablet ini.
+            </p>
+          </div>
+          {!downloading && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Tutup popup update"
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-3 px-4 py-3.5">
+          {/* Versi lama -> versi baru */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[0.625rem] font-bold uppercase tracking-wide text-muted-foreground">
+                Terpasang
+              </p>
+              <p className="text-sm font-black text-foreground">v{state.installedVersion}</p>
+            </div>
+            <ArrowRight className="size-4 shrink-0 text-primary" />
+            <div className="min-w-0 text-right">
+              <p className="text-[0.625rem] font-bold uppercase tracking-wide text-primary">
+                Versi baru
+              </p>
+              <p className="text-sm font-black text-primary">v{state.latestVersion}</p>
+            </div>
+          </div>
+
+          {/* Yang baru di versi ini */}
+          {releaseNotes.length > 0 && (
+            <div data-testid="apk-release-notes" className="space-y-1.5">
+              <p className="text-[0.6875rem] font-black uppercase tracking-wide text-muted-foreground">
+                Yang baru di versi ini:
+              </p>
+              <ul className="space-y-1 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+                {releaseNotes.map((note) => (
+                  <li
+                    key={note}
+                    className="flex items-start gap-1.5 text-xs leading-snug text-foreground"
+                  >
+                    <span aria-hidden="true" className="mt-[0.15rem] shrink-0 text-primary">
+                      •
+                    </span>
+                    <span className="min-w-0">{note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Progress bar saat mengunduh */}
+          {downloading && (
+            <div className="space-y-1.5" role="status" aria-live="polite">
+              <div className="flex items-center justify-between text-[0.6875rem] font-bold text-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <RefreshCw className="size-3 animate-spin text-primary" />
+                  Mengunduh pembaruan... {progress}%
+                </span>
+                {state.totalBytes > 0 && (
+                  <span className="font-mono text-muted-foreground">
+                    {formatApkBytes(state.downloadedBytes)} / {formatApkBytes(state.totalBytes)}
+                  </span>
+                )}
+              </div>
+              <div
+                className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                aria-label="Progress unduhan pembaruan APK"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                role="progressbar"
+              >
+                <div
+                  className="h-full bg-primary transition-all duration-200"
+                  style={{ width: `${Math.max(2, progress)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {state.error && (
+            <p className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[0.6875rem] font-semibold text-destructive leading-snug">
+              {state.error}
+            </p>
+          )}
+
+          {/* Aksi utama */}
+          <div className="flex flex-col gap-2 pt-0.5">
+            <button
+              type="button"
+              aria-label="Unduh Update Aplikasi"
+              disabled={downloading || !state.downloadUrl}
+              onClick={async () => {
+                const res = await downloadAndInstallApkUpdate(state.downloadUrl);
+                if (!res.ok && res.mode === "error") {
+                  toast.error(res.error || "Gagal mengunduh pembaruan aplikasi.");
+                } else if (res.ok && res.mode === "native_installer") {
+                  toast.success("Unduhan selesai (100%)! Ketuk Update pada dialog Android.");
+                }
+              }}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-black text-primary-foreground shadow-brand transition-colors hover:bg-primary/90 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-70 cursor-pointer"
+            >
+              {downloading ? (
+                <>
+                  <RefreshCw className="size-4 animate-spin" />
+                  <span>{progress}%</span>
+                </>
+              ) : (
+                <>
+                  <Download className="size-4" />
+                  <span>Unduh &amp; Update</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={onDismiss}
+              className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-border bg-card px-4 text-xs font-bold text-foreground transition-colors hover:bg-secondary disabled:opacity-60 cursor-pointer"
+            >
+              Nanti
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function BranchPosSwitchModal({
   isOpen,
   onClose,
@@ -15910,23 +16095,69 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [aiChatOpen]);
 
-  // Banner Update .apk Otomatis di Tablet Android (GitHub Releases — In-App Progress Bar)
+  // Popup Update .apk Otomatis di Tablet Android (GitHub Releases — In-App Progress Bar)
   const [apkUpdateState, setApkUpdateState] = useState<AppUpdateState>(() => getAppUpdateState());
-  const [apkUpdateDismissedForTag, setApkUpdateDismissedForTag] = useState<string>("");
   const apkUpdateReleaseNotes = useMemo(
     () => parseReleaseNotes(apkUpdateState.releaseNotes),
     [apkUpdateState.releaseNotes],
   );
 
+  // Cek versi terbaru otomatis: saat aplikasi dibuka, saat kembali aktif dari background
+  // (Capacitor appStateChange / visibilitychange), dan saat tablet online kembali.
+  // Cek otomatis di-throttle 5 menit di dalam `checkForAppUpdate`, jadi hemat kuota.
   useEffect(() => {
     if (!isNativeApkEnvironment()) return;
     const unsub = subscribeAppUpdateState((next) => {
       setApkUpdateState(next);
     });
-    void checkForAppUpdate();
+
+    const runAutoCheck = () => {
+      void checkForAppUpdate().catch(() => {});
+    };
+
+    runAutoCheck();
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        runAutoCheck();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", runAutoCheck);
+    window.addEventListener("online", runAutoCheck);
+
+    let removeAppStateListener: (() => void) | null = null;
+    import("@capacitor/app")
+      .then(({ App }) => {
+        App.addListener("appStateChange", ({ isActive }: { isActive: boolean }) => {
+          if (isActive) runAutoCheck();
+        })
+          .then((handle) => {
+            removeAppStateListener = () => {
+              try {
+                handle.remove();
+              } catch {
+                // Listener sudah dilepas.
+              }
+            };
+          })
+          .catch(() => {});
+      })
+      .catch(() => {
+        // Build web biasa: @capacitor/app tidak melakukan apa pun.
+      });
+
     return () => {
       unsub();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", runAutoCheck);
+      window.removeEventListener("online", runAutoCheck);
+      removeAppStateListener?.();
     };
+  }, []);
+
+  const handleDismissApkUpdate = useCallback(() => {
+    setApkUpdateState(dismissAppUpdateForCurrentVersion());
   }, []);
 
   // Notifikasi Update Web Otomatis (/web-version.json?t=<timestamp> tiap 5 menit & saat tab aktif kembali)
@@ -16890,11 +17121,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return <DashboardPage snapshot={snapshot} userName={profile.displayName} />;
   }, [page, snapshot, profile, activeCashierName, appManagerPermissions, isSnapshotLoading]);
 
-  const showApkTopUpdateBanner =
-    apkUpdateState.isNative &&
-    apkUpdateState.hasUpdate &&
-    Boolean(apkUpdateState.downloadUrl) &&
-    (apkUpdateState.downloading || apkUpdateDismissedForTag !== apkUpdateState.latestVersion);
+  const showApkUpdatePopup = shouldShowAppUpdatePopup(apkUpdateState);
 
   const showWebTopUpdateBanner =
     Boolean(availableWebBuildId) && dismissedWebBuildId !== availableWebBuildId;
@@ -16908,108 +17135,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       )}
     >
       <div className="fixed inset-0 -z-10 bg-background" />
-      {showApkTopUpdateBanner && (
-        <div
-          role="region"
-          aria-label="Banner Update Aplikasi Android"
-          className="w-full shrink-0 bg-primary text-primary-foreground px-3.5 py-2 space-y-1.5 text-xs shadow-xs z-40 relative"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              {apkUpdateState.downloading ? (
-                <Loader2 className="size-4 shrink-0 animate-spin" />
-              ) : (
-                <Download className="size-4 shrink-0" />
-              )}
-              <p className="font-black truncate">
-                {apkUpdateState.downloading ? (
-                  <>
-                    Mengunduh pembaruan... {apkUpdateState.downloadProgress}%
-                    {apkUpdateState.totalBytes > 0 && (
-                      <span className="hidden sm:inline font-medium opacity-90 ml-1.5">
-                        ({formatApkBytes(apkUpdateState.downloadedBytes)} /{" "}
-                        {formatApkBytes(apkUpdateState.totalBytes)})
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    Update Aplikasi Tersedia (v{apkUpdateState.latestVersion})
-                    <span className="hidden sm:inline font-medium opacity-90 ml-1.5">
-                      • Terpasang v{apkUpdateState.installedVersion}
-                    </span>
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                aria-label="Unduh Update Aplikasi"
-                disabled={apkUpdateState.downloading}
-                onClick={async () => {
-                  const res = await downloadAndInstallApkUpdate(apkUpdateState.downloadUrl);
-                  if (!res.ok && res.mode === "error") {
-                    toast.error(res.error || "Gagal mengunduh pembaruan aplikasi.");
-                  } else if (res.ok && res.mode === "native_installer") {
-                    toast.success("Unduhan selesai (100%)! Ketuk Update pada dialog Android.");
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-background text-foreground hover:bg-background/90 disabled:opacity-75 px-3 py-1 text-xs font-black shadow-2xs transition-colors cursor-pointer active:scale-95"
-              >
-                {apkUpdateState.downloading ? (
-                  <>
-                    <RefreshCw className="size-3.5 text-primary animate-spin" />
-                    <span>{apkUpdateState.downloadProgress}%</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="size-3.5 text-primary" />
-                    <span>Unduh &amp; Update</span>
-                  </>
-                )}
-              </button>
-              {!apkUpdateState.downloading && (
-                <button
-                  type="button"
-                  aria-label="Tutup banner update"
-                  onClick={() => setApkUpdateDismissedForTag(apkUpdateState.latestVersion)}
-                  className="inline-flex size-6 items-center justify-center rounded-md hover:bg-primary-foreground/15 transition-colors cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-          {!apkUpdateState.downloading && apkUpdateReleaseNotes.length > 0 && (
-            <div data-testid="apk-release-notes" className="space-y-1">
-              <p className="text-[0.6875rem] font-black uppercase tracking-wide opacity-90">
-                Yang baru di versi ini:
-              </p>
-              <ul className="space-y-0.5">
-                {apkUpdateReleaseNotes.map((note) => (
-                  <li
-                    key={note}
-                    className="flex items-start gap-1.5 text-[0.6875rem] leading-snug opacity-95"
-                  >
-                    <span aria-hidden="true" className="mt-[0.15rem] shrink-0">
-                      •
-                    </span>
-                    <span className="min-w-0">{note}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {apkUpdateState.downloading && (
-            <div className="w-full h-1.5 rounded-full bg-primary-foreground/25 overflow-hidden">
-              <div
-                className="h-full bg-primary-foreground transition-all duration-150"
-                style={{ width: `${Math.max(2, apkUpdateState.downloadProgress)}%` }}
-              />
-            </div>
-          )}
-        </div>
+      {showApkUpdatePopup && (
+        <ApkUpdateModal
+          state={apkUpdateState}
+          releaseNotes={apkUpdateReleaseNotes}
+          onDismiss={handleDismissApkUpdate}
+        />
       )}
       {showWebTopUpdateBanner && (
         <div

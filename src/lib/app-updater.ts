@@ -159,6 +159,36 @@ export interface AppUpdateState {
   totalBytes: number;
   installTriggered: boolean;
   error: string | null;
+  /**
+   * Penanda versi (`tagName` / `latestVersion`) yang sudah ditolak kasir lewat tombol
+   * "Nanti". Disimpan di `localStorage` agar popup update tidak muncul lagi untuk versi
+   * tersebut — termasuk setelah tablet di-restart — sampai ada rilis yang lebih baru.
+   */
+  dismissedTag: string;
+}
+
+/** Jarak minimal antar cek otomatis (boot, resume dari background, tab aktif kembali). */
+export const APK_UPDATE_AUTOCHECK_MIN_GAP_MS = 5 * 60 * 1000;
+
+export const APK_UPDATE_DISMISSED_TAG_STORAGE_KEY = "kebabschoicepos_apk_update_dismissed_tag";
+
+function readDismissedUpdateTag(): string {
+  try {
+    if (typeof window === "undefined") return "";
+    return String(window.localStorage?.getItem(APK_UPDATE_DISMISSED_TAG_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function writeDismissedUpdateTag(tag: string): void {
+  try {
+    if (typeof window === "undefined") return;
+    if (!tag) window.localStorage?.removeItem(APK_UPDATE_DISMISSED_TAG_STORAGE_KEY);
+    else window.localStorage?.setItem(APK_UPDATE_DISMISSED_TAG_STORAGE_KEY, tag);
+  } catch {
+    // localStorage tidak tersedia (mode privat / WebView ketat) — penanda hanya hidup di memori.
+  }
 }
 
 const initialUpdateState: AppUpdateState = {
@@ -180,10 +210,11 @@ const initialUpdateState: AppUpdateState = {
   totalBytes: 0,
   installTriggered: false,
   error: null,
+  dismissedTag: "",
 };
 
-let currentState: AppUpdateState = { ...initialUpdateState };
-let hasAutoCheckedOnce = false;
+let currentState: AppUpdateState = { ...initialUpdateState, dismissedTag: readDismissedUpdateTag() };
+let lastAutoCheckAt = 0;
 let inflightPromise: Promise<AppUpdateState> | null = null;
 const listeners = new Set<(state: AppUpdateState) => void>();
 
@@ -213,6 +244,33 @@ export function subscribeAppUpdateState(
   return () => {
     listeners.delete(listener);
   };
+}
+
+/** Identitas rilis yang dipakai sebagai penanda "Nanti": `tagName` bila ada, `latestVersion` bila tidak. */
+export function getAppUpdateTag(state: AppUpdateState): string {
+  return String(state.tagName || state.latestVersion || "").trim();
+}
+
+/**
+ * Tandai rilis terbaru sebagai "Nanti": popup update tidak muncul lagi untuk versi ini
+ * (tetap bisa dibuka manual dari Pengaturan) sampai ada rilis yang lebih baru.
+ */
+export function dismissAppUpdateForCurrentVersion(): AppUpdateState {
+  const tag = getAppUpdateTag(currentState);
+  writeDismissedUpdateTag(tag);
+  return emitUpdateState({ dismissedTag: tag });
+}
+
+/** Apakah popup modal update perlu ditampilkan sekarang. */
+export function shouldShowAppUpdatePopup(state: AppUpdateState): boolean {
+  if (!state.isNative || !state.hasUpdate || !state.downloadUrl) return false;
+  // Setelah installer Android terbuka, popup disembunyikan sampai cek versi berikutnya.
+  if (state.installTriggered) return false;
+  // Cek terakhir gagal (offline/timeout) — jangan menagih kasir dengan popup basi.
+  if (state.error) return false;
+  const tag = getAppUpdateTag(state);
+  if (!tag) return false;
+  return String(state.dismissedTag || "").trim() !== tag;
 }
 
 export function formatApkBytes(bytes: number | null | undefined): string {
@@ -323,6 +381,7 @@ export function parseGitHubReleaseUpdate(
   | "downloadedBytes"
   | "totalBytes"
   | "installTriggered"
+  | "dismissedTag"
 > {
   const safeInstalled = normalizeAppVersion(installedVersion) || FALLBACK_INSTALLED_APK_VERSION;
   if (!releasePayload || typeof releasePayload !== "object" || releasePayload.draft) {
@@ -405,6 +464,7 @@ export function parseApkVersionManifest(
   | "downloadedBytes"
   | "totalBytes"
   | "installTriggered"
+  | "dismissedTag"
 > {
   const safeInstalled = normalizeAppVersion(installedVersion) || FALLBACK_INSTALLED_APK_VERSION;
   if (!manifest || typeof manifest !== "object") {
@@ -469,8 +529,9 @@ export function getApkUpdateCheckUrls(): Array<{ url: string; kind: ApkUpdateSou
 
 /**
  * Cek ketersediaan update `.apk` ke GitHub Releases (`kebabschoice-pos-v2/app/releases/latest`).
- * - Saat `options.force` tidak diset, hanya berjalan otomatis 1x per sesi di dalam `.apk` Capacitor.
- * - Saat `options.force === true` (tombol `Cek Update Aplikasi` di Profil), selalu melakukan cek ulang.
+ * - Tanpa `force`: cek otomatis yang di-throttle ringan (5 menit) — dipakai saat aplikasi dibuka,
+ *   kembali aktif dari background, dan saat tab WebView kembali terlihat.
+ * - `force === true` (tombol `Cek Update Aplikasi` di Profil): selalu melakukan cek ulang.
  */
 export async function checkForAppUpdate(options?: {
   force?: boolean;
@@ -489,16 +550,20 @@ export async function checkForAppUpdate(options?: {
     });
   }
 
-  if (!force && hasAutoCheckedOnce && currentState.checked) {
-    return getAppUpdateState();
+  if (!force) {
+    if (inflightPromise) return inflightPromise;
+    const now = Date.now();
+    if (currentState.checking) return getAppUpdateState();
+    if (
+      currentState.checked &&
+      lastAutoCheckAt > 0 &&
+      now - lastAutoCheckAt < APK_UPDATE_AUTOCHECK_MIN_GAP_MS
+    ) {
+      return getAppUpdateState();
+    }
   }
 
-  if (inflightPromise && !force) {
-    return inflightPromise;
-  }
-
-  hasAutoCheckedOnce = true;
-
+  lastAutoCheckAt = Date.now();
   const runCheck = async (): Promise<AppUpdateState> => {
     const installed = await getInstalledApkVersion();
     const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -788,7 +853,7 @@ export async function downloadAndInstallApkUpdate(downloadUrl?: string): Promise
 
 export function resetAppUpdateStateForTests(): void {
   currentState = { ...initialUpdateState };
-  hasAutoCheckedOnce = false;
+  lastAutoCheckAt = 0;
   inflightPromise = null;
   cachedBridgeProxy = null;
   cachedAppUpdateProxy = null;

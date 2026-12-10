@@ -52,7 +52,9 @@ export function computeNextDueAt(
 ): Date | null {
   if (recurrence === "none") return null;
   const now = options.now ?? new Date();
-  const anchor = isValidDate(from) ? new Date(Math.max(from.getTime(), now.getTime())) : new Date(now);
+  const anchor = isValidDate(from)
+    ? new Date(Math.max(from.getTime(), now.getTime()))
+    : new Date(now);
 
   let next = addWibPeriod(anchor, recurrence);
   // Jaminan monoton: bila hasil belum benar-benar lewat, majukan satu periode lagi.
@@ -73,7 +75,6 @@ export type OwnerTaskSeed = {
   created_by?: string | null;
   due_at?: string | null;
 };
-
 /**
  * Saat tugas rutin ditandai "Selesai", rakit TEPAT SATU baris jadwal berikutnya.
  *
@@ -126,4 +127,188 @@ export function buildRolloverOwnerTask(
     created_by: completed.created_by ?? null,
     due_at: nextDue.toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Siklus hidup tugas rutin: "terkunci sampai periode berikutnya" + anti-dobel
+// ---------------------------------------------------------------------------
+
+/** Hari WIB ("YYYY-MM-DD") dari sebuah instant. */
+function wibDayKey(input: string | Date): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (!isValidDate(date)) return "";
+  const shifted = toWibShifted(date);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Hari WIB "YYYY-MM-DD" ditambah/selisih sejumlah hari kalender. */
+function shiftDayKey(dayKey: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  if (!match) return "";
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) + days * 86400000;
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    d.getUTCDate(),
+  ).padStart(2, "0")}`;
+}
+
+/** Bulan WIB "YYYY-MM" digeser sejumlah bulan. */
+function shiftMonthKey(dayKey: string, months: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  if (!match) return "";
+  const d = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + months, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Kunci periode sebuah instant menurut irama pengulangan.
+ * Harian → tanggal, mingguan → minggu kalender (Senin sebagai awal), bulanan → bulan.
+ */
+export function routinePeriodKey(
+  input: string | Date | null | undefined,
+  recurrence: OwnerTaskRecurrence,
+): string {
+  if (!input) return "";
+  const dayKey = wibDayKey(input);
+  if (!dayKey) return "";
+  if (recurrence === "monthly") return dayKey.slice(0, 7);
+  if (recurrence === "weekly") {
+    // Senin sebagai awal minggu: 1970-01-01 (Kamis) → offset 3 hari.
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)!;
+    const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    const weekdayMondayFirst = (new Date(ms).getUTCDay() + 6) % 7;
+    return shiftDayKey(dayKey, -weekdayMondayFirst);
+  }
+  return dayKey;
+}
+
+/** Kunci periode SEBELUM tanggal yang diberikan (induk dari jadwal rutin ini). */
+export function previousRoutinePeriodKey(
+  input: string | Date,
+  recurrence: OwnerTaskRecurrence,
+): string {
+  const dayKey = wibDayKey(input);
+  if (!dayKey) return "";
+  if (recurrence === "monthly") return shiftMonthKey(dayKey, -1);
+  if (recurrence === "weekly") return routinePeriodKey(shiftDayKey(dayKey, -7), recurrence);
+  if (recurrence === "daily") return shiftDayKey(dayKey, -1);
+  return "";
+}
+
+/** Identitas satu rangkaian tugas rutin (judul + cabang + irama). */
+export function routineSeriesKey(row: {
+  title?: string | null;
+  business_id?: string | null;
+  outlet_id?: string | null;
+  recurrence?: string | null;
+}): string {
+  return [
+    String(row.business_id ?? "").trim(),
+    String(row.outlet_id ?? "pusat").trim() || "pusat",
+    String(row.recurrence ?? "none").trim(),
+    String(row.title ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " "),
+  ].join("|");
+}
+
+export type RoutineLockState = "actionable" | "completed-this-period" | "scheduled";
+
+/**
+ * Status sebuah tugas rutin terhadap periode berjalan.
+ *
+ * - `actionable` — periodenya sudah tiba (atau terlewat) dan boleh dicentang.
+ * - `completed-this-period` — periode ini sudah diselesaikan; jadwal berikutnya
+ *   masih di masa depan sehingga TIDAK boleh dicentang lagi hari ini.
+ * - `scheduled` — rutin bertanggal depan yang belum pernah diselesaikan
+ *   (dibuat manual dengan tanggal ke depan); tetap menunggu tanggalnya.
+ */
+export function routineLockState(
+  row: {
+    id?: string;
+    title: string;
+    business_id?: string | null;
+    outlet_id?: string | null;
+    recurrence: OwnerTaskRecurrence;
+    status?: string | null;
+    due_at?: string | null;
+    completed_at?: string | null;
+  },
+  siblings: Array<{
+    id?: string;
+    title: string;
+    business_id?: string | null;
+    outlet_id?: string | null;
+    recurrence: OwnerTaskRecurrence;
+    status?: string | null;
+    due_at?: string | null;
+    completed_at?: string | null;
+  }>,
+  now: Date = new Date(),
+): RoutineLockState {
+  const recurrence = row.recurrence;
+  if (recurrence === "none" || row.status === "done") return "actionable";
+  if (!row.due_at) return "actionable";
+
+  const duePeriod = routinePeriodKey(row.due_at, recurrence);
+  const currentPeriod = routinePeriodKey(now, recurrence);
+  if (!duePeriod || !currentPeriod) return "actionable";
+  // Periode yang jatuh tempo hari ini / sudah lewat tetap bisa dicentang.
+  if (duePeriod <= currentPeriod) return "actionable";
+
+  const parentPeriod = previousRoutinePeriodKey(row.due_at, recurrence);
+  const seriesKey = routineSeriesKey(row);
+  const completedParent = siblings.some(
+    (other) =>
+      other.status === "done" &&
+      routineSeriesKey(other) === seriesKey &&
+      Boolean(parentPeriod) &&
+      routinePeriodKey(other.completed_at ?? other.due_at, other.recurrence) === parentPeriod,
+  );
+  return completedParent ? "completed-this-period" : "scheduled";
+}
+
+/**
+ * Cegah baris rutin dobel: apakah jadwal dengan judul + cabang + irama yang sama
+ * sudah ada sebagai tugas AKTIF (status != done) pada periode tanggal tersebut?
+ */
+export function findActiveRoutineDuplicate<
+  T extends {
+    id?: string;
+    title: string;
+    status?: string | null;
+    due_at?: string | null;
+    recurrence?: string | null;
+  },
+>(
+  existing: T[],
+  seed: {
+    title: string;
+    recurrence: OwnerTaskRecurrence;
+    due_at?: string | null;
+    outlet_id?: string | null;
+    business_id?: string | null;
+  },
+): T | null {
+  if (!seed.due_at || seed.recurrence === "none") return null;
+  const seedPeriod = routinePeriodKey(seed.due_at, seed.recurrence);
+  if (!seedPeriod) return null;
+  const seedSeries = routineSeriesKey({
+    title: seed.title,
+    business_id: seed.business_id,
+    outlet_id: seed.outlet_id,
+    recurrence: seed.recurrence,
+  });
+  for (const row of existing) {
+    if (row.status === "done") continue;
+    if (!row.due_at) continue;
+    if (routineSeriesKey(row) !== seedSeries) continue;
+    if (routinePeriodKey(row.due_at, row.recurrence as OwnerTaskRecurrence) === seedPeriod)
+      return row;
+  }
+  return null;
 }

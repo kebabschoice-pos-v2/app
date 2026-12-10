@@ -1,7 +1,12 @@
 import { supabase } from "@/integrations/supabase/client";
-import { buildRolloverOwnerTask, type OwnerTaskRecurrence } from "@/lib/owner-task-recurrence";
+import {
+  buildRolloverOwnerTask,
+  findActiveRoutineDuplicate,
+  routinePeriodKey,
+  type OwnerTaskRecurrence,
+} from "@/lib/owner-task-recurrence";
 import { mapCashVarianceShiftAlert } from "@/lib/owner-monitoring-cash";
-import type { OutletLookupRow, OwnerTaskEntryType } from "@/lib/owner-agenda";
+import { buildActiveOutletLookup, type OutletLookupRow, type OwnerTaskEntryType } from "@/lib/owner-agenda";
 
 export type OwnerTaskPriority = "low" | "medium" | "high";
 export type OwnerTaskStatus = "todo" | "in_progress" | "done";
@@ -95,6 +100,43 @@ export async function listOwnerTasks(businessId: string): Promise<OwnerTaskRow[]
   return (data || []) as OwnerTaskRow[];
 }
 
+/**
+ * Baris rutin aktif pada periode tertentu (judul + cabang + irama sama).
+ *
+ * Dipakai sebagai penjaga sebelum insert jadwal berikutnya: satu periode hanya
+ * boleh punya SATU baris aktif. Pengulangan dilakukan pada periode, bukan pada
+ * timestamp, sehingga jam yang berbeda tetap dianggap periode yang sama.
+ */
+async function findRoutinePeriodRow(
+  businessId: string,
+  seed: {
+    title: string;
+    outlet_id?: string | null;
+    recurrence: OwnerTaskRecurrence;
+    due_at?: string | null;
+  },
+): Promise<OwnerTaskRow | null> {
+  if (!seed.due_at || seed.recurrence === "none") return null;
+  const period = routinePeriodKey(seed.due_at, seed.recurrence);
+  if (!period) return null;
+
+  let query = (supabase.from(TABLE as any) as any)
+    .select("*")
+    .eq("business_id", businessId)
+    .eq("title", seed.title)
+    .eq("recurrence", seed.recurrence)
+    .neq("status", "done");
+  query = seed.outlet_id ? query.eq("outlet_id", seed.outlet_id) : query.is("outlet_id", null);
+
+  const { data, error } = await query;
+  if (error) return null; // penjagaan best-effort: insert tetap boleh jalan
+  const rows = (data || []) as OwnerTaskRow[];
+  const samePeriod = rows.filter(
+    (row) => row.due_at && routinePeriodKey(row.due_at, row.recurrence) === period,
+  );
+  return findActiveRoutineDuplicate(samePeriod, { ...seed, business_id: businessId }) ?? null;
+}
+
 export async function createOwnerTask(input: {
   businessId: string;
   outletId?: string | null;
@@ -169,12 +211,17 @@ export async function updateOwnerTaskStatus(
       // TEPAT satu baris jadwal berikutnya; jika insert gagal, status "done"
       // tetap dipertahankan dan error dilaporkan agar UI bisa rollback.
       if (rollover) {
-        await insertOwnerTaskRow({
-          ...rollover,
-          status: "todo",
-          entry_type: row.entry_type ?? "task",
-          location: row.location ?? null,
-        });
+        // Anti-dobel: jangan buat baris baru bila periode tujuan sudah punya
+        // tugas rutin aktif (judul + cabang + irama sama).
+        const duplicate = await findRoutinePeriodRow(row.business_id, rollover);
+        if (!duplicate) {
+          await insertOwnerTaskRow({
+            ...rollover,
+            status: "todo",
+            entry_type: row.entry_type ?? "task",
+            location: row.location ?? null,
+          });
+        }
       }
     }
     return updated as OwnerTaskRow;
@@ -218,16 +265,20 @@ export async function deleteOwnerTask(id: string, businessId: string): Promise<v
 
 export type OutletLookup = OutletLookupRow;
 
-/** id → nama cabang (satu query untuk seluruh halaman). */
+/**
+ * id → nama cabang untuk dropdown/filter HQ.
+ *
+ * WAJIB memakai filter outlet aktif yang sama dengan OutletManagement.tsx:
+ * outlet yang sudah dihapus/dinonaktifkan (archived, soft-deleted, active=false)
+ * tidak boleh muncul lagi sebagai pilihan.
+ */
 export async function fetchOutletLookup(businessId: string): Promise<OutletLookup[]> {
   const { data, error } = await (supabase.from("outlets" as any) as any)
-    .select("id,name")
+    .select("id,name,settings,deleted_at,is_deleted,active")
     .eq("business_id", businessId)
     .order("name", { ascending: true });
   if (error) return [];
-  return ((data || []) as any[])
-    .filter((o) => o?.id)
-    .map((o) => ({ id: String(o.id), name: String(o.name || "Cabang") }));
+  return buildActiveOutletLookup((data || []) as any[]);
 }
 
 export type OwnerMonitoringSnapshot = {

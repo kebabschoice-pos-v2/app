@@ -5,18 +5,29 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
   ListTodo,
+  Lock,
   MapPin,
   Plus,
   RotateCcw,
+  Search,
   Store,
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { formatRupiah } from "@/components/kebabschoicepos/data";
 import {
@@ -44,9 +55,13 @@ import {
   updateOwnerTaskStatus,
   type OwnerTaskRow,
 } from "@/services/owner-tasks.service";
-import type { OwnerTaskRecurrence } from "@/lib/owner-task-recurrence";
+import {
+  routineLockState,
+  type OwnerTaskRecurrence,
+  type RoutineLockState,
+} from "@/lib/owner-task-recurrence";
 
-type ViewMode = "agenda" | "calendar";
+type AgendaTab = "today" | "overdue" | "upcoming" | "routine" | "done" | "calendar";
 
 type Monitoring = Awaited<ReturnType<typeof fetchOwnerMonitoring>>;
 
@@ -57,11 +72,27 @@ const RECURRENCE_LABEL: Record<OwnerTaskRecurrence, string> = {
   monthly: "Bulanan",
 };
 
+const RECURRENCE_DAYS_LABEL: Record<Exclude<OwnerTaskRecurrence, "none">, string> = {
+  daily: "besok",
+  weekly: "7 hari lagi",
+  monthly: "bulan depan",
+};
+
+/** Jumlah riwayat "Selesai" yang tampil sebelum tombol "Tampilkan lebih banyak". */
+const DONE_PAGE_SIZE = 10;
+
 export function OwnerTasksPage({ businessId }: { businessId: string }) {
   const [tasks, setTasks] = useState<OwnerTaskRow[]>([]);
   const [outletNames, setOutletNames] = useState<Record<string, string>>({});
   const [monitoring, setMonitoring] = useState<Monitoring | null>(null);
-  const [mode, setMode] = useState<ViewMode>("agenda");
+
+  const [tab, setTab] = useState<Exclude<AgendaTab, "calendar">>("today");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [monitorOpen, setMonitorOpen] = useState(false);
+  const [doneVisible, setDoneVisible] = useState(DONE_PAGE_SIZE);
+  const [query, setQuery] = useState("");
+  const [outletFilter, setOutletFilter] = useState("");
 
   const [title, setTitle] = useState("");
   const [entryType, setEntryType] = useState<OwnerTaskEntryType>("task");
@@ -111,7 +142,11 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     if (pendingDoneIds.size === 0) return tasks;
     return tasks.map((task) =>
       pendingDoneIds.has(task.id)
-        ? { ...task, status: "done" as const, completed_at: task.completed_at ?? new Date().toISOString() }
+        ? {
+            ...task,
+            status: "done" as const,
+            completed_at: task.completed_at ?? new Date().toISOString(),
+          }
         : task,
     );
   }, [tasks, pendingDoneIds]);
@@ -124,6 +159,45 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     [optimisticTasks, selectedDay],
   );
 
+  /**
+   * Status kunci per tugas rutin. Dihitung dari seluruh baris (termasuk yang
+   * selesai) supaya jadwal periode berikutnya tahu bahwa periode sebelumnya
+   * sudah diselesaikan → tidak bisa dicentang lagi sebelum tanggalnya tiba.
+   */
+  const lockStates = useMemo(() => {
+    const map: Record<string, RoutineLockState> = {};
+    for (const task of optimisticTasks) {
+      if (task.recurrence === "none") continue;
+      map[task.id] = routineLockState(task, optimisticTasks);
+    }
+    return map;
+  }, [optimisticTasks]);
+
+  // Filter ringkas: teks bebas + cabang. Berlaku ke setiap tab.
+  const filteredTasks = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return optimisticTasks.filter((task) => {
+      if (outletFilter && (task.outlet_id || "") !== outletFilter) return false;
+      if (!needle) return true;
+      const haystack = [task.title, task.location, task.description, task.category]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [optimisticTasks, query, outletFilter]);
+
+  const filteredGroups = useMemo(() => groupOwnerAgenda(filteredTasks), [filteredTasks]);
+  const filteredDayAgenda = useMemo(
+    () => filteredTasks.filter((task) => task.due_at && toWibDayKey(task.due_at) === selectedDay),
+    [filteredTasks, selectedDay],
+  );
+
+  const outletOptions = useMemo(
+    () => Object.entries(outletNames).sort((a, b) => a[1].localeCompare(b[1], "id")),
+    [outletNames],
+  );
+
   const resetForm = () => {
     setTitle("");
     setDueDate("");
@@ -133,12 +207,26 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     setPriority("medium");
   };
 
+  const closeForm = () => {
+    setFormOpen(false);
+    resetForm();
+  };
+
   const quickAddOnDay = (dayKey: string) => {
-    setMode("calendar");
     setSelectedDay(dayKey);
     setDueDate(dayKey);
     setDueTime("09:00");
     setEntryType("appointment");
+    setFormOpen(true);
+  };
+
+  const openCreateForm = () => {
+    resetForm();
+    const today = toWibDayKey();
+    setDueDate(today);
+    setDueTime("09:00");
+    setEntryType("task");
+    setFormOpen(true);
   };
 
   const addTask = async () => {
@@ -165,7 +253,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
         category: entryType === "appointment" ? "janji" : null,
       });
       toast.success(entryType === "appointment" ? "Janji disimpan" : "Tugas disimpan");
-      resetForm();
+      closeForm();
       await reload();
     } catch {
       toast.error("Gagal menyimpan agenda");
@@ -195,14 +283,20 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
       setTasks((prev) =>
         prev.map((row) =>
           row.id === task.id
-            ? { ...row, status: "done" as const, completed_at: row.completed_at ?? completedSnapshot }
+            ? {
+                ...row,
+                status: "done" as const,
+                completed_at: row.completed_at ?? completedSnapshot,
+              }
             : row,
         ),
       );
 
       try {
         await updateOwnerTaskStatus(task.id, businessId, "done");
-        toast.success(task.recurrence !== "none" ? "Selesai, jadwal berikutnya dibuat" : "Ditandai selesai");
+        toast.success(
+          task.recurrence !== "none" ? "Selesai, jadwal berikutnya dibuat" : "Ditandai selesai",
+        );
         await reload();
       } catch {
         // Rollback optimistic state.
@@ -226,301 +320,243 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     [businessId, reload],
   );
 
-  const outletOptions = useMemo(
-    () => Object.entries(outletNames).sort((a, b) => a[1].localeCompare(b[1], "id")),
-    [outletNames],
-  );
+  /** Buka tab "Terlambat" otomatis bila ada yang terlewat (sekali, setelah load). */
+  const jumpedToLateRef = useRef(false);
+  useEffect(() => {
+    if (jumpedToLateRef.current || tasks.length === 0) return;
+    jumpedToLateRef.current = true;
+    if (groupOwnerAgenda(tasks).overdue.length > 0) setTab("overdue");
+  }, [tasks]);
+
+  const counts: Record<Exclude<AgendaTab, "calendar">, number> = {
+    today: filteredGroups.today.length,
+    overdue: filteredGroups.overdue.length,
+    upcoming: filteredGroups.upcoming.length,
+    routine: filteredGroups.routine.length,
+    done: filteredGroups.done.length,
+  };
+
+  const tabs: Array<{ key: Exclude<AgendaTab, "calendar">; label: string }> = [
+    { key: "today", label: "Hari Ini" },
+    { key: "overdue", label: "Terlambat" },
+    { key: "upcoming", label: "Mendatang" },
+    { key: "routine", label: "Rutin" },
+    { key: "done", label: "Selesai" },
+  ];
+
+  const activeRows =
+    tab === "today"
+      ? filteredGroups.today
+      : tab === "overdue"
+        ? filteredGroups.overdue
+        : tab === "upcoming"
+          ? filteredGroups.upcoming
+          : tab === "routine"
+            ? filteredGroups.routine
+            : filteredGroups.done;
+
+  const visibleRows = tab === "done" ? activeRows.slice(0, doneVisible) : activeRows;
+
+  const monitoringTotals = monitoring
+    ? monitoring.lowStock.length +
+      monitoring.cashVarianceShifts.length +
+      monitoring.openMaintenanceTickets.length
+    : 0;
 
   return (
-    <div className="space-y-6 w-full max-w-none xl:max-w-5xl">
+    <div className="w-full max-w-none space-y-3 xl:max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CalendarDays className="size-5 text-[#15803D]" />
-          <h1 className="text-xl font-black">Tugas Owner</h1>
+          <h1 className="text-lg font-black">Tugas Owner</h1>
         </div>
-        <div className="flex gap-1 rounded-xl border border-border bg-muted/50 p-1">
-          <ModeChip active={mode === "agenda"} onClick={() => setMode("agenda")} label="Agenda" />
-          <ModeChip
-            active={mode === "calendar"}
-            onClick={() => setMode("calendar")}
-            label="Kalender"
-          />
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCalendarOpen((prev) => !prev)}
+            aria-pressed={calendarOpen}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors",
+              calendarOpen
+                ? "border-[#15803D] bg-[#15803D] text-white"
+                : "border-border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <CalendarDays className="size-3.5" />
+            Kalender
+          </button>
+          <Button
+            type="button"
+            className="h-9 bg-[#15803D] font-bold text-white hover:bg-[#166534]"
+            onClick={openCreateForm}
+          >
+            <Plus className="size-4 mr-1" />
+            Tambah Tugas / Janji
+          </Button>
         </div>
       </div>
 
-      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-black text-muted-foreground">Tambah agenda</p>
-          <div className="flex gap-1">
-            {(["task", "appointment"] as OwnerTaskEntryType[]).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setEntryType(type)}
+      {/* Filter ringkas 1 baris: cari + cabang. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari tugas atau janji..."
+            aria-label="Cari tugas atau janji"
+            className="h-9 w-full rounded-xl border bg-background pl-8 pr-2 text-xs font-medium"
+          />
+        </div>
+        <select
+          value={outletFilter}
+          onChange={(e) => setOutletFilter(e.target.value)}
+          aria-label="Filter cabang"
+          className="h-9 max-w-[45%] rounded-xl border bg-background px-2 text-xs font-bold"
+        >
+          <option value="">Semua cabang</option>
+          {outletOptions.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Tab horizontal ber-badge. */}
+      <div
+        role="tablist"
+        aria-label="Kelompok tugas owner"
+        className="flex items-stretch gap-1 overflow-x-auto border-b border-border no-scrollbar [&::-webkit-scrollbar]:hidden"
+      >
+        {tabs.map((item) => {
+          const active = !calendarOpen && tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setCalendarOpen(false);
+                setTab(item.key);
+              }}
+              className={cn(
+                "-mb-px flex shrink-0 items-center gap-1 border-b-2 px-2.5 pb-1.5 pt-1 text-xs font-black transition-colors",
+                active
+                  ? "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+              <span
                 className={cn(
-                  "h-8 rounded-lg border px-3 text-xs font-bold",
-                  entryType === type
-                    ? "border-[#15803D] bg-[#15803D] text-white"
-                    : "border-border bg-card text-muted-foreground",
+                  "rounded-md px-1 tabular-nums text-[0.625rem] font-black",
+                  active ? "bg-[#15803D] text-white" : "bg-muted text-muted-foreground",
                 )}
               >
-                {OWNER_ENTRY_TYPE_LABEL[type]}
-              </button>
-            ))}
-          </div>
-        </div>
+                {counts[item.key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder={
-            entryType === "appointment"
-              ? "Janji / jadwal (mis. Meeting supplier)"
-              : "Judul tugas..."
+      {calendarOpen ? (
+        <CalendarPanel
+          grid={grid}
+          monthCursor={monthCursor}
+          selectedDay={selectedDay}
+          dayCounts={dayCounts}
+          dayAgenda={filteredDayAgenda}
+          outletNames={outletNames}
+          lockStates={lockStates}
+          onPrevMonth={() =>
+            setMonthCursor(({ year, month }) =>
+              month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 },
+            )
           }
-          className="h-10 w-full rounded-lg border px-3 text-sm font-medium bg-background"
+          onNextMonth={() =>
+            setMonthCursor(({ year, month }) =>
+              month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 },
+            )
+          }
+          onThisMonth={() => {
+            const key = toWibDayKey();
+            setMonthCursor({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) });
+            setSelectedDay(key);
+          }}
+          onSelectDay={setSelectedDay}
+          onQuickAdd={quickAddOnDay}
+          onDone={markDone}
         />
-
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="space-y-1">
-            <span className="text-[0.6875rem] font-bold text-muted-foreground">Tanggal</span>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="h-10 w-full rounded-lg border px-2 text-xs font-bold bg-background"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[0.6875rem] font-bold text-muted-foreground">Jam</span>
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
-              className="h-10 w-full rounded-lg border px-2 text-xs font-bold bg-background"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[0.6875rem] font-bold text-muted-foreground">Cabang</span>
-            <select
-              value={outletId}
-              onChange={(e) => setOutletId(e.target.value)}
-              className="h-10 w-full rounded-lg border px-2 text-xs font-bold bg-background"
-            >
-              <option value="">Semua cabang</option>
-              {outletOptions.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-[0.6875rem] font-bold text-muted-foreground">Ulangi</span>
-            <select
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value as OwnerTaskRecurrence)}
-              className="h-10 w-full rounded-lg border px-2 text-xs font-bold bg-background"
-            >
-              {(Object.keys(RECURRENCE_LABEL) as OwnerTaskRecurrence[]).map((key) => (
-                <option key={key} value={key}>
-                  {RECURRENCE_LABEL[key]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-          <input
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder="Pihak / lokasi (opsional) — mis. supplier ayam, kantor pusat"
-            className="h-10 w-full rounded-lg border px-3 text-sm bg-background"
-          />
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value as "low" | "medium" | "high")}
-            className="h-10 rounded-lg border px-2 text-xs font-bold bg-background"
-          >
-            <option value="low">Prioritas rendah</option>
-            <option value="medium">Prioritas sedang</option>
-            <option value="high">Prioritas tinggi</option>
-          </select>
-          <Button
-            type="button"
-            disabled={saving}
-            className="h-10 font-bold bg-[#15803D] hover:bg-[#166534] text-white"
-            onClick={() => void addTask()}
-          >
-            <Plus className="size-4 mr-1" />
-            Simpan
-          </Button>
-        </div>
-      </section>
-
-      {mode === "agenda" ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AgendaSection
-            title="Terlambat"
-            tone="late"
-            rows={groups.overdue}
-            outletNames={outletNames}
-            onDone={markDone}
-          />
-          <AgendaSection
-            title="Hari Ini"
-            tone="today"
-            rows={groups.today}
-            outletNames={outletNames}
-            onDone={markDone}
-          />
-          <AgendaSection
-            title="Mendatang"
-            rows={groups.upcoming}
-            outletNames={outletNames}
-            onDone={markDone}
-          />
-          <AgendaSection
-            title="Rutin"
-            rows={groups.routine}
-            outletNames={outletNames}
-            onDone={markDone}
-          />
-          <AgendaSection
-            title="Selesai"
-            rows={groups.done.slice(0, 20)}
-            outletNames={outletNames}
-            onDone={markDone}
-            muted
-          />
-        </div>
       ) : (
-        <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Bulan sebelumnya"
-                onClick={() =>
-                  setMonthCursor(({ year, month }) =>
-                    month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 },
-                  )
-                }
-                className="rounded-lg border border-border p-1.5 hover:bg-muted"
-              >
-                <ChevronLeft className="size-4" />
-              </button>
-              <p className="text-sm font-black px-1">
-                {AGENDA_MONTH_LABEL[monthCursor.month - 1]} {monthCursor.year}
-              </p>
-              <button
-                type="button"
-                aria-label="Bulan berikutnya"
-                onClick={() =>
-                  setMonthCursor(({ year, month }) =>
-                    month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 },
-                  )
-                }
-                className="rounded-lg border border-border p-1.5 hover:bg-muted"
-              >
-                <ChevronRight className="size-4" />
-              </button>
+        <section className="rounded-2xl border border-border bg-card p-3">
+          {visibleRows.length === 0 ? (
+            <p className="px-1 py-3 text-xs text-muted-foreground">
+              {query || outletFilter ? "Tidak ada tugas pada filter ini." : "Tidak ada entri."}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {visibleRows.map((task) => (
+                <AgendaCard
+                  key={task.id}
+                  task={task}
+                  outletNames={outletNames}
+                  lockState={lockStates[task.id] ?? "actionable"}
+                  onDone={markDone}
+                />
+              ))}
             </div>
+          )}
+          {tab === "done" && activeRows.length > visibleRows.length && (
             <button
               type="button"
-              onClick={() => {
-                const key = toWibDayKey();
-                setMonthCursor({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) });
-                setSelectedDay(key);
-              }}
-              className="h-8 rounded-lg border border-border px-3 text-xs font-bold text-muted-foreground hover:text-foreground"
+              onClick={() => setDoneVisible((prev) => prev + DONE_PAGE_SIZE)}
+              className="mt-2 h-9 w-full rounded-xl border border-border text-xs font-bold text-muted-foreground hover:text-foreground"
             >
-              Bulan ini
+              Tampilkan lebih banyak ({activeRows.length - visibleRows.length} lagi)
             </button>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {AGENDA_WEEKDAY_LABEL.map((label) => (
-              <span key={label} className="text-[0.6875rem] font-bold text-muted-foreground py-1">
-                {label}
-              </span>
-            ))}
-            {grid.flat().map((day) => {
-              const count = dayCounts[day.key] ?? 0;
-              const isToday = day.key === toWibDayKey();
-              const isSelected = day.key === selectedDay;
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => setSelectedDay(day.key)}
-                  className={cn(
-                    "relative flex h-14 flex-col items-center justify-center rounded-lg border text-xs font-bold",
-                    isSelected
-                      ? "border-[#15803D] bg-[#15803D] text-white"
-                      : day.inMonth
-                        ? "border-border bg-background text-foreground hover:bg-muted"
-                        : "border-transparent bg-transparent text-muted-foreground/40",
-                    isToday && !isSelected && "border-[#15803D]/60",
-                  )}
-                >
-                  <span className="tabular-nums">{day.day}</span>
-                  {count > 0 && (
-                    <span
-                      className={cn(
-                        "mt-1 flex items-center gap-0.5 text-[0.625rem] leading-none",
-                        isSelected ? "text-white" : "text-[#15803D]",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "inline-block h-1.5 w-1.5 rounded-full",
-                          isSelected ? "bg-white" : "bg-[#15803D]",
-                        )}
-                      />
-                      {count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="border-t border-border pt-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-black">
-                Agenda {toWibDateLabel(selectedDay)}
-                <span className="ml-2 text-muted-foreground">{dayAgenda.length} entri</span>
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="font-bold text-xs"
-                onClick={() => quickAddOnDay(selectedDay)}
-              >
-                <CalendarPlus className="size-3.5 mr-1" />
-                Tambah Janji/Tugas di Tanggal Ini
-              </Button>
-            </div>
-            {dayAgenda.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Belum ada agenda di tanggal ini.</p>
-            ) : (
-              dayAgenda.map((task) => (
-                <AgendaCard key={task.id} task={task} outletNames={outletNames} onDone={markDone} />
-              ))
-            )}
-          </div>
+          )}
         </section>
       )}
 
-      <section className="rounded-2xl border border-border bg-[#F5F0DC]/50 dark:bg-muted/30 p-4 space-y-3">
-        <h2 className="text-sm font-black text-[#0B3B22] dark:text-[#A7F3D0]">Pantauan Otomatis</h2>
-        {!monitoring ? (
-          <p className="text-xs text-muted-foreground">Memuat pantauan...</p>
-        ) : (
-          <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(240px,1fr))] text-xs">
+      {/* Pantauan Otomatis: strip 1 baris, klik untuk membuka detail. */}
+      <section className="rounded-2xl border border-border bg-[#F5F0DC]/50 dark:bg-muted/30">
+        <button
+          type="button"
+          onClick={() => setMonitorOpen((prev) => !prev)}
+          aria-expanded={monitorOpen}
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+        >
+          <TriangleAlert className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
+          <span className="text-xs font-black text-[#0B3B22] dark:text-[#A7F3D0]">
+            Pantauan Otomatis
+          </span>
+          <span
+            className={cn(
+              "rounded-md px-1.5 py-0.5 text-[0.625rem] font-black tabular-nums",
+              monitoringTotals > 0 ? "bg-[#15803D] text-white" : "bg-muted text-muted-foreground",
+            )}
+          >
+            {monitoring ? monitoringTotals : "-"}
+          </span>
+          <span className="ml-auto flex items-center gap-1.5 text-[0.6875rem] font-bold text-muted-foreground">
+            {monitoring ? (
+              <>
+                {monitoring.lowStock.length} stok · {monitoring.cashVarianceShifts.length} kas ·{" "}
+                {monitoring.openMaintenanceTickets.length} alat
+              </>
+            ) : (
+              "Memuat pantauan..."
+            )}
+            <ChevronDown
+              className={cn("size-3.5 transition-transform", monitorOpen && "rotate-180")}
+            />
+          </span>
+        </button>
+        {monitorOpen && monitoring && (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3 px-3 pb-3 text-xs">
             <MonitorCard
               title="Stok di bawah minimum"
               count={monitoring.lowStock.length}
@@ -597,77 +633,274 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           </div>
         )}
       </section>
+
+      <Dialog open={formOpen} onOpenChange={(open) => (open ? setFormOpen(true) : closeForm())}>
+        <DialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto p-4 sm:max-w-lg">
+          <DialogHeader className="space-y-0.5 text-left">
+            <DialogTitle className="text-sm font-black">
+              {entryType === "appointment" ? "Tambah Janji" : "Tambah Tugas"}
+            </DialogTitle>
+            <DialogDescription className="text-[0.6875rem]">
+              Isi detail lalu simpan. Tugas rutin otomatis terjadwal ulang saat diselesaikan.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex gap-1">
+            {(["task", "appointment"] as OwnerTaskEntryType[]).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setEntryType(type)}
+                className={cn(
+                  "h-8 flex-1 rounded-lg border text-xs font-bold",
+                  entryType === type
+                    ? "border-[#15803D] bg-[#15803D] text-white"
+                    : "border-border bg-card text-muted-foreground",
+                )}
+              >
+                {OWNER_ENTRY_TYPE_LABEL[type]}
+              </button>
+            ))}
+          </div>
+
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={
+              entryType === "appointment"
+                ? "Janji / jadwal (mis. Meeting supplier)"
+                : "Judul tugas..."
+            }
+            className="h-10 w-full rounded-lg border bg-background px-3 text-sm font-medium"
+          />
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-[0.6875rem] font-bold text-muted-foreground">Tanggal</span>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="h-10 w-full rounded-lg border bg-background px-2 text-xs font-bold"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[0.6875rem] font-bold text-muted-foreground">Jam</span>
+              <input
+                type="time"
+                value={dueTime}
+                onChange={(e) => setDueTime(e.target.value)}
+                className="h-10 w-full rounded-lg border bg-background px-2 text-xs font-bold"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[0.6875rem] font-bold text-muted-foreground">Cabang</span>
+              <select
+                value={outletId}
+                onChange={(e) => setOutletId(e.target.value)}
+                className="h-10 w-full rounded-lg border bg-background px-2 text-xs font-bold"
+              >
+                <option value="">Semua cabang</option>
+                {outletOptions.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[0.6875rem] font-bold text-muted-foreground">Ulangi</span>
+              <select
+                value={recurrence}
+                onChange={(e) => setRecurrence(e.target.value as OwnerTaskRecurrence)}
+                className="h-10 w-full rounded-lg border bg-background px-2 text-xs font-bold"
+              >
+                {(Object.keys(RECURRENCE_LABEL) as OwnerTaskRecurrence[]).map((key) => (
+                  <option key={key} value={key}>
+                    {RECURRENCE_LABEL[key]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <input
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="Pihak / lokasi (opsional) — mis. supplier ayam, kantor pusat"
+            className="h-10 w-full rounded-lg border bg-background px-3 text-sm"
+          />
+
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as "low" | "medium" | "high")}
+            className="h-10 w-full rounded-lg border bg-background px-2 text-xs font-bold"
+          >
+            <option value="low">Prioritas rendah</option>
+            <option value="medium">Prioritas sedang</option>
+            <option value="high">Prioritas tinggi</option>
+          </select>
+
+          <DialogFooter className="flex-row justify-end gap-1.5">
+            <Button type="button" variant="outline" className="h-10 font-bold" onClick={closeForm}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              disabled={saving}
+              className="h-10 font-bold bg-[#15803D] hover:bg-[#166534] text-white"
+              onClick={() => void addTask()}
+            >
+              <Plus className="size-4 mr-1" />
+              Simpan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-function ModeChip({
-  active,
-  onClick,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "h-8 rounded-lg px-3 text-xs font-bold",
-        active ? "bg-[#15803D] text-white" : "text-muted-foreground",
-      )}
-    >
-      {label}
-    </button>
-  );
-}
-
-function AgendaSection({
-  title,
-  rows,
+function CalendarPanel({
+  grid,
+  monthCursor,
+  selectedDay,
+  dayCounts,
+  dayAgenda,
   outletNames,
+  lockStates,
+  onPrevMonth,
+  onNextMonth,
+  onThisMonth,
+  onSelectDay,
+  onQuickAdd,
   onDone,
-  tone,
-  muted,
 }: {
-  title: string;
-  rows: OwnerTaskRow[];
+  grid: ReturnType<typeof buildMonthGrid>;
+  monthCursor: { year: number; month: number };
+  selectedDay: string;
+  dayCounts: Record<string, number>;
+  dayAgenda: OwnerTaskRow[];
   outletNames: Record<string, string>;
+  lockStates: Record<string, RoutineLockState>;
+  onPrevMonth: () => void;
+  onNextMonth: () => void;
+  onThisMonth: () => void;
+  onSelectDay: (day: string) => void;
+  onQuickAdd: (day: string) => void;
   onDone: (task: OwnerTaskRow) => void;
-  tone?: "late" | "today";
-  muted?: boolean;
 }) {
   return (
-    <section
-      className={cn(
-        "rounded-2xl border border-border bg-card p-3 space-y-2",
-        muted && "opacity-80",
-      )}
-    >
-      <div className="flex items-center gap-2">
-        {tone === "late" ? (
-          <TriangleAlert className="size-3.5 text-destructive" />
-        ) : tone === "today" ? (
-          <Clock className="size-3.5 text-[#15803D]" />
-        ) : (
-          <ListTodo className="size-3.5 text-muted-foreground" />
-        )}
-        <h2 className="text-xs font-black">{title}</h2>
-        <span className="text-[0.6875rem] font-bold text-muted-foreground tabular-nums">
-          {rows.length}
-        </span>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Tidak ada entri.</p>
-      ) : (
-        <div className="space-y-2">
-          {rows.map((task) => (
-            <AgendaCard key={task.id} task={task} outletNames={outletNames} onDone={onDone} />
-          ))}
+    <section className="space-y-3 rounded-2xl border border-border bg-card p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Bulan sebelumnya"
+            onClick={onPrevMonth}
+            className="rounded-lg border border-border p-1.5 hover:bg-muted"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <p className="text-sm font-black px-1">
+            {AGENDA_MONTH_LABEL[monthCursor.month - 1]} {monthCursor.year}
+          </p>
+          <button
+            type="button"
+            aria-label="Bulan berikutnya"
+            onClick={onNextMonth}
+            className="rounded-lg border border-border p-1.5 hover:bg-muted"
+          >
+            <ChevronRight className="size-4" />
+          </button>
         </div>
-      )}
+        <button
+          type="button"
+          onClick={onThisMonth}
+          className="h-8 rounded-lg border border-border px-3 text-xs font-bold text-muted-foreground hover:text-foreground"
+        >
+          Bulan ini
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {AGENDA_WEEKDAY_LABEL.map((label) => (
+          <span key={label} className="text-[0.6875rem] font-bold text-muted-foreground py-1">
+            {label}
+          </span>
+        ))}
+        {grid.flat().map((day) => {
+          const count = dayCounts[day.key] ?? 0;
+          const isToday = day.key === toWibDayKey();
+          const isSelected = day.key === selectedDay;
+          return (
+            <button
+              key={day.key}
+              type="button"
+              onClick={() => onSelectDay(day.key)}
+              className={cn(
+                "relative flex h-14 flex-col items-center justify-center rounded-lg border text-xs font-bold",
+                isSelected
+                  ? "border-[#15803D] bg-[#15803D] text-white"
+                  : day.inMonth
+                    ? "border-border bg-background text-foreground hover:bg-muted"
+                    : "border-transparent bg-transparent text-muted-foreground/40",
+                isToday && !isSelected && "border-[#15803D]/60",
+              )}
+            >
+              <span className="tabular-nums">{day.day}</span>
+              {count > 0 && (
+                <span
+                  className={cn(
+                    "mt-1 flex items-center gap-0.5 text-[0.625rem] leading-none",
+                    isSelected ? "text-white" : "text-[#15803D]",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-block h-1.5 w-1.5 rounded-full",
+                      isSelected ? "bg-white" : "bg-[#15803D]",
+                    )}
+                  />
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="space-y-2 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-black">
+            Agenda {toWibDateLabel(selectedDay)}
+            <span className="ml-2 text-muted-foreground">{dayAgenda.length} entri</span>
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="font-bold text-xs"
+            onClick={() => onQuickAdd(selectedDay)}
+          >
+            <CalendarPlus className="size-3.5 mr-1" />
+            Tambah Janji/Tugas di Tanggal Ini
+          </Button>
+        </div>
+        {dayAgenda.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Belum ada agenda di tanggal ini.</p>
+        ) : (
+          dayAgenda.map((task) => (
+            <AgendaCard
+              key={task.id}
+              task={task}
+              outletNames={outletNames}
+              lockState={lockStates[task.id] ?? "actionable"}
+              onDone={onDone}
+            />
+          ))
+        )}
+      </div>
     </section>
   );
 }
@@ -675,10 +908,12 @@ function AgendaSection({
 function AgendaCard({
   task,
   outletNames,
+  lockState,
   onDone,
 }: {
   task: OwnerTaskRow;
   outletNames: Record<string, string>;
+  lockState: RoutineLockState;
   onDone: (task: OwnerTaskRow) => void;
 }) {
   const type = entryTypeOf(task);
@@ -687,11 +922,12 @@ function AgendaCard({
     description: task.description,
   });
   const done = task.status === "done";
+  const locked = !done && lockState === "completed-this-period";
 
   return (
     <article
       className={cn(
-        "rounded-xl border border-border bg-background p-2.5 space-y-2 transition-all duration-300 ease-out",
+        "space-y-2 rounded-xl border border-border bg-background p-2.5 transition-all duration-300 ease-out",
         done && "opacity-70",
       )}
     >
@@ -724,6 +960,14 @@ function AgendaCard({
           >
             <CheckCircle2 className="size-3.5" />
             Selesai
+          </span>
+        ) : locked ? (
+          <span
+            aria-label="Terkunci sampai periode berikutnya"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border bg-muted px-2 py-1 text-[0.6875rem] font-black text-muted-foreground"
+          >
+            <Lock className="size-3.5" />
+            Terkunci
           </span>
         ) : (
           <Button
@@ -758,7 +1002,18 @@ function AgendaCard({
         )}
       </div>
 
-      {calendarUrl && (
+      {locked && (
+        <p className="rounded-lg bg-[#15803D]/8 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D] dark:text-[#A7F3D0]">
+          Selesai untuk periode ini — aktif lagi {toWibDateLabel(task.due_at)}
+          {task.recurrence !== "none" && (
+            <span className="ml-1 font-semibold text-muted-foreground">
+              ({RECURRENCE_DAYS_LABEL[task.recurrence as Exclude<OwnerTaskRecurrence, "none">]})
+            </span>
+          )}
+        </p>
+      )}
+
+      {calendarUrl && !locked && (
         <a
           href={calendarUrl}
           target="_blank"
@@ -787,7 +1042,7 @@ function MonitorCard({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-3 min-w-0 space-y-2">
+    <div className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-black text-foreground">
           {icon}

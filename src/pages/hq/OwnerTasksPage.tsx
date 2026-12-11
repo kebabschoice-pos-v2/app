@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Search,
   Store,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ import {
   createOwnerTask,
   fetchOutletLookup,
   fetchOwnerMonitoring,
+  deleteOwnerTask,
   listOwnerTasks,
   updateOwnerTaskStatus,
   type OwnerTaskRow,
@@ -107,6 +109,11 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
   const [pendingDoneIds, setPendingDoneIds] = useState<Set<string>>(() => new Set());
   /** Lock in-flight UI: satu klik per tugas, tidak pernah request ganda. */
   const pendingDoneRef = useRef<Set<string>>(new Set());
+  /** ID tugas yang sedang dihapus (optimistic, menunggu jaringan). */
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
+  const pendingDeleteRef = useRef<Set<string>>(new Set());
+  /** Tugas yang menunggu konfirmasi hapus di dialog. */
+  const [deleteTarget, setDeleteTarget] = useState<OwnerTaskRow | null>(null);
 
   const [monthCursor, setMonthCursor] = useState(() => {
     const key = toWibDayKey();
@@ -320,6 +327,48 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     [businessId, reload],
   );
 
+  /**
+   * Hapus tugas — optimistic + rollback.
+   *
+   * Menghapus tugas rutin berarti menghentikan rutinitas itu sepenuhnya: tidak
+   * ada baris baru yang dibuat setelahnya (rollover hanya terjadi saat "Selesai",
+   * bukan saat hapus). Boleh untuk tugas terkunci (completed-this-period) —
+   * justru itu cara owner menghentikan jadwal yang berulang.
+   */
+  const deleteTask = useCallback(
+    async (task: OwnerTaskRow) => {
+      if (pendingDeleteRef.current.has(task.id)) return;
+      pendingDeleteRef.current.add(task.id);
+      setPendingDeleteIds((prev) => new Set(prev).add(task.id));
+      const snapshot = tasks;
+
+      // Optimistic: baris hilang seketika.
+      setTasks((prev) => prev.filter((row) => row.id !== task.id));
+
+      try {
+        await deleteOwnerTask(task.id, businessId);
+        toast.success(
+          task.recurrence !== "none" ? "Tugas rutin dihapus & rutinitas dihentikan" : "Tugas dihapus",
+        );
+        await reload();
+      } catch (err: any) {
+        // Rollback ke kondisi sebelum hapus.
+        setTasks(snapshot);
+        toast.error("Gagal menghapus tugas", {
+          description: err?.message || "Periksa koneksi lalu coba lagi.",
+        });
+      } finally {
+        pendingDeleteRef.current.delete(task.id);
+        setPendingDeleteIds((prev) => {
+          const next = new Set(prev);
+          next.delete(task.id);
+          return next;
+        });
+      }
+    },
+    [businessId, reload, tasks],
+  );
+
   /** Buka tab "Terlambat" otomatis bila ada yang terlewat (sekali, setelah load). */
   const jumpedToLateRef = useRef(false);
   useEffect(() => {
@@ -489,6 +538,8 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           onSelectDay={setSelectedDay}
           onQuickAdd={quickAddOnDay}
           onDone={markDone}
+          onDelete={setDeleteTarget}
+          deletingIds={pendingDeleteIds}
         />
       ) : (
         <section className="rounded-2xl border border-border bg-card p-3">
@@ -505,6 +556,8 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
                   outletNames={outletNames}
                   lockState={lockStates[task.id] ?? "actionable"}
                   onDone={markDone}
+                  onDelete={setDeleteTarget}
+                  deleting={pendingDeleteIds.has(task.id)}
                 />
               ))}
             </div>
@@ -757,6 +810,68 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Konfirmasi Hapus Tugas — berlaku juga untuk tugas rutin yang terkunci. */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-black">
+              <Trash2 className="size-4 text-destructive" />
+              Hapus Tugas
+            </DialogTitle>
+            <DialogDescription className="text-[0.6875rem]">
+              {deleteTarget?.recurrence && deleteTarget.recurrence !== "none"
+                ? "Tugas rutin ini akan dihapus dan rutinitasnya berhenti sepenuhnya — tidak ada jadwal baru yang dibuat lagi."
+                : "Tugas yang dihapus tidak bisa dikembalikan."}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteTarget && (
+            <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3">
+              <p className="text-xs font-black text-foreground break-words">
+                {deleteTarget.title}
+              </p>
+              <p className="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+                <Store className="size-3" />
+                {resolveOutletName(outletNames, deleteTarget.outlet_id)}
+                {deleteTarget.recurrence !== "none" && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-bold">
+                    <RotateCcw className="size-2.5" />
+                    {RECURRENCE_LABEL[deleteTarget.recurrence]}
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
+          <DialogFooter className="flex-row justify-end gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 font-bold"
+              onClick={() => setDeleteTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              className="h-10 font-black bg-destructive text-white hover:bg-destructive/90"
+              disabled={pendingDeleteIds.has(deleteTarget?.id || "")}
+              onClick={() => {
+                const target = deleteTarget;
+                if (!target) return;
+                setDeleteTarget(null);
+                void deleteTask(target);
+              }}
+            >
+              Hapus Tugas
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -775,6 +890,8 @@ function CalendarPanel({
   onSelectDay,
   onQuickAdd,
   onDone,
+  onDelete,
+  deletingIds,
 }: {
   grid: ReturnType<typeof buildMonthGrid>;
   monthCursor: { year: number; month: number };
@@ -789,6 +906,8 @@ function CalendarPanel({
   onSelectDay: (day: string) => void;
   onQuickAdd: (day: string) => void;
   onDone: (task: OwnerTaskRow) => void;
+  onDelete?: (task: OwnerTaskRow) => void;
+  deletingIds?: Set<string>;
 }) {
   return (
     <section className="space-y-3 rounded-2xl border border-border bg-card p-3">
@@ -897,6 +1016,8 @@ function CalendarPanel({
               outletNames={outletNames}
               lockState={lockStates[task.id] ?? "actionable"}
               onDone={onDone}
+              onDelete={onDelete}
+              deleting={deletingIds?.has(task.id) ?? false}
             />
           ))
         )}
@@ -910,11 +1031,15 @@ function AgendaCard({
   outletNames,
   lockState,
   onDone,
+  onDelete,
+  deleting = false,
 }: {
   task: OwnerTaskRow;
   outletNames: Record<string, string>;
   lockState: RoutineLockState;
   onDone: (task: OwnerTaskRow) => void;
+  onDelete?: (task: OwnerTaskRow) => void;
+  deleting?: boolean;
 }) {
   const type = entryTypeOf(task);
   const calendarUrl = buildGoogleCalendarUrlForTask(task, {
@@ -980,6 +1105,19 @@ function AgendaCard({
             <CheckCircle2 className="size-3.5 mr-1" />
             Selesai
           </Button>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            aria-label="Hapus tugas"
+            data-testid={`owner-task-delete-${task.id}`}
+            disabled={deleting}
+            onClick={() => onDelete(task)}
+            className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/5 hover:text-destructive disabled:opacity-50"
+            title="Hapus tugas"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
         )}
       </div>
 

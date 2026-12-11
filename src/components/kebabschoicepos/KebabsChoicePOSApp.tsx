@@ -202,6 +202,13 @@ import {
   type OfflineTransaction,
 } from "@/services/offline-sync.service";
 import {
+  cancelOpenBillById,
+  hydrateHeldOrdersFromOpenBills,
+  syncHeldOrderToOpenBill,
+  writeHeldOrdersToStorage,
+} from "@/services/held-orders.service";
+import { persistMidShiftCashierChange } from "@/services/pos-shift-remote.service";
+import {
   generateDynamicQris,
   buildAutoAmountQrisPayload,
   checkQrisPaymentStatus,
@@ -6494,6 +6501,7 @@ function PosPage({
     [allHeldOrders, selectedOutletId],
   );
   const [heldOrdersModalOpen, setHeldOrdersModalOpen] = useState(false);
+
   const [cafeTablesOpen, setCafeTablesOpen] = useState(false);
   const [activeOpenBill, setActiveOpenBill] = useState<OpenBillRecord | null>(null);
   const [splitBillModalOpen, setSplitBillModalOpen] = useState(false);
@@ -6554,42 +6562,21 @@ function PosPage({
       description: `Pesanan "${newHold.customerQueueName || 'Antrean #' + (heldOrders.length + 1)}" (${newHold.items.length} item) tersimpan sementara.`,
     });
 
-    if (isOnline() && snapshot.businessId && chosenOutletId && !activeOpenBill?.id) {
+    if (snapshot.businessId && chosenOutletId && !activeOpenBill?.id) {
       void (async () => {
-        try {
-          const sub = newHold.items.reduce(
-            (s, it) => s + (it.unit_price || it.price) * it.quantity,
-            0,
-          );
-          const disc =
-            newHold.discountType === "percent"
-              ? Math.round(sub * (newHold.discountValue / 100))
-              : Math.round(newHold.discountValue || 0);
-          const bill = await saveOpenBill({
-            business_id: snapshot.businessId!,
-            outlet_id: chosenOutletId,
-            table_id: null,
-            bill_label:
-              newHold.customerQueueName ||
-              `Hold ${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`,
-            order_channel: newHold.orderType,
-            items: cartItemsToOpenBillLines(newHold.items),
-            subtotal: Math.round(sub),
-            discount_amount: disc,
-            status: "open",
+        const openBillId = await syncHeldOrderToOpenBill({
+          hold: newHold,
+          businessId: snapshot.businessId!,
+          outletId: chosenOutletId,
+          lines: cartItemsToOpenBillLines(newHold.items),
+        });
+        if (openBillId) {
+          const withId = { ...newHold, openBillId };
+          setAllHeldOrders((prev) => {
+            const next = prev.map((h) => (h.id === newHold.id ? withId : h));
+            writeHeldOrdersToStorage(next);
+            return next;
           });
-          if (bill?.id) {
-            const withId = { ...newHold, openBillId: bill.id };
-            setAllHeldOrders((prev) => {
-              const next = prev.map((h) => (h.id === newHold.id ? withId : h));
-              try {
-                localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(next));
-              } catch {}
-              return next;
-            });
-          }
-        } catch (err) {
-          console.warn("[POS] Hold open_bills sync (non-blocking):", err);
         }
       })();
     }
@@ -6599,6 +6586,34 @@ function PosPage({
     selectedOutletId && selectedOutletId !== "all"
       ? selectedOutletId
       : snapshot.assignedOutletId || activeOutlets[0]?.id || null;
+
+  useEffect(() => {
+    const businessId = snapshot.businessId;
+    const outletId = resolvePosOutletId();
+    if (!businessId || !outletId) return;
+    let cancelled = false;
+    void (async () => {
+      const merged = await hydrateHeldOrdersFromOpenBills({
+        businessId,
+        outletId,
+        local: allHeldOrders,
+        openBillLinesToCartItems,
+      });
+      if (cancelled) return;
+      const same =
+        merged.length === allHeldOrders.length &&
+        merged.every(
+          (m, i) => m.id === allHeldOrders[i]?.id && m.openBillId === allHeldOrders[i]?.openBillId,
+        );
+      if (!same) {
+        setAllHeldOrders(merged as HeldOrder[]);
+        writeHeldOrdersToStorage(merged);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.businessId, selectedOutletId]);
 
   const handleKitchenDeltaFromLines = (orderLabel: string, deltaLines: OpenBillLine[]) => {
     if (!outletOperational.enable_kitchen_ticket || deltaLines.length === 0) return;
@@ -6918,10 +6933,12 @@ function PosPage({
   };
 
   const handleDeleteHeldOrder = (id: string) => {
+    const target = allHeldOrders.find((h) => h.id === id);
     const updated = allHeldOrders.filter((h) => h.id !== id);
     setAllHeldOrders(updated);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(updated));
+    writeHeldOrdersToStorage(updated);
+    if (target?.openBillId) {
+      void cancelOpenBillById(target.openBillId);
     }
     toast.info("Antrean Dihapus", {
       description: "Pesanan ditahan telah dibatalkan.",
@@ -16477,6 +16494,29 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       );
     }
     toast.success(`Kasir bertugas diganti menjadi "${trimmed}"`);
+
+    const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id");
+    if (!businessId) return;
+    try {
+      const currentOid =
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+        snapshot.assignedOutletId;
+      const outletKey = getOutletShiftKey(currentOid);
+      let shiftId: string | undefined;
+      if (outletKey) {
+        const rawShift = localStorage.getItem(outletKey);
+        if (rawShift) shiftId = JSON.parse(rawShift)?.id;
+      }
+      if (shiftId) {
+        void persistMidShiftCashierChange({
+          businessId,
+          outletId: currentOid,
+          shiftId,
+          cashierName: trimmed,
+        });
+      }
+    } catch {}
   };
 
   useEffect(() => {

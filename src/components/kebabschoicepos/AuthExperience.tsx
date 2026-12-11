@@ -47,6 +47,11 @@ async function performCleanPortalSignOut() {
 
 export function AuthExperience({ loginType }: Props) {
   const navigate = useNavigate();
+  // ID field harus unik per portal (/login/pos vs /login/hq memakai komponen ini),
+  // dan htmlFor pada Label mengikuti ID yang sama agar klik label fokus ke input.
+  const portalFieldPrefix = loginType === "pos" ? "pos" : "hq";
+  const emailFieldId = `${portalFieldPrefix}-login-email`;
+  const passwordFieldId = `${portalFieldPrefix}-login-password`;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -271,8 +276,10 @@ export function AuthExperience({ loginType }: Props) {
           </div>
         </div>
         <div className="space-y-2">
-          <Label>Email</Label>
+          <Label htmlFor={emailFieldId}>Email</Label>
           <Input
+            id={emailFieldId}
+            name="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             type="email"
@@ -280,9 +287,11 @@ export function AuthExperience({ loginType }: Props) {
           />
         </div>
         <div className="space-y-2">
-          <Label>Password</Label>
+          <Label htmlFor={passwordFieldId}>Password</Label>
           <div className="relative">
             <Input
+              id={passwordFieldId}
+              name="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               type={showPassword ? "text" : "password"}

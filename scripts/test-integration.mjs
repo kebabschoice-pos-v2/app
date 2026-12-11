@@ -137,6 +137,30 @@ test("Returns from login portals to the portal picker", () => {
   }
 });
 
+test("Login POS & HQ punya field email/password dengan id, name, dan htmlFor yang terhubung", () => {
+  const authCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/AuthExperience.tsx"),
+    "utf-8",
+  );
+  // Label wajib memakai htmlFor yang sama dengan id input supaya klik label fokus.
+  assert(
+    authCode.includes("htmlFor={emailFieldId}") && authCode.includes("id={emailFieldId}"),
+    "Label Email harus htmlFor ke id input email yang sama (login/pos & login/hq)",
+  );
+  assert(
+    authCode.includes("htmlFor={passwordFieldId}") && authCode.includes("id={passwordFieldId}"),
+    "Label Password harus htmlFor ke id input password yang sama (login/pos & login/hq)",
+  );
+  // name wajib ada agar autofill/password manager mengenali form.
+  assert(authCode.includes('name="email"'), 'input email wajib punya name="email"');
+  assert(authCode.includes('name="password"'), 'input password wajib punya name="password"');
+  // ID berbeda per portal agar /login/pos dan /login/hq tidak bertabrakan.
+  assert(
+    authCode.includes('loginType === "pos" ? "pos" : "hq"'),
+    "id field login harus dibedakan per portal (pos/hq)",
+  );
+});
+
 test("Navigates back from HQ sub-pages or falls back to the HQ dashboard", () => {
   const context = {
     pathname: "/menu",
@@ -180,10 +204,34 @@ test("Requires a second root-screen back press within 2000ms to exit", () => {
 
 // --- TEST: Structured In-App Changelog ---
 console.log("\n▶ STRUCTURED IN-APP CHANGELOG");
+
+/** Bandingkan versi rilis "a.b.c" tanpa bergantung pada versi tertentu. */
+function compareReleaseVersions(left, right) {
+  const leftParts = String(left).match(/\d+/g)?.map(Number) ?? [];
+  const rightParts = String(right).match(/\d+/g)?.map(Number) ?? [];
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
 test("Every changelog entry has valid owner-facing details and a supported badge", () => {
-  assert.ok(appChangelog.APP_CHANGELOG_ENTRIES.length > 0);
-  assert.strictEqual(appChangelog.APP_CHANGELOG_ENTRIES[0].version, appChangelog.APP_RELEASE_VERSION);
-  for (const entry of appChangelog.APP_CHANGELOG_ENTRIES) {
+  const entries = appChangelog.APP_CHANGELOG_ENTRIES;
+  assert.ok(entries.length > 0);
+  // Entry terbaru selalu di atas dan wajib mendokumentasikan versi rilis aktif.
+  assert.strictEqual(entries[0].version, appChangelog.APP_RELEASE_VERSION);
+  assert.ok(
+    entries.some((entry) => entry.version === appChangelog.APP_RELEASE_VERSION),
+    "changelog wajib memuat minimal satu entri untuk APP_RELEASE_VERSION",
+  );
+  for (const entry of entries) {
+    assert.match(entry.version, /^\d+(?:\.\d+)+$/, `versi changelog tidak valid: ${entry.version}`);
+    assert.ok(
+      compareReleaseVersions(entry.version, appChangelog.APP_RELEASE_VERSION) <= 0,
+      `entry ${entry.version} tidak boleh lebih baru dari rilis aktif ${appChangelog.APP_RELEASE_VERSION}`,
+    );
     assert.ok(entry.title?.trim(), "changelog title is required");
     assert.ok(entry.summary?.trim(), "changelog summary is required");
     assert.ok(entry.location?.trim(), "changelog location is required");
@@ -192,19 +240,54 @@ test("Every changelog entry has valid owner-facing details and a supported badge
 });
 
 test("Unseen changelog filters older releases and stays seen after marking the latest version", () => {
-  assert.ok(appChangelog.getUnseenChangelog("2.0.38").length > 0);
-  assert.ok(
-    appChangelog
-      .getUnseenChangelog("2.0.38")
-      .every((entry) => ["2.0.39", "2.0.40", "2.0.41"].includes(entry.version)),
+  const entries = appChangelog.APP_CHANGELOG_ENTRIES;
+  // Versi unik terurut dari terbaru ke terlama (entry pertama = rilis aktif).
+  const releasedVersions = [...new Set(entries.map((entry) => entry.version))];
+  for (let index = 1; index < releasedVersions.length; index += 1) {
+    assert.ok(
+      compareReleaseVersions(releasedVersions[index - 1], releasedVersions[index]) > 0,
+      `urutan changelog harus menurun: ${releasedVersions[index - 1]} lalu ${releasedVersions[index]}`,
+    );
+  }
+  const latestVersion = releasedVersions[0];
+  const previousVersion = releasedVersions[1];
+  assert.strictEqual(latestVersion, appChangelog.APP_RELEASE_VERSION);
+
+  // Baseline jauh di belakang: seluruh entri dianggap belum terlihat.
+  assert.strictEqual(
+    appChangelog.getUnseenChangelog("0.0.1").length,
+    entries.length,
+    "semua entry harus belum terlihat saat versi terlihat masih 0.0.1",
   );
+
+  // Baseline tepat sebelum rilis terbaru: hanya entri versi terbaru yang muncul,
+  // sehingga test ini tidak perlu diperbarui setiap kali versi naik.
+  const unseenFromPrevious = appChangelog.getUnseenChangelog(previousVersion);
+  assert.strictEqual(
+    unseenFromPrevious.length,
+    entries.filter((entry) => entry.version === latestVersion).length,
+    `hanya entri ${latestVersion} yang boleh muncul setelah ${previousVersion}`,
+  );
+  assert.ok(
+    unseenFromPrevious.every((entry) => entry.version === latestVersion),
+    "setiap entri yang belum terlihat harus berasal dari rilis terbaru",
+  );
+
   // Setiap rilis yang lebih baru dari versi terlihat selalu muncul, dan versi
   // terbaru tidak pernah dianggap "belum terlihat".
-  assert.ok(
-    appChangelog
-      .getUnseenChangelog("2.0.39")
-      .every((entry) => ["2.0.40", "2.0.41"].includes(entry.version)),
-  );
+  for (const seenVersion of releasedVersions.slice(1)) {
+    const unseen = appChangelog.getUnseenChangelog(seenVersion);
+    assert.ok(compareReleaseVersions(seenVersion, latestVersion) < 0);
+    assert.ok(
+      unseen.every((entry) => compareReleaseVersions(entry.version, seenVersion) > 0),
+      `tidak boleh ada entry lama (<= ${seenVersion}) pada hasil belum terlihat`,
+    );
+    assert.ok(
+      unseen.some((entry) => entry.version === latestVersion),
+      `rilis terbaru wajib muncul saat versi terlihat ${seenVersion}`,
+    );
+  }
+
   assert.strictEqual(
     appChangelog.getUnseenChangelog(appChangelog.APP_RELEASE_VERSION).length,
     0,

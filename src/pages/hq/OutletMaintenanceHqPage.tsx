@@ -101,22 +101,40 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
     void reload();
   }, [reload]);
 
+  // Opsi filter cabang diambil dari tiket yang benar-benar ada, tetapi selalu
+  // memakai nama cabang asli (lookup public.outlets). Tiket lama tanpa cabang
+  // valid mendapat satu opsi fallback yang jelas, bukan badge kosong.
   const outletOptions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const row of rows) seen.set(row.outlet_id, row.outlet_name);
-    return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], "id"));
+    for (const row of rows) {
+      const key = String(row.outlet_id || "").trim();
+      if (!key) continue;
+      if (!seen.has(key)) seen.set(key, row.outlet_name);
+    }
+    const options = Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1], "id"));
+    if (rows.some((row) => !String(row.outlet_id || "").trim())) {
+      options.push(["__unknown_outlet__", "Cabang tidak terdaftar"]);
+    }
+    return options;
   }, [rows]);
 
   // Filter cabang + kategori dipakai bersama oleh tab status & badge angkanya.
-  const scopedRows = useMemo(
-    () =>
-      filterMaintenanceTickets(rows, {
-        outletId: outletFilter === "all" ? "all" : outletFilter,
-        category: categoryFilter,
-        urgentOnly,
-      }),
-    [rows, outletFilter, categoryFilter, urgentOnly],
-  );
+  const scopedRows = useMemo(() => {
+    const base =
+      outletFilter === "all"
+        ? rows
+        : outletFilter === "__unknown_outlet__"
+          ? rows.filter((row) => !String(row.outlet_id || "").trim())
+          : rows.filter(
+              (row) =>
+                String(row.outlet_id || "").trim().toLowerCase() ===
+                outletFilter.trim().toLowerCase(),
+            );
+    return filterMaintenanceTickets(base, {
+      category: categoryFilter,
+      urgentOnly,
+    });
+  }, [rows, outletFilter, categoryFilter, urgentOnly]);
 
   const statusCounts = useMemo(() => countMaintenanceByStatus(scopedRows), [scopedRows]);
 
@@ -127,10 +145,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   );
 
   // Ringkasan atas mengikuti filter cabang, bukan filter status/urgensi.
-  const summaryRows = useMemo(
-    () => (outletFilter === "all" ? rows : rows.filter((row) => row.outlet_id === outletFilter)),
-    [rows, outletFilter],
-  );
+  const summaryRows = scopedRows;
   const summary = useMemo(
     () => summarizeMaintenanceTickets(summaryRows, toWibMonthKey()),
     [summaryRows],

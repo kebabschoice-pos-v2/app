@@ -12,6 +12,7 @@ import {
   type OutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
+import { isActiveOutletRow } from "@/lib/owner-agenda";
 
 export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig };
 export { parseOutletOperationalConfig, cacheOutletOperationalMap };
@@ -69,10 +70,17 @@ export interface OutletInput {
   ojol_commission_config?: OjolCommissionConfig;
 }
 
+/**
+ * Outlet dianggap terhapus/terarsip bila salah satu penanda aktif-matikan hidup:
+ * `settings.archived`, `settings.deleted_at`, kolom `deleted_at`/`is_deleted`
+ * (bila ada di tabel), `active === false`, `is_active === false`, atau
+ * `status === "inactive"`.
+ *
+ * Satu sumber aturan: `isActiveOutletRow` di src/lib/owner-agenda.ts, supaya
+ * dropdown HQ, filter tiket, dan POS tidak pernah berbeda pendapat.
+ */
 export function isOutletDeletedOrArchived(o: any): boolean {
-  if (!o) return true;
-  const s = (o.settings && typeof o.settings === "object" ? o.settings : {}) as Record<string, any>;
-  return Boolean(s.archived === true || s.deleted_at || o.deleted_at || o.is_deleted === true);
+  return !isActiveOutletRow(o);
 }
 
 /**

@@ -1,7 +1,12 @@
 import { supabase } from "@/integrations/supabase/client";
-import { resolveTenantScope } from "@/lib/tenant-scope";
-import { buildActiveOutletLookup } from "@/lib/owner-agenda";
+import { isTenantUuid, resolveTenantScope } from "@/lib/tenant-scope";
+import {
+  buildActiveOutletLookup,
+  normalizeOutletKey,
+  resolveOutletDisplayLabel,
+} from "@/lib/owner-agenda";
 import { countMessagesByTicket } from "@/services/outlet-maintenance-messages.service";
+import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 
 export type MaintenanceCategory =
   "kompor_gas" | "freezer_kulkas" | "printer_tablet" | "listrik_air" | "lainnya";
@@ -39,31 +44,76 @@ const TABLE = "outlet_maintenance_tickets";
  *
  * Filter outlet aktif WAJIB sama dengan OutletManagement.tsx: outlet yang sudah
  * dihapus/dinonaktifkan tidak boleh muncul lagi di dropdown filter HQ.
+ *
+ * Kolom yang diminta HARUS ada di public.outlets. Meminta `deleted_at` atau
+ * `is_deleted` membuat Postgres menolak SELURUH query (42703), lookup kembali
+ * kosong, dan setiap tiket tampil "Cabang tidak dikenal" — bug yang membuat
+ * cabang "kebab pasar jumat" hilang dari kartu tiket HQ.
  */
 export async function fetchMaintenanceOutletLookup(
   businessId: string,
 ): Promise<Record<string, string>> {
-  const { data, error } = await (supabase.from("outlets" as any) as any)
-    .select("id,name,settings,deleted_at,is_deleted,active")
-    .eq("business_id", businessId);
-  if (error) return {};
-  const map: Record<string, string> = {};
-  for (const row of buildActiveOutletLookup((data || []) as any[])) {
-    map[row.id] = row.name;
+  try {
+    const { data, error } = await (supabase.from("outlets" as any) as any)
+      .select("id,name,settings,active,is_active,status")
+      .eq("business_id", businessId);
+    if (error) {
+      console.warn("[outlet-maintenance] lookup cabang gagal:", error.message);
+      return {};
+    }
+    const map: Record<string, string> = {};
+    for (const row of buildActiveOutletLookup((data || []) as any[])) {
+      map[normalizeOutletKey(row.id)] = row.name;
+    }
+    return map;
+  } catch (err) {
+    console.warn("[outlet-maintenance] lookup cabang error:", err);
+    return {};
   }
-  return map;
+}
+
+/**
+ * Peta SEMUA cabang (termasuk yang sudah diarsipkan/nonaktif) khusus untuk
+ * memberi nama tiket lama. Tiket lama tetap harus menampilkan cabang asalnya
+ * walaupun cabang itu sudah dinonaktifkan — hanya dropdown filter yang dibatasi
+ * ke cabang aktif.
+ */
+export async function fetchAllOutletNames(
+  businessId: string,
+): Promise<Record<string, string>> {
+  try {
+    const { data, error } = await (supabase.from("outlets" as any) as any)
+      .select("id,name")
+      .eq("business_id", businessId);
+    if (error) return {};
+    const map: Record<string, string> = {};
+    for (const row of (data || []) as Array<{ id?: string; name?: string }>) {
+      if (!row?.id) continue;
+      map[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
+    }
+    return map;
+  } catch {
+    return {};
+  }
 }
 
 export function attachOutletNames(
   rows: MaintenanceTicketRow[],
   outletNames: Record<string, string>,
+  fallbackNames?: Record<string, string>,
 ): MaintenanceTicketWithOutlet[] {
-  return rows.map((row) => ({
-    ...row,
-    outlet_name:
-      outletNames[row.outlet_id] ||
-      (row.outlet_id ? "Cabang tidak dikenal" : "Pusat / semua cabang"),
-  }));
+  return rows.map((row) => {
+    const key = normalizeOutletKey(row.outlet_id);
+    const known = (key ? (outletNames[key] || fallbackNames?.[key]) : "") || "";
+    return {
+      ...row,
+      outlet_name: resolveOutletDisplayLabel({
+        outletId: row.outlet_id,
+        outletName: known,
+        reporterName: row.reported_by_name,
+      }),
+    };
+  });
 }
 
 async function queryTickets(
@@ -71,20 +121,24 @@ async function queryTickets(
   build: (query: any) => any,
 ): Promise<MaintenanceTicketWithOutlet[]> {
   const scope = await resolveTenantScope({ businessId });
+  const scopedBusinessId = scope.businessId || businessId;
   const base = (supabase.from(TABLE as any) as any)
     .select("*")
-    .eq("business_id", scope.businessId || businessId)
+    .eq("business_id", scopedBusinessId)
     .order("created_at", { ascending: false })
     .limit(200);
   const { data, error } = await build(base);
   if (error) throw new Error(error.message);
   const rows = (data || []) as MaintenanceTicketRow[];
-  const outletNames = await fetchMaintenanceOutletLookup(scope.businessId || businessId);
-  const withNames = attachOutletNames(rows, outletNames);
+  const [outletNames, allNames] = await Promise.all([
+    fetchMaintenanceOutletLookup(scopedBusinessId),
+    fetchAllOutletNames(scopedBusinessId),
+  ]);
+  const withNames = attachOutletNames(rows, outletNames, allNames);
   // Jumlah pesan chat: satu query agregat untuk semua tiket, dan kegagalan
   // (mis. migrasi chat belum dijalankan) TIDAK boleh menggagalkan daftar.
   const counts = await countMessagesByTicket({
-    businessId: scope.businessId || businessId,
+    businessId: scopedBusinessId,
     ticketIds: withNames.map((row) => row.id),
   })
     .then((res) => res.counts)
@@ -108,6 +162,45 @@ export async function listMaintenanceTicketsForHq(
   return queryTickets(businessId, (query) => query.limit(100));
 }
 
+/**
+ * Resolve UUID cabang yang PASTI valid untuk ditulis ke sebuah baris.
+ *
+ * Urutan: nilai yang diminta (bila UUID) → sesi/akun cabang aktif
+ * (`resolveActiveStaffOutlet`, membaca staff_profiles → outlets.settings device
+ * account → localStorage) → cabang aktif pertama milik bisnis.
+ *
+ * Karena `outlet_maintenance_tickets.outlet_id` NOT NULL + FK ke public.outlets,
+ * menulis "" / "default" / null akan ditolak DB atau (lebih buruk) menghasilkan
+ * tiket yatim yang tidak bisa dicocokkan HQ. Fungsi ini tidak pernah
+ * mengembalikan nilai non-UUID.
+ */
+export async function resolveTicketOutletId(input: {
+  businessId: string;
+  outletId?: string | null;
+}): Promise<string | null> {
+  const requested = isTenantUuid(input.outletId) ? String(input.outletId).trim() : null;
+  if (requested) return requested;
+
+  try {
+    const staff = await resolveActiveStaffOutlet();
+    if (isTenantUuid(staff?.outletId)) return String(staff.outletId).trim();
+  } catch (err) {
+    console.warn("[outlet-maintenance] resolveActiveStaffOutlet gagal:", err);
+  }
+
+  try {
+    const { data } = await (supabase.from("outlets" as any) as any)
+      .select("id,name,settings,active,is_active,status")
+      .eq("business_id", input.businessId)
+      .order("created_at", { ascending: true });
+    const active = buildActiveOutletLookup((data || []) as any[]);
+    const first = active[0]?.id;
+    if (isTenantUuid(first)) return String(first).trim();
+  } catch {}
+
+  return null;
+}
+
 export async function createMaintenanceTicket(input: {
   businessId: string;
   outletId: string;
@@ -122,10 +215,17 @@ export async function createMaintenanceTicket(input: {
     businessId: input.businessId,
     outletId: input.outletId,
   });
+  const resolvedOutletId = await resolveTicketOutletId({
+    businessId: scope.businessId || input.businessId,
+    outletId: scope.outletId || input.outletId,
+  });
+  if (!resolvedOutletId) {
+    throw new Error("Cabang aktif tidak terdeteksi. Pilih cabang di POS lalu coba lagi.");
+  }
   const { data, error } = await (supabase.from(TABLE as any) as any)
     .insert({
-      business_id: scope.businessId,
-      outlet_id: scope.outletId || input.outletId,
+      business_id: scope.businessId || input.businessId,
+      outlet_id: resolvedOutletId,
       reported_by_name: input.reportedByName.trim(),
       category: input.category,
       urgency: input.urgency,

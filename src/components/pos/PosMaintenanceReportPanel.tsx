@@ -22,6 +22,7 @@ import { compressPhotoToDataUrl } from "@/lib/photo-compress";
 import {
   createMaintenanceTicket,
   listMaintenanceTicketsForOutlet,
+  resolveTicketOutletId,
   MAINTENANCE_CATEGORY_LABEL,
   MAINTENANCE_STATUS_LABEL,
   type MaintenanceCategory,
@@ -83,13 +84,20 @@ export function PosMaintenanceReportPanel({
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    if (!businessId || !outletId) {
+    if (!businessId) {
       setRows([]);
       return;
     }
     setLoading(true);
     try {
-      setRows(await listMaintenanceTicketsForOutlet(businessId, outletId));
+      // Daftar POS tetap milik cabang ini: bila sesi lokal kosong, resolve dulu
+      // ke UUID cabang asli agar tiket baru langsung terlihat di tab status.
+      const resolvedOutletId = await resolveTicketOutletId({ businessId, outletId });
+      if (!resolvedOutletId) {
+        setRows([]);
+        return;
+      }
+      setRows(await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId));
     } catch {
       setRows([]);
     } finally {
@@ -140,8 +148,8 @@ export function PosMaintenanceReportPanel({
   };
 
   const submit = async () => {
-    if (!outletId) {
-      toast.error("Cabang aktif belum dipilih");
+    if (!businessId) {
+      toast.error("Bisnis aktif belum terdeteksi. Muat ulang aplikasi.");
       return;
     }
     if (!title.trim()) {
@@ -150,9 +158,18 @@ export function PosMaintenanceReportPanel({
     }
     setSubmitting(true);
     try {
+      // Jangan pernah mengirim "" / "all" / "default": resolve ke UUID cabang
+      // asli dari sesi/akun cabang aktif sebelum insert.
+      const resolvedOutletId = await resolveTicketOutletId({ businessId, outletId });
+      if (!resolvedOutletId) {
+        toast.error("Cabang aktif belum terdeteksi", {
+          description: "Pilih cabang di POS lalu kirim ulang laporan.",
+        });
+        return;
+      }
       await createMaintenanceTicket({
         businessId,
-        outletId,
+        outletId: resolvedOutletId,
         reportedByName: reporterName,
         category,
         urgency,

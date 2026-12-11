@@ -271,14 +271,25 @@ export type OutletLookup = OutletLookupRow;
  * WAJIB memakai filter outlet aktif yang sama dengan OutletManagement.tsx:
  * outlet yang sudah dihapus/dinonaktifkan (archived, soft-deleted, active=false)
  * tidak boleh muncul lagi sebagai pilihan.
+ *
+ * Kolom yang diminta harus ada di public.outlets — meminta `deleted_at` /
+ * `is_deleted` membuat SELURUH query gagal (42703) dan dropdown cabang kosong.
  */
 export async function fetchOutletLookup(businessId: string): Promise<OutletLookup[]> {
-  const { data, error } = await (supabase.from("outlets" as any) as any)
-    .select("id,name,settings,deleted_at,is_deleted,active")
-    .eq("business_id", businessId)
-    .order("name", { ascending: true });
-  if (error) return [];
-  return buildActiveOutletLookup((data || []) as any[]);
+  try {
+    const { data, error } = await (supabase.from("outlets" as any) as any)
+      .select("id,name,settings,active,is_active,status")
+      .eq("business_id", businessId)
+      .order("name", { ascending: true });
+    if (error) {
+      console.warn("[owner-tasks] lookup cabang gagal:", error.message);
+      return [];
+    }
+    return buildActiveOutletLookup((data || []) as any[]);
+  } catch (err) {
+    console.warn("[owner-tasks] lookup cabang error:", err);
+    return [];
+  }
 }
 
 export type OwnerMonitoringSnapshot = {

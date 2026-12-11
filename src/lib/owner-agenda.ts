@@ -342,9 +342,16 @@ export type OutletLookupRow = { id: string; name: string };
  * dependensi agar dipakai ulang oleh service mana pun tanpa impor melingkar:
  *  - `settings.archived === true`     → outlet sudah diarsipkan
  *  - `settings.deleted_at` terisi     → soft-delete dari Outlet Management
- *  - `deleted_at` / `is_deleted`      → penanda hapus di level baris
- *  - `active === false`               → outlet dinonaktifkan (status "inactive")
+ *  - `deleted_at` / `is_deleted`      → penanda hapus di level baris (bila ada)
+ *  - `active === false`               → outlet dinonaktifkan
+ *  - `is_active === false`            → kolom kedua di public.outlets
+ *  - `status === "inactive"`          → status teks di public.outlets
  * Outlet yang dihapus/dinonaktifkan tidak boleh muncul lagi sebagai pilihan.
+ *
+ * PENTING: pemanggil hanya boleh meminta kolom yang benar-benar ada di tabel.
+ * `public.outlets` di produksi TIDAK punya kolom `deleted_at` / `is_deleted`;
+ * memintanya membuat seluruh query gagal (42703) dan lookup jadi kosong —
+ * itulah penyebab tiket cabang "kebab pasar jumat" tampil tanpa nama di HQ.
  */
 export function isActiveOutletRow(
   row:
@@ -353,6 +360,8 @@ export function isActiveOutletRow(
         deleted_at?: string | null;
         is_deleted?: boolean | null;
         active?: boolean | null;
+        is_active?: boolean | null;
+        status?: string | null;
       }
     | null
     | undefined,
@@ -367,6 +376,8 @@ export function isActiveOutletRow(
   if (row.deleted_at) return false;
   if (row.is_deleted === true) return false;
   if (row.active === false) return false;
+  if (row.is_active === false) return false;
+  if (String(row.status || "").toLowerCase() === "inactive") return false;
   return true;
 }
 
@@ -381,6 +392,8 @@ export function buildActiveOutletLookup(rows: unknown[]): OutletLookupRow[] {
       deleted_at?: string | null;
       is_deleted?: boolean | null;
       active?: boolean | null;
+      is_active?: boolean | null;
+      status?: string | null;
     };
     if (!row?.id) continue;
     if (!isActiveOutletRow(row)) continue;
@@ -389,12 +402,17 @@ export function buildActiveOutletLookup(rows: unknown[]): OutletLookupRow[] {
   return list.sort((a, b) => a.name.localeCompare(b.name, "id"));
 }
 
+/** Kunci lookup UUID: trim + huruf kecil (UUID Postgres selalu lowercase). */
+export function normalizeOutletKey(outletId?: string | null): string {
+  return String(outletId ?? "").trim().toLowerCase();
+}
+
 /** id cabang → nama cabang, untuk badge di HQ & POS. */
 export function buildOutletNameMap(rows: OutletLookupRow[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const row of rows || []) {
     if (!row?.id) continue;
-    map[String(row.id)] = String(row.name || "").trim() || "Cabang";
+    map[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
   }
   return map;
 }
@@ -402,7 +420,26 @@ export function buildOutletNameMap(rows: OutletLookupRow[]): Record<string, stri
 /** Nama cabang yang selalu bisa ditampilkan (badge tidak pernah kosong). */
 export function resolveOutletName(map: Record<string, string>, outletId?: string | null): string {
   if (!outletId) return "Pusat / semua cabang";
-  return map[outletId] || "Cabang tidak dikenal";
+  const key = normalizeOutletKey(outletId);
+  return map[key] || map[String(outletId).trim()] || "Cabang tidak dikenal";
+}
+
+/**
+ * Label cabang untuk baris lama yang `outlet_id`-nya kosong / sudah tidak ada di
+ * tabel outlets (mis. tiket sebelum perbaikan). Selalu mengembalikan teks yang
+ * bisa dibaca owner, bukan id mentah.
+ */
+export function resolveOutletDisplayLabel(input: {
+  outletId?: string | null;
+  outletName?: string | null;
+  reporterName?: string | null;
+}): string {
+  const name = String(input.outletName ?? "").trim();
+  if (name) return name;
+  const reporter = String(input.reporterName ?? "").trim();
+  if (reporter) return `Cabang tidak terdaftar (pelapor: ${reporter})`;
+  if (!input.outletId) return "Pusat / semua cabang";
+  return "Cabang tidak dikenal";
 }
 
 export type MaintenanceTicketSeed = {

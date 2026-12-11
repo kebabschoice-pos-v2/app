@@ -29,6 +29,12 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveEffectiveSession } from "@/integrations/supabase/auth-guard";
 import { cacheOutletCatalog, isOnline } from "@/services/offline-sync.service";
+import { isLikelyNetworkError } from "@/lib/network-errors";
+import { queueOfflineCashMovement } from "@/services/offline-sync-operations";
+import {
+  queueOfflineShiftCloseFromTablet,
+  queueOfflineShiftOpenFromTablet,
+} from "@/services/pos-shift-remote.service";
 import {
   getOutletList,
   resolveActiveStaffOutlet,
@@ -61,6 +67,7 @@ interface CashMovement {
   amount: number;
   notes: string;
   timestamp: string;
+  syncStatus?: "synced" | "pending";
 }
 
 interface PosShift {
@@ -1264,11 +1271,17 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
           }
 
           if (insertErr || !(inserted as any)?.id) {
-            console.error("[pos_shifts] Gagal menyimpan buka shift ke database:", insertErr);
-            toast.error("Gagal membuka shift di database", {
-              description: insertErr?.message || "Shift tidak dapat disimpan ke server. Periksa koneksi/izin lalu coba lagi.",
-            });
-            return;
+            if (isLikelyNetworkError(insertErr)) {
+              console.warn("[pos_shifts] Buka shift antre offline (jaringan):", insertErr?.message);
+            } else {
+              console.error("[pos_shifts] Gagal menyimpan buka shift ke database:", insertErr);
+              toast.error("Gagal membuka shift di database", {
+                description:
+                  insertErr?.message ||
+                  "Shift tidak dapat disimpan ke server. Periksa koneksi/izin lalu coba lagi.",
+              });
+              return;
+            }
           }
 
           createdShiftId = (inserted as any).id;
@@ -1324,10 +1337,34 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
         });
       } catch {}
 
+      if (!persistedToDatabase && resolvedBusinessId) {
+        await queueOfflineShiftOpenFromTablet({
+          businessId: resolvedBusinessId,
+          outletId: safeOutletUuid,
+          clientShiftId: createdShiftId,
+          payload: {
+            business_id: resolvedBusinessId,
+            outlet_id: safeOutletUuid,
+            cashier_id: safeUserUuid,
+            cashier_name: cashierName,
+            outlet_name: resolvedOutletName,
+            opening_cash: startCash,
+            start_time: startTimeIso,
+            status: "open",
+            cash_sales: 0,
+            total_cash_in: 0,
+            total_cash_out: 0,
+            expected_ending_cash: startCash,
+            notes: teamMembers ? `Kru: ${teamMembers}` : null,
+            client_shift_id: createdShiftId,
+          },
+        });
+      }
+
       toast.success(`Shift kasir dibuka untuk ${cashierName}`, {
         description: persistedToDatabase
           ? `Modal Kas Awal: ${formatRupiah(startCash)} (Tersimpan ke Database & Lokal)`
-          : `Modal Kas Awal: ${formatRupiah(startCash)} (Mode Offline — Tersimpan Lokal)`,
+          : `Modal Kas Awal: ${formatRupiah(startCash)} (Mode Offline — antrean sync aktif)`,
       });
     } finally {
       isOpeningShiftRef.current = false;
@@ -1355,31 +1392,38 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     }
 
     const newMovementId = `mov-${Date.now()}`;
+    const idempotencyKey = `cash_mov_${newMovementId}`;
     let movementDbId = newMovementId;
+    let syncedToServer = false;
+    const isDbShift = isValidUuid(activeShift.id);
+    const localShiftNote = !isDbShift ? ` [Ref Shift Lokal: ${activeShift.id}]` : "";
 
-    try {
-      const isDbShift = isValidUuid(activeShift.id);
-      const localShiftNote = !isDbShift ? ` [Ref Shift Lokal: ${activeShift.id}]` : "";
-      const { data: inserted, error } = await supabase
-        .from("cash_movements" as any)
-        .insert({
+    const queueMovementOffline = async () => {
+      if (!businessId) return;
+      await queueOfflineCashMovement({
+        idempotency_key: idempotencyKey,
+        business_id: businessId,
+        outlet_id: isValidUuid(outletId) ? outletId : null,
+        client_shift_id: isDbShift ? null : activeShift.id,
+        payload: {
           business_id: businessId,
           outlet_id: isValidUuid(outletId) ? outletId : null,
           shift_id: isDbShift ? activeShift.id : null,
+          client_shift_id: isDbShift ? null : activeShift.id,
           type: movementType,
           amount,
           description: `${movementNotes.trim()}${localShiftNote}`,
-        })
-        .select("id")
-        .maybeSingle();
+          idempotency_key: idempotencyKey,
+          created_at: new Date().toISOString(),
+        },
+      });
+    };
 
-      if (!error && (inserted as any)?.id) {
-        movementDbId = (inserted as any).id;
-      } else if (error) {
-        // Production `cash_movements` has `description` but no `notes`, and `created_by` is uuid.
-        // Retry once with the minimal column set so kas masuk/keluar is never lost.
-        console.warn("[cash_movements] DB insert error, retrying minimal:", error.message);
-        const { data: retryRow, error: retryErr } = await supabase
+    if (!isOnline()) {
+      await queueMovementOffline();
+    } else {
+      try {
+        const { data: inserted, error } = await supabase
           .from("cash_movements" as any)
           .insert({
             business_id: businessId,
@@ -1388,28 +1432,55 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             type: movementType,
             amount,
             description: `${movementNotes.trim()}${localShiftNote}`,
-            created_at: new Date().toISOString(),
+            idempotency_key: idempotencyKey,
+            client_shift_id: isDbShift ? null : activeShift.id,
           })
           .select("id")
           .maybeSingle();
 
-        if (!retryErr && (retryRow as any)?.id) {
-          movementDbId = (retryRow as any).id;
-        } else {
-          console.error(
-            "[cash_movements] GAGAL menyimpan kas ke server:",
-            error.message,
-            "| retry:",
-            retryErr?.message || "-",
-          );
-          toast.error("Catatan kas gagal disimpan ke server", {
-            description: `Tersimpan lokal saja. ${retryErr?.message || error.message}`,
-            duration: 10000,
-          });
+        if (!error && (inserted as any)?.id && isValidUuid((inserted as any).id)) {
+          movementDbId = (inserted as any).id;
+          syncedToServer = true;
+        } else if (error) {
+          console.warn("[cash_movements] DB insert error, retrying minimal:", error.message);
+          const { data: retryRow, error: retryErr } = await supabase
+            .from("cash_movements" as any)
+            .insert({
+              business_id: businessId,
+              outlet_id: isValidUuid(outletId) ? outletId : null,
+              shift_id: isDbShift ? activeShift.id : null,
+              type: movementType,
+              amount,
+              description: `${movementNotes.trim()}${localShiftNote}`,
+              created_at: new Date().toISOString(),
+            })
+            .select("id")
+            .maybeSingle();
+
+          if (!retryErr && (retryRow as any)?.id && isValidUuid((retryRow as any).id)) {
+            movementDbId = (retryRow as any).id;
+            syncedToServer = true;
+          } else if (isLikelyNetworkError(error) || isLikelyNetworkError(retryErr)) {
+            await queueMovementOffline();
+          } else if (error) {
+            toast.error("Catatan kas gagal disimpan ke server", {
+              description: retryErr?.message || error.message,
+              duration: 10000,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[cash_movements] DB insert warning, local saved:", err);
+        if (isLikelyNetworkError(err as any)) {
+          await queueMovementOffline();
         }
       }
-    } catch (err) {
-      console.warn("[cash_movements] DB insert warning, local saved:", err);
+    }
+
+    if (!syncedToServer && !isOnline()) {
+      /* already queued */
+    } else if (!syncedToServer && !isDbShift) {
+      await queueMovementOffline();
     }
 
     const newMovement: CashMovement = {
@@ -1419,6 +1490,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       amount,
       notes: movementNotes.trim(),
       timestamp: new Date().toISOString(),
+      syncStatus: syncedToServer ? "synced" : "pending",
     };
 
     const currentOid = activeShift.outletId || outletId;
@@ -1453,11 +1525,39 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       outletName ||
       "Outlet Utama";
 
+    const closePayload = {
+      end_time: endTime,
+      closed_at: endTime,
+      status: "closed",
+      outlet_name: resolvedCloseOutletName,
+      cash_sales: effectiveCashSales,
+      total_sales: effectiveShiftTotalSales,
+      total_orders: effectiveShiftOrderCount,
+      total_cash_in: totalCashIn,
+      total_cash_out: totalCashOut,
+      expected_ending_cash: computedExpected,
+      actual_ending_cash: actual,
+      cash_difference: diff,
+      notes: closingNotes,
+      updated_at: endTime,
+    };
+
+    let closePersistedRemotely = false;
+
     if (isValidUuid(activeShift.id)) {
       if (!businessId) {
         toast.error("Bisnis tidak terdeteksi. Muat ulang halaman lalu coba tutup shift lagi.");
         return;
       }
+      if (!isOnline()) {
+        await queueOfflineShiftCloseFromTablet({
+          businessId,
+          outletId: activeShift.outletId || outletId,
+          clientShiftId: activeShift.id,
+          shiftId: activeShift.id,
+          payload: closePayload,
+        });
+      } else {
       try {
         let { data: closedRows, error: closeErr } = await supabase
           .from("pos_shifts" as any)
@@ -1514,21 +1614,52 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
         }
 
         if (closeErr || !closedRows || closedRows.length === 0) {
-          console.error("[pos_shifts] Gagal menutup shift di database:", closeErr);
+          if (isLikelyNetworkError(closeErr)) {
+            await queueOfflineShiftCloseFromTablet({
+              businessId,
+              outletId: activeShift.outletId || outletId,
+              clientShiftId: activeShift.id,
+              shiftId: activeShift.id,
+              payload: closePayload,
+            });
+          } else {
+            console.error("[pos_shifts] Gagal menutup shift di database:", closeErr);
+            toast.error("Gagal menutup shift di database", {
+              description:
+                closeErr?.message ||
+                "Shift sudah ditutup di terminal lain atau tidak ditemukan. Muat ulang halaman untuk sinkronisasi.",
+            });
+            return;
+          }
+        } else {
+          closePersistedRemotely = true;
+        }
+      } catch (err: any) {
+        if (isLikelyNetworkError(err)) {
+          await queueOfflineShiftCloseFromTablet({
+            businessId,
+            outletId: activeShift.outletId || outletId,
+            clientShiftId: activeShift.id,
+            shiftId: activeShift.id,
+            payload: closePayload,
+          });
+        } else {
+          console.error("[pos_shifts] DB close update exception:", err);
           toast.error("Gagal menutup shift di database", {
-            description:
-              closeErr?.message ||
-              "Shift sudah ditutup di terminal lain atau tidak ditemukan. Muat ulang halaman untuk sinkronisasi.",
+            description: err?.message || "Periksa koneksi internet lalu coba tutup shift kembali.",
           });
           return;
         }
-      } catch (err: any) {
-        console.error("[pos_shifts] DB close update exception:", err);
-        toast.error("Gagal menutup shift di database", {
-          description: err?.message || "Periksa koneksi internet lalu coba tutup shift kembali.",
-        });
-        return;
       }
+      }
+    } else if (businessId) {
+      await queueOfflineShiftCloseFromTablet({
+        businessId,
+        outletId: activeShift.outletId || outletId,
+        clientShiftId: activeShift.id,
+        shiftId: null,
+        payload: closePayload,
+      });
     }
 
     const closedShift: PosShift = {
@@ -2081,7 +2212,17 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                         key={m.id}
                         className="flex items-center justify-between gap-2 text-xs py-1 border-b border-border/40 last:border-b-0"
                       >
-                        <span className="truncate text-foreground font-medium">{m.notes}</span>
+                        <div className="min-w-0">
+                          <span className="truncate text-foreground font-medium block">{m.notes}</span>
+                          {m.syncStatus === "pending" && (
+                            <span className="text-[10px] font-semibold text-muted-foreground">
+                              Menunggu Sync
+                            </span>
+                          )}
+                          {m.syncStatus === "synced" && (
+                            <span className="text-[10px] font-semibold text-primary">Tersinkron</span>
+                          )}
+                        </div>
                         <span
                           className={cn(
                             "font-bold tabular-nums shrink-0",

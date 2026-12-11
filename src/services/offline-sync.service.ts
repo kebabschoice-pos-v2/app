@@ -49,7 +49,7 @@ export interface NetworkSyncStatus {
 }
 
 const DB_NAME = "kebabschoicepos_offline_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const FALLBACK_TX_STORAGE_KEY = "kebabschoicepos_pending_transactions_fallback";
 
 // Check SSR safety
@@ -144,6 +144,13 @@ export function openOfflineDatabase(): Promise<IDBDatabase | null> {
           });
           store.createIndex("status", "status", { unique: false });
           store.createIndex("created_at", "created_at", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("pending_operations")) {
+          const opStore = db.createObjectStore("pending_operations", {
+            keyPath: "idempotency_key",
+          });
+          opStore.createIndex("kind", "kind", { unique: false });
+          opStore.createIndex("created_at", "created_at", { unique: false });
         }
       };
 
@@ -446,10 +453,17 @@ export async function clearPendingTransactions(): Promise<void> {
  */
 export async function refreshPendingCount(): Promise<number> {
   const pending = await getPendingTransactions();
-  currentNetworkStatus.pendingCount = pending.length;
+  let opCount = 0;
+  try {
+    const opsMod = await import("@/services/offline-sync-operations");
+    opCount = await opsMod.countPendingOperations();
+  } catch {
+    opCount = 0;
+  }
+  currentNetworkStatus.pendingCount = pending.length + opCount;
   currentNetworkStatus.isOnline = isOnline();
   notifyStatusSubscribers();
-  return pending.length;
+  return currentNetworkStatus.pendingCount;
 }
 
 /**
@@ -470,6 +484,13 @@ export async function syncPendingTransactions(
   currentNetworkStatus.isSyncing = true;
   notifyStatusSubscribers();
 
+  try {
+    const opsMod = await import("@/services/offline-sync-operations");
+    await opsMod.syncPendingOperations();
+  } catch (opsErr) {
+    console.warn("[OfflineSync] pending operations sync warning:", opsErr);
+  }
+
   const pending = await getPendingTransactions();
   if (pending.length === 0) {
     currentNetworkStatus.isSyncing = false;
@@ -484,9 +505,12 @@ export async function syncPendingTransactions(
   let successCount = 0;
   let failedCount = 0;
 
+  const opsHelpers = await import("@/services/offline-sync-operations");
+
   for (let i = 0; i < pending.length; i++) {
-    const tx = pending[i];
+    let tx = pending[i];
     if (!tx) continue;
+    tx = opsHelpers.patchOfflineTransactionShiftIds(tx);
 
     try {
       // 1. Idempotency Check: Verify if order_number already exists in Supabase strictly within this business

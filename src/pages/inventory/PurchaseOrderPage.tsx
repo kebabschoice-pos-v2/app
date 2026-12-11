@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -29,14 +29,22 @@ import {
   updatePOStatus,
   getSuppliers,
   getInventoryItems,
+  loadBranchMoneyLedger,
+  loadBomPocketEarned,
   type PurchaseOrderRecord,
   type PurchaseOrderItem,
   type SupplierItem,
   type InventoryItemDetail,
 } from "@/services/inventory.service";
+import {
+  planPocketDeduction,
+  type BomPocket,
+  type PocketDeductionPlan,
+  type PocketSpendLine,
+} from "@/lib/money/bom-pocket";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
-import { getBusinessOutlets, type MenuOutletInfo } from "@/services/menu.service";
+import { getBusinessOutlets, resolveActiveBusinessId, type MenuOutletInfo } from "@/services/menu.service";
 import { isOutletDeletedOrArchived } from "@/services/outlet.service";
 import {
   formatRupiahInput,
@@ -82,6 +90,18 @@ export function PurchaseOrderPage() {
   // Detail Modal
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [selectedPO, setSelectedPO] = useState<PurchaseOrderRecord | null>(null);
+
+  // Celengan Belanja Bahan Baku — saldo per bahan untuk cabang tujuan PO.
+  const [pocketPools, setPocketPools] = useState<BomPocket[]>([]);
+  const [pocketEarned, setPocketEarned] = useState<Record<string, number>>({});
+  const [ledgerSpent, setLedgerSpent] = useState<Record<string, number>>({});
+  const [ledgerAdded, setLedgerAdded] = useState<Record<string, number>>({});
+  const [deductPocket, setDeductPocket] = useState(true);
+  /** Pratinjau potongan saat owner menekan "Terima Barang". */
+  const [receivePlan, setReceivePlan] = useState<{
+    po: PurchaseOrderRecord;
+    plan: PocketDeductionPlan;
+  } | null>(null);
 
   async function loadData() {
     setLoading(true);
@@ -146,6 +166,38 @@ export function PurchaseOrderPage() {
     return map;
   }, [outlets]);
 
+  /**
+   * Muat saldo Celengan Belanja Bahan Baku untuk cabang yang dipilih, lalu
+   * bangun pratinjau potongan. Dipakai dua tempat: kartu modal Buat PO dan
+   * dialog konfirmasi "Terima Barang" — angkanya selalu sama dengan
+   * /money-allocation karena memakai helper yang sama.
+   */
+  const loadPocketContext = useCallback(
+    async (outletId: string | null | undefined) => {
+      const ledger = await loadBranchMoneyLedger(outletId || null);
+      const businessId = await resolveActiveBusinessId();
+      const earned = await loadBomPocketEarned(businessId);
+      const pockets: BomPocket[] = inventoryItems.map((item) => ({
+        item_id: item.id,
+        item_name: item.name,
+        unit: item.unit,
+        unit_cost: (item as any).cost_price,
+        totalEarned: earned[item.id] || 0,
+        spent: ledger.spent_amounts?.[item.id] || 0,
+        added: ledger.manual_added?.[item.id] || 0,
+      }));
+      setPocketPools(pockets);
+      setPocketEarned(earned);
+      setLedgerSpent(ledger.spent_amounts || {});
+      setLedgerAdded(ledger.manual_added || {});
+      return pockets;
+    },
+    [inventoryItems],
+  );
+
+  useEffect(() => {
+    void loadPocketContext(selectedOutletId || null);
+  }, [loadPocketContext, selectedOutletId]);
   // Filter raw materials strictly for the selected destination outlet (no identical duplicates)
   function getItemsForOutlet(targetOutletId: string): InventoryItemDetail[] {
     const exactMatch = targetOutletId
@@ -301,6 +353,19 @@ export function PurchaseOrderPage() {
     );
   }, [poItems]);
 
+  /** Pratinjau potongan celengan untuk baris PO yang sedang diinput owner. */
+  const createPocketPlan = useMemo(
+    () =>
+      planPocketDeduction({
+        lines: poItems as PocketSpendLine[],
+        pockets: pocketPools,
+        spent_amounts: ledgerSpent,
+        manual_added: ledgerAdded,
+        totalOverride: calculatedTotalAmount,
+      }),
+    [poItems, pocketPools, ledgerSpent, ledgerAdded, calculatedTotalAmount],
+  );
+
   async function handleSavePO(initialStatus: "draft" | "pending") {
     if (poItems.length === 0) {
       toast.error("Tambahkan minimal 1 item pembelian");
@@ -348,25 +413,83 @@ export function PurchaseOrderPage() {
     }
   }
 
+  /**
+   * Terima barang = tambah stok (dan opsional potong celengan).
+   *
+   * Sengaja TIDAK memakai `confirm()`: owner harus melihat saldo celengan
+   * tersedia vs total belanja PO, berapa yang dipotong, dan berapa selisih yang
+   * ditutup dari kas/modal sebelum menekan "Terima Barang".
+   */
+  function openReceiveDialog(po: PurchaseOrderRecord) {
+    const lines: PocketSpendLine[] = (po.items || []).map((it: any) => ({
+      inventory_item_id: it.inventory_item_id,
+      item_name: it.item_name,
+      quantity: it.quantity,
+      unit: it.unit,
+      unit_cost: it.unit_cost,
+    }));
+    const plan = planPocketDeduction({
+      lines,
+      pockets: pocketPools,
+      spent_amounts: ledgerSpent,
+      manual_added: ledgerAdded,
+      totalOverride: Number(po.total_amount) || null,
+    });
+    setReceivePlan({ po, plan });
+  }
+
+  async function confirmReceive() {
+    if (!receivePlan) return;
+    const { po, plan } = receivePlan;
+    const shouldDeduct = deductPocket && plan.pocket_deducted > 0;
+
+    setSubmitting(true);
+    try {
+      const result = await updatePOStatus(po.id, "received", undefined, {
+        deductPocket: shouldDeduct,
+        poNumber: po.po_number,
+        outletId: po.outlet_id || null,
+        totalAmount: Number(po.total_amount) || plan.total_amount,
+      });
+
+      const appliedPlan = result?.plan || plan;
+      toast.success(
+        `Barang ${po.po_number} diterima & stok inventori bertambah.`,
+        {
+          description:
+            shouldDeduct && result?.applied
+              ? `Celengan terpotong ${formatRupiah(appliedPlan.pocket_deducted)}` +
+                (appliedPlan.shortfall > 0
+                  ? `, selisih ${formatRupiah(appliedPlan.shortfall)} ditutup dari kas/modal.`
+                  : ".")
+              : deductPocket
+                ? "Celengan sudah pernah dipotong untuk PO ini — tidak dipotong dua kali."
+                : "Potongan celengan dilewati (dicatat sebagai belanja kas).",
+        },
+      );
+
+      setReceivePlan(null);
+      await loadData();
+      await loadPocketContext(po.outlet_id || selectedOutletId || null);
+    } catch (err: any) {
+      toast.error("Gagal menerima PO", { description: err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleStatusChange(
     po: PurchaseOrderRecord,
     nextStatus: "pending" | "approved" | "received" | "cancelled",
   ) {
     if (nextStatus === "received") {
-      if (
-        !confirm(
-          `Terima barang untuk ${po.po_number}? Seluruh item dalam PO ini akan otomatis ditambahkan ke stok inventori.`,
-        )
-      ) {
-        return;
-      }
+      openReceiveDialog(po);
+      return;
     }
 
     try {
       await updatePOStatus(po.id, nextStatus);
-      if (nextStatus === "received") {
-        toast.success(`Barang PO ${po.po_number} berhasil diterima & stok inventori bertambah!`);
-      } else if (nextStatus === "approved") {
+      if (nextStatus === "approved") {
         toast.success(`PO ${po.po_number} berhasil disetujui!`);
       } else if (nextStatus === "cancelled") {
         toast.success(`PO ${po.po_number} telah dibatalkan.`);
@@ -851,6 +974,57 @@ export function PurchaseOrderPage() {
                   className="mt-1 rounded-2xl"
                 />
               </div>
+
+              {/* Celengan Belanja Bahan Baku — saldo tersedia vs total PO. */}
+              <div
+                data-testid="po-pocket-card"
+                className="rounded-2xl border border-primary/30 bg-primary/5 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-foreground">
+                    Potong dari Celengan Bahan Baku
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={deductPocket}
+                      onChange={(e) => setDeductPocket(e.target.checked)}
+                      className="size-3.5 accent-[#15803D]"
+                    />
+                    Aktif saat PO diterima
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="rounded-xl border border-border bg-card px-2 py-1.5">
+                    <p className="text-muted-foreground font-bold">Saldo celengan tersedia</p>
+                    <p className="font-black tabular-nums text-foreground">
+                      {formatRupiah(createPocketPlan.available_balance)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-card px-2 py-1.5">
+                    <p className="text-muted-foreground font-bold">Total belanja PO</p>
+                    <p className="font-black tabular-nums text-foreground">
+                      {formatRupiah(createPocketPlan.total_amount)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-primary/40 bg-card px-2 py-1.5">
+                    <p className="text-muted-foreground font-bold">Akan dipotong</p>
+                    <p className="font-black tabular-nums text-primary">
+                      {formatRupiah(createPocketPlan.pocket_deducted)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-card px-2 py-1.5">
+                    <p className="text-muted-foreground font-bold">Selisih dari kas/modal</p>
+                    <p className="font-black tabular-nums text-foreground">
+                      {formatRupiah(createPocketPlan.shortfall)}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  Potongan dijalankan sekali saat PO ditandai Diterima/Lunas. Celengan tidak pernah
+                  minus: saldo dipakai sampai habis, sisanya ditutup dari kas atau modal tambahan.
+                </p>
+              </div>
             </div>
 
             {/* Footer with Subtotal & Actions */}
@@ -999,6 +1173,137 @@ export function PurchaseOrderPage() {
         </div>,
         document.body,
       )}
+
+      {/* MODAL: Konfirmasi Terima Barang + pratinjau potong celengan. */}
+      {receivePlan &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <div
+              data-testid="po-receive-dialog"
+              className="w-full max-w-lg overflow-hidden rounded-3xl border border-border bg-card shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <div>
+                  <h3 className="text-base font-black text-foreground">Terima Barang</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {receivePlan.po.po_number} ·{" "}
+                    {outletNameById.get(receivePlan.po.outlet_id || "") ||
+                      receivePlan.po.outlet_name ||
+                      "Cabang"}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-full size-8 p-0"
+                  onClick={() => setReceivePlan(null)}
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+
+              <div className="space-y-3 p-4">
+                <p className="text-xs text-muted-foreground">
+                  Seluruh item dalam PO ini akan ditambahkan ke stok inventori cabang.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-xl border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] font-bold text-muted-foreground">
+                      Saldo celengan tersedia
+                    </p>
+                    <p className="mt-1 text-base font-black tabular-nums text-foreground">
+                      {formatRupiah(receivePlan.plan.available_balance)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] font-bold text-muted-foreground">Total belanja PO</p>
+                    <p className="mt-1 text-base font-black tabular-nums text-foreground">
+                      {formatRupiah(receivePlan.plan.total_amount)}
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                  <input
+                    type="checkbox"
+                    checked={deductPocket}
+                    onChange={(e) => setDeductPocket(e.target.checked)}
+                    className="mt-0.5 size-4 accent-[#15803D]"
+                  />
+                  <span className="text-xs">
+                    <span className="font-black text-foreground">
+                      Potong dari Celengan Bahan Baku
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Dipotong {formatRupiah(receivePlan.plan.pocket_deducted)} dari celengan,
+                      selisih {formatRupiah(receivePlan.plan.shortfall)} ditutup dari kas/modal.
+                      Tidak pernah dipotong dua kali untuk PO yang sama.
+                    </span>
+                  </span>
+                </label>
+
+                {receivePlan.plan.lines.length > 0 && (
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-border">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-muted text-muted-foreground">
+                        <tr>
+                          <th className="px-2 py-1.5 font-bold">Bahan</th>
+                          <th className="px-2 py-1.5 font-bold text-right">Dipotong</th>
+                          <th className="px-2 py-1.5 font-bold text-right">Dari kas</th>
+                          <th className="px-2 py-1.5 font-bold text-right">Sisa saldo</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {receivePlan.plan.lines.map((line: PocketDeductionPlan["lines"][number], idx: number) => (
+                          <tr key={`${line.inventory_item_id}-${idx}`}>
+                            <td className="px-2 py-1.5 font-bold text-foreground">{line.item_name}</td>
+                            <td className="px-2 py-1.5 text-right tabular-nums">
+                              {formatRupiah(line.pocket_amount)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                              {formatRupiah(line.cash_amount)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">
+                              {formatRupiah(line.balance_after)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/20 px-4 py-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => setReceivePlan(null)}
+                  className="rounded-2xl"
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  variant="hero"
+                  disabled={submitting}
+                  onClick={() => void confirmReceive()}
+                  className="rounded-2xl gap-2 font-bold bg-emerald-600 hover:bg-emerald-700 shadow-brand"
+                >
+                  {submitting ? (
+                    <RefreshCw className="size-4 animate-spin" />
+                  ) : (
+                    <PackageCheck className="size-4" />
+                  )}
+                  Terima Barang
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

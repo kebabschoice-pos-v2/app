@@ -7,6 +7,15 @@ import {
 } from "./menu.service";
 import { isOutletDeletedOrArchived } from "./outlet.service";
 import { resolveInventoryIngredientParams } from "@/lib/bom-analytics";
+import {
+  applyPocketDeductionToSpent,
+  hasPocketDeductionHistory,
+  pocketDeductionHistoryId,
+  planPocketDeduction,
+  type BomPocket,
+  type PocketDeductionPlan,
+  type PocketSpendLine,
+} from "@/lib/money/bom-pocket";
 import { isJsonResponse, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 
 async function insertStockMovementClientDb(mov: Record<string, any>) {
@@ -603,6 +612,321 @@ export async function saveBranchMoneyLedger(
   }
 }
 
+
+/**
+ * Total nilai yang sudah "ditabung" ke Celengan Belanja Bahan Baku per bahan.
+ *
+ * Sumber tunggal: `estimateOrdersBomMetrics` (src/lib/bom-analytics.ts) — rumus
+ * yang sama dengan kartu celengan di /money-allocation — lalu HPP per produk
+ * dibagi ke bahan resepnya secara proporsional terhadap nilai resep. Dengan
+ * begitu pratinjau potongan di /purchase-orders tidak pernah berbeda dari saldo
+ * yang dilihat owner.
+ */
+export async function loadBomPocketEarned(businessId: string): Promise<Record<string, number>> {
+  const { computeRecipeUnitBomCost, estimateOrdersBomMetrics, resolveInventoryIngredientParams } =
+    await import("@/lib/bom-analytics");
+  const earned: Record<string, number> = {};
+
+  const [itemsRes, productsRes, recipesRes, ordersRes] = await Promise.all([
+    (supabase.from("inventory_items" as any) as any)
+      .select("id,name,unit,cost_price,yield_per_unit,yield_unit,outlet_id")
+      .eq("business_id", businessId),
+    (supabase.from("products" as any) as any).select("*").eq("business_id", businessId),
+    (supabase.from("menu_recipes" as any) as any).select("*").eq("business_id", businessId),
+    (supabase.from("sales_orders" as any) as any)
+      .select("*")
+      .eq("business_id", businessId)
+      .order("created_at", { ascending: false })
+      .limit(2000),
+  ]);
+
+  const items = (itemsRes?.data || []) as any[];
+  const products = (productsRes?.data || []) as any[];
+  const orders = (ordersRes?.data || []) as any[];
+  const recipeRows = (recipesRes?.data || []) as any[];
+
+  // Bahan resep tersimpan di public.recipe_items, dikaitkan lewat recipe_id.
+  const recipeIds = recipeRows.map((row) => String(row?.id || "")).filter(Boolean);
+  let recipeIngredientRows: any[] = [];
+  if (recipeIds.length > 0) {
+    try {
+      const { data } = await (supabase.from("recipe_items" as any) as any)
+        .select("*")
+        .in("recipe_id", recipeIds);
+      recipeIngredientRows = (data || []) as any[];
+    } catch (err) {
+      console.warn("[inventory.service] recipe_items tidak terbaca:", err);
+    }
+  }
+
+  const ingredientsByRecipe = new Map<string, any[]>();
+  for (const row of recipeIngredientRows) {
+    const key = String(row?.recipe_id || "");
+    if (!key) continue;
+    const list = ingredientsByRecipe.get(key) || [];
+    list.push(row);
+    ingredientsByRecipe.set(key, list);
+  }
+
+  // product id / nama produk → daftar bahan resep (kunci dicari lowercase).
+  const recipes: Record<string, { items: any[] }> = {};
+  for (const row of recipeRows) {
+    const productKey = String(row?.product_id || row?.menu_item_id || row?.product_name || row?.name || "")
+      .trim()
+      .toLowerCase();
+    if (!productKey) continue;
+    const ingredients = ingredientsByRecipe.get(String(row?.id || "")) || [];
+    if (ingredients.length === 0) continue;
+    if (!recipes[productKey]) recipes[productKey] = { items: [] };
+    recipes[productKey]!.items.push(...ingredients);
+  }
+
+  const metrics = estimateOrdersBomMetrics({
+    orders: orders.map((ord) => ({
+      id: ord.id,
+      total: Number(ord.total_amount ?? ord.grand_total ?? ord.total ?? 0),
+      created_at: ord.created_at,
+      outlet_id: ord.outlet_id,
+    })),
+    products,
+    menuRecipes: recipes,
+    inventoryItems: items,
+  });
+
+  const productSales = metrics.productSalesMap || {};
+  const productBomCost = metrics.productBomCostMap || {};
+
+  const nameToId = new Map<string, string>();
+  for (const item of items) {
+    const key = String(item?.name || "").trim().toLowerCase();
+    if (key && item?.id) nameToId.set(key, String(item.id));
+  }
+
+  const resolveIngredientId = (ing: any): string | null => {
+    const explicit = String(ing?.inventory_item_id || ing?.item_id || "").trim();
+    if (explicit) return explicit;
+    const byName = nameToId.get(
+      String(ing?.ingredient_name || ing?.name || "").trim().toLowerCase(),
+    );
+    return byName || null;
+  };
+
+  const ingredientValue = (ing: any, items_: any[]): number => {
+    const qty = Number(ing?.quantity) || 0;
+    if (qty <= 0) return 0;
+    const id = resolveIngredientId(ing);
+    const inv = id ? items_.find((it) => String(it.id) === id) : undefined;
+    const params = resolveInventoryIngredientParams(
+      inv || { name: ing?.ingredient_name || ing?.name || "", unit: ing?.unit || "pcs" },
+    );
+    return qty * (Number(params.costPrice) || 0);
+  };
+
+  for (const product of products) {
+    if (!product?.id) continue;
+    const sold = Number(productSales[product.id]?.soldCount || 0);
+    if (sold <= 0) continue;
+
+    const productKey = String(product?.name || "").trim().toLowerCase();
+    const recipeEntry =
+      recipes[String(product.id).toLowerCase()] || (productKey ? recipes[productKey] : undefined);
+    const recipeItems: any[] = Array.isArray(recipeEntry?.items) ? recipeEntry!.items : [];
+    if (recipeItems.length === 0) continue;
+
+    const bomCost =
+      Number(productBomCost[product.id] || 0) ||
+      computeRecipeUnitBomCost(recipeEntry, items);
+    if (bomCost <= 0) continue;
+
+    const totalProductCost = bomCost * sold;
+    const weights = recipeItems.map((ing) => ingredientValue(ing, items));
+    const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+
+    recipeItems.forEach((ing, index) => {
+      const id = resolveIngredientId(ing);
+      if (!id) return;
+      const share =
+        totalWeight > 0
+          ? (weights[index] || 0) / totalWeight
+          : 1 / recipeItems.length;
+      earned[id] = Math.round((earned[id] || 0) + totalProductCost * share);
+    });
+  }
+
+  return earned;
+}
+
+export type PocketDeductionResult = {
+  /** true bila potongan baru saja dijalankan; false bila PO ini sudah pernah dipotong. */
+  applied: boolean;
+  plan: PocketDeductionPlan | null;
+};
+
+/**
+ * Potong Celengan Belanja Bahan Baku untuk sebuah Purchase Order — IDEMPOTEN.
+ *
+ * Guard dua lapis:
+ *  1. Klaim atomik di database: `update pocket_deducted_at` hanya berhasil pada
+ *     baris yang `pocket_deducted_at` masih NULL. Dua klik / dua tab / client +
+ *     server tidak bisa sama-sama menang.
+ *  2. Riwayat ledger: bila `po-pocket-<poId>` sudah ada, tandai pernah dipotong.
+ *
+ * `outletId` menentukan ledger cabang pemilik celengan. `poId` murni UUID; PO
+ * yang belum tersimpan di DB (fallback lokal) dilewati karena tidak bisa dijurnal.
+ */
+export async function deductPocketForPurchaseOrder(input: {
+  businessId: string;
+  poId: string;
+  poNumber?: string | null;
+  outletId?: string | null;
+  items: PocketSpendLine[];
+  totalAmount?: number | null;
+  requestedByName?: string | null;
+}): Promise<PocketDeductionResult> {
+  const poId = String(input.poId || "").trim();
+  if (!poId) return { applied: false, plan: null };
+
+  // Hanya baris DB yang punya UUID yang bisa dijadikan kunci idempoten.
+  const isUuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(poId);
+  if (!isUuid) {
+    console.warn("[inventory.service] PO belum punya id database — potongan celengan dilewati.");
+    return { applied: false, plan: null };
+  }
+
+  // 1. Klaim atomik.
+  let claimed = false;
+  try {
+    const claimRes = await (supabase
+      .from("purchase_orders" as any)
+      .update({ pocket_deducted_at: new Date().toISOString(), updated_at: new Date().toISOString() } as any)
+      .eq("id", poId)
+      .eq("business_id", input.businessId)
+      .is("pocket_deducted_at", null) as any)
+      .select("id")
+      .maybeSingle();
+    claimed = Boolean(claimRes?.data?.id) && !claimRes?.error;
+    if (claimRes?.error) {
+      console.warn("[inventory.service] klaim potongan celengan gagal:", claimRes.error.message);
+    }
+  } catch (err) {
+    console.warn("[inventory.service] klaim potongan celengan error:", err);
+  }
+
+  const ledger = await loadBranchMoneyLedger(input.outletId);
+  const existingHistory = Array.isArray(ledger.history) ? ledger.history : [];
+
+  if (hasPocketDeductionHistory(existingHistory, poId)) {
+    return { applied: false, plan: null };
+  }
+  if (!claimed) {
+    // Tidak bisa klaim (kolom belum dimigrasi atau sudah dipotong) — jangan pernah
+    // memotong saldo dua kali.
+    return { applied: false, plan: null };
+  }
+
+  try {
+    const [earnedMap, itemsRes] = await Promise.all([
+      loadBomPocketEarned(input.businessId),
+      (supabase.from("inventory_items" as any) as any)
+        .select("id,name,unit,cost_price,yield_per_unit,yield_unit,outlet_id")
+        .eq("business_id", input.businessId),
+    ]);
+    const pockets: BomPocket[] = ((itemsRes?.data || []) as any[]).map((item) => ({
+      item_id: String(item.id),
+      item_name: item.name,
+      unit: item.unit,
+      unit_cost: item.cost_price,
+      totalEarned: earnedMap[String(item.id)] || 0,
+      spent: ledger.spent_amounts?.[String(item.id)] || 0,
+      added: ledger.manual_added?.[String(item.id)] || 0,
+    }));
+
+    const plan = planPocketDeduction({
+      lines: input.items || [],
+      pockets,
+      spent_amounts: ledger.spent_amounts,
+      manual_added: ledger.manual_added,
+      totalOverride: input.totalAmount ?? null,
+    });
+
+    if (plan.pocket_deducted <= 0) {
+      // Tidak ada saldo celengan yang terpakai: catat stempel nominal 0 agar
+      // owner melihat PO ini memang sudah diproses, tanpa jurnal ganda.
+      await (supabase.from("purchase_orders" as any) as any)
+        .update({
+          pocket_deducted_amount: 0,
+          pocket_shortfall: plan.shortfall,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", poId)
+        .eq("business_id", input.businessId);
+      return { applied: true, plan };
+    }
+
+    const nextSpent = applyPocketDeductionToSpent(ledger.spent_amounts, plan);
+    const outletName =
+      (await (supabase.from("outlets" as any) as any)
+        .select("name")
+        .eq("id", input.outletId || "")
+        .maybeSingle()
+        .then((res: any) => res?.data?.name as string | undefined)
+        .catch(() => undefined)) || "Cabang";
+
+    const historyEntry = {
+      id: pocketDeductionHistoryId(poId),
+      reference_id: poId,
+      po_id: poId,
+      po_number: input.poNumber || null,
+      date: new Date().toISOString(),
+      timestamp: new Date().toISOString(),
+      outlet_id: input.outletId || null,
+      outlet_name: outletName,
+      type: "belanja_po",
+      title: `Potong Celengan PO ${input.poNumber || poId.slice(0, 8)}`,
+      amount: plan.pocket_deducted,
+      cash_shortfall: plan.shortfall,
+      note:
+        plan.shortfall > 0
+          ? `Celengan terpotong ${plan.pocket_deducted}; selisih ${plan.shortfall} ditutup dari kas/modal.`
+          : `Celengan terpotong penuh ${plan.pocket_deducted}.`,
+      lines: plan.lines,
+      requested_by: input.requestedByName || null,
+    };
+
+    await saveBranchMoneyLedger(input.outletId ?? null, {
+      spent_amounts: nextSpent,
+      history: [historyEntry, ...existingHistory],
+    });
+
+    await (supabase.from("purchase_orders" as any) as any)
+      .update({
+        pocket_deducted_amount: plan.pocket_deducted,
+        pocket_shortfall: plan.shortfall,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", poId)
+      .eq("business_id", input.businessId);
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("inventory:updated"));
+      window.dispatchEvent(new CustomEvent("money-allocation:updated"));
+    }
+
+    return { applied: true, plan };
+  } catch (err) {
+    // Gagal setelah klaim: lepaskan klaim agar owner bisa mencoba lagi, dan
+    // jangan tinggalkan saldo terpotong setengah jalan.
+    console.warn("[inventory.service] potong celengan gagal:", err);
+    try {
+      await (supabase.from("purchase_orders" as any) as any)
+        .update({ pocket_deducted_at: null, updated_at: new Date().toISOString() })
+        .eq("id", poId)
+        .eq("business_id", input.businessId);
+    } catch {}
+    throw err instanceof Error ? err : new Error("Gagal memotong celengan bahan baku");
+  }
+}
 
 /**
  * 1. INVENTORY DASHBOARD METRICS
@@ -1785,10 +2109,21 @@ export async function updatePOStatus(
   poId: string,
   status: "draft" | "pending" | "approved" | "received" | "cancelled",
   businessId?: string,
-): Promise<void> {
+  options?: {
+    /** Potong Celengan Belanja Bahan Baku saat PO diterima (opsional, default mati). */
+    deductPocket?: boolean;
+    /** Snapshot PO untuk menghindari query ulang; boleh kosong. */
+    poSnapshot?: PocketSpendLine[] | null;
+    poNumber?: string | null;
+    outletId?: string | null;
+    totalAmount?: number | null;
+    requestedByName?: string | null;
+  },
+): Promise<PocketDeductionResult | null> {
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
 
+  let apiSucceeded = false;
   try {
     const res = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
@@ -1800,55 +2135,44 @@ export async function updatePOStatus(
         status,
       }),
     });
-    if (res.ok && isJsonResponse(res)) return;
+    if (res.ok && isJsonResponse(res)) apiSucceeded = true;
   } catch (err) {
     console.warn("[inventory.service] API update-po-status error, fallback:", err);
   }
 
-  // Direct client fallback (with idempotent double-receive guard)
-  const store = await loadProcurementStore(bid);
-  const target = (store.purchase_orders || []).find((p: any) => p.id === poId);
-  if (target) {
-    const prevPoStatus = target.status;
-    const alreadyReceived =
-      prevPoStatus === "received" || Boolean(target.stock_received) || Boolean(target.received_at);
-    if (status === "received" && alreadyReceived) {
-      return;
-    }
-    target.status = status;
-    if (status === "received") {
-      target.received_at = new Date().toISOString();
-      target.stock_received = true;
-      for (const item of target.items || []) {
-        if (item.inventory_item_id) {
-          const { data: invRow } = await supabase
-            .from("inventory_items")
-            .select("stock, unit, name")
-            .eq("id", item.inventory_item_id)
-            .single();
-          if (invRow) {
-            const nextStock = Number(invRow.stock) + Number(item.quantity);
-            await supabase
+  // Direct client fallback (with idempotent double-receive guard). Jalur ini TIDAK
+  // lagi memotong celengan sendiri: potongan celengan hanya lewat
+  // `deductPocketForPurchaseOrder` di bawah, yang punya klaim atomik.
+  if (!apiSucceeded) {
+    const store = await loadProcurementStore(bid);
+    const target = (store.purchase_orders || []).find((p: any) => p.id === poId);
+    if (target) {
+      const prevPoStatus = target.status;
+      const alreadyReceived =
+        prevPoStatus === "received" || Boolean(target.stock_received) || Boolean(target.received_at);
+      if (status === "received" && alreadyReceived) {
+        return null;
+      }
+      target.status = status;
+      if (status === "received") {
+        target.received_at = new Date().toISOString();
+        target.stock_received = true;
+        for (const item of target.items || []) {
+          if (item.inventory_item_id) {
+            const { data: invRow } = await supabase
               .from("inventory_items")
-              .update({ stock: nextStock, updated_at: new Date().toISOString() })
-              .eq("id", item.inventory_item_id);
+              .select("stock, unit, name")
+              .eq("id", item.inventory_item_id)
+              .single();
+            if (invRow) {
+              const nextStock = Number(invRow.stock) + Number(item.quantity);
+              await supabase
+                .from("inventory_items")
+                .update({ stock: nextStock, updated_at: new Date().toISOString() })
+                .eq("id", item.inventory_item_id);
 
-            const movPO: StockMovementRecord = {
-              id: `mov-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-              business_id: bid,
-              inventory_item_id: item.inventory_item_id,
-              item_name: item.item_name || invRow.name,
-              outlet_id: target.outlet_id || null,
-              movement_type: "stock_in",
-              quantity: Number(item.quantity),
-              unit: item.unit || invRow.unit || "pcs",
-              remaining_stock: nextStock,
-              notes: `Penerimaan Purchase Order ${target.po_number || poId}`,
-              created_at: new Date().toISOString(),
-            };
-            store.stock_movements = [movPO, ...(store.stock_movements || [])];
-            try {
-              await supabase.from("stock_movements" as any).insert({
+              const movPO: StockMovementRecord = {
+                id: `mov-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
                 business_id: bid,
                 inventory_item_id: item.inventory_item_id,
                 item_name: item.item_name || invRow.name,
@@ -1859,52 +2183,77 @@ export async function updatePOStatus(
                 remaining_stock: nextStock,
                 notes: `Penerimaan Purchase Order ${target.po_number || poId}`,
                 created_at: new Date().toISOString(),
-              });
-            } catch {}
+              };
+              store.stock_movements = [movPO, ...(store.stock_movements || [])];
+              try {
+                await supabase.from("stock_movements" as any).insert({
+                  business_id: bid,
+                  inventory_item_id: item.inventory_item_id,
+                  item_name: item.item_name || invRow.name,
+                  outlet_id: target.outlet_id || null,
+                  movement_type: "stock_in",
+                  quantity: Number(item.quantity),
+                  unit: item.unit || invRow.unit || "pcs",
+                  remaining_stock: nextStock,
+                  notes: `Penerimaan Purchase Order ${target.po_number || poId}`,
+                  created_at: new Date().toISOString(),
+                });
+              } catch {}
+            }
           }
         }
-      }
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("inventory:updated"));
-        window.dispatchEvent(new CustomEvent("pos:menu-updated"));
-      }
-
-      // Automatically sync and deduct branch money allocation ledger on PO received
-      try {
-        const poOutletId = target.outlet_id || null;
-        const currentLedger = await loadBranchMoneyLedger(poOutletId);
-        const updatedSpent = { ...(currentLedger.spent_amounts || {}) };
-        const updatedHistory = [...(currentLedger.history || [])];
-
-        for (const itm of target.items || []) {
-          const itmCost = (Number(itm.quantity) || 0) * (Number(itm.unit_cost) || 0);
-          if (itmCost > 0 && itm.inventory_item_id) {
-            updatedSpent[itm.inventory_item_id] = (updatedSpent[itm.inventory_item_id] || 0) + itmCost;
-            updatedHistory.unshift({
-              id: `po-spend-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              date: new Date().toISOString(),
-              timestamp: new Date().toISOString(),
-              type: "belanja_bahan",
-              item_id: itm.inventory_item_id,
-              item_name: itm.item_name,
-              outlet_id: poOutletId,
-              amount: itmCost,
-              title: `Belanja PO #${target.po_number || poId}`,
-              note: `Penerimaan ${itm.quantity} ${itm.unit} ${itm.item_name}`,
-            });
-          }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("inventory:updated"));
+          window.dispatchEvent(new CustomEvent("pos:menu-updated"));
         }
-
-        await saveBranchMoneyLedger(poOutletId, {
-          spent_amounts: updatedSpent,
-          history: updatedHistory,
-        });
-      } catch (poLedgerErr) {
-        console.warn("[inventory.service] Error updating money ledger on PO received:", poLedgerErr);
       }
+      await saveProcurementStore(bid, store);
     }
-    await saveProcurementStore(bid, store);
   }
+
+  if (status !== "received" || !options?.deductPocket) return null;
+
+  // Ambil snapshot PO selalu dari DB bila barisnya UUID — server hanya membalas
+  // `success: true`, tanpa item, jadi jalur API tidak punya data untuk dipotong.
+  let lines: PocketSpendLine[] = options?.poSnapshot || [];
+  let poOutletId = options?.outletId ?? null;
+  let poNumber = options?.poNumber ?? null;
+  let totalAmount = options?.totalAmount ?? null;
+
+  try {
+    const { data } = await (supabase.from("purchase_orders" as any) as any)
+      .select("*, items:purchase_order_items(*)")
+      .eq("id", poId)
+      .maybeSingle();
+    if (data) {
+      poNumber = poNumber || (data as any).po_number || null;
+      poOutletId = poOutletId ?? ((data as any).outlet_id || null);
+      totalAmount = totalAmount ?? (Number((data as any).total_amount) || 0);
+      const rows = (data as any).items;
+      if (Array.isArray(rows) && rows.length > 0) {
+        lines = rows.map((row: any) => ({
+          inventory_item_id: row.inventory_item_id,
+          item_name: row.item_name,
+          quantity: row.quantity,
+          unit: row.unit,
+          unit_cost: row.unit_cost,
+        }));
+      }
+      if (!poOutletId) poOutletId = null;
+    }
+  } catch (err) {
+    console.warn("[inventory.service] snapshot PO untuk celengan gagal:", err);
+  }
+
+  return deductPocketForPurchaseOrder({
+    businessId: bid,
+    poId,
+    poNumber,
+    outletId: poOutletId,
+    items: lines,
+    totalAmount,
+    requestedByName: options?.requestedByName ?? null,
+  });
 }
 
 export const updatePurchaseOrderStatus = updatePOStatus;

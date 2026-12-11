@@ -27,6 +27,7 @@ import {
   ArrowDownLeft,
   Calendar,
   ChevronDown,
+  ReceiptText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,11 +131,17 @@ export interface MoneyAllocationHistoryItem {
   id: string;
   outlet_id: string;
   outlet_name: string;
-  type: "belanja_bahan" | "bayar_operasional" | "bayar_gaji" | "suntik_saldo";
+  type: "belanja_bahan" | "bayar_operasional" | "bayar_gaji" | "suntik_saldo" | "belanja_po";
   title: string;
   amount: number;
   timestamp: string;
   note?: string;
+  /** Referensi Purchase Order untuk potongan celengan dari PO. */
+  po_id?: string | null;
+  po_number?: string | null;
+  reference_id?: string | null;
+  /** Selisih yang ditutup dari kas/modal saat saldo celengan tidak cukup. */
+  cash_shortfall?: number;
 }
 
 interface MoneyAllocationSettings {
@@ -1208,6 +1215,7 @@ export function MoneyAllocationPage({
     loadData();
     const handleInvUpdate = () => loadData();
     window.addEventListener("inventory:updated", handleInvUpdate);
+    window.addEventListener("money-allocation:updated", handleInvUpdate);
     window.addEventListener("app:snapshot-ready", handleInvUpdate);
     const {
       data: { subscription },
@@ -1219,6 +1227,7 @@ export function MoneyAllocationPage({
     return () => {
       clearTimeout(safetyTimer);
       window.removeEventListener("inventory:updated", handleInvUpdate);
+      window.removeEventListener("money-allocation:updated", handleInvUpdate);
       window.removeEventListener("app:snapshot-ready", handleInvUpdate);
       subscription.unsubscribe();
     };
@@ -3548,7 +3557,11 @@ export function MoneyAllocationPage({
                       {new Date(item.timestamp).toLocaleString("id-ID")}
                     </td>
                     <td className="px-4 py-3">
-                      {item.type === "belanja_bahan" ? (
+                      {item.type === "belanja_po" ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-semibold uppercase text-xs text-primary border border-primary/40 whitespace-nowrap">
+                          <ReceiptText className="size-3" /> Potong PO
+                        </span>
+                      ) : item.type === "belanja_bahan" ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-semibold uppercase text-xs text-foreground/80 border border-border/60 whitespace-nowrap">
                           <Boxes className="size-3" /> Belanja Bahan
                         </span>
@@ -3560,8 +3573,19 @@ export function MoneyAllocationPage({
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-bold text-foreground block">{item.title}</span>
+                      {item.po_number && (
+                        <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                          <ReceiptText className="size-3" />
+                          Referensi {item.po_number}
+                        </span>
+                      )}
                       {item.note && (
                         <span className="text-xs text-muted-foreground">{item.note}</span>
+                      )}
+                      {Boolean(item.cash_shortfall && item.cash_shortfall > 0) && (
+                        <span className="mt-0.5 block text-[11px] font-semibold text-destructive">
+                          Selisih ditutup dari kas/modal: {formatRupiah(item.cash_shortfall || 0)}
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3 font-semibold text-muted-foreground">

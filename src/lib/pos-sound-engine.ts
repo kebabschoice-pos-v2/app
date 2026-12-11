@@ -4,6 +4,8 @@ export const POS_SOUND_EVENTS = [
   "qris_auto_paid",
   "attendance_success",
   "kds_new_order",
+  "wa_new_order",
+  "hq_update",
   "error_alert",
 ] as const;
 
@@ -15,6 +17,8 @@ export const POS_SOUND_EVENT_LABELS: Record<PosSoundEvent, string> = {
   qris_auto_paid: "QRIS Auto-Lunas",
   attendance_success: "Absensi berhasil",
   kds_new_order: "Tiket dapur baru",
+  wa_new_order: "Pesanan WA baru",
+  hq_update: "Update penting HQ",
   error_alert: "Peringatan error",
 };
 
@@ -54,6 +58,8 @@ export const DEFAULT_POS_SOUND_SETTINGS: PosSoundSettings = {
     qris_auto_paid: true,
     attendance_success: true,
     kds_new_order: true,
+    wa_new_order: true,
+    hq_update: true,
     error_alert: true,
   },
 };
@@ -296,18 +302,31 @@ function unlockAudioFromGesture(): void {
 if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", unlockAudioFromGesture, { once: true, passive: true });
   window.addEventListener("touchstart", unlockAudioFromGesture, { once: true, passive: true });
+  window.addEventListener("click", unlockAudioFromGesture, { once: true, passive: true });
   window.addEventListener("keydown", unlockAudioFromGesture, { once: true });
 }
 
 function synthesizePreset(event: PosSoundEvent, volume: number): void {
   const context = getAudioContext();
   if (!context) return;
+  if (context.state === "suspended") {
+    void context.resume().then(() => {
+      if (context.state === "running") schedulePreset(context, event, volume);
+    }).catch(() => {});
+    return;
+  }
+  schedulePreset(context, event, volume);
+}
+
+function schedulePreset(context: AudioContext, event: PosSoundEvent, volume: number): void {
   const notes: Record<PosSoundEvent, { frequencies: number[]; spacing: number; duration: number; gain: number }> = {
     tap_item: { frequencies: [620], spacing: 0, duration: 0.045, gain: 0.035 },
     payment_success: { frequencies: [659.25, 880, 1174.66], spacing: 0.075, duration: 0.22, gain: 0.075 },
     qris_auto_paid: { frequencies: [523.25, 783.99, 1046.5], spacing: 0.09, duration: 0.27, gain: 0.095 },
     attendance_success: { frequencies: [587.33, 783.99], spacing: 0.09, duration: 0.19, gain: 0.06 },
     kds_new_order: { frequencies: [880, 659.25], spacing: 0.14, duration: 0.26, gain: 0.085 },
+    wa_new_order: { frequencies: [784, 988, 1174.66], spacing: 0.11, duration: 0.24, gain: 0.085 },
+    hq_update: { frequencies: [659.25, 783.99], spacing: 0.12, duration: 0.2, gain: 0.07 },
     error_alert: { frequencies: [392, 329.63], spacing: 0.075, duration: 0.15, gain: 0.045 },
   };
   const preset = notes[event];

@@ -69,7 +69,7 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic, receiptSettingsTimeoutLogic] = await Promise.all([
+const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic, receiptSettingsTimeoutLogic, posOperationalShortcuts, stockRequestStock] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -85,6 +85,8 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/android-back-handler.ts"),
   loadTypeScriptModule("src/lib/drink-label-printer.ts"),
   loadTypeScriptModule("src/lib/receipt-settings-timeout.ts"),
+  loadTypeScriptModule("src/lib/pos-operational-shortcuts.ts"),
+  loadTypeScriptModule("src/lib/stock-request-stock.ts"),
 ]);
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
@@ -2248,7 +2250,7 @@ test("IndexedDB stores, idempotency keys, offline queueing, sequential synchroni
   assert.ok(posApp.includes("syncPendingTransactions"), "POS cashier must allow manual or auto sync execution");
   assert.ok(posApp.includes("Offline") || posApp.includes("Koneksi Terputus"), "POS header must render disconnected state when offline");
   assert.ok(
-    posApp.includes('bg-emerald-500 inline-block shrink-0') && posApp.includes('"Online"'),
+    posApp.includes('bg-emerald-500 inline-block shrink-0') && posApp.includes('"Online · Tersinkron"'),
     "POS header must render green CSS-dot Online status badge without emoji",
   );
 });
@@ -2557,8 +2559,15 @@ test("Validates codebase integrity for Add-ons, Fast Cash Tender, and Strict Iso
     "utf-8"
   );
 
-  // 1. Loyverse-style Smart Cash Suggestions (Uang Pas + max 3 denominations > total, zero +10rb/+20rb/+50rb/+100rb clutter)
-  assert.ok(posCode.includes("getSmartCashSuggestions(total)"), "POS payment modal must use Loyverse getSmartCashSuggestions(total)");
+  // 1. Fixed POS shortcuts: exact cash + required banknote denominations
+  const cashShortcuts = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/pos-operational-shortcuts.ts"),
+    "utf-8"
+  );
+  assert.ok(posCode.includes("getQuickCashShortcuts(total)"), "POS payment modal must use the fixed quick cash shortcuts");
+  for (const denomination of ["10rb", "20rb", "50rb", "100rb"]) {
+    assert.ok(cashShortcuts.includes(`label: "${denomination}"`), `POS must expose ${denomination} shortcut`);
+  }
   assert.ok(posCode.includes('t("pos.exact_cash", "Uang Pas")'), "POS payment modal must provide Uang Pas button");
   assert.ok(!posCode.includes('label: "+10rb"'), "POS payment modal must remove legacy +10rb button");
   assert.ok(!posCode.includes('label: "+100rb"'), "POS payment modal must remove legacy +100rb button");
@@ -2975,7 +2984,7 @@ test("Validates Tortilla pack-to-pcs BOM conversion, inline zero-cost quick fix,
 
   // 4. POS Cashier Status Bar Online Badge
   assert.ok(
-    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online"'),
+    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online · Tersinkron"'),
     "KebabsChoicePOSApp.tsx must render green CSS-dot 'Online' badge when connected"
   );
 });
@@ -3109,7 +3118,7 @@ test("Validates 12 orders / 38 portions BOM calculation, true POS online badge, 
 
   // 1. Validasi False POS Offline Badge Fix
   assert.ok(
-    posAppCode.includes("navigator.onLine === false") && posAppCode.includes('"Online"'),
+    posAppCode.includes("window.navigator.onLine !== false") && posAppCode.includes('"Online · Tersinkron"'),
     "KebabsChoicePOSApp.tsx must strictly show Online whenever navigator.onLine !== false"
   );
   assert.ok(
@@ -3453,7 +3462,7 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
     "KebabsChoicePOSApp.tsx must not display false 'Mode Offline (Tidak Ada Internet)' badge"
   );
   assert.ok(
-    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online"'),
+    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online · Tersinkron"'),
     "KebabsChoicePOSApp.tsx must always render green CSS-dot 'Online' status badge when online"
   );
   assert.ok(
@@ -3815,10 +3824,10 @@ test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, 
   // 1A. POS Online badge with window.navigator.onLine !== false + pendingCount queue indicator
   assert.ok(
     posAppCode.includes('typeof window === "undefined" || window.navigator.onLine !== false') &&
-      posAppCode.includes("Online (${networkStatus.pendingCount} antrean)") &&
-      posAppCode.includes('"Online"') &&
+      posAppCode.includes("Online · ${networkStatus.pendingCount} menunggu sync") &&
+      posAppCode.includes('"Online · Tersinkron"') &&
       posAppCode.includes("w-2 h-2 rounded-full bg-emerald-500"),
-    "POS status bar must strictly display green CSS-dot Online (or Online (X antrean)) whenever window.navigator.onLine !== false",
+    "POS status bar must display the green-dot sync state and pending count whenever window.navigator.onLine !== false",
   );
 
   // 1B. POS product card overflow-hidden + 3-mode tap-to-add catalog (Kotak Padat / Normal / List) without bulky + Tambah button
@@ -12027,9 +12036,10 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
 test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", () => {
   const posInv = readSrc("src/pages/pos/PosInventoryPage.tsx");
   assert.ok(
-    !posInv.includes('localStorage.setItem'),
-    "permintaan stok tidak boleh lagi hanya disimpan di localStorage",
+    !/localStorage\.setItem\((?!requestSeenKey\b)/.test(posInv),
+    "hanya timestamp terakhir dilihat yang boleh disimpan lokal; data permintaan tetap di Supabase",
   );
+  assert.ok(posInv.includes("localStorage.setItem(requestSeenKey"), "status dibaca perlu menyimpan timestamp terakhir dilihat");
   assert.ok(!posInv.includes("STORAGE_STOCK_REQUESTS"), "key localStorage permintaan stok harus hilang");
   assert.ok(posInv.includes("createStockRequests("), "submit wajib menulis Supabase");
   assert.ok(posInv.includes("listStockRequestsForOutlet("), "riwayat wajib dibaca dari Supabase");
@@ -12069,6 +12079,188 @@ test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", ()
   }
   assert.ok(!/DO \$\$/.test(sql), "migrasi tidak boleh memakai DO $$ (pakai DO $body$)");
   assert.ok(!/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(sql), "tidak boleh policy bolong");
+});
+
+test("Toggle Habis Hari Ini mengikuti pergantian tanggal WIB", () => {
+  const beforeMidnight = "2026-12-10T16:59:59.000Z";
+  const afterMidnight = "2026-12-10T17:00:00.000Z";
+  assert.strictEqual(posOperationalShortcuts.getWibDateKey(beforeMidnight), "2026-12-10");
+  assert.strictEqual(posOperationalShortcuts.getWibDateKey(afterMidnight), "2026-12-11");
+
+  const memoryStorage = {
+    values: new Map(),
+    getItem(key) {
+      return this.values.get(key) ?? null;
+    },
+    setItem(key, value) {
+      this.values.set(key, value);
+    },
+  };
+  const key = posOperationalShortcuts.getSoldOutStorageKey("outlet-a");
+  posOperationalShortcuts.writeSoldOutProductIds(memoryStorage, key, "2026-12-10", ["product-a"]);
+  assert.deepStrictEqual(
+    [...posOperationalShortcuts.readSoldOutProductIds(memoryStorage, key, "2026-12-10")],
+    ["product-a"],
+  );
+  assert.deepStrictEqual(
+    [...posOperationalShortcuts.readSoldOutProductIds(memoryStorage, key, "2026-12-11")],
+    [],
+    "status habis hari ini harus reset setelah tengah malam WIB",
+  );
+});
+
+test("Pecahan tunai cepat berisi nominal tetap dan Uang Pas", () => {
+  assert.deepStrictEqual(
+    posOperationalShortcuts.POS_QUICK_CASH_DENOMINATIONS.map(({ label }) => label),
+    ["10rb", "20rb", "50rb", "100rb"],
+  );
+  const shortcuts = posOperationalShortcuts.getQuickCashShortcuts(75_000);
+  assert.deepStrictEqual(shortcuts.map(({ label }) => label), ["Uang Pas", "10rb", "20rb", "50rb", "100rb"]);
+  assert.strictEqual(shortcuts[0].amount, 75_000);
+  assert.deepStrictEqual(shortcuts.slice(1).map(({ disabled }) => disabled), [true, true, true, false]);
+});
+
+test("Tab Terlaris hanya merangking produk berbayar hari ini menurut tanggal WIB", () => {
+  const ids = posOperationalShortcuts.getTopSellingProductIds(
+    [{ id: "kebab", name: "Kebab" }, { id: "tortilla", name: "Tortilla" }, { id: "cola", name: "Cola" }],
+    [
+      { order_id: "paid-today", product_id: "kebab", quantity: 2 },
+      { order_id: "paid-today", product_id: "tortilla", quantity: 4 },
+      { order_id: "paid-today", name: "Kebab", quantity: 1 },
+      { order_id: "refund-today", product_id: "cola", quantity: 50 },
+      { order_id: "paid-yesterday", product_id: "cola", quantity: 60 },
+    ],
+    [
+      { id: "paid-today", status: "paid", created_at: "2026-12-10T17:01:00.000Z" },
+      { id: "refund-today", status: "refunded", created_at: "2026-12-10T17:01:00.000Z" },
+      { id: "paid-yesterday", status: "paid", created_at: "2026-12-10T16:59:00.000Z" },
+    ],
+    "2026-12-11",
+  );
+  assert.deepStrictEqual(ids, ["tortilla", "kebab"]);
+});
+
+test("Timer Pesanan WA menghitung durasi tunggu dalam menit dan membatasi waktu masa depan", () => {
+  const now = Date.parse("2026-12-11T12:12:00.000Z");
+  assert.strictEqual(
+    posOperationalShortcuts.formatWaitingDuration("2026-12-11T12:00:00.000Z", now),
+    "Menunggu 12 mnt",
+  );
+  assert.strictEqual(
+    posOperationalShortcuts.formatWaitingDuration("2026-12-11T12:13:00.000Z", now),
+    "Menunggu 0 mnt",
+  );
+});
+
+test("Saldo permintaan stok memakai cabang peminta dan gudang HQ yang diprioritaskan", () => {
+  const outlets = [
+    { id: "branch", name: "Outlet Selatan" },
+    { id: "other", name: "Outlet Utara" },
+    { id: "warehouse", name: "Gudang HQ Pusat" },
+  ];
+  assert.strictEqual(
+    stockRequestStock.chooseStockRequestOriginOutlet(outlets, "branch").id,
+    "warehouse",
+  );
+  assert.strictEqual(
+    stockRequestStock.chooseStockRequestOriginOutlet(outlets.slice(0, 2), "branch"),
+    null,
+    "other retail outlets must not be presented as the HQ warehouse",
+  );
+  const inventoryItems = [
+    { id: "branch-item", outlet_id: "branch", name: "Daging", stock: 3 },
+    { id: "hq-item", outlet_id: "warehouse", name: "Daging", stock: 24 },
+  ];
+  assert.strictEqual(
+    stockRequestStock.getStockForRequest({ inventoryItems, outletId: "branch", itemName: "Daging" }),
+    3,
+  );
+  assert.strictEqual(
+    stockRequestStock.getStockForRequest({ inventoryItems, outletId: "warehouse", itemName: "Daging" }),
+    24,
+  );
+  assert.strictEqual(
+    stockRequestStock.getStockForRequest({
+      inventoryItems: [{ id: "shared-item", name: "Daging", stock: 99 }],
+      outletId: "branch",
+      itemName: "Daging",
+    }),
+    null,
+    "unassigned global stock must not be presented as branch stock",
+  );
+});
+
+test("Regression UI rilis 2.0.43 menghubungkan shortcut, sesi chat, sync, dan modal terkunci", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes('"__top_selling__"') && app.includes("getTopSellingProductIds"), "tab terlaris terhubung ke ranking penjualan");
+  assert.ok(app.includes("Habis Hari Ini") && app.includes("getSoldOutStorageKey"), "toggle habis harian tersimpan per outlet");
+  assert.ok(app.includes("getQuickCashShortcuts(total)"), "POS memakai pecahan tunai baku");
+  assert.ok(app.includes("Online · Tersinkron") && app.includes("menunggu sync"), "header POS menampilkan status sync dan antrean");
+  assert.ok(app.includes("Sync Sekarang"), "header menyediakan sync manual satu klik");
+
+  const soundSettings = readSrc("src/components/pos/PosExperienceSettings.tsx");
+  assert.ok(soundSettings.includes("Tes Suara"), "pengaturan suara bersama POS/HQ menyediakan tes suara");
+  const posMaintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  const hqMaintenance = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
+  const chat = readSrc("src/components/maintenance/MaintenanceTicketChat.tsx");
+  assert.ok(posMaintenance.includes("Chat HQ") && posMaintenance.includes("pos-maintenance-full-chat"), "POS membuka sesi chat HQ penuh");
+  assert.ok(hqMaintenance.includes("Chat Cabang") && hqMaintenance.includes("hq-maintenance-full-chat"), "HQ membuka sesi chat Cabang penuh");
+  assert.ok(chat.includes("Balas Cepat") && chat.includes("expanded"), "sesi chat punya balasan cepat dan tampilan penuh");
+
+  const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(wa.includes("formatWaitingDuration(row.created_at, clockNow)"), "kartu WA menampilkan timer yang diperbarui");
+  const stockTransfer = readSrc("src/pages/inventory/StockTransferPage.tsx");
+  assert.ok(stockTransfer.includes("Stok cabang:") && stockTransfer.includes("Stok gudang HQ"), "permintaan cabang menampilkan kedua saldo stok");
+
+  for (const [file, description] of [
+    ["src/pages/pos/PosShiftCashPage.tsx", "tutup shift"],
+    ["src/pages/pos/PosInventoryPage.tsx", "minta stok"],
+    ["src/components/pos/PosMaintenanceReportPanel.tsx", "lapor kerusakan"],
+  ]) {
+    const source = readSrc(file);
+    const marker = 'data-backdrop-locked="true"';
+    const markerIndex = source.indexOf(marker);
+    assert.ok(markerIndex >= 0, `modal ${description} mengunci backdrop`);
+    const tagStart = source.lastIndexOf("<div", markerIndex);
+    const tagEnd = source.indexOf(">", markerIndex);
+    const openingTag = source.slice(tagStart, tagEnd);
+    assert.match(openingTag, /fixed inset-0/, `modal ${description} tetap berupa overlay`);
+    assert.ok(!openingTag.includes("onClick"), `sentuhan backdrop tidak menutup modal ${description}`);
+  }
+  const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  assert.ok(shift.includes('movementType === "out"') && shift.includes("Beli plastik"), "Kas Keluar tetap berupa panel form dengan alasan cepat");
+});
+
+test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
+  const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  assert.ok(inventory.includes('"inventory" | "requests"'), "inventori dan permintaan harus memiliki tab terpisah");
+  assert.ok(inventory.includes("criticalItems.length") && inventory.includes("Minta Sekarang"), "bahan kritis dapat diminta langsung");
+  assert.ok(inventory.includes("hasUnreadRequests") && inventory.includes("bg-red-500"), "update permintaan menampilkan dot merah");
+  assert.ok(!inventory.includes("bg-warning-soft") && !inventory.includes("text-warning"), "status stok tidak memakai warna amber");
+
+  const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(wa.includes('playSound("wa_new_order")'), "pesanan WA baru memainkan bunyi notifikasi");
+  assert.ok(wa.includes("openPendingList") && wa.includes("kebabschoicepos_wa_pending_seen_"), "pesanan WA menyimpan status terakhir dilihat");
+  const maintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  assert.ok(maintenance.includes("listLatestHqMessageTimes") && maintenance.includes("hasUnreadUpdates"), "chat HQ menghasilkan status unread per tiket");
+  assert.ok(maintenance.includes('playSound("hq_update")'), "update HQ di POS memainkan bunyi");
+
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("HqUpdatesBell") && app.includes("Update Penting"), "HQ memiliki panel lonceng update");
+  assert.ok(app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"), "sidebar HQ memiliki hitungan unread per fitur");
+  assert.ok(app.includes("Status cepat operasional HQ") && app.includes("Omzet Hari Ini"), "dashboard HQ memiliki strip status cepat");
+
+  const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  assert.ok(shift.includes("isShiftHistoryOpen") && shift.includes("historyVisibleCount"), "riwayat shift tertutup default dan dimuat bertahap");
+  assert.ok(shift.includes("createPosShiftReportImage") && shift.includes('androidTarget: "whatsapp"'), "laporan shift berbagi PNG melalui WhatsApp");
+  assert.ok(shift.includes("Beli gas") && shift.includes("Beli plastik"), "kas keluar memiliki preset alasan");
+  const heldOrders = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(heldOrders.includes("Pembeli batal") && heldOrders.includes("handleDeleteHeldOrder"), "pembatalan Open Bill meminta alasan");
+
+  const sound = readSrc("src/lib/pos-sound-engine.ts");
+  assert.ok(sound.includes('"wa_new_order"') && sound.includes('"hq_update"'), "sound engine memiliki event WA dan HQ");
+  assert.ok(sound.includes('addEventListener("touchstart"') && sound.includes('addEventListener("click"'), "audio membuka kunci pada interaksi sentuh/klik");
+  assert.ok(readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.43"'), "versi rilis aplikasi menjadi 2.0.43");
 });
 
 test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () => {

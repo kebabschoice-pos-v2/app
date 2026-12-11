@@ -35,6 +35,7 @@ export function MaintenanceTicketChat({
   senderName,
   className,
   onActivity,
+  expanded = false,
 }: {
   businessId: string;
   ticketId: string;
@@ -42,6 +43,7 @@ export function MaintenanceTicketChat({
   senderName: string;
   className?: string;
   onActivity?: () => void;
+  expanded?: boolean;
 }) {
   const [serverRows, setServerRows] = useState<MaintenanceMessageRow[]>([]);
   const [pending, setPending] = useState<MaintenanceMessageInput[]>([]);
@@ -94,8 +96,12 @@ export function MaintenanceTicketChat({
     }
   };
 
-  const submit = async () => {
-    const text = draft.trim();
+  const quickReplies = senderRole === "hq"
+    ? ["Tiket sedang kami tindak lanjuti.", "Teknisi sedang dijadwalkan.", "Mohon kirim foto tambahan."]
+    : ["Baik, kami tunggu kabar dari HQ.", "Mohon info estimasi penanganan.", "Terima kasih, tiket sudah kami terima."];
+
+  const submit = async (messageOverride?: string) => {
+    const text = (messageOverride ?? draft).trim();
     if (!text && !photo) {
       toast.error("Tulis pesan atau lampirkan foto");
       return;
@@ -148,7 +154,7 @@ export function MaintenanceTicketChat({
   };
 
   return (
-    <section className={cn("space-y-2", className)}>
+    <section className={cn("space-y-2", expanded && "flex min-h-0 flex-1 flex-col", className)}>
       <div className="flex items-center justify-between gap-2">
         <h4 className="inline-flex items-center gap-1.5 text-xs font-black">
           <Wrench className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
@@ -165,7 +171,7 @@ export function MaintenanceTicketChat({
         </p>
       )}
 
-      <div className="max-h-64 min-h-[72px] space-y-2 overflow-y-auto rounded-xl border border-border bg-card p-2">
+      <div className={cn("min-h-[72px] space-y-2 overflow-y-auto rounded-xl border border-border bg-card p-2", expanded ? "min-h-0 flex-1" : "max-h-64")}>
         {loading && messages.length === 0 ? (
           <p className="py-3 text-center text-[0.6875rem] text-muted-foreground">Memuat chat…</p>
         ) : messages.length === 0 ? (
@@ -247,6 +253,23 @@ export function MaintenanceTicketChat({
           </button>
         </div>
       )}
+
+      <div className="space-y-1">
+        <p className="text-[0.625rem] font-black text-muted-foreground">Balas Cepat</p>
+        <div className="flex flex-wrap gap-1.5">
+          {quickReplies.map((reply) => (
+            <button
+              key={reply}
+              type="button"
+              disabled={sending || loading || !available}
+              onClick={() => void submit(reply)}
+              className="rounded-full border border-[#15803D]/30 bg-[#F5F0DC] px-2.5 py-1 text-[0.625rem] font-bold text-[#0B3B22] hover:bg-[#15803D]/10 disabled:opacity-50 dark:bg-muted dark:text-foreground"
+            >
+              {reply}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="flex items-end gap-1.5">
         <label className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-2 text-muted-foreground hover:text-foreground">

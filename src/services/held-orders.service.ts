@@ -113,12 +113,16 @@ export async function syncHeldOrderToOpenBill(input: {
   }
 }
 
-export async function cancelOpenBillById(billId: string): Promise<void> {
+export async function cancelOpenBillById(billId: string, reason?: string): Promise<void> {
   if (!billId) return;
   try {
     await supabase
       .from("open_bills" as any)
-      .update({ status: "cancelled", updated_at: new Date().toISOString() } as never)
+      .update({
+        status: "cancelled",
+        notes: reason ? `Pembatalan Hold: ${reason.trim()}` : null,
+        updated_at: new Date().toISOString(),
+      } as never)
       .eq("id", billId);
   } catch (err) {
     if (!isLikelyNetworkError(err as { message?: string })) {

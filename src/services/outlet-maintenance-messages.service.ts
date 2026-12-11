@@ -141,6 +141,67 @@ export async function countMessagesByTicket(input: {
   };
 }
 
+/** Waktu pesan terbaru dari HQ per tiket, tanpa mengambil isi pesan/foto. */
+export async function listLatestHqMessageTimes(input: {
+  businessId: string;
+  ticketIds: string[];
+}): Promise<{ latestByTicket: Record<string, string>; available: boolean }> {
+  const ticketIds = Array.from(new Set(input.ticketIds.filter(isUsableId)));
+  if (!isUsableId(input.businessId) || ticketIds.length === 0) {
+    return { latestByTicket: {}, available: true };
+  }
+  const scope = await resolveTenantScope({ businessId: input.businessId });
+  const { data, error } = await (supabase.from(TABLE as any) as any)
+    .select("ticket_id,sender_role,created_at")
+    .eq("business_id", scope.businessId || input.businessId)
+    .in("ticket_id", ticketIds)
+    .eq("sender_role", "hq")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+
+  if (error) {
+    if (isMaintenanceChatMissingTableError(error)) return { latestByTicket: {}, available: false };
+    throw new Error(error.message);
+  }
+  const latestByTicket: Record<string, string> = {};
+  for (const row of (data || []) as Array<{ ticket_id: string; created_at: string }>) {
+    if (row.ticket_id && row.created_at && !latestByTicket[row.ticket_id]) {
+      latestByTicket[row.ticket_id] = row.created_at;
+    }
+  }
+  return { latestByTicket, available: true };
+}
+
+export async function listLatestOutletMessageTimes(input: {
+  businessId: string;
+  ticketIds: string[];
+}): Promise<{ latestByTicket: Record<string, string>; available: boolean }> {
+  const ticketIds = Array.from(new Set(input.ticketIds.filter(isUsableId)));
+  if (!isUsableId(input.businessId) || ticketIds.length === 0) {
+    return { latestByTicket: {}, available: true };
+  }
+  const scope = await resolveTenantScope({ businessId: input.businessId });
+  const { data, error } = await (supabase.from(TABLE as any) as any)
+    .select("ticket_id,sender_role,created_at")
+    .eq("business_id", scope.businessId || input.businessId)
+    .in("ticket_id", ticketIds)
+    .eq("sender_role", "outlet")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+
+  if (error) {
+    if (isMaintenanceChatMissingTableError(error)) return { latestByTicket: {}, available: false };
+    throw new Error(error.message);
+  }
+  const latestByTicket: Record<string, string> = {};
+  for (const row of (data || []) as Array<{ ticket_id: string; created_at: string }>) {
+    if (row.ticket_id && row.created_at && !latestByTicket[row.ticket_id]) {
+      latestByTicket[row.ticket_id] = row.created_at;
+    }
+  }
+  return { latestByTicket, available: true };
+}
+
 export { buildMessageInsertPayload, mergeOptimisticMessages, tallyMessagesByTicket };
 
 function normalizeMessageRow(row: MaintenanceMessageRow): MaintenanceMessageRow {

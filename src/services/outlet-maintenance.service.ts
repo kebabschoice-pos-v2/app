@@ -29,6 +29,7 @@ export type MaintenanceTicketRow = {
   hq_notes: string | null;
   resolved_at: string | null;
   created_at: string;
+  updated_at?: string;
 };
 
 /** Baris tiket + nama cabang (hasil lookup public.outlets). */

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { X, Send, CheckCircle2, RefreshCw, Ban, HandCoins } from "lucide-react";
@@ -8,6 +8,8 @@ import { formatRupiah } from "@/components/kebabschoicepos/data";
 import { matchWaPendingPayment, type WaPendingMatchRow } from "@/lib/wa-payment-matcher";
 import { shareQrisWaBillImage, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { subscribePaymentNotifications } from "@/lib/native-qris-auto-confirm";
+import { playSound } from "@/lib/pos-sound-engine";
+import { formatWaitingDuration } from "@/lib/pos-operational-shortcuts";
 import {
   cancelWaPendingOrder,
   expireStaleWaPendingOrders,
@@ -77,6 +79,17 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       null,
     );
     const [confirmingId, setConfirmingId] = useState<string | null>(null);
+    const [clockNow, setClockNow] = useState(() => Date.now());
+    const previousPendingIds = useRef<Set<string> | null>(null);
+    const seenKey = `kebabschoicepos_wa_pending_seen_${businessId}_${outletId || ""}`;
+    const openPendingList = useCallback(() => {
+      try {
+        const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+        rows.forEach((row) => { seen[row.id] = row.created_at; });
+        localStorage.setItem(seenKey, JSON.stringify(seen));
+      } catch {}
+      setListOpen(true);
+    }, [rows, seenKey]);
 
     const load = useCallback(async () => {
       if (!businessId || !outletId) {
@@ -85,7 +98,13 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       }
       try {
         await expireStaleWaPendingOrders(businessId, outletId);
-        setRows(await listActiveWaPendingOrders(businessId, outletId));
+        const nextRows = await listActiveWaPendingOrders(businessId, outletId);
+        const previousIds = previousPendingIds.current;
+        if (previousIds && nextRows.some((row) => !previousIds.has(row.id))) {
+          playSound("wa_new_order");
+        }
+        previousPendingIds.current = new Set(nextRows.map((row) => row.id));
+        setRows(nextRows);
       } catch (err) {
         console.warn("[WA Pending] load:", err);
       }
@@ -93,18 +112,27 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
     useImperativeHandle(ref, () => ({
       refresh: load,
-      openList: () => setListOpen(true),
+      openList: openPendingList,
       showNewBill: (row, bill) => {
+        if (!previousPendingIds.current || !previousPendingIds.current.has(row.id)) {
+          playSound("wa_new_order");
+          previousPendingIds.current?.add(row.id);
+        }
         setNewBill({ row, bill });
         void load();
       },
-    }), [load]);
+    }), [load, openPendingList]);
 
     useEffect(() => {
       void load();
       const t = window.setInterval(() => void load(), 60_000);
       return () => window.clearInterval(t);
     }, [load]);
+
+    useEffect(() => {
+      const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
+      return () => window.clearInterval(timer);
+    }, []);
 
     useEffect(() => {
       if (!businessId || !outletId) return;
@@ -167,14 +195,22 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     };
 
     const badgeCount = rows.length;
+    const hasUnread = rows.some((row) => {
+      try {
+        const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+        return new Date(row.created_at).getTime() > new Date(seen[row.id] || 0).getTime();
+      } catch {
+        return false;
+      }
+    });
 
     return (
       <>
         <button
           type="button"
-          onClick={() => setListOpen(true)}
+          onClick={openPendingList}
           className={cn(
-            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
+            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 relative text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
             badgeCount > 0
               ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-200"
               : "border-border bg-muted text-muted-foreground",
@@ -183,6 +219,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         >
           <HandCoins className="size-3 shrink-0" />
           Menunggu Bayar ({badgeCount})
+          {hasUnread && <span aria-label="Pesanan belum dilihat" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
         </button>
 
         {listOpen && typeof document !== "undefined" && createPortal(
@@ -199,7 +236,9 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                   <div key={row.id} className="rounded-xl border p-3 space-y-2">
                     <div>
                       <p className="text-xs font-black">{row.customer_name || "Pelanggan WA"}</p>
-                      <p className="text-[0.6875rem] text-muted-foreground">#{row.order_number} · {formatRupiah(Number(row.grand_total))}</p>
+                      <p className="text-[0.6875rem] text-muted-foreground">
+                        #{row.order_number} · {formatRupiah(Number(row.grand_total))} · {formatWaitingDuration(row.created_at, clockNow)}
+                      </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <Button type="button" size="sm" variant="outline" className="h-8 text-xs font-bold" onClick={() => void reshare(row)}><RefreshCw className="size-3.5 mr-1" />Kirim Ulang QR</Button>

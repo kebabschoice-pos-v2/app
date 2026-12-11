@@ -45,6 +45,7 @@ import {
   type StockRequestWithOutlet,
 } from "@/services/stock-requests.service";
 import { resolveActiveBusinessId } from "@/services/menu.service";
+import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-request-stock";
 
 export function StockTransferPage() {
   const [transfers, setTransfers] = useState<StockTransferRecord[]>([]);
@@ -416,7 +417,9 @@ export function StockTransferPage() {
     setBusyRequest(true);
     try {
       const origin =
-        outlets.find((o) => o.id !== request.outlet_id) || outlets[0];
+        chooseStockRequestOriginOutlet(outlets, request.outlet_id) ||
+        outlets.find((outlet) => outlet.id !== request.outlet_id) ||
+        outlets[0];
       if (!origin) {
         toast.error("Belum ada cabang asal untuk mengirim stok");
         return;
@@ -671,6 +674,8 @@ export function StockTransferPage() {
       {pageTab === "requests" ? (
         <StockRequestsPanel
           requests={stockRequests}
+          inventoryItems={inventoryItems}
+          outlets={outlets}
           loading={requestsLoading}
           error={requestsError}
           busyRequestId={busyRequestId}
@@ -1208,6 +1213,8 @@ export function StockTransferPage() {
  */
 function StockRequestsPanel({
   requests,
+  inventoryItems,
+  outlets,
   loading,
   error,
   busyRequestId,
@@ -1215,6 +1222,8 @@ function StockRequestsPanel({
   onReject,
 }: {
   requests: StockRequestWithOutlet[];
+  inventoryItems: InventoryItemDetail[];
+  outlets: MenuOutletInfo[];
   loading: boolean;
   error: string | null;
   busyRequestId: string | null;
@@ -1254,6 +1263,33 @@ function StockRequestsPanel({
           <ul className="divide-y divide-border">
             {pending.map((request) => (
               <li key={request.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
+                {(() => {
+                  const sourceOutlet = chooseStockRequestOriginOutlet(outlets, request.outlet_id);
+                  const branchStock = getStockForRequest({
+                    inventoryItems,
+                    outletId: request.outlet_id,
+                    inventoryItemId: request.inventory_item_id,
+                    itemName: request.item_name,
+                  });
+                  const sourceStock = sourceOutlet
+                    ? getStockForRequest({
+                        inventoryItems,
+                        outletId: sourceOutlet.id,
+                        inventoryItemId: request.inventory_item_id,
+                        itemName: request.item_name,
+                      })
+                    : null;
+                  const formatStock = (stock: number | null) =>
+                    stock === null ? "Belum tersedia" : `${new Intl.NumberFormat("id-ID").format(stock)} ${request.unit}`;
+
+                  return (
+                    <div className="w-full rounded-lg border border-border bg-muted/30 px-2.5 py-2 text-[0.6875rem] text-muted-foreground">
+                      <span className="font-bold text-foreground">Stok cabang:</span> {formatStock(branchStock)}
+                      <span className="mx-1.5">·</span>
+                      <span className="font-bold text-foreground">Stok gudang HQ{sourceOutlet ? ` (${sourceOutlet.name})` : ""}:</span> {formatStock(sourceStock)}
+                    </div>
+                  );
+                })()}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="inline-flex items-center gap-1 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-black text-primary-foreground">

@@ -87,6 +87,8 @@ export function PosInventoryPage() {
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [activeTab, setActiveTab] = useState<"inventory" | "requests">("inventory");
+  const [seenVersion, setSeenVersion] = useState(0);
 
   // Stock Request Modal & State
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -137,6 +139,7 @@ export function PosInventoryPage() {
   useEffect(() => {
     loadInventory();
     void loadStockRequests();
+    const requestRefreshTimer = window.setInterval(() => void loadStockRequests(), 45_000);
 
     const handleInvUpdate = () => {
       loadInventory();
@@ -158,6 +161,7 @@ export function PosInventoryPage() {
     window.addEventListener("stock-requests:updated", handleRequestsUpdate);
     window.addEventListener("outlet:changed", handleOutletChanged);
     return () => {
+      window.clearInterval(requestRefreshTimer);
       window.removeEventListener("inventory:updated", handleInvUpdate);
       window.removeEventListener("stock-requests:updated", handleRequestsUpdate);
       window.removeEventListener("outlet:changed", handleOutletChanged);
@@ -285,6 +289,37 @@ export function PosInventoryPage() {
       return matchCat && matchSearch;
     });
   }, [items, selectedCategory, searchQuery]);
+
+  const criticalItems = useMemo(() => items.filter((item) => item.status === "kritis"), [items]);
+  const requestSeenKey = `kebabschoicepos_stock_request_seen_${activeBusinessId}_${activeOutletId}`;
+  const hasUnreadRequests = useMemo(() => {
+    try {
+      const seen = JSON.parse(localStorage.getItem(requestSeenKey) || "{}") as Record<string, string>;
+      return requests.some((request) => {
+        if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
+        const updatedAt = new Date(request.updated_at || request.requested_at).getTime();
+        const seenAt = new Date(seen[request.id] || 0).getTime();
+        return Number.isFinite(updatedAt) && updatedAt > seenAt;
+      });
+    } catch {
+      return false;
+    }
+  }, [requests, requestSeenKey, seenVersion]);
+
+  useEffect(() => {
+    if (activeTab !== "requests" || requests.length === 0) return;
+    try {
+      const seen = JSON.parse(localStorage.getItem(requestSeenKey) || "{}") as Record<string, string>;
+      requests.forEach((request) => {
+        if (["approved", "sent", "completed", "rejected"].includes(request.status)) {
+          seen[request.id] = request.updated_at || request.requested_at;
+        }
+      });
+      localStorage.setItem(requestSeenKey, JSON.stringify(seen));
+      window.dispatchEvent(new CustomEvent("stock-requests:seen"));
+      setSeenVersion((version) => version + 1);
+    } catch {}
+  }, [activeTab, requests, requestSeenKey]);
 
   // Handle Submit Stock Request — tulis langsung ke Supabase (bukan localStorage).
   const handleSubmitRequest = async (e: React.FormEvent) => {
@@ -450,6 +485,51 @@ export function PosInventoryPage() {
         </div>
       </div>
 
+      <div role="tablist" aria-label="Bagian persediaan POS" className="flex gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-xs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "inventory"}
+          onClick={() => setActiveTab("inventory")}
+          className={`min-h-9 flex-1 rounded-xl px-3 text-xs font-black transition-colors ${activeTab === "inventory" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+        >
+          Persediaan Stok
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "requests"}
+          onClick={() => setActiveTab("requests")}
+          className={`relative min-h-9 flex-1 rounded-xl px-3 text-xs font-black transition-colors ${activeTab === "requests" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+        >
+          Permintaan Stok ke HQ
+          {hasUnreadRequests && <span aria-label="Update belum dilihat" className="absolute right-2 top-1.5 size-2 rounded-full bg-red-500" />}
+        </button>
+      </div>
+
+      {activeTab === "inventory" ? (
+      <div className="space-y-3">
+      {criticalItems.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            <AlertTriangle className="size-4 shrink-0 text-destructive" />
+            <p className="min-w-0 font-bold text-foreground">
+              {criticalItems.length} bahan kritis: {criticalItems.slice(0, 3).map((item) => item.name).join(", ")}{criticalItems.length > 3 ? ` +${criticalItems.length - 3}` : ""}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => {
+              setSelectedItemId(criticalItems[0]!.id);
+              setIsRequestModalOpen(true);
+            }}
+            className="h-8 shrink-0 rounded-xl text-xs font-bold"
+          >
+            Minta Sekarang
+          </Button>
+        </div>
+      )}
+
       {/* Ringkasan Mutasi Hari Ini di POS Cabang */}
       {todayMutations.length > 0 && (
         <div className="rounded-[1.5rem] border border-border bg-card/85 p-4 shadow-soft space-y-2.5">
@@ -601,15 +681,15 @@ export function PosInventoryPage() {
                           variant="outline"
                           className="bg-success-soft text-success border-success/30 font-bold text-[10px]"
                         >
-                          ● Aman
+                          Aman
                         </Badge>
                       )}
                       {item.status === "menipis" && (
                         <Badge
                           variant="outline"
-                          className="bg-warning-soft text-warning border-warning/30 font-bold text-[10px]"
+                          className="bg-primary/10 text-primary border-primary/30 font-bold text-[10px]"
                         >
-                          ▲ Menipis
+                          Menipis
                         </Badge>
                       )}
                       {item.status === "kritis" && (
@@ -641,8 +721,11 @@ export function PosInventoryPage() {
           </div>
         )}
       </div>
+      </div>
+      ) : null}
 
       {/* Stock Requests History — dibaca live dari Supabase. */}
+      {activeTab === "requests" && (
       <div className="rounded-3xl border border-border bg-card p-6 shadow-card space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="font-black text-base text-foreground flex items-center gap-2">
@@ -718,10 +801,14 @@ export function PosInventoryPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* STOCK REQUEST MODAL */}
       {isRequestModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div
+          data-backdrop-locked="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+        >
           <div className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>

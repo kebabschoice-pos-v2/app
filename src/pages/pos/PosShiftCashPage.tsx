@@ -53,6 +53,8 @@ import { getTodayOutletRoster, getStaffShifts, type StaffShift } from "@/service
 import { getStaffList, isOwnerAccount, isOutletDeviceAccount, type StaffItem } from "@/services/staff.service";
 import { formatRupiahInput, parseNumberFromDots } from "@/lib/input-formatters";
 import { cn } from "@/lib/utils";
+import { createPosShiftReportImage } from "@/lib/pos-shift-report-image";
+import { sharePngFile } from "@/lib/image-share";
 import { getCachedOutletOperationalConfig } from "@/lib/outlet-operational-config";
 import {
   shouldAllowCashCountReveal,
@@ -268,12 +270,32 @@ function formatRupiah(amount: number) {
   }).format(amount);
 }
 
+function wibDateKey(value: string | Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   const { t } = useTranslation();
   const initialCtx = useMemo(() => readInitialShiftContext(snapshot), []);
   const [activeShift, setActiveShift] = useState<PosShift | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [shiftHistory, setShiftHistory] = useState<PosShift[]>([]);
+  const [closedShiftForReport, setClosedShiftForReport] = useState<PosShift | null>(null);
+  const [isSharingShiftReport, setIsSharingShiftReport] = useState(false);
+  const [isShiftHistoryOpen, setIsShiftHistoryOpen] = useState(false);
+  const [historyPeriod, setHistoryPeriod] = useState<"today" | "7days" | "30days" | "custom">("today");
+  const [historyStartDate, setHistoryStartDate] = useState("");
+  const [historyEndDate, setHistoryEndDate] = useState("");
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(10);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const [openShiftCount, setOpenShiftCount] = useState(0);
 
   // DB Identifiers — initialized synchronously from SWR snapshot / matchedOutletAccount / localStorage
   const [userId, setUserId] = useState<string | null>(null);
@@ -743,15 +765,17 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             try {
               const { data: ordRows, error: ordErr } = await openShiftQuery
                 .order("start_time", { ascending: false })
-                .limit(1);
+                .limit(50);
               if (ordErr) throw ordErr;
               openShiftRows = ordRows;
             } catch {
               const { data: fallbackRows } = await openShiftQuery
                 .order("created_at", { ascending: false })
-                .limit(1);
+                .limit(50);
               openShiftRows = fallbackRows;
             }
+
+            setOpenShiftCount(openShiftRows?.length || 0);
 
             if (openShiftRows && openShiftRows.length > 0) {
               const row: any = openShiftRows[0];
@@ -818,13 +842,13 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             try {
               const { data: histData, error: histErr } = await historyQuery
                 .order("end_time", { ascending: false })
-                .limit(20);
+                .limit(200);
               if (histErr) throw histErr;
               historyRows = histData;
             } catch {
               const { data: fallbackHist } = await historyQuery
                 .order("created_at", { ascending: false })
-                .limit(20);
+                .limit(200);
               historyRows = fallbackHist;
             }
 
@@ -1668,6 +1692,8 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       endTime,
       status: "closed",
       cashSales: effectiveCashSales,
+      totalSales: effectiveShiftTotalSales,
+      totalOrders: effectiveShiftOrderCount,
       totalCashIn,
       totalCashOut,
       expectedEndingCash: computedExpected,
@@ -1678,6 +1704,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
     const currentOid = activeShift.outletId || outletId;
     const updatedHistory = [closedShift, ...shiftHistory];
+    setClosedShiftForReport(closedShift);
     setShiftHistory(updatedHistory);
     localStorage.setItem(getHistoryStorageKey(currentOid), JSON.stringify(updatedHistory));
     localStorage.setItem(STORAGE_HISTORY, JSON.stringify(updatedHistory));
@@ -1717,6 +1744,58 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     ? `(${nightShift.start_time} - ${nightShift.end_time})`
     : "(13:00 - 22:00)";
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const activeShiftNeedsClosing = useMemo(() => {
+    if (!activeShift) return false;
+    const start = new Date(activeShift.startTime).getTime();
+    if (!Number.isFinite(start)) return false;
+    return wibDateKey(activeShift.startTime) !== wibDateKey(new Date(clockNow)) || clockNow - start >= 24 * 60 * 60 * 1000;
+  }, [activeShift, clockNow]);
+
+  const filteredShiftHistory = useMemo(() => shiftHistory.filter((shift) => {
+    const timestamp = new Date(shift.endTime || shift.startTime).getTime();
+    const dateKey = wibDateKey(shift.endTime || shift.startTime);
+    if (historyPeriod === "today") return dateKey === wibDateKey(new Date(clockNow));
+    if (historyPeriod === "7days") return timestamp >= clockNow - 7 * 24 * 60 * 60 * 1000;
+    if (historyPeriod === "30days") return timestamp >= clockNow - 30 * 24 * 60 * 60 * 1000;
+    return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
+  }), [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
+
+  const handleShareShiftReport = async () => {
+    if (!closedShiftForReport) return;
+    setIsSharingShiftReport(true);
+    try {
+      const totalSales = Number(closedShiftForReport.totalSales) || closedShiftForReport.cashSales;
+      const result = await sharePngFile(
+        await createPosShiftReportImage({
+          outletName: closedShiftForReport.outletName,
+          cashierName: closedShiftForReport.cashierName,
+          startTime: closedShiftForReport.startTime,
+          endTime: closedShiftForReport.endTime || new Date().toISOString(),
+          cashSales: closedShiftForReport.cashSales,
+          qrisSales: Math.max(0, totalSales - closedShiftForReport.cashSales),
+          cashOut: closedShiftForReport.totalCashOut,
+          actualCash: Number(closedShiftForReport.actualEndingCash) || 0,
+          expectedCash: closedShiftForReport.expectedEndingCash,
+          difference: Number(closedShiftForReport.cashDifference) || 0,
+        }),
+        `Laporan Shift ${closedShiftForReport.outletName}`,
+        { androidTarget: "whatsapp" },
+      );
+      if (result === "shared") toast.success("Laporan PNG dibagikan ke WhatsApp");
+      else if (result === "downloaded") toast.info("Laporan PNG diunduh. Lampirkan ke chat Owner.");
+      else if (result === "failed") toast.error("Gagal membagikan laporan shift");
+    } catch (error) {
+      toast.error("Gagal membuat laporan shift", { description: error instanceof Error ? error.message : undefined });
+    } finally {
+      setIsSharingShiftReport(false);
+    }
+  };
+
   return (
     <div className="space-y-3 w-full max-w-none pb-6">
       {/* Compact Header */}
@@ -1754,10 +1833,35 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
         </div>
       </div>
 
+      {(activeShiftNeedsClosing || openShiftCount > 1) && activeShift && (
+        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-bold text-destructive">
+          <AlertCircle className="size-4 shrink-0" />
+          <span>
+            {activeShiftNeedsClosing
+              ? `Shift sebelumnya belum ditutup. Shift aktif dimulai ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium" }).format(new Date(activeShift.startTime))} WIB.`
+              : `Ada ${openShiftCount} shift aktif di cabang ini. Pastikan shift sebelumnya ditutup.`}
+          </span>
+        </div>
+      )}
+
       {/* Main Content: Shift Closed vs Shift Active */}
       {!activeShift ? (
         /* SAAT SHIFT TUTUP: 1 KARTU RINGKAS TERPUSAT (max-w-lg mx-auto) */
         <div className="max-w-lg mx-auto space-y-4">
+          {closedShiftForReport && (
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 shadow-xs">
+              <p className="text-xs font-bold text-foreground">Shift berhasil ditutup. Ringkasan siap dikirim ke Owner.</p>
+              <Button
+                type="button"
+                disabled={isSharingShiftReport}
+                onClick={() => void handleShareShiftReport()}
+                className="mt-3 h-10 w-full rounded-xl text-xs font-black"
+              >
+                {isSharingShiftReport ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Receipt className="mr-2 size-4" />}
+                {isSharingShiftReport ? "Menyiapkan PNG..." : "Kirim Laporan Shift ke WA Owner"}
+              </Button>
+            </div>
+          )}
           <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-3.5">
             <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2.5">
               <div className="flex items-center gap-2.5">
@@ -2183,7 +2287,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                     </div>
                     <div>
                       <Label className="text-xs font-bold text-foreground">
-                        {t("shift.notes_label", "Keterangan")}
+                        {t("shift.notes_label", "Keterangan *")}
                       </Label>
                       <Input
                         value={movementNotes}
@@ -2193,6 +2297,20 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                         }
                         className="mt-1 h-9 rounded-xl text-xs"
                       />
+                      {movementType === "out" && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {["Beli gas", "Beli es", "Beli plastik"].map((reason) => (
+                            <button
+                              key={reason}
+                              type="button"
+                              onClick={() => setMovementNotes(reason)}
+                              className={`rounded-lg border px-2 py-1 text-[10px] font-bold ${movementNotes === reason ? "border-primary bg-primary/10 text-primary" : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"}`}
+                            >
+                              {reason}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2259,20 +2377,54 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             </div>
 
             {/* KOLOM KANAN (md:col-span-7): Riwayat Shift */}
-            <div className="md:col-span-7 rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-border/70 pb-2">
-                <h3 className="font-black text-sm text-foreground flex items-center gap-2">
+            <div className="md:col-span-7 rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <button
+                type="button"
+                aria-expanded={isShiftHistoryOpen}
+                onClick={() => setIsShiftHistoryOpen((open) => !open)}
+                className="flex w-full items-center justify-between gap-2 border-b border-border/70 pb-2 text-left"
+              >
+                <span className="font-black text-sm text-foreground flex items-center gap-2">
                   <FileSpreadsheet className="size-4 text-primary" />
                   {t("shift.shift_history", "Riwayat Shift")}
-                </h3>
-                <span className="text-xs text-muted-foreground font-semibold">
-                  {shiftHistory.length} {t("shift.shifts_completed", "shift selesai")}
                 </span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground font-semibold">
+                  {shiftHistory.length} {t("shift.shifts_completed", "shift selesai")}
+                  <ChevronDown className={`size-4 transition-transform ${isShiftHistoryOpen ? "rotate-180" : ""}`} />
+                </span>
+              </button>
+
+              {isShiftHistoryOpen && (
+                <div className="space-y-3 pt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  ["today", "Hari Ini"],
+                  ["7days", "7 Hari"],
+                  ["30days", "30 Hari"],
+                  ["custom", "Rentang Tanggal"],
+                ] as const).map(([period, label]) => (
+                  <button
+                    key={period}
+                    type="button"
+                    aria-pressed={historyPeriod === period}
+                    onClick={() => { setHistoryPeriod(period); setHistoryVisibleCount(10); }}
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${historyPeriod === period ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {historyPeriod === "custom" && (
+                  <div className="flex items-center gap-1.5">
+                    <Input type="date" aria-label="Dari tanggal" value={historyStartDate} onChange={(event) => { setHistoryStartDate(event.target.value); setHistoryVisibleCount(10); }} className="h-8 w-32 rounded-lg text-[11px]" />
+                    <span className="text-[11px] text-muted-foreground">sampai</span>
+                    <Input type="date" aria-label="Sampai tanggal" value={historyEndDate} onChange={(event) => { setHistoryEndDate(event.target.value); setHistoryVisibleCount(10); }} className="h-8 w-32 rounded-lg text-[11px]" />
+                  </div>
+                )}
               </div>
 
-              {shiftHistory.length === 0 ? (
+              {filteredShiftHistory.length === 0 ? (
                 <div className="py-10 text-center text-xs text-muted-foreground">
-                  Belum ada riwayat penutupan shift sebelumnya di cabang ini.
+                  Tidak ada riwayat shift pada periode ini.
                 </div>
               ) : (
                 <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
@@ -2288,7 +2440,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
-                      {shiftHistory.map((s) => {
+                      {filteredShiftHistory.slice(0, historyVisibleCount).map((s) => {
                         const openingCash = Number(s.startingCash ?? (s as any).opening_cash) || 0;
                         const cashSales = Number(s.cashSales ?? (s as any).cash_sales) || 0;
                         const cashIn = Number(s.totalCashIn ?? (s as any).total_cash_in) || 0;
@@ -2356,6 +2508,19 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                   </table>
                 </div>
               )}
+              {filteredShiftHistory.length > historyVisibleCount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setHistoryVisibleCount((count) => count + 10)}
+                  className="w-full rounded-xl text-xs font-bold"
+                >
+                  Tampilkan 10 Shift Lagi
+                </Button>
+              )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2363,7 +2528,10 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
       {/* MODAL / DIALOG CLOSE SHIFT (BLIND CASH COUNT ENTERPRISE) */}
       {isClosingModalOpen && activeShift && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div
+          data-backdrop-locked="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+        >
           <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -37,6 +37,8 @@ import {
 } from "@/lib/maintenance-agenda";
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
+import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import { playSound } from "@/lib/pos-sound-engine";
 
 type PosView = "form" | "list" | "detail";
 
@@ -73,7 +75,10 @@ export function PosMaintenanceReportPanel({
   const [listStatus, setListStatus] = useState<Exclude<MaintenanceFilterStatus, "all">>("reported");
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [rows, setRows] = useState<MaintenanceTicketWithOutlet[]>([]);
+  const [latestHqMessageAt, setLatestHqMessageAt] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [seenVersion, setSeenVersion] = useState(0);
+  const observedUpdates = useRef<Record<string, number> | null>(null);
 
   const [category, setCategory] = useState<MaintenanceCategory>("printer_tablet");
   const [urgency, setUrgency] = useState<"normal" | "urgent">("normal");
@@ -97,7 +102,25 @@ export function PosMaintenanceReportPanel({
         setRows([]);
         return;
       }
-      setRows(await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId));
+      const nextRows = await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId);
+      const latestMessages = await listLatestHqMessageTimes({
+        businessId,
+        ticketIds: nextRows.map((row) => row.id),
+      }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
+      const nextObserved = Object.fromEntries(nextRows.map((row) => {
+        const latestAt = Math.max(
+          new Date(row.updated_at || row.created_at).getTime() || 0,
+          new Date(latestMessages.latestByTicket[row.id] || 0).getTime() || 0,
+        );
+        return [row.id, latestAt];
+      }));
+      const previousObserved = observedUpdates.current;
+      if (previousObserved && Object.entries(nextObserved).some(([id, time]) => time > (previousObserved[id] || 0))) {
+        playSound("hq_update");
+      }
+      observedUpdates.current = nextObserved;
+      setLatestHqMessageAt(latestMessages.latestByTicket);
+      setRows(nextRows);
     } catch {
       setRows([]);
     } finally {
@@ -106,15 +129,10 @@ export function PosMaintenanceReportPanel({
   }, [businessId, outletId]);
 
   useEffect(() => {
-    if (open) void reload();
-  }, [open, reload]);
-
-  // Polling ringan hanya saat panel terbuka dan sedang di daftar/detail chat.
-  useEffect(() => {
-    if (!open || view === "form") return;
+    void reload();
     const timer = setInterval(() => void reload(), 45_000);
     return () => clearInterval(timer);
-  }, [open, view, reload]);
+  }, [reload]);
 
   const counts = useMemo(() => countMaintenanceByStatus(rows), [rows]);
   const statusRows = useMemo(
@@ -125,6 +143,38 @@ export function PosMaintenanceReportPanel({
     () => rows.find((row) => row.id === activeTicketId) ?? null,
     [rows, activeTicketId],
   );
+  const seenKey = `kebabschoicepos_maintenance_seen_${businessId}_${outletId || ""}`;
+  const hasUnreadUpdates = useMemo(() => {
+    try {
+      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+      return rows.some((row) => {
+        const latest = Math.max(
+          new Date(row.updated_at || row.created_at).getTime() || 0,
+          new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
+        );
+        const seenAt = new Date(seen[row.id] || row.created_at).getTime() || 0;
+        return latest > seenAt;
+      });
+    } catch {
+      return false;
+    }
+  }, [rows, latestHqMessageAt, seenKey, seenVersion]);
+
+  useEffect(() => {
+    if (!open || rows.length === 0) return;
+    try {
+      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+      rows.forEach((row) => {
+        const latest = Math.max(
+          new Date(row.updated_at || row.created_at).getTime() || 0,
+          new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
+        );
+        seen[row.id] = new Date(latest).toISOString();
+      });
+      localStorage.setItem(seenKey, JSON.stringify(seen));
+      setSeenVersion((version) => version + 1);
+    } catch {}
+  }, [open, rows, latestHqMessageAt, seenKey]);
 
   const closePanel = () => {
     setOpen(false);
@@ -197,17 +247,21 @@ export function PosMaintenanceReportPanel({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2 text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground"
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2 relative text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground"
         title="Lapor kerusakan outlet ke HQ"
       >
         <Wrench className="size-3" />
         Lapor Kerusakan
+        {hasUnreadUpdates && <span aria-label="Update dari HQ belum dilihat" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
       </button>
 
       {open &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[10015] flex items-center justify-center bg-black/55 p-2 sm:p-3">
+          <div
+            data-backdrop-locked="true"
+            className="fixed inset-0 z-[10015] flex items-center justify-center bg-black/55 p-2 sm:p-3"
+          >
             <div className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card">
               <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
                 {view !== "form" ? (
@@ -614,6 +668,7 @@ function TicketDetail({
 }) {
   const activeIndex = maintenanceProgressIndex(row.status);
   const hasReply = Boolean(row.hq_notes && row.hq_notes.trim());
+  const [isFullChatOpen, setIsFullChatOpen] = useState(false);
 
   return (
     <div className="space-y-3">
@@ -681,6 +736,16 @@ function TicketDetail({
         )}
       </div>
 
+      <Button
+        type="button"
+        variant="outline"
+        className="h-9 w-full text-xs font-bold"
+        onClick={() => setIsFullChatOpen(true)}
+      >
+        <MessageSquare className="mr-1.5 size-3.5" />
+        Chat HQ
+      </Button>
+
       <MaintenanceTicketChat
         businessId={businessId}
         ticketId={row.id}
@@ -688,6 +753,43 @@ function TicketDetail({
         senderName={reporterName}
         onActivity={onChatActivity}
       />
+
+      {isFullChatOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-testid="pos-maintenance-full-chat"
+            data-backdrop-locked="true"
+            className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/60 p-2 sm:p-4"
+          >
+            <div className="flex h-[min(92dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-black">Chat HQ</h3>
+                  <p className="truncate text-[0.6875rem] text-muted-foreground">{row.title}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup chat HQ"
+                  onClick={() => setIsFullChatOpen(false)}
+                  className="rounded-lg p-2 hover:bg-muted"
+                >
+                  <X className="size-4" />
+                </button>
+              </header>
+              <MaintenanceTicketChat
+                businessId={businessId}
+                ticketId={row.id}
+                senderRole="outlet"
+                senderName={reporterName}
+                onActivity={onChatActivity}
+                expanded
+                className="p-3"
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

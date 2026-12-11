@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.42";
+export const APP_RELEASE_VERSION = "2.0.43";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,38 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.43",
+    badge: "Peningkatan",
+    title: "Permintaan stok dan bahan kritis lebih mudah dipantau",
+    summary: "Riwayat permintaan memiliki tab khusus, update status menyalakan titik merah, dan strip bahan kritis dapat langsung membuka formulir permintaan restock.",
+    location: "POS -> Persediaan Stok",
+    targetRoute: "/pos/inventory",
+  },
+  {
+    version: "2.0.43",
+    badge: "Peningkatan",
+    title: "Notifikasi operasional dan status cepat HQ",
+    summary: "Lonceng Update Penting, badge tiket/transfer/tugas, serta empat kartu dashboard memberi tautan langsung ke pekerjaan yang perlu ditindaklanjuti.",
+    location: "HQ -> Dashboard & Sidebar",
+    targetRoute: "/dashboard",
+  },
+  {
+    version: "2.0.43",
+    badge: "Peningkatan",
+    title: "Laporan shift PNG dan pengingat tutup shift",
+    summary: "Riwayat shift dapat difilter, laporan tutup shift dibagikan sebagai PNG ke WhatsApp, dan banner mengingatkan shift lintas hari atau ganda.",
+    location: "POS -> Shift & Kas",
+    targetRoute: "/pos/shift-cash",
+  },
+  {
+    version: "2.0.43",
+    badge: "Perbaikan",
+    title: "Suara notifikasi dan alasan transaksi lebih konsisten",
+    summary: "AudioContext membuka suara setelah interaksi pertama, notifikasi WA/HQ memiliki preset, dan kas keluar maupun pembatalan Open Bill menyimpan alasan.",
+    location: "POS & HQ -> Profil / Shift & Kas",
+    targetRoute: "/pos/profile",
+  },
   {
     version: "2.0.42",
     badge: "Peningkatan",

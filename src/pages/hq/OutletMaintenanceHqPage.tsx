@@ -399,6 +399,7 @@ function TicketDetailDrawer({
   const [notes, setNotes] = useState(row.hq_notes ?? "");
   const [cost, setCost] = useState(row.repair_cost ? String(row.repair_cost) : "");
   const [busy, setBusy] = useState(false);
+  const [isFullChatOpen, setIsFullChatOpen] = useState(false);
 
   useEffect(() => {
     setNotes(row.hq_notes ?? "");
@@ -610,6 +611,16 @@ function TicketDetailDrawer({
             </div>
           </div>
 
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 w-full text-xs font-bold"
+            onClick={() => setIsFullChatOpen(true)}
+          >
+            <MessageSquare className="mr-1.5 size-3.5" />
+            Chat Cabang
+          </Button>
+
           <MaintenanceTicketChat
             businessId={businessId}
             ticketId={row.id}
@@ -619,6 +630,40 @@ function TicketDetailDrawer({
           />
         </div>
       </aside>
+      {isFullChatOpen && createPortal(
+        <div
+          data-testid="hq-maintenance-full-chat"
+          data-backdrop-locked="true"
+          className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/60 p-2 sm:p-4"
+        >
+          <div className="flex h-[min(92dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+            <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-black">Chat Cabang</h3>
+                <p className="truncate text-[0.6875rem] text-muted-foreground">{row.outlet_name} · {row.title}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup chat Cabang"
+                onClick={() => setIsFullChatOpen(false)}
+                className="rounded-lg p-2 hover:bg-muted"
+              >
+                <X className="size-4" />
+              </button>
+            </header>
+            <MaintenanceTicketChat
+              businessId={businessId}
+              ticketId={row.id}
+              senderRole="hq"
+              senderName="HQ / Owner"
+              onActivity={onChanged}
+              expanded
+              className="p-3"
+            />
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>,
     document.body,
   );

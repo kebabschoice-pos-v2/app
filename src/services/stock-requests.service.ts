@@ -141,6 +141,7 @@ export async function createStockRequests(input: {
   outletId?: string | null;
   requestedByName?: string | null;
   items: StockRequestSubmission[];
+  clientRequestId?: string | null;
 }): Promise<StockRequestRow[]> {
   const scope = await resolveTenantScope({
     businessId: input.businessId,
@@ -163,7 +164,10 @@ export async function createStockRequests(input: {
     throw new Error("Pilih bahan baku dan jumlah permintaan lebih dari 0.");
   }
 
-  const payload = rows.map((item) => ({
+  const batchClientId =
+    input.clientRequestId?.trim() ||
+    `sr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const payload = rows.map((item, idx) => ({
     business_id: businessId,
     outlet_id: outletId,
     item_name: String(item.item_name).trim(),
@@ -174,6 +178,7 @@ export async function createStockRequests(input: {
     status: "pending" as const,
     requested_by_name: input.requestedByName?.trim() || null,
     requested_at: new Date().toISOString(),
+    client_request_id: rows.length === 1 ? batchClientId : `${batchClientId}_${idx}`,
   }));
 
   const { data, error } = await (supabase.from(TABLE as any) as any)

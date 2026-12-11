@@ -39,6 +39,9 @@ import {
   type StockRequestStatus,
   type StockRequestWithOutlet,
 } from "@/services/stock-requests.service";
+import { isLikelyNetworkError } from "@/lib/network-errors";
+import { isOnline } from "@/services/offline-sync.service";
+import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
 
 interface OutletInventoryItem {
   id: string;
@@ -312,20 +315,64 @@ export function PosInventoryPage() {
         return;
       }
 
-      await createStockRequests({
-        businessId,
-        outletId,
-        requestedByName: outletName,
-        items: [
-          {
-            item_name: item.name,
-            qty,
-            unit: item.unit,
-            notes: requestNotes.trim() || "Permintaan restock reguler kasir",
-            urgency: item.status === "kritis" ? "urgent" : "normal",
+      const clientRequestId = `sr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      const requestItems = [
+        {
+          item_name: item.name,
+          qty,
+          unit: item.unit,
+          notes: requestNotes.trim() || "Permintaan restock reguler kasir",
+          urgency: (item.status === "kritis" ? "urgent" : "normal") as "normal" | "urgent",
+        },
+      ];
+
+      const queueOffline = async () => {
+        await queueOfflineStockRequest({
+          idempotency_key: clientRequestId,
+          business_id: businessId,
+          outlet_id: outletId,
+          payload: {
+            rows: requestItems.map((row) => ({
+              ...row,
+              business_id: businessId,
+              outlet_id: outletId,
+              status: "pending",
+              requested_by_name: outletName,
+              requested_at: new Date().toISOString(),
+              client_request_id: clientRequestId,
+            })),
           },
-        ],
-      });
+        });
+      };
+
+      if (!isOnline()) {
+        await queueOffline();
+        toast.success("Permintaan stok dalam antrean (Menunggu Sync)", {
+          description: `${item.name} (${qty} ${item.unit}) akan terkirim saat online.`,
+        });
+      } else {
+        try {
+          await createStockRequests({
+            businessId,
+            outletId,
+            requestedByName: outletName,
+            clientRequestId,
+            items: requestItems,
+          });
+          toast.success("Permintaan stok terkirim ke HQ", {
+            description: `${item.name} (${qty} ${item.unit})`,
+          });
+        } catch (reqErr: any) {
+          if (isLikelyNetworkError(reqErr)) {
+            await queueOffline();
+            toast.success("Permintaan stok dalam antrean (Menunggu Sync)", {
+              description: `${item.name} (${qty} ${item.unit}) akan terkirim saat online.`,
+            });
+          } else {
+            throw reqErr;
+          }
+        }
+      }
 
       setActiveBusinessId(businessId);
       setActiveOutletId(outletId);
@@ -334,9 +381,6 @@ export function PosInventoryPage() {
       setRequestQty("");
       setRequestNotes("");
 
-      toast.success("Permintaan stok terkirim ke HQ", {
-        description: `${item.name} (${qty} ${item.unit})`,
-      });
       await loadStockRequests(businessId, outletId);
     } catch (err: any) {
       toast.error("Gagal mengirim permintaan stok", {

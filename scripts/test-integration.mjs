@@ -12121,6 +12121,78 @@ test("Tombol Hapus tugas di /owner-tasks (termasuk rutin terkunci)", () => {
   );
 });
 
+test("Audit localStorage #3–#4: offline shift backfill, cash movements, stock request queue", () => {
+  const ops = readSrc("src/services/offline-sync-operations.ts");
+  const sync = readSrc("src/services/offline-sync.service.ts");
+  const shiftPage = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  const posInv = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  const mig = readSrc(
+    "supabase/migrations/20261211120000_offline_operational_sync_foundation.sql",
+  );
+
+  assert.ok(ops.includes("shift_upsert"), "antrean shift_upsert wajib ada");
+  assert.ok(ops.includes("shift_close"), "antrean shift_close wajib ada");
+  assert.ok(ops.includes("remapShiftId"), "remap shift-<ts> wajib ada");
+  assert.ok(ops.includes("patchOfflineTransactionShiftIds"), "remap sales_orders shift_id wajib ada");
+  assert.ok(ops.includes("cash_movement"), "antrean cash_movement wajib ada");
+  assert.ok(ops.includes("stock_request"), "antrean stock_request wajib ada");
+  assert.ok(sync.includes("DB_VERSION = 2"), "IndexedDB v2 untuk pending_operations");
+  assert.ok(sync.includes("pending_operations"), "store pending_operations wajib ada");
+  assert.ok(sync.includes("syncPendingOperations"), "flush operasi sebelum transaksi");
+  assert.ok(shiftPage.includes("queueOfflineShiftOpenFromTablet"), "buka shift offline wajib antre");
+  assert.ok(shiftPage.includes("queueOfflineCashMovement"), "kas masuk/keluar offline wajib antre");
+  assert.ok(shiftPage.includes("Menunggu Sync"), "badge sync kas shift wajib ada");
+  assert.ok(posInv.includes("queueOfflineStockRequest"), "Minta Stok offline wajib antre");
+  assert.ok(mig.includes("client_shift_id"), "kolom client_shift_id di pos_shifts");
+  assert.ok(mig.includes("idempotency_key"), "kolom idempotency_key di cash_movements");
+  assert.ok(mig.includes("client_request_id"), "kolom client_request_id di outlet_stock_requests");
+  assert.ok(
+    mig.includes("REVOKE ALL ON TABLE public.pos_login_activity FROM anon"),
+    "pos_login_activity wajib REVOKE ALL FROM anon",
+  );
+  assert.ok(!/DO \$\$/.test(mig), "migrasi tidak boleh memakai DO $$");
+});
+
+test("Audit localStorage #5: ganti kasir mid-shift sync ke pos_shifts", () => {
+  const posApp = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const remote = readSrc("src/services/pos-shift-remote.service.ts");
+  assert.ok(remote.includes("persistMidShiftCashierChange"), "service patch kasir wajib ada");
+  assert.ok(
+    remote.includes("queueOfflineShiftCashierPatch"),
+    "antrean patch kasir via offline-sync wajib ada",
+  );
+  assert.ok(posApp.includes("persistMidShiftCashierChange"), "POS wajib panggil patch saat ganti kasir");
+});
+
+test("Audit localStorage #2: held orders disatukan dengan open_bills + antrean offline", () => {
+  const heldSvc = readSrc("src/services/held-orders.service.ts");
+  const posApp = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(heldSvc.includes("syncHeldOrderToOpenBill"), "sync hold ke open_bills wajib ada");
+  assert.ok(heldSvc.includes("hydrateHeldOrdersFromOpenBills"), "hydrate dari Supabase wajib ada");
+  assert.ok(heldSvc.includes("queueOfflineOpenBillUpsert"), "hold offline wajib antre open_bill");
+  assert.ok(heldSvc.includes("cancelOpenBillById"), "hapus hold wajib batalkan open_bill");
+  assert.ok(posApp.includes("syncHeldOrderToOpenBill"), "POS hold wajib lewat service");
+  assert.ok(posApp.includes("hydrateHeldOrdersFromOpenBills"), "POS wajib hydrate open bills");
+});
+
+test("Audit localStorage #6: kategori inventori custom di businesses.settings", () => {
+  const catSvc = readSrc("src/services/inventory-categories.service.ts");
+  const invPage = readSrc("src/pages/inventory/InventoryManagement.tsx");
+  assert.ok(catSvc.includes("inventory_custom_categories"), "kategori custom di settings JSON");
+  assert.ok(catSvc.includes("loadInventoryCustomCategories"), "load dari Supabase wajib ada");
+  assert.ok(invPage.includes("appendInventoryCustomCategory"), "HQ inventory wajib simpan ke cloud");
+});
+
+test("Audit localStorage #7: login activity terpusat pos_login_activity", () => {
+  const loginSvc = readSrc("src/services/login-activity.service.ts");
+  const auth = readSrc("src/components/kebabschoicepos/AuthExperience.tsx");
+  const loginPage = readSrc("src/pages/account/LoginActivityPage.tsx");
+  assert.ok(loginSvc.includes("pos_login_activity"), "insert ke pos_login_activity");
+  assert.ok(loginSvc.includes("queueOfflineLoginActivity"), "buffer offline wajib antre");
+  assert.ok(auth.includes("recordLoginActivity"), "login wajib catat ke Supabase");
+  assert.ok(loginPage.includes("listLoginActivityForBusiness"), "halaman HQ wajib baca cloud");
+});
+
 await settleAsyncTests();
 
 console.log("\n==================================================");

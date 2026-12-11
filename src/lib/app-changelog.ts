@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.41";
+export const APP_RELEASE_VERSION = "2.0.42";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,24 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.42",
+    badge: "Peningkatan",
+    title: "Shift & kas offline otomatis sync ke HQ",
+    summary:
+      "Buka/tutup shift shift-<ts>, mutasi kas, dan permintaan stok antre saat offline lalu backfill idempoten beserta remap shift_id untuk transaksi tertunda. Status Menunggu Sync tampil di riwayat kas.",
+    location: "POS -> Shift & Kas / Inventori Cabang",
+    targetRoute: "/pos/shift-cash",
+  },
+  {
+    version: "2.0.42",
+    badge: "Peningkatan",
+    title: "Bill tertahan, kategori inventori, dan login activity terpusat",
+    summary:
+      "Hold order selaras open_bills di Supabase, kategori custom inventori lintas perangkat via pengaturan bisnis, ganti kasir mid-shift ke pos_shifts, serta riwayat login POS/HQ di pos_login_activity (localStorage hanya buffer).",
+    location: "POS & HQ",
+    targetRoute: "/login-activity",
+  },
   {
     version: "2.0.41",
     badge: "Perbaikan",

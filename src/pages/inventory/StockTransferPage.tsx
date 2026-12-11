@@ -34,6 +34,17 @@ import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { getBusinessOutlets, type MenuOutletInfo } from "@/services/menu.service";
 import { isOutletDeletedOrArchived } from "@/services/outlet.service";
 import { sanitizeQuantityInput, stripLeadingZeros } from "@/lib/input-formatters";
+import {
+  approveStockRequest,
+  countPendingStockRequests,
+  isStockRequestTableMissingError,
+  listStockRequestsForHq,
+  rejectStockRequest,
+  STOCK_REQUEST_STATUS_LABEL,
+  syncStockRequestWithTransfer,
+  type StockRequestWithOutlet,
+} from "@/services/stock-requests.service";
+import { resolveActiveBusinessId } from "@/services/menu.service";
 
 export function StockTransferPage() {
   const [transfers, setTransfers] = useState<StockTransferRecord[]>([]);
@@ -63,6 +74,18 @@ export function StockTransferPage() {
       unit: string;
     }[]
   >([]);
+
+  // Permintaan Cabang (POS -> HQ)
+  const [pageTab, setPageTab] = useState<"transfers" | "requests">("transfers");
+  const [stockRequests, setStockRequests] = useState<StockRequestWithOutlet[]>([]);
+  const [pendingRequestCount, setPendingRequestCount] = useState(0);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  /** Satu permintaan yang sedang diproses HQ (kunci anti klik ganda). */
+  const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<StockRequestWithOutlet | null>(null);
+  const [rejectNotes, setRejectNotes] = useState("");
+  const [busyRequest, setBusyRequest] = useState(false);
 
   // Detail Modal
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -115,12 +138,40 @@ export function StockTransferPage() {
     }
   }
 
+  async function loadStockRequests() {
+    setRequestsLoading(true);
+    try {
+      const businessId = await resolveActiveBusinessId();
+      const [rows, pending] = await Promise.all([
+        listStockRequestsForHq({ businessId }),
+        countPendingStockRequests(businessId),
+      ]);
+      setStockRequests(rows);
+      setPendingRequestCount(pending);
+      setRequestsError(null);
+    } catch (err: any) {
+      const message = String(err?.message || "");
+      setStockRequests([]);
+      setPendingRequestCount(0);
+      setRequestsError(
+        isStockRequestTableMissingError(message)
+          ? "Tabel permintaan stok belum dibuat di Supabase — jalankan migrasi outlet_stock_requests."
+          : message || "Gagal memuat permintaan cabang",
+      );
+    } finally {
+      setRequestsLoading(false);
+    }
+  }
+
   useEffect(() => {
     loadData();
+    void loadStockRequests();
     const handleSync = () => {
       loadData();
+      void loadStockRequests();
     };
     window.addEventListener("inventory:updated", handleSync);
+    window.addEventListener("stock-requests:updated", handleSync);
     window.addEventListener("app:snapshot-ready", handleSync);
     const {
       data: { subscription },
@@ -131,6 +182,7 @@ export function StockTransferPage() {
     });
     return () => {
       window.removeEventListener("inventory:updated", handleSync);
+      window.removeEventListener("stock-requests:updated", handleSync);
       window.removeEventListener("app:snapshot-ready", handleSync);
       subscription.unsubscribe();
     };
@@ -349,6 +401,100 @@ export function StockTransferPage() {
     }
   }
 
+  /**
+   * HQ menerima permintaan cabang dengan 1 klik: buat transfer stok dari cabang
+   * peminta ke dirinya? Tidak — barang dikirim DARI gudang/cabang asal pilihan
+   * HQ ke cabang peminta, lalu tautkan permintaan ke transfer tersebut.
+   *
+   * Alur default cepat: transfer `origin = outlet asal HQ aktif`, `destination =
+   * cabang peminta`; begitu cabang menandai diterima, stok bertambah lewat jalur
+   * updateStockTransferStatus yang sudah idempoten.
+   */
+  async function handleApproveRequest(request: StockRequestWithOutlet) {
+    if (busyRequestId) return;
+    setBusyRequestId(request.id);
+    setBusyRequest(true);
+    try {
+      const origin =
+        outlets.find((o) => o.id !== request.outlet_id) || outlets[0];
+      if (!origin) {
+        toast.error("Belum ada cabang asal untuk mengirim stok");
+        return;
+      }
+      const destination =
+        outlets.find((o) => o.id === request.outlet_id) || null;
+
+      const created = await createStockTransfer({
+        origin_outlet_id: origin.id,
+        origin_outlet_name: origin.name,
+        destination_outlet_id: request.outlet_id,
+        destination_outlet_name: destination?.name || request.outlet_name,
+        status: "approved",
+        notes: `Disetujui dari permintaan cabang ${
+          request.requested_by_name || request.outlet_name
+        }${request.notes ? ` — ${request.notes}` : ""}`,
+        items: [
+          {
+            inventory_item_id: request.inventory_item_id || "",
+            item_name: request.item_name,
+            quantity: Number(request.qty) || 0,
+            unit: request.unit,
+          },
+        ],
+      });
+
+      const businessId = await resolveActiveBusinessId();
+      await approveStockRequest({
+        id: request.id,
+        businessId,
+        reviewedByName: "HQ / Owner",
+        transferId: created.id,
+        status: "approved",
+      });
+
+      toast.success("Permintaan disetujui & transfer dibuat", {
+        description: `${request.item_name} ${Number(request.qty)} ${request.unit} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
+      });
+
+      await Promise.all([loadData(), loadStockRequests()]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("inventory:updated"));
+        window.dispatchEvent(new CustomEvent("stock-requests:updated"));
+      }
+    } catch (err: any) {
+      toast.error("Gagal menyetujui permintaan", { description: err.message });
+    } finally {
+      setBusyRequestId(null);
+      setBusyRequest(false);
+    }
+  }
+
+  async function handleRejectRequest() {
+    if (!rejectTarget) return;
+    if (!rejectNotes.trim()) {
+      toast.error("Tulis alasan penolakan agar cabang tahu penyebabnya");
+      return;
+    }
+    setBusyRequest(true);
+    try {
+      const businessId = await resolveActiveBusinessId();
+      await rejectStockRequest({
+        id: rejectTarget.id,
+        businessId,
+        reviewNotes: rejectNotes,
+        reviewedByName: "HQ / Owner",
+      });
+      toast.success("Permintaan ditolak", { description: rejectTarget.item_name });
+      setRejectTarget(null);
+      setRejectNotes("");
+      await loadStockRequests();
+    } catch (err: any) {
+      toast.error("Gagal menolak permintaan", { description: err.message });
+    } finally {
+      setBusyRequest(false);
+    }
+  }
+
   async function handleStatusChange(
     transfer: StockTransferRecord,
     nextStatus: "approved" | "sent" | "received" | "cancelled",
@@ -366,6 +512,16 @@ export function StockTransferPage() {
       } else {
         toast.success(`Status transfer berhasil diubah menjadi ${nextStatus}`);
       }
+      // Permintaan cabang yang tertaut ke transfer ini mengikuti statusnya.
+      try {
+        const businessId = await resolveActiveBusinessId();
+        await syncStockRequestWithTransfer({
+          transferId: transfer.id,
+          businessId,
+          transferStatus: nextStatus,
+        });
+        await loadStockRequests();
+      } catch {}
       await loadData();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("inventory:updated"));
@@ -470,6 +626,62 @@ export function StockTransferPage() {
         </div>
       </div>
 
+      {/* 2b. Tab halaman: Dokumen Transfer vs Permintaan Cabang */}
+      <div
+        role="tablist"
+        aria-label="Transfer stok atau permintaan cabang"
+        className="flex items-stretch gap-1 overflow-x-auto border-b border-border no-scrollbar [&::-webkit-scrollbar]:hidden"
+      >
+        {[
+          { key: "transfers" as const, label: "Dokumen Transfer", count: transfers.length },
+          {
+            key: "requests" as const,
+            label: "Permintaan Cabang",
+            count: pendingRequestCount,
+          },
+        ].map((item) => {
+          const active = pageTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setPageTab(item.key)}
+              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 pt-1.5 text-sm font-black transition-colors ${
+                active
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {item.key === "requests" ? <PackageCheck className="size-3.5" /> : <Truck className="size-3.5" />}
+              {item.label}
+              <span
+                className={`rounded-md px-1.5 tabular-nums text-[11px] font-black ${
+                  active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {pageTab === "requests" ? (
+        <StockRequestsPanel
+          requests={stockRequests}
+          loading={requestsLoading}
+          error={requestsError}
+          busyRequestId={busyRequestId}
+          onApprove={(request) => void handleApproveRequest(request)}
+          onReject={(request) => {
+            setRejectTarget(request);
+            setRejectNotes("");
+          }}
+        />
+      ) : (
+      <>
       {/* 3. Controls & Filter */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
@@ -673,6 +885,8 @@ export function StockTransferPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* MODAL: Buat Transfer Baru */}
       {createModalOpen &&
@@ -934,6 +1148,206 @@ export function StockTransferPage() {
           </div>
         </div>,
         document.body,
+      )}
+
+      {/* MODAL: Tolak permintaan cabang + alasan wajib. */}
+      {rejectTarget &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-black">Tolak Permintaan Stok</h3>
+                <button
+                  type="button"
+                  onClick={() => setRejectTarget(null)}
+                  className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {rejectTarget.outlet_name} meminta {rejectTarget.item_name} (
+                {Number(rejectTarget.qty)} {rejectTarget.unit}). Alasan akan tampil di POS cabang.
+              </p>
+              <Input
+                value={rejectNotes}
+                onChange={(e) => setRejectNotes(e.target.value)}
+                placeholder="Contoh: stok gudang habis, ajukan minggu depan"
+                className="rounded-xl"
+                autoFocus
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busyRequest}
+                  onClick={() => setRejectTarget(null)}
+                  className="rounded-xl"
+                >
+                  Batal
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={busyRequest || !rejectNotes.trim()}
+                  onClick={() => void handleRejectRequest()}
+                  className="rounded-xl font-bold"
+                >
+                  Tolak Permintaan
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+/**
+ * Tab "Permintaan Cabang": daftar permintaan stok dari POS dengan aksi 1-klik.
+ * Nama cabang, bahan, jumlah, catatan urgent, dan waktu WIB selalu terlihat.
+ */
+function StockRequestsPanel({
+  requests,
+  loading,
+  error,
+  busyRequestId,
+  onApprove,
+  onReject,
+}: {
+  requests: StockRequestWithOutlet[];
+  loading: boolean;
+  error: string | null;
+  busyRequestId: string | null;
+  onApprove: (request: StockRequestWithOutlet) => void;
+  onReject: (request: StockRequestWithOutlet) => void;
+}) {
+  const pending = requests.filter((row) => row.status === "pending");
+  const others = requests.filter((row) => row.status !== "pending");
+
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-border bg-muted/40 px-4 py-3 text-xs font-semibold text-muted-foreground">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4" data-testid="stock-requests-panel">
+      <section className="rounded-[1.75rem] border border-border bg-card shadow-soft overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <h2 className="text-sm font-black text-foreground">
+            Menunggu Respon HQ
+            <span className="ml-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-black text-primary-foreground tabular-nums">
+              {pending.length}
+            </span>
+          </h2>
+          {loading && <span className="text-[11px] text-muted-foreground">Memuat…</span>}
+        </div>
+
+        {pending.length === 0 ? (
+          <p className="px-4 py-6 text-xs text-muted-foreground">
+            Tidak ada permintaan cabang yang menunggu. Permintaan baru dari POS akan muncul di sini
+            otomatis.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {pending.map((request) => (
+              <li key={request.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-black text-primary-foreground">
+                      <Store className="size-2.5" />
+                      {request.outlet_name}
+                    </span>
+                    {request.urgency === "urgent" && (
+                      <span className="inline-flex items-center gap-0.5 rounded border border-destructive/40 bg-destructive/10 px-1 py-px text-[11px] font-black text-destructive">
+                        Urgent
+                      </span>
+                    )}
+                    <span className="text-[11px] text-muted-foreground">
+                      {new Date(request.requested_at).toLocaleString("id-ID", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      WIB
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-foreground">
+                    {request.item_name}{" "}
+                    <span className="font-black text-primary">
+                      {Number(request.qty)} {request.unit}
+                    </span>
+                  </p>
+                  {request.notes && (
+                    <p className="text-[11px] text-muted-foreground">{request.notes}</p>
+                  )}
+                  {request.requested_by_name && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Pelapor: {request.requested_by_name}
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    disabled={busyRequestId === request.id}
+                    onClick={() => onApprove(request)}
+                    className="h-8 rounded-xl bg-primary px-2.5 text-xs font-bold text-primary-foreground gap-1"
+                  >
+                    <CheckCircle2 className="size-3.5" />
+                    Setujui &amp; Kirim
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyRequestId === request.id}
+                    onClick={() => onReject(request)}
+                    className="h-8 rounded-xl px-2.5 text-xs font-bold"
+                  >
+                    <XCircle className="size-3.5" />
+                    Tolak
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {others.length > 0 && (
+        <section className="rounded-[1.75rem] border border-border bg-card shadow-soft overflow-hidden">
+          <div className="border-b border-border px-4 py-3">
+            <h2 className="text-sm font-black text-foreground">Sudah Diproses</h2>
+          </div>
+          <ul className="divide-y divide-border">
+            {others.slice(0, 20).map((request) => (
+              <li key={request.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-xs">
+                <span className="font-bold text-foreground">{request.outlet_name}</span>
+                <span className="text-muted-foreground">
+                  {request.item_name} · {Number(request.qty)} {request.unit}
+                </span>
+                <span
+                  className={`ml-auto rounded-md border px-1.5 py-0.5 text-[11px] font-black ${
+                    request.status === "rejected" || request.status === "cancelled"
+                      ? "border-border bg-muted text-muted-foreground"
+                      : "border-success/30 bg-success-soft text-success"
+                  }`}
+                >
+                  {STOCK_REQUEST_STATUS_LABEL[request.status]}
+                </span>
+                {request.review_notes && (
+                  <span className="w-full text-[11px] text-muted-foreground">
+                    Catatan HQ: {request.review_notes}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

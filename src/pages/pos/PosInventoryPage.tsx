@@ -22,12 +22,23 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { resolveActiveBusinessId } from "@/services/menu.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import {
   getInventoryItems,
   getStockMovements,
   type StockMovementRecord,
 } from "@/services/inventory.service";
+import {
+  cancelStockRequest,
+  createStockRequests,
+  isStockRequestTableMissingError,
+  listStockRequestsForOutlet,
+  resolveStockRequestOutletId,
+  STOCK_REQUEST_STATUS_LABEL,
+  type StockRequestStatus,
+  type StockRequestWithOutlet,
+} from "@/services/stock-requests.service";
 
 interface OutletInventoryItem {
   id: string;
@@ -41,18 +52,19 @@ interface OutletInventoryItem {
   yield_unit?: string | null;
 }
 
-interface StockRequest {
-  id: string;
-  itemName: string;
-  qty: number;
-  unit: string;
-  notes: string;
-  outletName: string;
-  status: "pending" | "approved" | "completed";
-  createdAt: string;
-}
+/** Permintaan stok kini baris Supabase: lihat services/stock-requests.service.ts. */
+type StockRequest = StockRequestWithOutlet;
 
-const STORAGE_STOCK_REQUESTS = "kebabschoicepos_outlet_stock_requests";
+/** Badge status permintaan: hijau brand untuk maju, abu untuk ditolak/batal. */
+function stockRequestBadgeClass(status: StockRequestStatus): string {
+  if (status === "rejected" || status === "cancelled") {
+    return "bg-muted text-muted-foreground border-border";
+  }
+  if (status === "completed" || status === "approved" || status === "sent") {
+    return "bg-success-soft text-success border-success/30";
+  }
+  return "bg-primary/10 text-primary border-primary/30";
+}
 
 export function PosInventoryPage() {
   const { t } = useTranslation();
@@ -80,43 +92,91 @@ export function PosInventoryPage() {
   const [requestQty, setRequestQty] = useState("");
   const [requestNotes, setRequestNotes] = useState("");
 
-  // Load from Supabase and local storage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_STOCK_REQUESTS);
-      if (saved) {
-        setRequests(JSON.parse(saved));
-      }
-    } catch (e) {
-      console.error("Error reading saved stock requests:", e);
-    }
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [activeBusinessId, setActiveBusinessId] = useState<string>("");
+  const [activeOutletId, setActiveOutletId] = useState<string>("");
+  const [submittingRequest, setSubmittingRequest] = useState(false);
+  /** Semua permintaan berstatus pending bisa dibatalkan kasir sebelum HQ menjawab. */
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  /**
+   * Riwayat permintaan stok dibaca LANGSUNG dari Supabase (bukan localStorage),
+   * sehingga status Menunggu Respon HQ -> Disetujui/Dikirim/Selesai/Ditolak
+   * selalu sama di tablet dan di HQ.
+   */
+  const loadStockRequests = async (businessId?: string, outletId?: string) => {
+    const bid = businessId || activeBusinessId || (await resolveActiveBusinessId().catch(() => ""));
+    if (!bid) {
+      setRequests([]);
+      setRequestsError("Bisnis aktif belum terdeteksi");
+      return;
+    }
+    setRequestsLoading(true);
+    try {
+      const resolvedOutletId =
+        outletId || activeOutletId || (await resolveStockRequestOutletId({ businessId: bid }));
+      setRequests(await listStockRequestsForOutlet({ businessId: bid, outletId: resolvedOutletId }));
+      setRequestsError(null);
+    } catch (err: any) {
+      const message = String(err?.message || "");
+      setRequests([]);
+      setRequestsError(
+        isStockRequestTableMissingError(message)
+          ? "Tabel permintaan stok belum dibuat di Supabase — jalankan migrasi outlet_stock_requests."
+          : message || "Gagal memuat riwayat permintaan",
+      );
+    } finally {
+      setRequestsLoading(false);
+    }
+  };
+
+  useEffect(() => {
     loadInventory();
+    void loadStockRequests();
 
     const handleInvUpdate = () => {
       loadInventory();
+    };
+    const handleRequestsUpdate = () => {
+      void loadStockRequests();
     };
     const handleOutletChanged = (e: any) => {
       if (e?.detail?.outletName) {
         setOutletName(String(e.detail.outletName));
       }
+      if (e?.detail?.outletId) {
+        setActiveOutletId(String(e.detail.outletId));
+        void loadStockRequests(undefined, String(e.detail.outletId));
+      }
       loadInventory();
     };
     window.addEventListener("inventory:updated", handleInvUpdate);
+    window.addEventListener("stock-requests:updated", handleRequestsUpdate);
     window.addEventListener("outlet:changed", handleOutletChanged);
     return () => {
       window.removeEventListener("inventory:updated", handleInvUpdate);
+      window.removeEventListener("stock-requests:updated", handleRequestsUpdate);
       window.removeEventListener("outlet:changed", handleOutletChanged);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadInventory() {
     setLoading(true);
     try {
       // 1. Resolve authoritative staff outlet
-      const staffOutlet = await resolveActiveStaffOutlet();
+      const [staffOutlet, resolvedBusinessId] = await Promise.all([
+        resolveActiveStaffOutlet(),
+        resolveActiveBusinessId().catch(() => ""),
+      ]);
       if (staffOutlet?.outletName) {
         setOutletName(staffOutlet.outletName);
+      }
+      if (staffOutlet?.outletId) setActiveOutletId(staffOutlet.outletId);
+      if (resolvedBusinessId) setActiveBusinessId(resolvedBusinessId);
+      if (resolvedBusinessId && !requests.length) {
+        await loadStockRequests(resolvedBusinessId, staffOutlet?.outletId || undefined);
       }
 
       // 2. Fetch authoritative items using getInventoryItems() (serverless admin + multi-business fallback)
@@ -223,8 +283,8 @@ export function PosInventoryPage() {
     });
   }, [items, selectedCategory, searchQuery]);
 
-  // Handle Submit Stock Request
-  const handleSubmitRequest = (e: React.FormEvent) => {
+  // Handle Submit Stock Request — tulis langsung ke Supabase (bukan localStorage).
+  const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     const item = items.find((i) => i.id === selectedItemId);
     if (!item) {
@@ -238,29 +298,69 @@ export function PosInventoryPage() {
       return;
     }
 
-    const newReq: StockRequest = {
-      id: `req-${Date.now()}`,
-      itemName: item.name,
-      qty,
-      unit: item.unit,
-      notes: requestNotes.trim() || "Permintaan restock reguler kasir",
-      outletName,
-      status: "pending",
-      createdAt: new Date().toISOString(),
-    };
+    setSubmittingRequest(true);
+    try {
+      const businessId = await resolveActiveBusinessId();
+      const outletId = await resolveStockRequestOutletId({
+        businessId,
+        outletId: activeOutletId,
+      });
+      if (!outletId) {
+        toast.error("Cabang aktif belum terdeteksi", {
+          description: "Pilih cabang di POS lalu kirim ulang permintaan.",
+        });
+        return;
+      }
 
-    const updated = [newReq, ...requests];
-    setRequests(updated);
-    localStorage.setItem(STORAGE_STOCK_REQUESTS, JSON.stringify(updated));
+      await createStockRequests({
+        businessId,
+        outletId,
+        requestedByName: outletName,
+        items: [
+          {
+            item_name: item.name,
+            qty,
+            unit: item.unit,
+            notes: requestNotes.trim() || "Permintaan restock reguler kasir",
+            urgency: item.status === "kritis" ? "urgent" : "normal",
+          },
+        ],
+      });
 
-    setIsRequestModalOpen(false);
-    setSelectedItemId("");
-    setRequestQty("");
-    setRequestNotes("");
+      setActiveBusinessId(businessId);
+      setActiveOutletId(outletId);
+      setIsRequestModalOpen(false);
+      setSelectedItemId("");
+      setRequestQty("");
+      setRequestNotes("");
 
-    toast.success("Permintaan stok berhasil dikirim ke HQ", {
-      description: `${item.name} (${qty} ${item.unit})`,
-    });
+      toast.success("Permintaan stok terkirim ke HQ", {
+        description: `${item.name} (${qty} ${item.unit})`,
+      });
+      await loadStockRequests(businessId, outletId);
+    } catch (err: any) {
+      toast.error("Gagal mengirim permintaan stok", {
+        description: isStockRequestTableMissingError(String(err?.message || ""))
+          ? "Tabel permintaan stok belum dibuat di Supabase (migrasi outlet_stock_requests)."
+          : err?.message,
+      });
+    } finally {
+      setSubmittingRequest(false);
+    }
+  };
+
+  const cancelRequest = async (request: StockRequestWithOutlet) => {
+    if (request.status !== "pending") return;
+    setCancellingId(request.id);
+    try {
+      await cancelStockRequest({ id: request.id, businessId: request.business_id });
+      toast.success("Permintaan stok dibatalkan");
+      await loadStockRequests(request.business_id, request.outlet_id);
+    } catch (err: any) {
+      toast.error("Gagal membatalkan permintaan", { description: err?.message });
+    } finally {
+      setCancellingId(null);
+    }
   };
 
   return (
@@ -498,49 +598,82 @@ export function PosInventoryPage() {
         )}
       </div>
 
-      {/* Stock Requests History */}
-      {requests.length > 0 && (
-        <div className="rounded-3xl border border-border bg-card p-6 shadow-card space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-black text-base text-foreground flex items-center gap-2">
-              <Clock className="size-5 text-primary" />
-              Riwayat Permintaan Stok ke HQ
-            </h3>
-            <span className="text-xs text-muted-foreground">{requests.length} permintaan</span>
-          </div>
+      {/* Stock Requests History — dibaca live dari Supabase. */}
+      <div className="rounded-3xl border border-border bg-card p-6 shadow-card space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-black text-base text-foreground flex items-center gap-2">
+            <Clock className="size-5 text-primary" />
+            Riwayat Permintaan Stok ke HQ
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            {requestsLoading ? "Memuat…" : `${requests.length} permintaan`}
+          </span>
+        </div>
 
+        {requestsError ? (
+          <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+            {requestsError}
+          </p>
+        ) : requests.length === 0 ? (
+          <p className="py-3 text-xs text-muted-foreground">
+            Belum ada permintaan stok. Tekan "Minta Stok ke HQ" untuk mengirim permintaan pertama.
+          </p>
+        ) : (
           <div className="divide-y divide-border">
             {requests.map((req) => (
-              <div key={req.id} className="py-3 flex items-center justify-between">
-                <div>
+              <div key={req.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
                   <p className="text-xs font-bold text-foreground">
-                    {req.itemName} ({req.qty} {req.unit})
+                    {req.item_name} ({Number(req.qty)} {req.unit})
+                    {req.urgency === "urgent" && (
+                      <span className="ml-1.5 inline-flex items-center gap-0.5 rounded border border-destructive/40 bg-destructive/10 px-1 py-px text-[10px] font-black text-destructive">
+                        <AlertTriangle className="size-2.5" />
+                        Urgent
+                      </span>
+                    )}
                   </p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {req.notes} · {new Date(req.createdAt).toLocaleDateString("id-ID")}{" "}
-                    {new Date(req.createdAt).toLocaleTimeString("id-ID", {
+                    {req.notes || "Tanpa catatan"} ·{" "}
+                    {new Date(req.requested_at).toLocaleString("id-ID", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
                       hour: "2-digit",
                       minute: "2-digit",
                     })}{" "}
                     WIB
                   </p>
+                  {req.status === "rejected" && req.review_notes && (
+                    <p className="mt-0.5 text-[11px] font-semibold text-destructive">
+                      Alasan HQ: {req.review_notes}
+                    </p>
+                  )}
                 </div>
 
-                <Badge
-                  variant="outline"
-                  className={`text-[10px] font-bold ${
-                    req.status === "approved"
-                      ? "bg-success-soft text-success border-success/30"
-                      : "bg-primary/10 text-primary border-primary/30"
-                  }`}
-                >
-                  {req.status === "approved" ? "Disetujui HQ" : "Menunggu Respon HQ"}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] font-bold ${stockRequestBadgeClass(req.status)}`}
+                  >
+                    {STOCK_REQUEST_STATUS_LABEL[req.status]}
+                  </Badge>
+                  {req.status === "pending" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={cancellingId === req.id}
+                      onClick={() => void cancelRequest(req)}
+                      className="h-7 px-2 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                    >
+                      Batalkan
+                    </Button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* STOCK REQUEST MODAL */}
       {isRequestModalOpen && (
@@ -616,8 +749,12 @@ export function PosInventoryPage() {
                 >
                   Batal
                 </Button>
-                <Button type="submit" className="rounded-xl font-black shadow-brand">
-                  Kirim Permintaan
+                <Button
+                  type="submit"
+                  disabled={submittingRequest}
+                  className="rounded-xl font-black shadow-brand"
+                >
+                  {submittingRequest ? "Mengirim…" : "Kirim Permintaan"}
                 </Button>
               </div>
             </form>

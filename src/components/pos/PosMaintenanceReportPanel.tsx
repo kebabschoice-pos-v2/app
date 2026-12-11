@@ -32,13 +32,18 @@ import {
 import { formatRelativeWibTime, toWibDateTimeLabel } from "@/lib/owner-agenda";
 import {
   countMaintenanceByStatus,
+  filterMaintenanceRequests,
   maintenanceProgressIndex,
   type MaintenanceFilterStatus,
 } from "@/lib/maintenance-agenda";
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
-import { playSound } from "@/lib/pos-sound-engine";
+import {
+  createNotificationSeenId,
+  isNotificationUnread,
+  markNotificationsSeen,
+} from "@/lib/notification-state";
 
 type PosView = "form" | "list" | "detail";
 
@@ -81,7 +86,6 @@ export function PosMaintenanceReportPanel({
   const [latestHqMessageAt, setLatestHqMessageAt] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [seenVersion, setSeenVersion] = useState(0);
-  const observedUpdates = useRef<Record<string, number> | null>(null);
 
   const [category, setCategory] = useState<MaintenanceCategory>("printer_tablet");
   const [urgency, setUrgency] = useState<"normal" | "urgent">("normal");
@@ -105,23 +109,14 @@ export function PosMaintenanceReportPanel({
         setRows([]);
         return;
       }
-      const nextRows = await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId);
+      const nextRows = filterMaintenanceRequests(
+        await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId),
+        "maintenance",
+      );
       const latestMessages = await listLatestHqMessageTimes({
         businessId,
         ticketIds: nextRows.map((row) => row.id),
       }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
-      const nextObserved = Object.fromEntries(nextRows.map((row) => {
-        const latestAt = Math.max(
-          new Date(row.updated_at || row.created_at).getTime() || 0,
-          new Date(latestMessages.latestByTicket[row.id] || 0).getTime() || 0,
-        );
-        return [row.id, latestAt];
-      }));
-      const previousObserved = observedUpdates.current;
-      if (previousObserved && Object.entries(nextObserved).some(([id, time]) => time > (previousObserved[id] || 0))) {
-        playSound("hq_update");
-      }
-      observedUpdates.current = nextObserved;
       setLatestHqMessageAt(latestMessages.latestByTicket);
       setRows(nextRows);
     } catch {
@@ -146,42 +141,28 @@ export function PosMaintenanceReportPanel({
     () => rows.find((row) => row.id === activeTicketId) ?? null,
     [rows, activeTicketId],
   );
-  const seenKey = `kebabschoicepos_maintenance_seen_${businessId}_${outletId || ""}`;
-
   /** Pesan HQ yang lebih baru dari kunjungan terakhir ke tiket tersebut. */
   const unreadChatCountFor = useCallback(
     (ticketId: string): number => {
-      let seen: Record<string, string> = {};
-      try {
-        seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      } catch {
-        return 0;
-      }
       const latestHqAt = latestHqMessageAt[ticketId];
       if (!latestHqAt) return 0;
-      const latestMs = new Date(latestHqAt).getTime();
-      const seenMs = new Date(seen[ticketId] || 0).getTime();
-      return Number.isFinite(latestMs) && latestMs > seenMs ? 1 : 0;
+      return isNotificationUnread(
+        createNotificationSeenId("maintenance", businessId, ticketId),
+        latestHqAt,
+      ) ? 1 : 0;
     },
-    [latestHqMessageAt, seenKey],
+    [latestHqMessageAt, businessId],
   );
 
   const hasUnreadUpdates = useMemo(() => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      return rows.some((row) => {
-        const latest = Math.max(
-          new Date(row.updated_at || row.created_at).getTime() || 0,
-          new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
-        );
-        const seenAt = new Date(seen[row.id] || row.created_at).getTime() || 0;
-        return latest > seenAt;
-      });
-    } catch {
-      return false;
-    }
-    // seenVersion memaksa hitung ulang setelah penanda "sudah dilihat" ditulis.
-  }, [rows, latestHqMessageAt, seenKey, seenVersion]);
+    return rows.some((row) => isNotificationUnread(
+      createNotificationSeenId("maintenance", businessId, row.id),
+      Math.max(
+        new Date(row.updated_at || row.created_at).getTime() || 0,
+        new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
+      ),
+    ));
+  }, [rows, latestHqMessageAt, businessId, seenVersion]);
 
   // Tandai "sudah dilihat" HANYA setelah kasir membuka Detail Tiket — bukan
   // saat panel masih di form/daftar. Kalau ditandai saat panel dibuka, titik
@@ -190,19 +171,15 @@ export function PosMaintenanceReportPanel({
     if (!activeTicketId) return;
     const row = rows.find((candidate) => candidate.id === activeTicketId);
     if (!row) return;
-    try {
-      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      const latest = Math.max(
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance", businessId, row.id),
+      latestServerTimestampMs: Math.max(
         new Date(row.updated_at || row.created_at).getTime() || 0,
         new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
-      );
-      seen[row.id] = new Date(latest).toISOString();
-      localStorage.setItem(seenKey, JSON.stringify(seen));
-      setSeenVersion((version) => version + 1);
-    } catch {
-      // localStorage penuh/diblokir: titik merah tetap mengikuti sesi ini.
-    }
-  }, [activeTicketId, rows, latestHqMessageAt, seenKey]);
+      ),
+    }]);
+    setSeenVersion((version) => version + 1);
+  }, [activeTicketId, rows, latestHqMessageAt, businessId]);
 
   const closePanel = () => {
     setOpen(false);
@@ -248,6 +225,7 @@ export function PosMaintenanceReportPanel({
       await createMaintenanceTicket({
         businessId,
         outletId: resolvedOutletId,
+        requestType: "maintenance",
         reportedByName: reporterName,
         category,
         urgency,

@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  isNotificationUnread as isSharedNotificationUnread,
+  markNotificationsSeen,
+  notificationTimestampMs,
+  readNotificationSeenState,
+  NOTIFICATIONS_SEEN_UPDATED_EVENT,
+} from "@/lib/notification-state";
 
 /**
  * Poller ringan untuk titik merah notifikasi.
@@ -17,8 +24,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
  */
 
 export type NotificationPollerOptions = {
-  /** Kunci localStorage dokumen "sudah dilihat"; null = jangan simpan. */
-  seenStorageKey: string | null;
   /** Ambil dokumen notifikasi terkini. Boleh melempar; dianggap kosong. */
   load: () => Promise<NotificationDocument>;
   /** Interval normal dalam milidetik (15-20 detik sesuai kontrak UX). */
@@ -35,24 +40,18 @@ export type NotificationDocument = {
 
 const DEFAULT_INTERVAL_MS = 18_000;
 
-export function readSeenMap(storageKey: string | null): Record<string, string> {
-  if (!storageKey || typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
+export function readSeenMap(): Record<string, string> {
+  return Object.fromEntries(Object.entries(readNotificationSeenState().last_seen_at).map(([id, timestamp]) => [
+    id,
+    new Date(timestamp).toISOString(),
+  ]));
 }
 
-export function writeSeenMap(storageKey: string | null, map: Record<string, string>): void {
-  if (!storageKey || typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(map));
-  } catch {
-    // Penyimpanan penuh / diblokir: titik merah tetap jalan di memori sesi ini.
-  }
+export function writeSeenMap(map: Record<string, string>): void {
+  markNotificationsSeen(Object.entries(map).map(([id, timestamp]) => ({
+    id,
+    latestServerTimestampMs: timestamp,
+  })));
 }
 
 /** Notifikasi dianggap belum dibaca saat `updatedAt` lebih baru dari cap seen. */
@@ -60,10 +59,11 @@ export function isNotificationUnread(
   notice: NotificationDocument,
   seen: Record<string, string>,
 ): boolean {
-  const changedAt = new Date(notice.updatedAt).getTime();
-  if (!Number.isFinite(changedAt)) return false;
-  const seenAt = new Date(seen[notice.id] || 0).getTime();
-  return changedAt > (Number.isFinite(seenAt) ? seenAt : 0);
+  const lastSeenAt = Object.fromEntries(Object.entries(seen).map(([id, timestamp]) => [
+    id,
+    notificationTimestampMs(timestamp),
+  ]));
+  return isSharedNotificationUnread(notice.id, notice.updatedAt, { version: 1, last_seen_at: lastSeenAt });
 }
 
 export function countUnreadNotifications(
@@ -92,15 +92,17 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
   refresh: () => Promise<void>;
   markSeen: (notices?: NotificationDocument[]) => void;
 } {
-  const { seenStorageKey, load, intervalMs = DEFAULT_INTERVAL_MS, enabled = true } = options;
+  const { load, intervalMs = DEFAULT_INTERVAL_MS, enabled = true } = options;
   const [notices, setNotices] = useState<NotificationDocument[]>([]);
-  const [seen, setSeen] = useState<Record<string, string>>(() => readSeenMap(seenStorageKey));
+  const [seen, setSeen] = useState<Record<string, string>>(() => readSeenMap());
   const loadRef = useRef(load);
   loadRef.current = load;
 
   useEffect(() => {
-    setSeen(readSeenMap(seenStorageKey));
-  }, [seenStorageKey]);
+    const refreshSeen = () => setSeen(readSeenMap());
+    window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, refreshSeen);
+    return () => window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, refreshSeen);
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
@@ -133,12 +135,12 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
 
   const markSeen = useCallback(
     (target?: NotificationDocument[]) => {
-      const current = readSeenMap(seenStorageKey);
+      const current = readSeenMap();
       const next = mergeSeenMap(current, target ?? notices);
-      writeSeenMap(seenStorageKey, next);
+      writeSeenMap(next);
       setSeen(next);
     },
-    [notices, seenStorageKey],
+    [notices],
   );
 
   return {

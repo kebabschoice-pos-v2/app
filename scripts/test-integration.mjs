@@ -93,6 +93,7 @@ const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
 const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
 const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda.ts");
 const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts");
+const notificationState = await loadTypeScriptModule("src/lib/notification-state.ts");
 const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
@@ -10436,7 +10437,7 @@ test("POS maintenance is a sidebar page and is no longer a cashier toolbar actio
   assert.ok(/key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(appSrc), "maintenance must follow attendance in the POS rail");
   assert.ok(appSrc.includes('to: "/pos/maintenance"') && appSrc.includes('label: "Perbaikan"'));
   assert.ok(!appSrc.includes('data-testid="pos-toolbar-maintenance"'), "damage reporting must not occupy the cashier toolbar");
-  assert.ok(appSrc.includes("hasPosMaintenanceUnread") && appSrc.includes("maintenance:seen"), "sidebar dot must follow unread updates");
+  assert.ok(appSrc.includes("hasPosMaintenanceUnread") && appSrc.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"), "sidebar dot must follow unread updates");
   assert.ok(routeSrc.includes('createFileRoute("/_authenticated/pos/maintenance")'));
 });
 
@@ -10444,12 +10445,14 @@ test("POS purchase request form persists item, quantity, estimate, reason and op
   const root = process.cwd();
   const posSrc = fs.readFileSync(path.join(root, "src/components/pos/PosMaintenancePage.tsx"), "utf8");
   const serviceSrc = fs.readFileSync(path.join(root, "src/services/outlet-maintenance.service.ts"), "utf8");
+  const payloadSrc = fs.readFileSync(path.join(root, "src/lib/maintenance-agenda.ts"), "utf8");
   const migration = fs.readFileSync(path.join(root, "supabase/migrations/20261211221300_outlet_maintenance_purchase_requests.sql"), "utf8");
   assert.ok(posSrc.includes('data-testid={tab === "maintenance" ? "pos-maintenance-report-button" : "pos-purchase-request-button"}'));
   assert.ok(posSrc.includes("Nama Barang/Alat") && posSrc.includes("Jumlah (qty)") && posSrc.includes("Estimasi Harga (opsional)"));
   assert.ok(posSrc.includes("Alasan/Kebutuhan") && posSrc.includes('accept="image/*"'));
   assert.ok(posSrc.includes("requestType: tab") && posSrc.includes("quantity: tab === \"purchase\"") && posSrc.includes("estimatedPrice: tab === \"purchase\""));
-  assert.ok(serviceSrc.includes("request_type: input.requestType || \"maintenance\"") && serviceSrc.includes("estimated_price: input.estimatedPrice ?? null"));
+  assert.ok(serviceSrc.includes("buildMaintenanceTicketInsertPayload"));
+  assert.ok(payloadSrc.includes('request_type: input.requestType ?? "maintenance"') && payloadSrc.includes("estimated_price: input.estimatedPrice ?? null"));
   assert.ok(migration.includes("request_type") && migration.includes("quantity integer") && migration.includes("estimated_price numeric"));
 });
 
@@ -10468,7 +10471,7 @@ test("POS and HQ maintenance tabs show unread dots and open full two-way chats",
   assert.ok(posSrc.includes("MaintenanceTicketChat") && posSrc.includes('data-testid="pos-maintenance-chat-button"'));
   assert.ok(hqSrc.includes("unreadByTab[value]") && hqSrc.includes("hq-maintenance-tab-${value}"));
   assert.ok(hqSrc.includes('data-testid="hq-maintenance-full-chat"') && hqSrc.includes("Chat Cabang"));
-  assert.ok(hqSrc.includes("Setujui / Diproses") && hqSrc.includes("Selesai / Sudah Dibeli") && hqSrc.includes("Ditolak: ${reason}"));
+  assert.ok(hqSrc.includes("Setujui / Diproses") && hqSrc.includes("Sudah Dibeli") && hqSrc.includes("Ditolak: ${reason}"));
 });
 
 test("Tiket kerusakan dapat dikonversi menjadi tugas owner dengan cabang terisi", () => {
@@ -12072,7 +12075,7 @@ test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", ()
     !/localStorage\.setItem\((?!requestSeenKey\b)/.test(posInv),
     "hanya timestamp terakhir dilihat yang boleh disimpan lokal; data permintaan tetap di Supabase",
   );
-  assert.ok(posInv.includes("localStorage.setItem(requestSeenKey"), "status dibaca perlu menyimpan timestamp terakhir dilihat");
+  assert.ok(posInv.includes("markNotificationsSeen"), "status dibaca perlu menyimpan timestamp terakhir dilihat");
   assert.ok(!posInv.includes("STORAGE_STOCK_REQUESTS"), "key localStorage permintaan stok harus hilang");
   assert.ok(posInv.includes("createStockRequests("), "submit wajib menulis Supabase");
   assert.ok(posInv.includes("listStockRequestsForOutlet("), "riwayat wajib dibaca dari Supabase");
@@ -12413,8 +12416,8 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
   );
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.45"'),
-    "versi rilis aplikasi menjadi 2.0.45",
+    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.46"'),
+    "versi rilis aplikasi menjadi 2.0.46",
   );
 });
 
@@ -12427,12 +12430,12 @@ test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
 
   const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
   assert.ok(wa.includes('playSound("wa_new_order")'), "pesanan WA baru memainkan bunyi notifikasi");
-  assert.ok(wa.includes("openPendingList") && wa.includes("kebabschoicepos_wa_pending_seen_"), "pesanan WA menyimpan status terakhir dilihat");
+  assert.ok(wa.includes("openPendingList") && wa.includes("markNotificationsSeen"), "pesanan WA menyimpan status terakhir dilihat");
   const maintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
   assert.ok(maintenance.includes("listLatestHqMessageTimes") && maintenance.includes("hasUnreadUpdates"), "chat HQ menghasilkan status unread per tiket");
-  assert.ok(maintenance.includes('playSound("hq_update")'), "update HQ di POS memainkan bunyi");
 
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes('playSound("hq_update")') && app.includes("hasNewNotificationDelta"), "update HQ di POS memainkan bunyi hanya pada delta polling");
   assert.ok(app.includes("HqUpdatesBell") && app.includes("Update Penting"), "HQ memiliki panel lonceng update");
   assert.ok(app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"), "sidebar HQ memiliki hitungan unread per fitur");
   assert.ok(app.includes("Status cepat operasional HQ") && app.includes("Omzet Hari Ini"), "dashboard HQ memiliki strip status cepat");
@@ -12657,6 +12660,122 @@ test("Audit localStorage #7: login activity terpusat pos_login_activity", () => 
   assert.ok(loginSvc.includes("queueOfflineLoginActivity"), "buffer offline wajib antre");
   assert.ok(auth.includes("recordLoginActivity"), "login wajib catat ke Supabase");
   assert.ok(loginPage.includes("listLoginActivityForBusiness"), "halaman HQ wajib baca cloud");
+});
+
+test("Regression 1: tab Kerusakan dan Pengajuan Barang terpisah ketat dan payload sesuai", () => {
+  const requests = [
+    { id: "legacy", request_type: null },
+    { id: "repair", request_type: "maintenance" },
+    { id: "purchase", request_type: "purchase" },
+  ];
+  assert.deepStrictEqual(
+    maintenanceAgenda.filterMaintenanceRequests(requests, "maintenance").map((row) => row.id),
+    ["legacy", "repair"],
+  );
+  assert.deepStrictEqual(
+    maintenanceAgenda.filterMaintenanceRequests(requests, "purchase").map((row) => row.id),
+    ["purchase"],
+  );
+  const payload = maintenanceAgenda.buildMaintenanceTicketInsertPayload({
+    businessId: "business",
+    outletId: "outlet",
+    requestType: "purchase",
+    quantity: 3,
+    estimatedPrice: 125000,
+    reportedByName: "Kasir",
+    category: "lainnya",
+    urgency: "normal",
+    title: "Tablet",
+  });
+  assert.equal(payload.request_type, "purchase");
+  assert.equal(payload.quantity, 3);
+  assert.equal(payload.estimated_price, 125000);
+  assert.equal(
+    maintenanceAgenda.buildMaintenanceTicketInsertPayload({
+      businessId: "business",
+      outletId: "outlet",
+      reportedByName: "Kasir",
+      category: "printer_tablet",
+      urgency: "normal",
+      title: "Printer rusak",
+    }).request_type,
+    "maintenance",
+  );
+  const service = readSrc("src/services/outlet-maintenance.service.ts");
+  const posPage = readSrc("src/components/pos/PosMaintenancePage.tsx");
+  const posPanel = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  const hqPage = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
+  assert.ok(service.includes("buildMaintenanceTicketInsertPayload"), "service insert wajib memakai payload tervalidasi");
+  assert.ok(posPage.includes("requestType: tab") && posPage.includes("quantity: tab === \"purchase\"") && posPage.includes("estimatedPrice: tab === \"purchase\""));
+  assert.ok(posPanel.includes('requestType: "maintenance"'), "form laporan kerusakan mengirim request_type maintenance");
+  assert.ok(posPage.includes('filterMaintenanceRequests(rows, "maintenance")') && posPage.includes('filterMaintenanceRequests(rows, "purchase")'));
+  assert.ok(posPanel.includes('filterMaintenanceRequests(\n        await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId),\n        "maintenance",'));
+  assert.ok(hqPage.includes("filterMaintenanceRequests(rows, tab)"), "tab HQ memakai filter request_type ketat");
+});
+
+test("Regression 2: tracker resolved menampilkan ceklis pada semua tahap", () => {
+  assert.deepStrictEqual(
+    [0, 1, 2].map((step) => maintenanceAgenda.isMaintenanceStepComplete("resolved", step)),
+    [true, true, true],
+  );
+  assert.deepStrictEqual(
+    [0, 1, 2].map((step) => maintenanceAgenda.isMaintenanceStepComplete("in_progress", step)),
+    [true, false, false],
+  );
+  assert.ok(readSrc("src/components/maintenance/MaintenanceStatusTracker.tsx").includes("isMaintenanceStepComplete"));
+  const migration = readSrc("supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql");
+  assert.match(migration, /CHECK \(status IN \('reported', 'in_progress', 'resolved'\)\)/);
+  assert.ok(readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx").includes('status: "resolved"'));
+});
+
+test("Regression 3: seen timestamp memakai max server/client dan event langsung memadamkan unread", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  let eventCount = 0;
+  const seen = notificationState.markNotificationsSeen(
+    [{ id: "maintenance:business:ticket", latestServerTimestampMs: 1200 }],
+    { storage, now: 1000, dispatch: () => { eventCount += 1; } },
+  );
+  assert.equal(seen.last_seen_at["maintenance:business:ticket"], 1200);
+  assert.equal(eventCount, 1);
+  assert.equal(notificationState.isNotificationUnread("maintenance:business:ticket", 1200, seen), false);
+
+  const clientAhead = notificationState.markNotificationsSeen(
+    [{ id: "stock:business:request", latestServerTimestampMs: 800 }],
+    { storage, now: 1500, dispatch: () => { eventCount += 1; } },
+  );
+  assert.equal(clientAhead.last_seen_at["stock:business:request"], 1500);
+  assert.equal(notificationState.isNotificationUnread("stock:business:request", 900, clientAhead), false);
+  const sharedState = readSrc("src/lib/notification-state.ts");
+  assert.ok(sharedState.includes("Math.max(") && sharedState.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"));
+  assert.ok(readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx").includes("window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT"));
+});
+
+test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah baseline", () => {
+  const wav = posSoundEngine.createNotificationChimeDataUri();
+  assert.match(wav, /^data:audio\/wav;base64,/);
+  assert.ok(wav.length > 1000, "WAV chime harus punya audio dua nada, bukan URI kosong");
+  const wavBytes = Buffer.from(wav.slice("data:audio/wav;base64,".length), "base64");
+  assert.equal(wavBytes.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wavBytes.toString("ascii", 8, 12), "WAVE");
+  assert.equal(wavBytes.readUInt32LE(24), 22050);
+  assert.equal(wavBytes.readUInt32LE(40), Math.floor(22050 * 0.35) * 2);
+  const initialSnapshot = notificationState.createNotificationSnapshot(
+    [{ id: "ticket", updated_at: "2026-01-01T00:00:00.000Z" }],
+    (row) => row.id,
+    (row) => row.updated_at,
+  );
+  assert.equal(notificationState.hasNewNotificationDelta(null, initialSnapshot), false);
+  assert.equal(notificationState.hasNewNotificationDelta(initialSnapshot, initialSnapshot), false);
+  assert.equal(notificationState.hasNewNotificationDelta(initialSnapshot, { ticket: initialSnapshot.ticket + 1 }), true);
+  const soundSource = readSrc("src/lib/pos-sound-engine.ts");
+  const appSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(soundSource.includes("data:audio/wav;base64,") && soundSource.includes("new Audio(NOTIFICATION_CHIME_DATA_URI)"));
+  assert.ok(appSource.includes("hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)"));
+  assert.equal(posSoundEngine.DEFAULT_POS_SOUND_SETTINGS.enabled, true);
 });
 
 await settleAsyncTests();

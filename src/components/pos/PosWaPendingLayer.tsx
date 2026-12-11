@@ -22,6 +22,13 @@ import { subscribePaymentNotifications } from "@/lib/native-qris-auto-confirm";
 import { playSound } from "@/lib/pos-sound-engine";
 import { formatWaitingDuration } from "@/lib/pos-operational-shortcuts";
 import {
+  createNotificationSeenId,
+  createNotificationSnapshot,
+  hasNewNotificationDelta,
+  isNotificationUnread,
+  markNotificationsSeen,
+} from "@/lib/notification-state";
+import {
   WA_ORDER_STAGE_LABEL,
   WA_ORDER_STAGE_HINT,
   WA_ORDER_STAGE_TAB_ORDER,
@@ -149,44 +156,23 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const [busyId, setBusyId] = useState<string | null>(null);
     const [clockNow, setClockNow] = useState(() => Date.now());
     const previousPendingIds = useRef<Set<string> | null>(null);
-    const previousReadyIds = useRef<Set<string> | null>(null);
-    const seenKey = `kebabschoicepos_wa_pending_seen_${businessId}_${outletId || ""}`;
+    const previousNotificationSnapshot = useRef<Record<string, number> | null>(null);
     const listSessionOpened = useRef(false);
-
-    const readSeen = useCallback((): Record<string, string> => {
-      try {
-        return JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      } catch {
-        return {};
-      }
-    }, [seenKey]);
-
-    const writeSeen = useCallback(
-      (patch: Record<string, string>) => {
-        try {
-          const seen = readSeen();
-          localStorage.setItem(seenKey, JSON.stringify({ ...seen, ...patch }));
-        } catch {
-          // localStorage penuh/diblokir: status baca hanya berlaku sesi ini.
-        }
-      },
-      [readSeen, seenKey],
-    );
 
     // Membuka panel = pesanan yang terlihat di tab aktif sudah dibaca. Pesanan
     // yang belum lunas tetap dihitung belum dibaca sampai kasir benar-benar
     // membuka tab Menunggu Bayar, supaya titik merah tidak hilang percuma.
     const markStageSeen = useCallback(
       (stage: WaOrderStage, source: WaPendingOrderRow[]) => {
-        const patch: Record<string, string> = {};
-        source
+        const entries = source
           .filter((row) => row.status === stage)
-          .forEach((row) => {
-            patch[row.id] = row.updated_at || row.created_at;
-          });
-        if (Object.keys(patch).length) writeSeen(patch);
+          .map((row) => ({
+            id: createNotificationSeenId("wa-order", businessId, row.id),
+            latestServerTimestampMs: row.updated_at || row.created_at,
+          }));
+        if (entries.length) markNotificationsSeen(entries);
       },
-      [writeSeen],
+      [businessId],
     );
 
     const openPendingList = useCallback(() => {
@@ -204,27 +190,26 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       try {
         await expireStaleWaPendingOrders(businessId, outletId);
         const nextRows = await listActiveWaPendingOrders(businessId, outletId);
-
-        const newOrderIds = nextRows
-          .filter((row) => row.status === "awaiting_payment")
-          .map((row) => row.id);
-        const previousIds = previousPendingIds.current;
-        if (previousIds && newOrderIds.some((id) => !previousIds.has(id))) {
-          playSound("wa_new_order");
-        }
-        previousPendingIds.current = new Set(newOrderIds);
-
-        const previousReady = previousReadyIds.current;
-        if (previousReady) {
-          const becameReady = nextRows.some(
-            (row) => row.status === "ready" && !previousReady.has(row.id),
+        const currentSnapshot = createNotificationSnapshot(
+          nextRows,
+          (row) => createNotificationSeenId("wa-order", businessId, row.id),
+          (row) => row.updated_at || row.created_at,
+        );
+        const previousSnapshot = previousNotificationSnapshot.current;
+        if (hasNewNotificationDelta(previousSnapshot, currentSnapshot)) {
+          const changedRows = nextRows.filter((row) => {
+            const id = createNotificationSeenId("wa-order", businessId, row.id);
+            return (currentSnapshot[id] || 0) > (previousSnapshot?.[id] || 0);
+          });
+          const newAwaitingPayment = changedRows.some((row) =>
+            row.status === "awaiting_payment" && !previousSnapshot?.[createNotificationSeenId("wa-order", businessId, row.id)],
           );
-          // Menunggu Bayar -> Diproses sudah dibunyikan saat konfirmasi lunas,
-          // jadi bunyi di sini khusus saat pesanan pindah ke Siap Diambil.
-          if (becameReady) playSound("kds_new_order");
+          const becameReady = changedRows.some((row) => row.status === "ready");
+          playSound(newAwaitingPayment ? "wa_new_order" : becameReady ? "kds_new_order" : "hq_update");
         }
-        previousReadyIds.current = new Set(
-          nextRows.filter((row) => row.status === "ready").map((row) => row.id),
+        previousNotificationSnapshot.current = currentSnapshot;
+        previousPendingIds.current = new Set(
+          nextRows.filter((row) => row.status === "awaiting_payment").map((row) => row.id),
         );
 
         setRows(nextRows);
@@ -241,10 +226,15 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           playSound("wa_new_order");
           previousPendingIds.current?.add(row.id);
         }
+        const notificationId = createNotificationSeenId("wa-order", businessId, row.id);
+        previousNotificationSnapshot.current = {
+          ...(previousNotificationSnapshot.current || {}),
+          [notificationId]: new Date(row.updated_at || row.created_at).getTime() || 0,
+        };
         setNewBill({ row, bill });
         void load();
       },
-    }), [load, openPendingList]);
+    }), [businessId, load, openPendingList]);
 
     useEffect(() => {
       void load();
@@ -386,12 +376,12 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
     const counts = countWaOrderStages(rows, clockNow);
     const activeCount = totalWaOrderActive(counts);
-    const seen = readSeen();
     const unreadIds = rows.filter((row) => {
       if (!isWaOrderStage(row.status) || row.status === "completed") return false;
-      const changedAt = new Date(row.updated_at || row.created_at).getTime();
-      const seenAt = new Date(seen[row.id] || 0).getTime();
-      return Number.isFinite(changedAt) && changedAt > seenAt;
+      return isNotificationUnread(
+        createNotificationSeenId("wa-order", businessId, row.id),
+        row.updated_at || row.created_at,
+      );
     });
     const hasUnread = unreadIds.length > 0;
     const unreadByStage = (stage: WaOrderStage) =>

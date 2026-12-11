@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -35,6 +35,12 @@ import {
 } from "@/services/outlet-maintenance.service";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
 import type { MaintenanceFilterStatus } from "@/lib/maintenance-agenda";
+import { filterMaintenanceRequests } from "@/lib/maintenance-agenda";
+import {
+  createNotificationSeenId,
+  isNotificationUnread,
+  markNotificationsSeen,
+} from "@/lib/notification-state";
 
 type MaintenanceTab = "maintenance" | "purchase";
 type TicketView = "list" | "form" | "detail";
@@ -52,8 +58,6 @@ const CATEGORIES: MaintenanceCategory[] = [
   "listrik_air",
   "lainnya",
 ];
-
-const SEEN_STORAGE_PREFIX = "kebabschoicepos_maintenance_seen_";
 
 function latestTicketActivity(
   row: MaintenanceTicketWithOutlet,
@@ -98,8 +102,7 @@ export function PosMaintenancePage({
   const [quantity, setQuantity] = useState("1");
   const [estimatedPrice, setEstimatedPrice] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
-
-  const seenKey = `${SEEN_STORAGE_PREFIX}${businessId}_${resolvedOutletId || outletId || ""}`;
+  const lastSeenTab = useRef<MaintenanceTab | null>(null);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -122,13 +125,26 @@ export function PosMaintenancePage({
       }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
       setRows(nextRows);
       setLatestHqMessageAt(messages.latestByTicket);
+      if (view === "list" && lastSeenTab.current !== tab) {
+        markNotificationsSeen(
+          filterMaintenanceRequests(nextRows, tab).map((row) => ({
+            id: createNotificationSeenId("maintenance", businessId, row.id),
+            latestServerTimestampMs: Math.max(
+              new Date(row.updated_at || row.created_at).getTime() || 0,
+              new Date(messages.latestByTicket[row.id] || 0).getTime() || 0,
+            ),
+          })),
+        );
+        lastSeenTab.current = tab;
+        setSeenVersion((version) => version + 1);
+      }
     } catch {
       toast.error("Gagal memuat tiket perbaikan dan pengajuan");
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [businessId, outletId]);
+  }, [businessId, outletId, tab, view]);
 
   useEffect(() => {
     void reload();
@@ -137,11 +153,11 @@ export function PosMaintenancePage({
   }, [reload]);
 
   const maintenanceRows = useMemo(
-    () => rows.filter((row) => row.request_type !== "purchase"),
+    () => filterMaintenanceRequests(rows, "maintenance"),
     [rows],
   );
   const purchaseRows = useMemo(
-    () => rows.filter((row) => row.request_type === "purchase"),
+    () => filterMaintenanceRequests(rows, "purchase"),
     [rows],
   );
   const currentRows = tab === "maintenance" ? maintenanceRows : purchaseRows;
@@ -152,40 +168,32 @@ export function PosMaintenancePage({
   const activeTicket = rows.find((row) => row.id === activeTicketId) ?? null;
 
   const unreadByTab = useMemo(() => {
-    let seen: Record<string, string> = {};
-    try {
-      seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-    } catch {}
     const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
       const latest = latestTicketActivity(row, latestHqMessageAt);
-      const seenAt = new Date(seen[row.id] || row.created_at).getTime() || 0;
-      return latest > seenAt;
+      return isNotificationUnread(
+        createNotificationSeenId("maintenance", businessId, row.id),
+        latest,
+      );
     });
     return {
       maintenance: hasUnread(maintenanceRows),
       purchase: hasUnread(purchaseRows),
     };
-  }, [maintenanceRows, purchaseRows, latestHqMessageAt, seenKey, seenVersion]);
+  }, [maintenanceRows, purchaseRows, latestHqMessageAt, businessId, seenVersion]);
 
   const markTicketSeen = useCallback((ticket: MaintenanceTicketWithOutlet) => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      const latest = latestTicketActivity(ticket, latestHqMessageAt);
-      seen[ticket.id] = new Date(latest).toISOString();
-      localStorage.setItem(seenKey, JSON.stringify(seen));
-    } catch {}
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance", businessId, ticket.id),
+      latestServerTimestampMs: latestTicketActivity(ticket, latestHqMessageAt),
+    }]);
     setSeenVersion((value) => value + 1);
-    window.dispatchEvent(new Event("maintenance:seen"));
-  }, [seenKey, latestHqMessageAt]);
+  }, [businessId, latestHqMessageAt]);
 
   const isTicketUnread = (ticket: MaintenanceTicketWithOutlet) => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      return latestTicketActivity(ticket, latestHqMessageAt) >
-        (new Date(seen[ticket.id] || ticket.created_at).getTime() || 0);
-    } catch {
-      return false;
-    }
+    return isNotificationUnread(
+      createNotificationSeenId("maintenance", businessId, ticket.id),
+      latestTicketActivity(ticket, latestHqMessageAt),
+    );
   };
 
   const openTab = (nextTab: MaintenanceTab) => {

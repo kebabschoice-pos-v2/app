@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.45";
+export const APP_RELEASE_VERSION = "2.0.46";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,42 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.46",
+    badge: "Perbaikan",
+    title: "Kerusakan dan pengajuan barang terpisah",
+    summary:
+      "POS dan HQ memisahkan tiket berdasarkan request_type, menyimpan jumlah serta estimasi harga pembelian, dan menampilkan status sesuai jenis permintaan.",
+    location: "POS & HQ -> Perbaikan / Pengajuan Barang",
+    targetRoute: "/outlet-maintenance",
+  },
+  {
+    version: "2.0.46",
+    badge: "Perbaikan",
+    title: "Status selesai dan tracker lebih jelas",
+    summary:
+      "Status resolved menuntaskan ketiga langkah tracker; tombol pengajuan barang memakai label ringkas dan perubahan langsung terlihat setelah tersimpan.",
+    location: "HQ -> Perbaikan & Pengajuan",
+    targetRoute: "/outlet-maintenance",
+  },
+  {
+    version: "2.0.46",
+    badge: "Perbaikan",
+    title: "Titik merah padam saat notifikasi dibuka",
+    summary:
+      "Status dibaca POS dan HQ memakai satu penyimpanan last_seen_at berbasis timestamp server serta diperbarui langsung saat halaman atau tab dilihat.",
+    location: "POS & HQ -> Notifikasi operasional",
+    targetRoute: "/dashboard",
+  },
+  {
+    version: "2.0.46",
+    badge: "Peningkatan",
+    title: "Suara notifikasi lebih andal di tablet",
+    summary:
+      "Chime WAV dua nada tersedia tanpa file eksternal, dibuka kuncinya pada interaksi pertama, dan poller hanya membunyikan perubahan baru setelah baseline.",
+    location: "POS & HQ -> Pengaturan Suara / Notifikasi",
+    targetRoute: "/pos/profile",
+  },
   {
     version: "2.0.45",
     badge: "Fitur Baru",

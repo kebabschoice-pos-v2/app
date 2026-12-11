@@ -396,6 +396,14 @@ import {
 } from "@/lib/theme";
 import { playPosSound } from "@/lib/pos-sound";
 import { playSound } from "@/lib/pos-sound-engine";
+import {
+  createNotificationSeenId,
+  hasNewNotificationDelta,
+  isNotificationUnread,
+  markNotificationsSeen,
+  NOTIFICATIONS_SEEN_UPDATED_EVENT,
+  notificationTimestampMs,
+} from "@/lib/notification-state";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
@@ -16425,8 +16433,11 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const [hqOperationalStatus, setHqOperationalStatus] = useState<HqOperationalStatus>(EMPTY_HQ_OPERATIONAL_STATUS);
   const [posStockUnread, setPosStockUnread] = useState(false);
   const [posMaintenanceUnread, setPosMaintenanceUnread] = useState(false);
-  const previousHqNotices = useRef<Set<string> | null>(null);
-  const previousPosStockNotice = useRef<{ scope: string; fingerprint: string } | null>(null);
+  const previousHqNotices = useRef<{ businessId: string; snapshot: Record<string, number> } | null>(null);
+  const previousPosStockNotice = useRef<{ scope: string; snapshot: Record<string, number> } | null>(null);
+  const previousPosMaintenanceNotice = useRef<{ scope: string; snapshot: Record<string, number> } | null>(null);
+  const posStockNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
+  const posMaintenanceNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const [, setLangTick] = useState(0);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const openThemeModal = () => {
@@ -16451,23 +16462,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return;
     }
     let cancelled = false;
-    const readSeen = (feature: HqOperationalFeature): Record<string, string> => {
-      try {
-        return JSON.parse(localStorage.getItem(`kebabschoicepos_hq_seen_${businessId}_${feature}`) || "{}");
-      } catch {
-        return {};
-      }
-    };
     const isUnread = (feature: HqOperationalFeature, id: string, updatedAt: string) => {
-      const seenAt = new Date(readSeen(feature)[id] || 0).getTime();
-      const changedAt = new Date(updatedAt).getTime();
-      return Number.isFinite(changedAt) && changedAt > seenAt;
+      return isNotificationUnread(createNotificationSeenId(feature, businessId, id), updatedAt);
     };
 
     const load = async () => {
       const [maintenanceResult, stockResult, tasksResult, shiftsResult] = await Promise.all([
         listMaintenanceTicketsForHq(businessId).catch(() => []),
-        listStockRequestsForHq({ businessId, status: "pending", limit: 200 }).catch(() => []),
+        listStockRequestsForHq({ businessId, limit: 200 }).catch(() => []),
         listOwnerTasks(businessId).catch(() => []),
         (async () => {
           const { data, error } = await supabase
@@ -16490,6 +16492,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const stockRows = stockResult as Awaited<ReturnType<typeof listStockRequestsForHq>>;
       const ownerTasks = tasksResult as Awaited<ReturnType<typeof listOwnerTasks>>;
       const shifts = shiftsResult as any[];
+      const currentNotificationSnapshot: Record<string, number> = {};
       const now = Date.now();
       const wibToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(now));
       const wibDayStart = Date.parse(`${wibToday}T00:00:00+07:00`);
@@ -16502,6 +16505,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           new Date(ticket.updated_at || ticket.created_at).getTime() || 0,
           new Date(latestOutletMessages[ticket.id] || 0).getTime() || 0,
         );
+        currentNotificationSnapshot[`maintenance:${ticket.id}`] = latestAt;
         const updatedAt = new Date(latestAt).toISOString();
         if (isUnread("maintenance", ticket.id, updatedAt)) {
           notices.push({
@@ -16521,7 +16525,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
       stockRows.forEach((request) => {
         const updatedAt = request.updated_at || request.requested_at;
-        if (isUnread("stock-transfer", request.id, updatedAt)) {
+        currentNotificationSnapshot[`stock-transfer:${request.id}`] = notificationTimestampMs(updatedAt);
+        if (request.status === "pending" && isUnread("stock-transfer", request.id, updatedAt)) {
           notices.push({
             id: request.id,
             feature: "stock-transfer",
@@ -16534,6 +16539,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       });
 
       ownerTasks.forEach((task) => {
+        currentNotificationSnapshot[`owner-tasks:task:${task.id}`] = notificationTimestampMs(task.updated_at || task.due_at);
         if (task.status === "done" || !task.due_at) return;
         const dueAt = new Date(task.due_at).getTime();
         if (!Number.isFinite(dueAt) || dueAt > wibDayEnd) return;
@@ -16554,6 +16560,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       shifts.forEach((shift) => {
         const startTime = String(shift.start_time || shift.opened_at || "");
         const startAt = new Date(startTime).getTime();
+        currentNotificationSnapshot[`owner-tasks:shift:${shift.id}`] = notificationTimestampMs(
+          shift.updated_at || shift.closed_at || shift.start_time || shift.opened_at,
+        );
         if (shift.status === "open") {
           activeShiftCount += 1;
           if (Number.isFinite(startAt) && startAt < wibDayStart) {
@@ -16597,21 +16606,18 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         stockUnread: notices.filter((notice) => notice.feature === "stock-transfer").length,
         ownerUnread: notices.filter((notice) => notice.feature === "owner-tasks").length,
         activeShiftCount,
-        pendingStockCount: stockRows.length,
+        pendingStockCount: stockRows.filter((request) => request.status === "pending").length,
         openMaintenanceCount: openMaintenance.length,
         ready: true,
       };
-      const fingerprints = new Set(notices.map((notice) => `${notice.feature}:${notice.id}:${notice.updatedAt}`));
-      const openFeatureForSound =
-        page === "outlet-maintenance" ? "maintenance" :
-        page === "stock-transfer" ? "stock-transfer" :
-        page === "owner-tasks" ? "owner-tasks" : null;
-      if (previousHqNotices.current && notices.some((notice) =>
-        !previousHqNotices.current?.has(`${notice.feature}:${notice.id}:${notice.updatedAt}`) && notice.feature !== openFeatureForSound,
-      )) {
+      const previousSnapshot = previousHqNotices.current;
+      if (
+        previousSnapshot?.businessId === businessId &&
+        hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)
+      ) {
         playSound("hq_update");
       }
-      previousHqNotices.current = fingerprints;
+      previousHqNotices.current = { businessId, snapshot: currentNotificationSnapshot };
       setHqOperationalStatus(nextState);
     };
 
@@ -16621,8 +16627,23 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void load();
     };
+    const onSeenUpdated = () => {
+      setHqOperationalStatus((current) => {
+        const remaining = current.notices.filter((notice) =>
+          isNotificationUnread(createNotificationSeenId(notice.feature, businessId, notice.id), notice.updatedAt),
+        );
+        return {
+          ...current,
+          notices: remaining,
+          maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance").length,
+          stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
+          ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
+        };
+      });
+      void load();
+    };
     window.addEventListener("stock-requests:updated", load);
-    window.addEventListener("maintenance:hq-seen", load);
+    window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -16630,7 +16651,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("stock-requests:updated", load);
-      window.removeEventListener("maintenance:hq-seen", load);
+      window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
       document.removeEventListener("visibilitychange", onWake);
@@ -16647,16 +16668,15 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     const feature: HqOperationalFeature | null =
       page === "stock-transfer" ? "stock-transfer" :
       page === "owner-tasks" ? "owner-tasks" : null;
-    if (!feature || !snapshot.businessId) return;
+    const businessId = snapshot.businessId;
+    if (!feature || !businessId) return;
     if (!hqOperationalStatus.ready) return;
     const visibleNotices = hqOperationalStatus.notices.filter((notice) => notice.feature === feature);
     if (visibleNotices.length === 0) return;
-    const key = `kebabschoicepos_hq_seen_${snapshot.businessId}_${feature}`;
-    try {
-      const seen = JSON.parse(localStorage.getItem(key) || "{}") as Record<string, string>;
-      visibleNotices.forEach((notice) => { seen[notice.id] = notice.updatedAt; });
-      localStorage.setItem(key, JSON.stringify(seen));
-    } catch {}
+    markNotificationsSeen(visibleNotices.map((notice) => ({
+      id: createNotificationSeenId(notice.feature, businessId, notice.id),
+      latestServerTimestampMs: notice.updatedAt,
+    })));
     setHqOperationalStatus((current) => {
       const remaining = current.notices.filter((notice) => notice.feature !== feature);
       return {
@@ -16691,25 +16711,27 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         localStorage.getItem("kebabschoicepos_active_outlet_id") || "";
       const requests = await listStockRequestsForOutlet({ businessId, outletId, limit: 200 });
       if (cancelled) return;
-      let seen: Record<string, string> = {};
-      try {
-        seen = JSON.parse(localStorage.getItem(`kebabschoicepos_stock_request_seen_${businessId}_${outletId}`) || "{}");
-      } catch {}
       const unreadRequests = requests.filter((request) => {
         if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
-        const updatedAt = new Date(request.updated_at || request.requested_at).getTime();
-        return updatedAt > new Date(seen[request.id] || 0).getTime();
+        return isNotificationUnread(
+          createNotificationSeenId("stock-transfer", businessId, request.id),
+          request.updated_at || request.requested_at,
+        );
       });
       const scope = `${businessId}_${outletId}`;
-      const fingerprint = unreadRequests
-        .map((request) => `${request.id}:${request.status}:${request.updated_at}`)
-        .sort()
-        .join("|");
       const previous = previousPosStockNotice.current;
-      if (previous?.scope === scope && previous.fingerprint !== fingerprint && fingerprint) {
+      const currentSnapshot = Object.fromEntries(requests.map((request) => [
+        createNotificationSeenId("stock-transfer", businessId, request.id),
+        notificationTimestampMs(request.updated_at || request.requested_at),
+      ]));
+      if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
         playSound("hq_update");
       }
-      previousPosStockNotice.current = { scope, fingerprint };
+      previousPosStockNotice.current = { scope, snapshot: currentSnapshot };
+      posStockNotifications.current = unreadRequests.map((request) => ({
+        id: createNotificationSeenId("stock-transfer", businessId, request.id),
+        timestamp: notificationTimestampMs(request.updated_at || request.requested_at),
+      }));
       setPosStockUnread(unreadRequests.length > 0);
     };
     void refresh();
@@ -16718,11 +16740,18 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void refresh();
     };
+    const onSeenUpdated = () => {
+      setPosStockUnread(posStockNotifications.current.some((notice) =>
+        isNotificationUnread(notice.id, notice.timestamp),
+      ));
+      void refresh();
+    };
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     document.addEventListener("visibilitychange", onWake);
     window.addEventListener("stock-requests:updated", refresh);
     window.addEventListener("stock-requests:seen", refresh);
+    window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     window.addEventListener("outlet:changed", refresh);
     return () => {
       cancelled = true;
@@ -16732,6 +16761,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       document.removeEventListener("visibilitychange", onWake);
       window.removeEventListener("stock-requests:updated", refresh);
       window.removeEventListener("stock-requests:seen", refresh);
+      window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       window.removeEventListener("outlet:changed", refresh);
     };
   }, [page, snapshot.businessId]);
@@ -16768,28 +16798,42 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         ticketIds: tickets.map((ticket) => ticket.id),
       }).then((result) => result.latestByTicket).catch(() => ({} as Record<string, string>));
       if (cancelled) return;
-      let seen: Record<string, string> = {};
-      try {
-        seen = JSON.parse(localStorage.getItem(`kebabschoicepos_maintenance_seen_${businessId}_${outletId}`) || "{}");
-      } catch {}
-      const hasUnread = tickets.some((ticket) => {
+      const currentNotifications = tickets.map((ticket) => {
         const latestAt = Math.max(
           new Date(ticket.updated_at || ticket.created_at).getTime() || 0,
           new Date(latestMessages[ticket.id] || 0).getTime() || 0,
         );
-        return latestAt > (new Date(seen[ticket.id] || ticket.created_at).getTime() || 0);
+        return {
+          id: createNotificationSeenId("maintenance", businessId, ticket.id),
+          timestamp: latestAt,
+        };
       });
-      setPosMaintenanceUnread(hasUnread);
+      const currentSnapshot = Object.fromEntries(currentNotifications.map((notice) => [notice.id, notice.timestamp]));
+      const scope = `${businessId}_${outletId}`;
+      const previous = previousPosMaintenanceNotice.current;
+      if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
+        playSound("hq_update");
+      }
+      previousPosMaintenanceNotice.current = { scope, snapshot: currentSnapshot };
+      const unreadNotifications = currentNotifications.filter((notice) => isNotificationUnread(notice.id, notice.timestamp));
+      posMaintenanceNotifications.current = unreadNotifications;
+      setPosMaintenanceUnread(unreadNotifications.length > 0);
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 18_000);
     const onWake = () => {
       if (document.visibilityState !== "hidden") void refresh();
     };
+    const onSeenUpdated = () => {
+      setPosMaintenanceUnread(posMaintenanceNotifications.current.some((notice) =>
+        isNotificationUnread(notice.id, notice.timestamp),
+      ));
+      void refresh();
+    };
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     window.addEventListener("outlet:changed", onWake);
-    window.addEventListener("maintenance:seen", onWake);
+    window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     document.addEventListener("visibilitychange", onWake);
     return () => {
       cancelled = true;
@@ -16797,7 +16841,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
       window.removeEventListener("outlet:changed", onWake);
-      window.removeEventListener("maintenance:seen", onWake);
+      window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       document.removeEventListener("visibilitychange", onWake);
     };
   }, [page, snapshot.businessId]);

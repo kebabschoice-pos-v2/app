@@ -7,6 +7,7 @@ import {
 } from "@/lib/owner-agenda";
 import { countMessagesByTicket } from "@/services/outlet-maintenance-messages.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
+import { buildMaintenanceTicketInsertPayload } from "@/lib/maintenance-agenda";
 
 export type MaintenanceCategory =
   "kompor_gas" | "freezer_kulkas" | "printer_tablet" | "listrik_air" | "lainnya";
@@ -231,20 +232,11 @@ export async function createMaintenanceTicket(input: {
     throw new Error("Cabang aktif tidak terdeteksi. Pilih cabang di POS lalu coba lagi.");
   }
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .insert({
-      business_id: scope.businessId || input.businessId,
-      outlet_id: resolvedOutletId,
-      request_type: input.requestType || "maintenance",
-      quantity: input.quantity ?? null,
-      estimated_price: input.estimatedPrice ?? null,
-      reported_by_name: input.reportedByName.trim(),
-      category: input.category,
-      urgency: input.urgency,
-      title: input.title.trim(),
-      description: input.description?.trim() || null,
-      photo_data_url: input.photoDataUrl ?? null,
-      status: "reported",
-    })
+    .insert(buildMaintenanceTicketInsertPayload({
+      ...input,
+      businessId: scope.businessId || input.businessId,
+      outletId: resolvedOutletId,
+    }))
     .select("*")
     .single();
   if (error) throw new Error(error.message);

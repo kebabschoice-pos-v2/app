@@ -51,7 +51,7 @@ export const POS_SOUND_MAX_UPLOAD_BYTES = 500 * 1024;
 
 export const DEFAULT_POS_SOUND_SETTINGS: PosSoundSettings = {
   enabled: true,
-  volume: 0.65,
+  volume: 0.9,
   events: {
     tap_item: true,
     payment_success: true,
@@ -82,7 +82,93 @@ let audioContext: AudioContext | null = null;
 let soundDatabasePromise: Promise<IDBDatabase | null> | null = null;
 let audioUnlocked = false;
 let pendingUnlockWaiters: Array<() => void> = [];
+let notificationChimeAudio: HTMLAudioElement | null = null;
+let notificationChimePrimed = false;
 const customAudioCache = new Map<PosSoundEvent, { audio: HTMLAudioElement; objectUrl: string }>();
+
+function encodeBase64(bytes: Uint8Array): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let encoded = "";
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = bytes[index] ?? 0;
+    const second = bytes[index + 1];
+    const third = bytes[index + 2];
+    encoded += alphabet[first >> 2];
+    encoded += alphabet[((first & 3) << 4) | ((second ?? 0) >> 4)];
+    encoded += second === undefined ? "=" : alphabet[((second & 15) << 2) | ((third ?? 0) >> 6)];
+    encoded += third === undefined ? "=" : alphabet[third & 63];
+  }
+  return encoded;
+}
+
+export function createNotificationChimeDataUri(): string {
+  const sampleRate = 22_050;
+  const durationSeconds = 0.35;
+  const sampleCount = Math.floor(sampleRate * durationSeconds);
+  const wav = new Uint8Array(44 + sampleCount * 2);
+  const view = new DataView(wav.buffer);
+  const writeText = (offset: number, value: string) => {
+    for (let index = 0; index < value.length; index += 1) wav[offset + index] = value.charCodeAt(index);
+  };
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + sampleCount * 2, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, sampleCount * 2, true);
+
+  const halfSamples = Math.floor(sampleCount / 2);
+  for (let index = 0; index < sampleCount; index += 1) {
+    const noteIndex = index < halfSamples ? index : index - halfSamples;
+    const noteLength = index < halfSamples ? halfSamples : sampleCount - halfSamples;
+    const frequency = index < halfSamples ? 880 : 1175;
+    const progress = noteIndex / noteLength;
+    const envelope = Math.min(1, noteIndex / (sampleRate * 0.008), (1 - progress) / 0.08);
+    const sample = Math.sin((2 * Math.PI * frequency * noteIndex) / sampleRate) * 0.9 * Math.max(0, envelope);
+    view.setInt16(44 + index * 2, Math.round(sample * 32767), true);
+  }
+  return `data:audio/wav;base64,${encodeBase64(wav)}`;
+}
+
+const NOTIFICATION_CHIME_DATA_URI = createNotificationChimeDataUri();
+
+function getNotificationChimeAudio(): HTMLAudioElement | null {
+  if (typeof Audio === "undefined") return null;
+  if (!notificationChimeAudio) {
+    notificationChimeAudio = new Audio(NOTIFICATION_CHIME_DATA_URI);
+    notificationChimeAudio.preload = "auto";
+    notificationChimeAudio.setAttribute("playsinline", "true");
+  }
+  return notificationChimeAudio;
+}
+
+function primeNotificationChime(): void {
+  if (notificationChimePrimed) return;
+  const audio = getNotificationChimeAudio();
+  if (!audio) return;
+  const volume = audio.volume;
+  audio.volume = 0;
+  audio.currentTime = 0;
+  try {
+    void audio.play().then(() => {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = volume;
+      notificationChimePrimed = true;
+    }).catch(() => {
+      audio.volume = volume;
+    });
+  } catch {
+    audio.volume = volume;
+  }
+}
 
 function getStorage(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;
@@ -304,6 +390,7 @@ function getAudioContext(): AudioContext | null {
  * ini, lalu semua suara yang sempat tertahan diputar setelah context running.
  */
 function unlockAudioFromGesture(): void {
+  primeNotificationChime();
   const context = getAudioContext();
   if (!context) return;
   const markUnlocked = () => {
@@ -416,6 +503,24 @@ export function playSound(event: PosSoundEvent): void {
   if (!shouldPlayPosSound(settings, event)) return;
 
   const cached = customAudioCache.get(event);
+  if (!cached && (event === "hq_update" || event === "wa_new_order" || event === "payment_success")) {
+    const audio = getNotificationChimeAudio();
+    if (audio) {
+      audio.volume = clampSoundVolume(settings.volume);
+      try {
+        audio.currentTime = 0;
+        void audio.play().catch(() => {
+          synthesizePreset(event, settings.volume);
+          if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(event, settings.volume));
+        });
+        return;
+      } catch {
+        // Peramban yang menolak HTMLAudioElement tetap mendapat fallback oscillator.
+      }
+    }
+    synthesizePreset(event, settings.volume);
+    return;
+  }
   if (resolvePosSoundSource(Boolean(cached)) === "preset") {
     synthesizePreset(event, settings.volume);
     return;

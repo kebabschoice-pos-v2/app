@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MAINTENANCE_STATUS_LABEL } from "@/services/outlet-maintenance.service";
-import { MAINTENANCE_PROGRESS_STEPS, maintenanceProgressIndex } from "@/lib/maintenance-agenda";
+import { isMaintenanceStepComplete, MAINTENANCE_PROGRESS_STEPS, maintenanceProgressIndex } from "@/lib/maintenance-agenda";
 
 /**
  * Step tracker horizontal ala Shopee: [1. Dilaporkan] --- [2. Diproses] --- [3. Selesai].
@@ -24,8 +24,8 @@ export function MaintenanceStatusTracker({
       aria-label="Tahap perbaikan tiket"
     >
       {MAINTENANCE_PROGRESS_STEPS.map((step, idx) => {
-        const done = idx < activeIndex;
-        const active = idx === activeIndex;
+        const done = isMaintenanceStepComplete(status, idx);
+        const active = idx === activeIndex && !done;
         return (
           <li key={step} className="flex min-w-0 flex-1 items-start">
             {idx > 0 && (

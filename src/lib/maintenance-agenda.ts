@@ -11,6 +11,44 @@ const WIB_OFFSET_MS = MAINTENANCE_WIB_OFFSET_MINUTES * 60 * 1000;
 
 export type MaintenanceFilterStatus = "all" | "reported" | "in_progress" | "resolved";
 
+export type MaintenanceRequestType = "maintenance" | "purchase";
+
+export function filterMaintenanceRequests<T extends { request_type?: string | null }>(
+  rows: T[],
+  requestType: MaintenanceRequestType,
+): T[] {
+  return rows.filter((row) => (row.request_type ?? "maintenance") === requestType);
+}
+
+export function buildMaintenanceTicketInsertPayload(input: {
+  businessId: string;
+  outletId: string;
+  requestType?: MaintenanceRequestType;
+  quantity?: number | null;
+  estimatedPrice?: number | null;
+  reportedByName: string;
+  category: string;
+  urgency: string;
+  title: string;
+  description?: string;
+  photoDataUrl?: string | null;
+}) {
+  return {
+    business_id: input.businessId,
+    outlet_id: input.outletId,
+    request_type: input.requestType ?? "maintenance",
+    quantity: input.quantity ?? null,
+    estimated_price: input.estimatedPrice ?? null,
+    reported_by_name: input.reportedByName.trim(),
+    category: input.category,
+    urgency: input.urgency,
+    title: input.title.trim(),
+    description: input.description?.trim() || null,
+    photo_data_url: input.photoDataUrl ?? null,
+    status: "reported",
+  };
+}
+
 export type MaintenanceSummaryInput = {
   status: string;
   urgency: string;
@@ -119,6 +157,11 @@ export const MAINTENANCE_PROGRESS_STEPS = ["reported", "in_progress", "resolved"
 
 export function maintenanceProgressIndex(status: string): number {
   return MAINTENANCE_PROGRESS_STEPS.findIndex((step) => step === status);
+}
+
+export function isMaintenanceStepComplete(status: string, stepIndex: number): boolean {
+  const activeIndex = maintenanceProgressIndex(status);
+  return stepIndex < activeIndex || (status === "resolved" && stepIndex < MAINTENANCE_PROGRESS_STEPS.length);
 }
 
 export type MaintenanceStatusCounts = {

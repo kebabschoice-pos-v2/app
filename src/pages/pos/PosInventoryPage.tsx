@@ -21,6 +21,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import {
+  createNotificationSeenId,
+  isNotificationUnread,
+  markNotificationsSeen,
+} from "@/lib/notification-state";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
@@ -291,35 +296,27 @@ export function PosInventoryPage() {
   }, [items, selectedCategory, searchQuery]);
 
   const criticalItems = useMemo(() => items.filter((item) => item.status === "kritis"), [items]);
-  const requestSeenKey = `kebabschoicepos_stock_request_seen_${activeBusinessId}_${activeOutletId}`;
   const hasUnreadRequests = useMemo(() => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(requestSeenKey) || "{}") as Record<string, string>;
-      return requests.some((request) => {
-        if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
-        const updatedAt = new Date(request.updated_at || request.requested_at).getTime();
-        const seenAt = new Date(seen[request.id] || 0).getTime();
-        return Number.isFinite(updatedAt) && updatedAt > seenAt;
-      });
-    } catch {
-      return false;
-    }
-  }, [requests, requestSeenKey, seenVersion]);
+    return requests.some((request) => {
+      if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
+      return isNotificationUnread(
+        createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
+        request.updated_at || request.requested_at,
+      );
+    });
+  }, [requests, activeBusinessId, seenVersion]);
 
   useEffect(() => {
     if (activeTab !== "requests" || requests.length === 0) return;
-    try {
-      const seen = JSON.parse(localStorage.getItem(requestSeenKey) || "{}") as Record<string, string>;
-      requests.forEach((request) => {
-        if (["approved", "sent", "completed", "rejected"].includes(request.status)) {
-          seen[request.id] = request.updated_at || request.requested_at;
-        }
-      });
-      localStorage.setItem(requestSeenKey, JSON.stringify(seen));
-      window.dispatchEvent(new CustomEvent("stock-requests:seen"));
-      setSeenVersion((version) => version + 1);
-    } catch {}
-  }, [activeTab, requests, requestSeenKey]);
+    markNotificationsSeen(requests
+      .filter((request) => ["approved", "sent", "completed", "rejected"].includes(request.status))
+      .map((request) => ({
+        id: createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
+        latestServerTimestampMs: request.updated_at || request.requested_at,
+      })));
+    window.dispatchEvent(new CustomEvent("stock-requests:seen"));
+    setSeenVersion((version) => version + 1);
+  }, [activeTab, requests, activeBusinessId]);
 
   // Handle Submit Stock Request — tulis langsung ke Supabase (bukan localStorage).
   const handleSubmitRequest = async (e: React.FormEvent) => {

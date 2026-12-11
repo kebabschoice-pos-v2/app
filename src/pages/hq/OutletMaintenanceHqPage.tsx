@@ -42,6 +42,7 @@ import {
   previousMaintenanceStatus,
   summarizeMaintenanceTickets,
   toWibMonthKey,
+  filterMaintenanceRequests,
   type MaintenanceCategoryFilter,
   type MaintenanceFilterStatus,
 } from "@/lib/maintenance-agenda";
@@ -54,6 +55,11 @@ import { createOwnerTask } from "@/services/owner-tasks.service";
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestOutletMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import {
+  createNotificationSeenId,
+  isNotificationUnread,
+  markNotificationsSeen,
+} from "@/lib/notification-state";
 
 /** Tab status ala Shopee: Dilaporkan / Diproses / Selesai / Semua. */
 const STATUS_TABS: Array<{ value: MaintenanceFilterStatus; label: string }> = [
@@ -90,6 +96,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [seenVersion, setSeenVersion] = useState(0);
+  const [hasLoadedRows, setHasLoadedRows] = useState(false);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -110,6 +117,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
       toast.error("Gagal memuat tiket perbaikan");
     } finally {
       setLoading(false);
+      setHasLoadedRows(true);
     }
   }, [businessId]);
 
@@ -120,42 +128,49 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   }, [reload]);
 
   const tabRows = useMemo(
-    () => rows.filter((row) => (tab === "purchase" ? row.request_type === "purchase" : row.request_type !== "purchase")),
+    () => filterMaintenanceRequests(rows, tab),
     [rows, tab],
   );
 
-  const seenKey = `kebabschoicepos_hq_seen_${businessId}_maintenance`;
   const unreadByTab = useMemo(() => {
-    let seen: Record<string, string> = {};
-    try {
-      seen = JSON.parse(localStorage.getItem(seenKey) || "{}");
-    } catch {}
     const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
       const latestAt = Math.max(
         new Date(row.updated_at || row.created_at).getTime() || 0,
         new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
       );
-      return latestAt > (new Date(seen[row.id] || 0).getTime() || 0);
+      return isNotificationUnread(
+        createNotificationSeenId("maintenance", businessId, row.id),
+        latestAt,
+      );
     });
     return {
-      maintenance: hasUnread(rows.filter((row) => row.request_type !== "purchase")),
-      purchase: hasUnread(rows.filter((row) => row.request_type === "purchase")),
+      maintenance: hasUnread(filterMaintenanceRequests(rows, "maintenance")),
+      purchase: hasUnread(filterMaintenanceRequests(rows, "purchase")),
     };
-  }, [rows, latestOutletMessageAt, seenKey, seenVersion]);
+  }, [rows, latestOutletMessageAt, businessId, seenVersion]);
 
   const markTicketSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      const latestAt = Math.max(
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance", businessId, row.id),
+      latestServerTimestampMs: Math.max(
         new Date(row.updated_at || row.created_at).getTime() || 0,
         new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
-      );
-      seen[row.id] = new Date(latestAt).toISOString();
-      localStorage.setItem(seenKey, JSON.stringify(seen));
-    } catch {}
+      ),
+    }]);
     setSeenVersion((value) => value + 1);
-    window.dispatchEvent(new Event("maintenance:hq-seen"));
-  }, [seenKey, latestOutletMessageAt]);
+  }, [businessId, latestOutletMessageAt]);
+
+  useEffect(() => {
+    if (!hasLoadedRows || loading) return;
+    markNotificationsSeen(tabRows.map((row) => ({
+      id: createNotificationSeenId("maintenance", businessId, row.id),
+      latestServerTimestampMs: Math.max(
+        new Date(row.updated_at || row.created_at).getTime() || 0,
+        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
+      ),
+    })));
+    setSeenVersion((value) => value + 1);
+  }, [businessId, hasLoadedRows, loading, tab, tabRows, latestOutletMessageAt]);
 
   // Opsi filter cabang diambil dari tiket yang benar-benar ada, tetapi selalu
   // memakai nama cabang asli (lookup public.outlets). Tiket lama tanpa cabang
@@ -351,7 +366,12 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
           row={activeTicket}
           businessId={businessId}
           onClose={() => setActiveTicket(null)}
-          onChanged={() => void reload()}
+          onChanged={(updated) => {
+            markTicketSeen(updated);
+            setRows((current) => current.map((row) => row.id === updated.id ? updated : row));
+            setActiveTicket(updated);
+            void reload();
+          }}
           onZoomPhoto={setZoomPhoto}
         />
       )}
@@ -483,7 +503,7 @@ function TicketDetailDrawer({
   row: MaintenanceTicketWithOutlet;
   businessId: string;
   onClose: () => void;
-  onChanged: () => void;
+  onChanged: (updated: MaintenanceTicketWithOutlet) => void;
   onZoomPhoto: (src: string) => void;
 }) {
   const [notes, setNotes] = useState(row.hq_notes ?? "");
@@ -505,8 +525,16 @@ function TicketDetailDrawer({
         hqNotes: patch.hqNotes !== undefined ? patch.hqNotes : notes.trim() || null,
         repairCost: Number.isFinite(parsedCost as number) ? parsedCost : undefined,
       });
+      const updatedAt = new Date().toISOString();
+      onChanged({
+        ...row,
+        status: patch.status ?? row.status,
+        hq_notes: patch.hqNotes !== undefined ? patch.hqNotes : notes.trim() || row.hq_notes,
+        repair_cost: Number.isFinite(parsedCost as number) ? parsedCost as number : row.repair_cost,
+        resolved_at: patch.status === "resolved" ? updatedAt : row.resolved_at,
+        updated_at: updatedAt,
+      });
       toast.success(row.request_type === "purchase" ? "Pengajuan diperbarui" : "Tiket diperbarui");
-      onChanged();
     } catch {
       toast.error("Gagal memperbarui tiket");
     } finally {
@@ -653,10 +681,10 @@ function TicketDetailDrawer({
                 type="button"
                 size="sm"
                 disabled={busy}
-                className="h-8 bg-[#15803D] text-[0.6875rem] font-bold text-white hover:bg-[#166534]"
+                className="flex min-h-9 flex-wrap items-center justify-center whitespace-normal px-3 text-center leading-tight bg-[#15803D] text-[0.6875rem] font-bold text-white hover:bg-[#166534]"
                 onClick={() => void saveUpdate({ status: "resolved", hqNotes: isPurchaseRequestRejected(row) ? null : undefined })}
               >
-                <PackageCheck className="mr-1 size-3" /> Selesai / Sudah Dibeli
+                <PackageCheck className="mr-1 size-3 shrink-0" /> Sudah Dibeli
               </Button>
               <Button
                 type="button"
@@ -803,7 +831,7 @@ function TicketDetailDrawer({
               ticketId={row.id}
               senderRole="hq"
               senderName="HQ / Owner"
-              onActivity={onChanged}
+              onActivity={() => onChanged(row)}
               expanded
               className="p-3"
             />

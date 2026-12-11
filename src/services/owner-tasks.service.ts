@@ -25,6 +25,7 @@ export type OwnerTaskRow = {
   created_by: string | null;
   completed_at: string | null;
   created_at: string;
+  updated_at?: string | null;
   /** Kolom baru (migrasi 20261210120000). Absen = dianggap "task". */
   entry_type?: OwnerTaskEntryType | null;
   /** Kolom baru: pihak / lokasi (supplier, tempat ketemu, dst). */

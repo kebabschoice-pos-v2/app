@@ -3,6 +3,7 @@ import { History, Shield, Smartphone, Laptop, CheckCircle, RefreshCw, Trash2, Us
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { listLoginActivityForBusiness } from "@/services/login-activity.service";
 
 interface LoginActivity {
   id: string;
@@ -124,28 +125,43 @@ export function LoginActivityPage() {
         isCurrent: true,
       };
 
-      // 4. Load persisted historical logs from localStorage
+      const businessId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+          : "";
+
       let historical: LoginActivity[] = [];
-      if (typeof window !== "undefined") {
+      if (businessId) {
+        const remote = await listLoginActivityForBusiness({ businessId, limit: 40 });
+        historical = remote.map((row) => ({
+          id: row.id,
+          device: row.device_label || deviceName,
+          email: row.email || userEmail,
+          role: row.role_label || role,
+          ip: "Koneksi Terverifikasi",
+          location: row.location_label || location,
+          time: formatLoginTime(row.created_at),
+          timestamp: new Date(row.created_at).getTime(),
+          status: row.event_type === "logout" ? "Logout" : "Berhasil Terautentikasi",
+          isCurrent: false,
+        }));
+      } else if (typeof window !== "undefined") {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              historical = parsed;
-            }
+            if (Array.isArray(parsed)) historical = parsed;
           }
         } catch {
           historical = [];
         }
       }
 
-      // 5. Merge & Deduplicate
       const otherLogs = historical
-        .filter((l) => l.id !== currentSession.id && l.time !== currentSession.time)
+        .filter((l) => l.id !== currentSession.id)
         .map((l) => ({ ...l, isCurrent: false }));
 
-      const mergedLogs = [currentSession, ...otherLogs].slice(0, 20);
+      const mergedLogs = [currentSession, ...otherLogs].slice(0, 40);
       setLogs(mergedLogs);
 
       if (typeof window !== "undefined") {

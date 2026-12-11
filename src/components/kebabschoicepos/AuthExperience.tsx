@@ -162,6 +162,35 @@ export function AuthExperience({ loginType }: Props) {
       }
 
       setLoginVerificationInProgress(false);
+
+      try {
+        const { recordLoginActivity } = await import("@/services/login-activity.service");
+        const { resolveCurrentBusinessIds } = await import("@/services/outlet.service");
+        const bizScope = await resolveCurrentBusinessIds().catch(() => ({
+          primaryId: "",
+          allIds: [] as string[],
+        }));
+        const businessId =
+          bizScope.primaryId ||
+          localStorage.getItem("kebabschoicepos_active_business_id") ||
+          "";
+        if (businessId) {
+          await recordLoginActivity({
+            businessId,
+            userId,
+            email: trimmedEmail,
+            roleLabel: role,
+            locationLabel:
+              effectiveLoginType === "pos"
+                ? localStorage.getItem("kebabschoicepos_active_outlet_name") || "POS Cabang"
+                : "HQ Pusat",
+            eventType: "login",
+          });
+        }
+      } catch {
+        /* non-blocking */
+      }
+
       await navigate({ to: targetRoute as any, replace: true });
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Login gagal";

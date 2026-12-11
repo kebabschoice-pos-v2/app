@@ -59,6 +59,11 @@ import {
   type SupplierItem,
 } from "@/services/inventory.service";
 import {
+  appendInventoryCustomCategory,
+  loadInventoryCustomCategories,
+  readCachedInventoryCustomCategories,
+} from "@/services/inventory-categories.service";
+import {
   getBusinessOutlets,
   syncMenuRecipesWithInventory,
   getMenuItems,
@@ -811,31 +816,40 @@ export function InventoryManagement() {
   }, [movements, wasteList, transferList, items, outlets, selectedOutlet, mutationPeriod, salesOrdersList, menuRecipesMap]);
 
   // Dynamic Categories state with local persistence
-  const [customCategories, setCustomCategories] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem("kebabschoicepos_inventory_categories");
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [customCategories, setCustomCategories] = useState<string[]>(() =>
+    readCachedInventoryCustomCategories(),
+  );
+
+  useEffect(() => {
+    const biz =
+      typeof window !== "undefined"
+        ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+        : "";
+    if (!biz) return;
+    void loadInventoryCustomCategories(biz).then(setCustomCategories);
+  }, []);
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
 
   const handleAddCategory = () => {
     const trimmed = newCategoryName.trim();
     if (!trimmed) return;
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      try {
-        localStorage.setItem("kebabschoicepos_inventory_categories", JSON.stringify(updated));
-      } catch {}
-    }
-    setFormCategory(trimmed);
-    setNewCategoryName("");
-    setIsAddingCategory(false);
-    toast.success(`Kategori "${trimmed}" berhasil ditambahkan`);
+    const biz =
+      typeof window !== "undefined"
+        ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+        : "";
+    void (async () => {
+      if (biz) {
+        const updated = await appendInventoryCustomCategory(biz, trimmed);
+        setCustomCategories(updated);
+      } else if (!customCategories.includes(trimmed)) {
+        setCustomCategories([...customCategories, trimmed]);
+      }
+      setFormCategory(trimmed);
+      setNewCategoryName("");
+      setIsAddingCategory(false);
+      toast.success(`Kategori "${trimmed}" berhasil ditambahkan`);
+    })();
   };
 
   // Categories list derived from items and custom categories

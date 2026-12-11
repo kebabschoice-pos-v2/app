@@ -1,7 +1,18 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { X, Send, CheckCircle2, RefreshCw, Ban, HandCoins } from "lucide-react";
+import {
+  X,
+  Send,
+  CheckCircle2,
+  RefreshCw,
+  Ban,
+  HandCoins,
+  BellRing,
+  ArrowRight,
+  ChefHat,
+  PackageCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatRupiah } from "@/components/kebabschoicepos/data";
@@ -11,9 +22,25 @@ import { subscribePaymentNotifications } from "@/lib/native-qris-auto-confirm";
 import { playSound } from "@/lib/pos-sound-engine";
 import { formatWaitingDuration } from "@/lib/pos-operational-shortcuts";
 import {
+  WA_ORDER_STAGE_LABEL,
+  WA_ORDER_STAGE_HINT,
+  WA_ORDER_STAGE_TAB_ORDER,
+  buildWaOrderReadyMessage,
+  buildWaOrderReadyUrl,
+  countWaOrderStages,
+  isWaOrderStage,
+  nextWaOrderStage,
+  totalWaOrderActive,
+  waOrderAdvanceActionLabel,
+  type WaOrderStage,
+} from "@/lib/wa-order-stages";
+import {
   cancelWaPendingOrder,
   expireStaleWaPendingOrders,
   listActiveWaPendingOrders,
+  markWaPendingCompleted,
+  markWaPendingNotified,
+  markWaPendingReady,
   type WaPendingOrderRow,
 } from "@/services/wa-pending-orders.service";
 
@@ -28,10 +55,38 @@ export type PosWaPendingLayerProps = {
   outletId: string | null;
   isQrisModalOpen: boolean;
   qrisModalAmount: number;
+  /** Dipanggil saat kasir mengonfirmasi dana pembayaran sudah masuk. */
   onConfirmPaid: (row: WaPendingOrderRow, settlementRef: string) => Promise<void>;
 };
 
+const STAGE_ICON: Record<WaOrderStage, typeof HandCoins> = {
+  awaiting_payment: HandCoins,
+  paid: ChefHat,
+  ready: PackageCheck,
+  completed: CheckCircle2,
+};
+
+const STAGE_TONE: Record<WaOrderStage, { chip: string; tab: string }> = {
+  awaiting_payment: {
+    chip: "border-[#15803D]/40 bg-[#15803D]/10 text-[#0B3B22] dark:text-[#A7F3D0]",
+    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+  },
+  paid: {
+    chip: "border-border bg-muted text-foreground",
+    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+  },
+  ready: {
+    chip: "border-border bg-card text-foreground",
+    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+  },
+  completed: {
+    chip: "border-border bg-card text-muted-foreground",
+    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+  },
+};
+
 function rowToMatch(row: WaPendingOrderRow): WaPendingMatchRow {
+  const status = isWaOrderStage(row.status) ? row.status : "awaiting_payment";
   return {
     id: row.id,
     order_number: row.order_number,
@@ -39,16 +94,20 @@ function rowToMatch(row: WaPendingOrderRow): WaPendingMatchRow {
     grand_total: Number(row.grand_total),
     created_at: row.created_at,
     expires_at: row.expires_at,
-    status: row.status,
+    status,
   };
 }
 
-function billFromRow(row: WaPendingOrderRow, outletName: string): QrisWaBillPayload {
+function rowOutletName(row: WaPendingOrderRow): string {
+  return String((row.order_context as { outletName?: string })?.outletName || "Outlet");
+}
+
+function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
   const items = Array.isArray(row.items_json)
     ? (row.items_json as Array<{ name?: string; quantity?: number; subtotal?: number }>)
     : [];
   return {
-    outletName,
+    outletName: rowOutletName(row),
     orderNumber: row.order_number,
     customerName: row.customer_name,
     customerPhone: row.customer_phone,
@@ -62,6 +121,14 @@ function billFromRow(row: WaPendingOrderRow, outletName: string): QrisWaBillPayl
   };
 }
 
+/**
+ * Panel Pesanan WA POS — menampilkan seluruh pesanan aktif dalam 4 tahap:
+ * Menunggu Bayar -> Diproses -> Siap Diambil -> Selesai.
+ *
+ * Konfirmasi lunas tetap mencatat omzet & potong stok (lewat onConfirmPaid),
+ * tetapi pesanan tidak langsung hilang: ia pindah ke tahap "Diproses" sampai
+ * kasir menandai "Siap Diambil" dan akhirnya "Sudah Diambil / Selesai".
+ */
 export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendingLayerProps>(
   function PosWaPendingLayer(
     { businessId, outletId, isQrisModalOpen, qrisModalAmount, onConfirmPaid },
@@ -69,6 +136,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
   ) {
     const [rows, setRows] = useState<WaPendingOrderRow[]>([]);
     const [listOpen, setListOpen] = useState(false);
+    const [activeStage, setActiveStage] = useState<WaOrderStage>("awaiting_payment");
     const [newBill, setNewBill] = useState<{ row: WaPendingOrderRow; bill: QrisWaBillPayload } | null>(
       null,
     );
@@ -78,18 +146,55 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const [ambiguous, setAmbiguous] = useState<{ candidates: WaPendingMatchRow[]; amount: number } | null>(
       null,
     );
-    const [confirmingId, setConfirmingId] = useState<string | null>(null);
+    const [busyId, setBusyId] = useState<string | null>(null);
     const [clockNow, setClockNow] = useState(() => Date.now());
     const previousPendingIds = useRef<Set<string> | null>(null);
+    const previousReadyIds = useRef<Set<string> | null>(null);
     const seenKey = `kebabschoicepos_wa_pending_seen_${businessId}_${outletId || ""}`;
-    const openPendingList = useCallback(() => {
+    const listSessionOpened = useRef(false);
+
+    const readSeen = useCallback((): Record<string, string> => {
       try {
-        const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-        rows.forEach((row) => { seen[row.id] = row.created_at; });
-        localStorage.setItem(seenKey, JSON.stringify(seen));
-      } catch {}
+        return JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+      } catch {
+        return {};
+      }
+    }, [seenKey]);
+
+    const writeSeen = useCallback(
+      (patch: Record<string, string>) => {
+        try {
+          const seen = readSeen();
+          localStorage.setItem(seenKey, JSON.stringify({ ...seen, ...patch }));
+        } catch {
+          // localStorage penuh/diblokir: status baca hanya berlaku sesi ini.
+        }
+      },
+      [readSeen, seenKey],
+    );
+
+    // Membuka panel = pesanan yang terlihat di tab aktif sudah dibaca. Pesanan
+    // yang belum lunas tetap dihitung belum dibaca sampai kasir benar-benar
+    // membuka tab Menunggu Bayar, supaya titik merah tidak hilang percuma.
+    const markStageSeen = useCallback(
+      (stage: WaOrderStage, source: WaPendingOrderRow[]) => {
+        const patch: Record<string, string> = {};
+        source
+          .filter((row) => row.status === stage)
+          .forEach((row) => {
+            patch[row.id] = row.updated_at || row.created_at;
+          });
+        if (Object.keys(patch).length) writeSeen(patch);
+      },
+      [writeSeen],
+    );
+
+    const openPendingList = useCallback(() => {
+      listSessionOpened.current = true;
+      setActiveStage("awaiting_payment");
+      markStageSeen("awaiting_payment", rows);
       setListOpen(true);
-    }, [rows, seenKey]);
+    }, [markStageSeen, rows]);
 
     const load = useCallback(async () => {
       if (!businessId || !outletId) {
@@ -99,11 +204,29 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       try {
         await expireStaleWaPendingOrders(businessId, outletId);
         const nextRows = await listActiveWaPendingOrders(businessId, outletId);
+
+        const newOrderIds = nextRows
+          .filter((row) => row.status === "awaiting_payment")
+          .map((row) => row.id);
         const previousIds = previousPendingIds.current;
-        if (previousIds && nextRows.some((row) => !previousIds.has(row.id))) {
+        if (previousIds && newOrderIds.some((id) => !previousIds.has(id))) {
           playSound("wa_new_order");
         }
-        previousPendingIds.current = new Set(nextRows.map((row) => row.id));
+        previousPendingIds.current = new Set(newOrderIds);
+
+        const previousReady = previousReadyIds.current;
+        if (previousReady) {
+          const becameReady = nextRows.some(
+            (row) => row.status === "ready" && !previousReady.has(row.id),
+          );
+          // Menunggu Bayar -> Diproses sudah dibunyikan saat konfirmasi lunas,
+          // jadi bunyi di sini khusus saat pesanan pindah ke Siap Diambil.
+          if (becameReady) playSound("kds_new_order");
+        }
+        previousReadyIds.current = new Set(
+          nextRows.filter((row) => row.status === "ready").map((row) => row.id),
+        );
+
         setRows(nextRows);
       } catch (err) {
         console.warn("[WA Pending] load:", err);
@@ -125,14 +248,30 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
     useEffect(() => {
       void load();
-      const t = window.setInterval(() => void load(), 60_000);
+      // Poller ringan supaya pesanan baru / perubahan tahap muncul tanpa
+      // menunggu kasir berpindah halaman.
+      const t = window.setInterval(() => void load(), 20_000);
       return () => window.clearInterval(t);
     }, [load]);
 
     useEffect(() => {
-      const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
+      const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
       return () => window.clearInterval(timer);
     }, []);
+
+    // Segarkan saat tablet kembali aktif dari background.
+    useEffect(() => {
+      const refresh = () => void load();
+      const onVisibility = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") refresh();
+      };
+      window.addEventListener("focus", refresh);
+      document.addEventListener("visibilitychange", onVisibility);
+      return () => {
+        window.removeEventListener("focus", refresh);
+        document.removeEventListener("visibilitychange", onVisibility);
+      };
+    }, [load]);
 
     useEffect(() => {
       if (!businessId || !outletId) return;
@@ -141,16 +280,17 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         unsub = subscribePaymentNotifications((evt) => {
           const amount = Math.round(Number(evt?.amount) || 0);
           if (amount <= 0) return;
+          const awaitinPayment = rows.filter((row) => row.status === "awaiting_payment");
           const match = matchWaPendingPayment({
             notificationAmount: amount,
             notificationTimestamp: evt.timestamp,
-            pendingOrders: rows.map(rowToMatch),
+            pendingOrders: awaitinPayment.map(rowToMatch),
             physicalQrisModalOpen: isQrisModalOpen,
             physicalQrisModalAmount: qrisModalAmount,
           });
           if (match.kind === "none") return;
           if (match.kind === "unique") {
-            const full = rows.find((r) => r.id === match.order.id);
+            const full = awaitinPayment.find((r) => r.id === match.order.id);
             if (full) setUniquePrompt({ row: full, amount });
             return;
           }
@@ -162,47 +302,109 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       return () => {
         try {
           unsub?.();
-        } catch {}
+        } catch {
+          // Listener native sudah dilepas.
+        }
       };
     }, [businessId, outletId, rows, isQrisModalOpen, qrisModalAmount]);
 
-    const handleConfirm = async (row: WaPendingOrderRow, manual = false) => {
-      if (confirmingId) return;
-      setConfirmingId(row.id);
+    const confirmPaid = async (row: WaPendingOrderRow) => {
+      if (busyId) return;
+      setBusyId(row.id);
       try {
         const settlementRef = row.qris_external_reference_id || `WA-${row.order_number}`;
         await onConfirmPaid(row, settlementRef);
-        toast.success(manual ? "Order WA dikonfirmasi manual" : "Pembayaran Order WA dikonfirmasi");
+        toast.success("Pembayaran Order WA lunas — pesanan masuk tahap Diproses");
         setUniquePrompt(null);
         setAmbiguous(null);
+        playSound("payment_success");
+        setActiveStage("paid");
         await load();
       } catch (err) {
         toast.error("Gagal konfirmasi Order WA", {
           description: err instanceof Error ? err.message : undefined,
         });
       } finally {
-        setConfirmingId(null);
+        setBusyId(null);
       }
     };
 
-    const outletLabel = (row: WaPendingOrderRow) =>
-      String((row.order_context as { outletName?: string })?.outletName || "Outlet");
+    const advanceStage = async (row: WaPendingOrderRow) => {
+      const next = nextWaOrderStage(row.status);
+      // Menunggu Bayar -> Diproses dikerjakan confirmPaid (butuh catat omzet & stok).
+      if (!next || next === "awaiting_payment" || next === "paid" || busyId) return;
+      setBusyId(row.id);
+      try {
+        if (next === "ready") {
+          await markWaPendingReady(row.id, businessId);
+          toast.success("Pesanan ditandai Siap Diambil");
+          playSound("payment_success");
+        } else {
+          await markWaPendingCompleted(row.id, businessId);
+          toast.success("Pesanan selesai — sudah diambil pelanggan");
+          playSound("payment_success");
+        }
+        await load();
+      } catch (err) {
+        toast.error("Gagal memperbarui pesanan WA", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        setBusyId(null);
+      }
+    };
+
+    const notifyReady = async (row: WaPendingOrderRow) => {
+      const message = buildWaOrderReadyMessage({
+        orderNumber: row.order_number,
+        outletName: rowOutletName(row),
+        customerName: row.customer_name,
+        grandTotal: Number(row.grand_total),
+      });
+      const url = buildWaOrderReadyUrl(message, row.customer_phone);
+      try {
+        if (typeof window !== "undefined") {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
+        await markWaPendingNotified(row.id, businessId);
+        toast.success(
+          row.customer_phone
+            ? "WhatsApp pelanggan dibuka dengan pesan siap diambil"
+            : "WhatsApp dibuka — pilih chat pelanggan lalu kirim pesannya",
+        );
+        await load();
+      } catch {
+        toast.error("Gagal membuka WhatsApp");
+      }
+    };
 
     const reshare = async (row: WaPendingOrderRow) => {
-      const res = await shareQrisWaBillImage(billFromRow(row, outletLabel(row)));
+      const res = await shareQrisWaBillImage(billFromRow(row));
       if (res === "shared") toast.success("Tagihan QRIS dibagikan");
       else if (res === "downloaded") toast.success("PNG diunduh — lampirkan di WhatsApp");
     };
 
-    const badgeCount = rows.length;
-    const hasUnread = rows.some((row) => {
-      try {
-        const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-        return new Date(row.created_at).getTime() > new Date(seen[row.id] || 0).getTime();
-      } catch {
-        return false;
-      }
+    const counts = countWaOrderStages(rows, clockNow);
+    const activeCount = totalWaOrderActive(counts);
+    const seen = readSeen();
+    const unreadIds = rows.filter((row) => {
+      if (!isWaOrderStage(row.status) || row.status === "completed") return false;
+      const changedAt = new Date(row.updated_at || row.created_at).getTime();
+      const seenAt = new Date(seen[row.id] || 0).getTime();
+      return Number.isFinite(changedAt) && changedAt > seenAt;
     });
+    const hasUnread = unreadIds.length > 0;
+    const unreadByStage = (stage: WaOrderStage) =>
+      unreadIds.filter((row) => row.status === stage).length;
+
+    const stageRows = rows
+      .filter((row) => row.status === activeStage)
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+    const switchStage = (stage: WaOrderStage) => {
+      setActiveStage(stage);
+      markStageSeen(stage, rows);
+    };
 
     return (
       <>
@@ -211,85 +413,274 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           onClick={openPendingList}
           className={cn(
             "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 relative text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
-            badgeCount > 0
+            activeCount > 0
               ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-200"
               : "border-border bg-muted text-muted-foreground",
           )}
-          title="Pesanan WhatsApp menunggu pembayaran"
+          title="Pesanan WhatsApp aktif: Menunggu Bayar, Diproses, Siap Diambil"
         >
           <HandCoins className="size-3 shrink-0" />
-          Menunggu Bayar ({badgeCount})
-          {hasUnread && <span aria-label="Pesanan belum dilihat" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
+          Pesanan WA ({activeCount})
+          {hasUnread && (
+            <span
+              aria-label="Pesanan WA belum dilihat"
+              className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background"
+            />
+          )}
         </button>
 
         {listOpen && typeof document !== "undefined" && createPortal(
-          <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/55 p-3">
-            <div className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card shadow-2xl">
-              <div className="flex items-center justify-between border-b px-4 py-3">
-                <h3 className="text-sm font-black">Menunggu Bayar (WhatsApp)</h3>
-                <button type="button" aria-label="Tutup" onClick={() => setListOpen(false)} className="flex size-8 items-center justify-center rounded-lg hover:bg-muted"><X className="size-4" /></button>
+          <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/55 p-2 sm:p-3">
+            <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2.5">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black">Pesanan WhatsApp</h3>
+                  <p className="truncate text-[0.6875rem] text-muted-foreground">
+                    {activeCount} pesanan aktif — Menunggu Bayar, Diproses, Siap Diambil
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Muat ulang pesanan WA"
+                    onClick={() => void load()}
+                    className="flex size-8 items-center justify-center rounded-lg hover:bg-muted"
+                  >
+                    <RefreshCw className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tutup"
+                    onClick={() => setListOpen(false)}
+                    className="flex size-8 items-center justify-center rounded-lg hover:bg-muted"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                {rows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-8">Tidak ada order WA menunggu bayar.</p>
-                ) : rows.map((row) => (
-                  <div key={row.id} className="rounded-xl border p-3 space-y-2">
-                    <div>
-                      <p className="text-xs font-black">{row.customer_name || "Pelanggan WA"}</p>
-                      <p className="text-[0.6875rem] text-muted-foreground">
-                        #{row.order_number} · {formatRupiah(Number(row.grand_total))} · {formatWaitingDuration(row.created_at, clockNow)}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button type="button" size="sm" variant="outline" className="h-8 text-xs font-bold" onClick={() => void reshare(row)}><RefreshCw className="size-3.5 mr-1" />Kirim Ulang QR</Button>
-                      <Button type="button" size="sm" className="h-8 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white" disabled={confirmingId === row.id} onClick={() => void handleConfirm(row, true)}><CheckCircle2 className="size-3.5 mr-1" />Konfirmasi Manual</Button>
-                      <Button type="button" size="sm" variant="ghost" className="h-8 text-xs font-bold text-destructive" onClick={async () => { await cancelWaPendingOrder(row.id, businessId); toast.success("Dibatalkan"); await load(); }}><Ban className="size-3.5 mr-1" />Batalkan</Button>
-                    </div>
-                  </div>
-                ))}
+
+              {/* Tiga tab tahap aktif — angka besar, tanpa warna amber. */}
+              <div role="tablist" aria-label="Tahap pesanan WhatsApp" className="flex shrink-0 items-stretch border-b border-border px-1">
+                {WA_ORDER_STAGE_TAB_ORDER.map((stage) => {
+                  const Icon = STAGE_ICON[stage];
+                  const active = activeStage === stage;
+                  const unread = unreadByStage(stage);
+                  return (
+                    <button
+                      key={stage}
+                      role="tab"
+                      aria-selected={active}
+                      type="button"
+                      onClick={() => switchStage(stage)}
+                      className={cn(
+                        "-mb-px flex min-w-0 flex-1 flex-col items-center gap-0.5 border-b-2 px-1.5 pb-1.5 pt-1.5 text-[0.6875rem] font-black transition-colors",
+                        active ? STAGE_TONE[stage].tab : "border-transparent text-muted-foreground",
+                      )}
+                    >
+                      <span className="relative inline-flex items-center gap-1">
+                        <Icon className="size-3.5" />
+                        <span className="truncate">{WA_ORDER_STAGE_LABEL[stage]}</span>
+                        <span className="tabular-nums">({counts[stage]})</span>
+                        {unread > 0 && (
+                          <span
+                            aria-label={`${unread} pesanan baru`}
+                            className="size-2 rounded-full bg-red-500"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+                <p className="rounded-lg border border-border bg-muted/40 px-2 py-1.5 text-[0.6875rem] text-muted-foreground">
+                  {WA_ORDER_STAGE_HINT[activeStage]}
+                </p>
+
+                {stageRows.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-muted-foreground">
+                    Tidak ada pesanan berstatus {WA_ORDER_STAGE_LABEL[activeStage]}.
+                  </p>
+                ) : (
+                  stageRows.map((row) => {
+                    const next = nextWaOrderStage(row.status);
+                    const isBusy = busyId === row.id;
+                    return (
+                      <div key={row.id} data-testid={`wa-order-card-${row.status}`} className="space-y-2 rounded-xl border border-border p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-black">
+                              {row.customer_name || "Pelanggan WA"}
+                            </p>
+                            <p className="truncate text-[0.6875rem] text-muted-foreground">
+                              #{row.order_number} · {rowOutletName(row)} · {formatRupiah(Number(row.grand_total))}
+                            </p>
+                            <p className="text-[0.625rem] text-muted-foreground">
+                              {formatWaitingDuration(row.created_at, clockNow)}
+                              {row.ready_notified_at ? " · WA pelanggan sudah dikabari" : ""}
+                            </p>
+                          </div>
+                          <span className={cn("shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] font-black", STAGE_TONE[row.status as WaOrderStage].chip)}>
+                            {WA_ORDER_STAGE_LABEL[row.status as WaOrderStage]}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {row.status === "awaiting_payment" && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs font-bold"
+                                onClick={() => void reshare(row)}
+                              >
+                                <RefreshCw className="mr-1 size-3.5" />
+                                Kirim Ulang QR
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-8 bg-[#15803D] text-xs font-bold text-white hover:bg-[#166534]"
+                                disabled={isBusy}
+                                onClick={() => void confirmPaid(row)}
+                              >
+                                <CheckCircle2 className="mr-1 size-3.5" />
+                                Konfirmasi Lunas
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 text-xs font-bold text-destructive"
+                                onClick={async () => {
+                                  await cancelWaPendingOrder(row.id, businessId);
+                                  toast.success("Pesanan WA dibatalkan");
+                                  await load();
+                                }}
+                              >
+                                <Ban className="mr-1 size-3.5" />
+                                Batalkan
+                              </Button>
+                            </>
+                          )}
+
+                          {row.status === "paid" && next === "ready" && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-9 flex-1 bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
+                              disabled={isBusy}
+                              onClick={() => void advanceStage(row)}
+                            >
+                              <ChefHat className="mr-1 size-3.5" />
+                              {waOrderAdvanceActionLabel(row.status)}
+                              <ArrowRight className="ml-1 size-3" />
+                            </Button>
+                          )}
+
+                          {row.status === "ready" && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-9 flex-1 bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
+                                disabled={isBusy}
+                                onClick={() => void notifyReady(row)}
+                                title={
+                                  row.customer_phone
+                                    ? "Buka WhatsApp pelanggan dengan pesan siap diambil"
+                                    : "Klik untuk membuka WhatsApp lalu pilih chat pelanggan"
+                                }
+                              >
+                                <BellRing className="mr-1 size-3.5" />
+                                Kabari WA
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-9 text-xs font-bold"
+                                disabled={isBusy}
+                                onClick={() => void advanceStage(row)}
+                              >
+                                <PackageCheck className="mr-1 size-3.5" />
+                                Sudah Diambil / Selesai
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>, document.body)}
 
         {newBill && typeof document !== "undefined" && createPortal(
           <div className="fixed inset-0 z-[10025] flex items-center justify-center bg-black/55 p-3">
-            <div className="w-full max-w-md rounded-2xl border bg-card p-4 space-y-3 shadow-2xl">
+            <div className="w-full max-w-md space-y-3 rounded-2xl border bg-card p-4 shadow-2xl">
               <h3 className="text-sm font-black">Tagihan QRIS Order WA</h3>
-              <p className="text-xs text-muted-foreground">Bagikan PNG terkunci. Stok dan KDS baru jalan setelah konfirmasi lunas.</p>
+              <p className="text-xs text-muted-foreground">
+                Bagikan PNG ke WhatsApp pelanggan. Stok dan dapur baru berjalan setelah kasir
+                mengonfirmasi pembayaran lunas.
+              </p>
               <div className="flex gap-2">
-                <Button type="button" className="flex-1 h-10 font-bold bg-emerald-600 hover:bg-emerald-700 text-white" onClick={async () => { const res = await shareQrisWaBillImage(newBill.bill); if (res !== "failed" && res !== "cancelled") setNewBill(null); }}><Send className="size-4 mr-1" />Bagikan ke WhatsApp</Button>
-                <Button type="button" variant="outline" onClick={() => setNewBill(null)}>Tutup</Button>
+                <Button
+                  type="button"
+                  className="h-10 flex-1 bg-[#15803D] font-bold text-white hover:bg-[#166534]"
+                  onClick={async () => {
+                    const res = await shareQrisWaBillImage(newBill.bill);
+                    if (res !== "failed" && res !== "cancelled") setNewBill(null);
+                  }}
+                >
+                  <Send className="mr-1 size-4" />
+                  Bagikan ke WhatsApp
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setNewBill(null)}>
+                  Tutup
+                </Button>
               </div>
             </div>
           </div>, document.body)}
 
         {uniquePrompt && typeof document !== "undefined" && createPortal(
           <div className="fixed inset-x-0 bottom-4 z-[10030] flex justify-center px-3">
-            <div className="w-full max-w-lg rounded-2xl border border-emerald-600/30 bg-card p-4 shadow-2xl flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex w-full max-w-lg flex-col gap-3 rounded-2xl border border-[#15803D]/30 bg-card p-4 shadow-2xl sm:flex-row sm:items-center">
               <div className="flex-1">
-                <p className="text-xs font-black text-emerald-800">{formatRupiah(uniquePrompt.amount)} masuk</p>
+                <p className="text-xs font-black text-[#0B3B22] dark:text-[#A7F3D0]">{formatRupiah(uniquePrompt.amount)} masuk</p>
                 <p className="text-sm font-bold">Konfirmasi Order WA {uniquePrompt.row.customer_name || ""}?</p>
               </div>
               <div className="flex gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setUniquePrompt(null)}>Nanti</Button>
-                <Button type="button" size="sm" className="bg-emerald-600 text-white font-bold" disabled={!!confirmingId} onClick={() => void handleConfirm(uniquePrompt.row)}>Konfirmasi Lunas</Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="bg-[#15803D] font-bold text-white"
+                  disabled={!!busyId}
+                  onClick={() => void confirmPaid(uniquePrompt.row)}
+                >
+                  Konfirmasi Lunas
+                </Button>
               </div>
             </div>
           </div>, document.body)}
 
         {ambiguous && typeof document !== "undefined" && createPortal(
-          <div className="fixed inset-0 z-[10030] flex items-end sm:items-center justify-center bg-black/50">
-            <div className="w-full sm:max-w-lg max-h-[85dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border bg-card p-4 space-y-3">
+          <div className="fixed inset-0 z-[10030] flex items-end justify-center bg-black/50 sm:items-center">
+            <div className="max-h-[85dvh] w-full space-y-3 overflow-y-auto rounded-t-2xl border bg-card p-4 sm:max-w-lg sm:rounded-2xl">
               <h3 className="text-sm font-black">Beberapa order cocok — {formatRupiah(ambiguous.amount)}</h3>
               <p className="text-xs text-muted-foreground">Cocokkan dengan bukti transfer WA, lalu pilih order yang benar.</p>
               {ambiguous.candidates.map((c, idx) => {
                 const full = rows.find((r) => r.id === c.id);
                 if (!full) return null;
                 return (
-                  <button key={c.id} type="button" className="w-full text-left rounded-xl border p-3 hover:bg-muted/40" onClick={() => void handleConfirm(full)}>
+                  <button key={c.id} type="button" className="w-full rounded-xl border p-3 text-left hover:bg-muted/40" onClick={() => void confirmPaid(full)}>
                     <p className="text-sm font-bold">{c.customer_name || "Pelanggan"}</p>
                     <p className="text-xs text-muted-foreground">#{c.order_number} · {formatRupiah(Number(c.grand_total))}</p>
-                    {idx === 0 && <span className="text-[0.625rem] font-bold text-emerald-700">Paling lama menunggu</span>}
+                    {idx === 0 && <span className="text-[0.625rem] font-bold text-[#15803D] dark:text-[#A7F3D0]">Paling lama menunggu</span>}
                   </button>
                 );
               })}

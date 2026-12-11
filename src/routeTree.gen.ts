@@ -70,6 +70,7 @@ import { Route as AuthenticatedPosAttendanceInRouteImport } from './routes/_auth
 import { Route as AuthenticatedPosAttendanceOutRouteImport } from './routes/_authenticated/pos/attendance-out'
 import { Route as AuthenticatedPosAttendanceShiftsRouteImport } from './routes/_authenticated/pos/attendance-shifts'
 import { Route as AuthenticatedPosInventoryRouteImport } from './routes/_authenticated/pos/inventory'
+import { Route as AuthenticatedPosMaintenanceRouteImport } from './routes/_authenticated/pos/maintenance'
 import { Route as AuthenticatedPosOrdersRouteImport } from './routes/_authenticated/pos/orders'
 import { Route as AuthenticatedPosProfileRouteImport } from './routes/_authenticated/pos/profile'
 import { Route as AuthenticatedPosReceiptRouteImport } from './routes/_authenticated/pos/receipt'
@@ -400,6 +401,12 @@ const AuthenticatedPosInventoryRoute =
     path: '/pos/inventory',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPosMaintenanceRoute =
+  AuthenticatedPosMaintenanceRouteImport.update({
+    id: '/pos/maintenance',
+    path: '/pos/maintenance',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPosOrdersRoute = AuthenticatedPosOrdersRouteImport.update({
   id: '/pos/orders',
   path: '/pos/orders',
@@ -482,6 +489,7 @@ export interface FileRoutesByFullPath {
   '/pos/attendance-out': typeof AuthenticatedPosAttendanceOutRoute
   '/pos/attendance-shifts': typeof AuthenticatedPosAttendanceShiftsRoute
   '/pos/inventory': typeof AuthenticatedPosInventoryRoute
+  '/pos/maintenance': typeof AuthenticatedPosMaintenanceRoute
   '/pos/orders': typeof AuthenticatedPosOrdersRoute
   '/pos/profile': typeof AuthenticatedPosProfileRoute
   '/pos/receipt': typeof AuthenticatedPosReceiptRoute
@@ -548,6 +556,7 @@ export interface FileRoutesByTo {
   '/pos/attendance-out': typeof AuthenticatedPosAttendanceOutRoute
   '/pos/attendance-shifts': typeof AuthenticatedPosAttendanceShiftsRoute
   '/pos/inventory': typeof AuthenticatedPosInventoryRoute
+  '/pos/maintenance': typeof AuthenticatedPosMaintenanceRoute
   '/pos/orders': typeof AuthenticatedPosOrdersRoute
   '/pos/profile': typeof AuthenticatedPosProfileRoute
   '/pos/receipt': typeof AuthenticatedPosReceiptRoute
@@ -616,6 +625,7 @@ export interface FileRoutesById {
   '/_authenticated/pos/attendance-out': typeof AuthenticatedPosAttendanceOutRoute
   '/_authenticated/pos/attendance-shifts': typeof AuthenticatedPosAttendanceShiftsRoute
   '/_authenticated/pos/inventory': typeof AuthenticatedPosInventoryRoute
+  '/_authenticated/pos/maintenance': typeof AuthenticatedPosMaintenanceRoute
   '/_authenticated/pos/orders': typeof AuthenticatedPosOrdersRoute
   '/_authenticated/pos/profile': typeof AuthenticatedPosProfileRoute
   '/_authenticated/pos/receipt': typeof AuthenticatedPosReceiptRoute
@@ -684,6 +694,7 @@ export interface FileRouteTypes {
     | '/pos/attendance-out'
     | '/pos/attendance-shifts'
     | '/pos/inventory'
+    | '/pos/maintenance'
     | '/pos/orders'
     | '/pos/profile'
     | '/pos/receipt'
@@ -750,6 +761,7 @@ export interface FileRouteTypes {
     | '/pos/attendance-out'
     | '/pos/attendance-shifts'
     | '/pos/inventory'
+    | '/pos/maintenance'
     | '/pos/orders'
     | '/pos/profile'
     | '/pos/receipt'
@@ -817,6 +829,7 @@ export interface FileRouteTypes {
     | '/_authenticated/pos/attendance-out'
     | '/_authenticated/pos/attendance-shifts'
     | '/_authenticated/pos/inventory'
+    | '/_authenticated/pos/maintenance'
     | '/_authenticated/pos/orders'
     | '/_authenticated/pos/profile'
     | '/_authenticated/pos/receipt'
@@ -1274,6 +1287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPosInventoryRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pos/maintenance': {
+      id: '/_authenticated/pos/maintenance'
+      path: '/pos/maintenance'
+      fullPath: '/pos/maintenance'
+      preLoaderRoute: typeof AuthenticatedPosMaintenanceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/pos/orders': {
       id: '/_authenticated/pos/orders'
       path: '/pos/orders'
@@ -1348,6 +1368,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPosAttendanceOutRoute: typeof AuthenticatedPosAttendanceOutRoute
   AuthenticatedPosAttendanceShiftsRoute: typeof AuthenticatedPosAttendanceShiftsRoute
   AuthenticatedPosInventoryRoute: typeof AuthenticatedPosInventoryRoute
+  AuthenticatedPosMaintenanceRoute: typeof AuthenticatedPosMaintenanceRoute
   AuthenticatedPosOrdersRoute: typeof AuthenticatedPosOrdersRoute
   AuthenticatedPosProfileRoute: typeof AuthenticatedPosProfileRoute
   AuthenticatedPosReceiptRoute: typeof AuthenticatedPosReceiptRoute
@@ -1399,6 +1420,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPosAttendanceOutRoute: AuthenticatedPosAttendanceOutRoute,
   AuthenticatedPosAttendanceShiftsRoute: AuthenticatedPosAttendanceShiftsRoute,
   AuthenticatedPosInventoryRoute: AuthenticatedPosInventoryRoute,
+  AuthenticatedPosMaintenanceRoute: AuthenticatedPosMaintenanceRoute,
   AuthenticatedPosOrdersRoute: AuthenticatedPosOrdersRoute,
   AuthenticatedPosProfileRoute: AuthenticatedPosProfileRoute,
   AuthenticatedPosReceiptRoute: AuthenticatedPosReceiptRoute,

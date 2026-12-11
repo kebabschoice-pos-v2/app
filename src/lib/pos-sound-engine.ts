@@ -80,6 +80,8 @@ const AUDIO_MIME_TYPES = new Set([
 
 let audioContext: AudioContext | null = null;
 let soundDatabasePromise: Promise<IDBDatabase | null> | null = null;
+let audioUnlocked = false;
+let pendingUnlockWaiters: Array<() => void> = [];
 const customAudioCache = new Map<PosSoundEvent, { audio: HTMLAudioElement; objectUrl: string }>();
 
 function getStorage(storage?: StorageLike): StorageLike | null {
@@ -294,27 +296,83 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
+/**
+ * Membuka kunci audio. Chrome/WebView Android hanya mengizinkan suara setelah
+ * interaksi pengguna, dan suara yang dipicu lewat timer/jaringan (notifikasi
+ * WA/HQ, auto-lunas QRIS) TIDAK ikut di-unlock oleh gestur itu sendiri.
+ * Jadi gestur apa pun (pointerdown/touchstart/click/keydown) memanggil fungsi
+ * ini, lalu semua suara yang sempat tertahan diputar setelah context running.
+ */
 function unlockAudioFromGesture(): void {
   const context = getAudioContext();
-  if (context?.state === "suspended") void context.resume().catch(() => {});
+  if (!context) return;
+  const markUnlocked = () => {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    const waiters = pendingUnlockWaiters;
+    pendingUnlockWaiters = [];
+    waiters.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // Satu suara yang gagal tidak boleh menghentikan suara lainnya.
+      }
+    });
+  };
+  if (context.state === "running") {
+    markUnlocked();
+    return;
+  }
+  // Resume() wajib dipanggil di dalam handler gestur agar diizinkan browser.
+  void context
+    .resume()
+    .then(() => {
+      if (context.state === "running") markUnlocked();
+    })
+    .catch(() => {});
+}
+
+/** Bunyi dicoba sekali saat belum ada gestur: simpan antrean, putar setelah unlock. */
+function queueUntilUnlocked(replay: () => void): void {
+  pendingUnlockWaiters.push(replay);
+  unlockAudioFromGesture();
+}
+
+export function isPosSoundUnlocked(): boolean {
+  return audioUnlocked;
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", unlockAudioFromGesture, { once: true, passive: true });
-  window.addEventListener("touchstart", unlockAudioFromGesture, { once: true, passive: true });
-  window.addEventListener("click", unlockAudioFromGesture, { once: true, passive: true });
-  window.addEventListener("keydown", unlockAudioFromGesture, { once: true });
+  // JANGAN `{ once: true }`: kalau gestur pertama terjadi saat context masih
+  // suspended (mis. tap pertama setelah reload di tablet), listener sekali-pakai
+  // itu hangus dan suara tetap bisu selamanya untuk sesi tersebut.
+  const unlock = () => unlockAudioFromGesture();
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("touchstart", unlock, { passive: true });
+  window.addEventListener("mousedown", unlock, { passive: true });
+  window.addEventListener("click", unlock);
+  window.addEventListener("keydown", unlock);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") unlockAudioFromGesture();
+  });
 }
 
 function synthesizePreset(event: PosSoundEvent, volume: number): void {
   const context = getAudioContext();
   if (!context) return;
   if (context.state === "suspended") {
-    void context.resume().then(() => {
-      if (context.state === "running") schedulePreset(context, event, volume);
-    }).catch(() => {});
+    // Context belum dibuka gestur: putar sekarang bila akhirnya bisa, dan
+    // ulangi lewat antrean unlock agar notifikasi yang terlewat tidak hilang.
+    void context
+      .resume()
+      .then(() => {
+        if (context.state === "running") schedulePreset(context, event, volume);
+      })
+      .catch(() => {});
+    queueUntilUnlocked(() => synthesizePreset(event, volume));
     return;
   }
+  audioUnlocked = true;
   schedulePreset(context, event, volume);
 }
 
@@ -367,7 +425,12 @@ export function playSound(event: PosSoundEvent): void {
   audio.volume = clampSoundVolume(settings.volume);
   try {
     audio.currentTime = 0;
-    void audio.play().catch(() => synthesizePreset(event, settings.volume));
+    void audio.play().catch(() => {
+      // Audio custom diblokir autoplay: pakai preset yang aman, dan ulangi
+      // begitu ada gestur pengguna.
+      synthesizePreset(event, settings.volume);
+      if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(event, settings.volume));
+    });
   } catch {
     synthesizePreset(event, settings.volume);
   }

@@ -79,6 +79,7 @@ export type NavKey =
   | "pos-attendance-out"
   | "pos-attendance-history"
   | "pos-attendance-shifts"
+  | "pos-maintenance"
   | "pos-orders"
   | "pos-receipt";
 
@@ -306,7 +307,7 @@ export const navItems: NavItem[] = [
   },
   {
     key: "outlet-maintenance",
-    label: "Perbaikan Outlet",
+    label: "Perbaikan & Pengajuan",
     href: "/outlet-maintenance",
     icon: Wrench,
     group: "report",

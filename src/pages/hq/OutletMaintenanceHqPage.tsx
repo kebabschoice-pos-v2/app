@@ -3,14 +3,19 @@ import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
+  ArrowLeft,
   ArrowRight,
   CalendarPlus,
+  CheckCircle2,
   ChevronDown,
   Clock,
   Coins,
   Filter,
   Image as ImageIcon,
   MessageSquare,
+  PackageCheck,
+  PackagePlus,
+  RotateCw,
   Store,
   TriangleAlert,
   User,
@@ -23,7 +28,9 @@ import { formatRupiah } from "@/components/kebabschoicepos/data";
 import {
   MAINTENANCE_CATEGORY_LABEL,
   MAINTENANCE_STATUS_LABEL,
+  isPurchaseRequestRejected,
   listMaintenanceTicketsForHq,
+  maintenanceRequestStatusLabel,
   updateMaintenanceTicketHq,
   type MaintenanceStatus,
   type MaintenanceTicketWithOutlet,
@@ -46,6 +53,7 @@ import {
 import { createOwnerTask } from "@/services/owner-tasks.service";
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
+import { listLatestOutletMessageTimes } from "@/services/outlet-maintenance-messages.service";
 
 /** Tab status ala Shopee: Dilaporkan / Diproses / Selesai / Semua. */
 const STATUS_TABS: Array<{ value: MaintenanceFilterStatus; label: string }> = [
@@ -72,6 +80,8 @@ const CATEGORY_FILTER_OPTIONS: Array<{ value: MaintenanceCategoryFilter; label: 
 
 export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) {
   const [rows, setRows] = useState<MaintenanceTicketWithOutlet[]>([]);
+  const [latestOutletMessageAt, setLatestOutletMessageAt] = useState<Record<string, string>>({});
+  const [tab, setTab] = useState<"maintenance" | "purchase">("maintenance");
   const [outletFilter, setOutletFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<MaintenanceFilterStatus>("reported");
   const [categoryFilter, setCategoryFilter] = useState<MaintenanceCategoryFilter>("all");
@@ -79,6 +89,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const [activeTicket, setActiveTicket] = useState<MaintenanceTicketWithOutlet | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [seenVersion, setSeenVersion] = useState(0);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -88,7 +99,12 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
     setLoading(true);
     try {
       const next = await listMaintenanceTicketsForHq(businessId);
+      const messages = await listLatestOutletMessageTimes({
+        businessId,
+        ticketIds: next.map((row) => row.id),
+      }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
       setRows(next);
+      setLatestOutletMessageAt(messages.latestByTicket);
       setActiveTicket((prev) => (prev ? (next.find((row) => row.id === prev.id) ?? prev) : prev));
     } catch {
       toast.error("Gagal memuat tiket perbaikan");
@@ -99,7 +115,47 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
 
   useEffect(() => {
     void reload();
+    const timer = window.setInterval(() => void reload(), 30_000);
+    return () => window.clearInterval(timer);
   }, [reload]);
+
+  const tabRows = useMemo(
+    () => rows.filter((row) => (tab === "purchase" ? row.request_type === "purchase" : row.request_type !== "purchase")),
+    [rows, tab],
+  );
+
+  const seenKey = `kebabschoicepos_hq_seen_${businessId}_maintenance`;
+  const unreadByTab = useMemo(() => {
+    let seen: Record<string, string> = {};
+    try {
+      seen = JSON.parse(localStorage.getItem(seenKey) || "{}");
+    } catch {}
+    const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
+      const latestAt = Math.max(
+        new Date(row.updated_at || row.created_at).getTime() || 0,
+        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
+      );
+      return latestAt > (new Date(seen[row.id] || 0).getTime() || 0);
+    });
+    return {
+      maintenance: hasUnread(rows.filter((row) => row.request_type !== "purchase")),
+      purchase: hasUnread(rows.filter((row) => row.request_type === "purchase")),
+    };
+  }, [rows, latestOutletMessageAt, seenKey, seenVersion]);
+
+  const markTicketSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
+    try {
+      const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+      const latestAt = Math.max(
+        new Date(row.updated_at || row.created_at).getTime() || 0,
+        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
+      );
+      seen[row.id] = new Date(latestAt).toISOString();
+      localStorage.setItem(seenKey, JSON.stringify(seen));
+    } catch {}
+    setSeenVersion((value) => value + 1);
+    window.dispatchEvent(new Event("maintenance:hq-seen"));
+  }, [seenKey, latestOutletMessageAt]);
 
   // Opsi filter cabang diambil dari tiket yang benar-benar ada, tetapi selalu
   // memakai nama cabang asli (lookup public.outlets). Tiket lama tanpa cabang
@@ -122,19 +178,20 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const scopedRows = useMemo(() => {
     const base =
       outletFilter === "all"
-        ? rows
+        ? tabRows
         : outletFilter === "__unknown_outlet__"
-          ? rows.filter((row) => !String(row.outlet_id || "").trim())
-          : rows.filter(
+          ? tabRows.filter((row) => !String(row.outlet_id || "").trim())
+          : tabRows.filter(
               (row) =>
                 String(row.outlet_id || "").trim().toLowerCase() ===
                 outletFilter.trim().toLowerCase(),
             );
+    if (tab === "purchase") return base;
     return filterMaintenanceTickets(base, {
       category: categoryFilter,
       urgentOnly,
     });
-  }, [rows, outletFilter, categoryFilter, urgentOnly]);
+  }, [tabRows, tab, outletFilter, categoryFilter, urgentOnly]);
 
   const statusCounts = useMemo(() => countMaintenanceByStatus(scopedRows), [scopedRows]);
 
@@ -144,8 +201,8 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
     [scopedRows, statusFilter],
   );
 
-  // Ringkasan atas mengikuti filter cabang, bukan filter status/urgensi.
-  const summaryRows = scopedRows;
+  // Ringkasan kerusakan mengikuti filter cabang, bukan filter status/urgensi.
+  const summaryRows = tab === "maintenance" ? scopedRows : [];
   const summary = useMemo(
     () => summarizeMaintenanceTickets(summaryRows, toWibMonthKey()),
     [summaryRows],
@@ -155,7 +212,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
     <div className="w-full max-w-none space-y-3 xl:max-w-5xl">
       <div className="flex items-center gap-2">
         <Wrench className="size-5 text-[#15803D] dark:text-[#A7F3D0]" />
-        <h1 className="text-lg font-black">Perbaikan Outlet</h1>
+        <h1 className="text-lg font-black">Perbaikan &amp; Pengajuan</h1>
         <button
           type="button"
           onClick={() => void reload()}
@@ -165,8 +222,35 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
         </button>
       </div>
 
+      <div role="tablist" aria-label="Jenis tiket outlet" className="grid grid-cols-2 border-b border-border">
+        {([
+          ["maintenance", "Kerusakan", Wrench],
+          ["purchase", "Pengajuan Barang", PackagePlus],
+        ] as const).map(([value, label, Icon]) => (
+          <button
+            key={value}
+            role="tab"
+            aria-selected={tab === value}
+            type="button"
+            onClick={() => {
+              setTab(value);
+              setStatusFilter("reported");
+            }}
+            data-testid={`hq-maintenance-tab-${value}`}
+            className={cn(
+              "relative -mb-px inline-flex items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-black",
+              tab === value ? "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]" : "border-transparent text-muted-foreground",
+            )}
+          >
+            <Icon className="size-3.5" />
+            {label}
+            {unreadByTab[value] && <span aria-label="Ada pengajuan atau chat baru" className="size-2 rounded-full bg-red-500" />}
+          </button>
+        ))}
+      </div>
+
       {/* Baris ringkasan padat — empat angka dalam satu baris di layar sempit. */}
-      <section className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      {tab === "maintenance" && <section className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <SummaryChip label="Terbuka" value={String(summary.open)} tone="accent" />
         <SummaryChip
           label="Urgent"
@@ -179,24 +263,24 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
           value={formatRupiah(summary.monthlyRepairCost)}
           tone="muted"
         />
-      </section>
+      </section>}
 
       {/* Tab status ala Shopee: garis bawah hijau untuk tab aktif + angka jumlah. */}
       <div
         role="tablist"
-        aria-label="Status tiket perbaikan"
+        aria-label={tab === "purchase" ? "Status pengajuan barang" : "Status tiket perbaikan"}
         className="flex items-stretch gap-1 overflow-x-auto border-b border-border no-scrollbar [&::-webkit-scrollbar]:hidden"
       >
-        {STATUS_TABS.map((tab) => {
-          const count = tab.value === "all" ? statusCounts.all : statusCounts[tab.value];
-          const active = statusFilter === tab.value;
+        {STATUS_TABS.map((statusTab) => {
+          const count = statusTab.value === "all" ? statusCounts.all : statusCounts[statusTab.value];
+          const active = statusFilter === statusTab.value;
           return (
             <button
-              key={tab.value}
+              key={statusTab.value}
               role="tab"
               aria-selected={active}
               type="button"
-              onClick={() => setStatusFilter(tab.value)}
+              onClick={() => setStatusFilter(statusTab.value)}
               className={cn(
                 "-mb-px shrink-0 border-b-2 px-2.5 pb-1.5 pt-1 text-xs font-black transition-colors",
                 active
@@ -204,14 +288,14 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
-              {tab.label}
+              {tab === "purchase" && statusTab.label === "Dilaporkan" ? "Diajukan" : statusTab.label}
               <span className="ml-1 tabular-nums font-bold">({count})</span>
             </button>
           );
         })}
       </div>
 
-      {/* Filter ringkas: cabang + kategori alat (melacak kerusakan berulang). */}
+      {/* Filter ringkas; kategori dan urgensi hanya relevan untuk kerusakan. */}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-muted-foreground">
           <Filter className="size-3" />
@@ -225,37 +309,39 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
             ...outletOptions.map(([id, name]) => ({ value: id, label: name })),
           ]}
         />
-        <FilterSelect
-          value={categoryFilter}
-          onChange={(value) => setCategoryFilter(value as MaintenanceCategoryFilter)}
-          options={CATEGORY_FILTER_OPTIONS.map((option) => ({ ...option }))}
-        />
-        <button
-          type="button"
-          onClick={() => setUrgentOnly((prev) => !prev)}
-          className={cn(
-            "h-8 rounded-lg border px-2.5 text-[0.6875rem] font-bold",
-            urgentOnly
-              ? "border-[#15803D] bg-[#15803D] text-white"
-              : "border-border bg-card text-muted-foreground",
-          )}
-        >
-          Urgent saja
-        </button>
+        {tab === "maintenance" && <>
+          <FilterSelect
+            value={categoryFilter}
+            onChange={(value) => setCategoryFilter(value as MaintenanceCategoryFilter)}
+            options={CATEGORY_FILTER_OPTIONS.map((option) => ({ ...option }))}
+          />
+          <button
+            type="button"
+            onClick={() => setUrgentOnly((prev) => !prev)}
+            className={cn(
+              "h-8 rounded-lg border px-2.5 text-[0.6875rem] font-bold",
+              urgentOnly
+                ? "border-[#15803D] bg-[#15803D] text-white"
+                : "border-border bg-card text-muted-foreground",
+            )}
+          >
+            Urgent saja
+          </button>
+        </>}
         <span className="ml-auto text-[0.6875rem] font-bold tabular-nums text-muted-foreground">
-          {filtered.length} tiket
+          {filtered.length} {tab === "purchase" ? "pengajuan" : "tiket"}
         </span>
       </div>
 
       {/* Daftar ringkas 1-2 baris; detail lengkap ada di drawer. */}
       <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-        {loading && rows.length === 0 ? (
+        {loading && tabRows.length === 0 ? (
           <p className="p-4 text-xs text-muted-foreground">Memuat tiket…</p>
         ) : filtered.length === 0 ? (
-          <p className="p-4 text-xs text-muted-foreground">Tidak ada tiket pada filter ini.</p>
+          <p className="p-4 text-xs text-muted-foreground">{tab === "purchase" ? "Tidak ada pengajuan barang pada filter ini." : "Tidak ada tiket pada filter ini."}</p>
         ) : (
           filtered.map((row) => (
-            <TicketRow key={row.id} row={row} onOpen={() => setActiveTicket(row)} />
+            <TicketRow key={row.id} row={row} onOpen={() => { markTicketSeen(row); setActiveTicket(row); }} />
           ))
         )}
       </div>
@@ -361,7 +447,11 @@ function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: 
             <Store className="size-2.5 shrink-0" />
             <span className="truncate">{row.outlet_name}</span>
           </span>
-          <span className="truncate">{MAINTENANCE_CATEGORY_LABEL[row.category]}</span>
+          {row.request_type === "purchase" ? (
+            <span className="truncate">{row.quantity || 1} barang · {row.estimated_price == null ? "Harga belum diisi" : formatRupiah(row.estimated_price)}</span>
+          ) : (
+            <span className="truncate">{MAINTENANCE_CATEGORY_LABEL[row.category]}</span>
+          )}
           <span className="tabular-nums">· {formatRelativeTime(row.created_at)}</span>
           {Boolean(row.message_count) && (
             <span className="inline-flex items-center gap-0.5 font-bold tabular-nums">
@@ -377,7 +467,7 @@ function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: 
           STATUS_BADGE_CLASS[row.status],
         )}
       >
-        {MAINTENANCE_STATUS_LABEL[row.status]}
+        {maintenanceRequestStatusLabel(row)}
       </span>
     </button>
   );
@@ -406,22 +496,29 @@ function TicketDetailDrawer({
     setCost(row.repair_cost ? String(row.repair_cost) : "");
   }, [row.id, row.hq_notes, row.repair_cost]);
 
-  const saveUpdate = async (patch: { status?: MaintenanceStatus }) => {
+  const saveUpdate = async (patch: { status?: MaintenanceStatus; hqNotes?: string | null }) => {
     setBusy(true);
     try {
       const parsedCost = cost.trim() === "" ? undefined : Number(cost.replace(/[^\d.-]/g, ""));
       await updateMaintenanceTicketHq(row.id, businessId, {
         status: patch.status,
-        hqNotes: notes.trim() || null,
+        hqNotes: patch.hqNotes !== undefined ? patch.hqNotes : notes.trim() || null,
         repairCost: Number.isFinite(parsedCost as number) ? parsedCost : undefined,
       });
-      toast.success("Tiket diperbarui");
+      toast.success(row.request_type === "purchase" ? "Pengajuan diperbarui" : "Tiket diperbarui");
       onChanged();
     } catch {
       toast.error("Gagal memperbarui tiket");
     } finally {
       setBusy(false);
     }
+  };
+
+  const rejectPurchase = () => {
+    const reason = window.prompt("Masukkan alasan penolakan pengajuan barang")?.trim();
+    if (!reason) return;
+    setNotes(`Ditolak: ${reason}`);
+    void saveUpdate({ status: "resolved", hqNotes: `Ditolak: ${reason}` });
   };
 
   const convertToTask = async () => {
@@ -461,7 +558,9 @@ function TicketDetailDrawer({
         className="flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-border bg-background"
       >
         <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-black">{row.title}</h2>
+          <h2 className="min-w-0 flex-1 truncate text-sm font-black">
+            {row.request_type === "purchase" ? "Pengajuan Barang" : "Detail Kerusakan"}: {row.title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -478,9 +577,15 @@ function TicketDetailDrawer({
               <Store className="size-2.5" />
               {row.outlet_name}
             </span>
-            <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[0.625rem] font-bold">
-              {MAINTENANCE_CATEGORY_LABEL[row.category]}
-            </span>
+            {row.request_type === "purchase" ? (
+              <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[0.625rem] font-bold">
+                {row.quantity || 1} unit · {row.estimated_price == null ? "Estimasi belum diisi" : formatRupiah(row.estimated_price)}
+              </span>
+            ) : (
+              <span className="rounded border border-border bg-card px-1.5 py-0.5 text-[0.625rem] font-bold">
+                {MAINTENANCE_CATEGORY_LABEL[row.category]}
+              </span>
+            )}
             {row.urgency === "urgent" && (
               <span className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[0.625rem] font-black text-destructive">
                 <TriangleAlert className="size-2.5" />
@@ -494,6 +599,12 @@ function TicketDetailDrawer({
           </div>
 
           <MaintenanceStatusTracker status={row.status} />
+
+          {row.request_type === "purchase" && isPurchaseRequestRejected(row) && (
+            <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-2 py-1.5 text-xs font-bold text-destructive">
+              Status: Ditolak
+            </p>
+          )}
 
           <p className="flex flex-wrap items-center gap-2 text-[0.625rem] text-muted-foreground">
             <span className="inline-flex items-center gap-1">
@@ -526,36 +637,70 @@ function TicketDetailDrawer({
             </p>
           )}
 
-          <div className="grid grid-cols-2 gap-1.5">
-            {prevStep && (
+          {row.request_type === "purchase" ? (
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 disabled={busy}
                 className="h-8 text-[0.6875rem] font-bold"
-                onClick={() => void saveUpdate({ status: prevStep })}
+                onClick={() => void saveUpdate({ status: "in_progress", hqNotes: isPurchaseRequestRejected(row) ? null : undefined })}
               >
-                {MAINTENANCE_STATUS_LABEL[prevStep]}
+                <RotateCw className="mr-1 size-3" /> Setujui / Diproses
               </Button>
-            )}
-            {nextStep && (
               <Button
                 type="button"
                 size="sm"
                 disabled={busy}
-                className={cn(
-                  "h-8 text-[0.6875rem] font-bold",
-                  nextStep === "resolved" && "bg-[#15803D] text-white hover:bg-[#166534]",
-                )}
-                onClick={() => void saveUpdate({ status: nextStep })}
+                className="h-8 bg-[#15803D] text-[0.6875rem] font-bold text-white hover:bg-[#166534]"
+                onClick={() => void saveUpdate({ status: "resolved", hqNotes: isPurchaseRequestRejected(row) ? null : undefined })}
               >
-                {nextStep === "in_progress" ? "Tandai" : "Selesai"}{" "}
-                {MAINTENANCE_STATUS_LABEL[nextStep]}
-                <ArrowRight className="ml-1 size-3" />
+                <PackageCheck className="mr-1 size-3" /> Selesai / Sudah Dibeli
               </Button>
-            )}
-          </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                className="h-8 border-destructive/40 text-[0.6875rem] font-bold text-destructive hover:bg-destructive/5"
+                onClick={rejectPurchase}
+              >
+                Tolak
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              {prevStep && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  className="h-8 text-[0.6875rem] font-bold"
+                  onClick={() => void saveUpdate({ status: prevStep })}
+                >
+                  {MAINTENANCE_STATUS_LABEL[prevStep]}
+                </Button>
+              )}
+              {nextStep && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  className={cn(
+                    "h-8 text-[0.6875rem] font-bold",
+                    nextStep === "resolved" && "bg-[#15803D] text-white hover:bg-[#166534]",
+                  )}
+                  onClick={() => void saveUpdate({ status: nextStep })}
+                >
+                  {nextStep === "in_progress" ? "Tandai" : "Selesai"}{" "}
+                  {MAINTENANCE_STATUS_LABEL[nextStep]}
+                  <ArrowRight className="ml-1 size-3" />
+                </Button>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5 rounded-xl border border-border bg-card p-2">
             <label className="block space-y-1">
@@ -611,23 +756,16 @@ function TicketDetailDrawer({
             </div>
           </div>
 
+          {/* Detail tiket berisi info, tracker, foto, dan tindak lanjut.
+              Ruang chat penuh hanya dibuka lewat tombol "Chat Cabang". */}
           <Button
             type="button"
-            variant="outline"
-            className="h-9 w-full text-xs font-bold"
+            className="h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
             onClick={() => setIsFullChatOpen(true)}
           >
             <MessageSquare className="mr-1.5 size-3.5" />
             Chat Cabang
           </Button>
-
-          <MaintenanceTicketChat
-            businessId={businessId}
-            ticketId={row.id}
-            senderRole="hq"
-            senderName="HQ / Owner"
-            onActivity={onChanged}
-          />
         </div>
       </aside>
       {isFullChatOpen && createPortal(
@@ -642,6 +780,15 @@ function TicketDetailDrawer({
                 <h3 className="text-sm font-black">Chat Cabang</h3>
                 <p className="truncate text-[0.6875rem] text-muted-foreground">{row.outlet_name} · {row.title}</p>
               </div>
+              <button
+                type="button"
+                aria-label="Kembali ke Detail Tiket"
+                onClick={() => setIsFullChatOpen(false)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-[0.6875rem] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" />
+                Detail Tiket
+              </button>
               <button
                 type="button"
                 aria-label="Tutup chat Cabang"

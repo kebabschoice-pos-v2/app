@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.43";
+export const APP_RELEASE_VERSION = "2.0.45";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,69 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.45",
+    badge: "Fitur Baru",
+    title: "Pengajuan pembelian barang cabang",
+    summary:
+      "Outlet dapat mengajukan barang atau alat dengan jumlah, estimasi harga, alasan, dan foto; HQ dapat menyetujui, menandai sudah dibeli, menolak dengan alasan, atau chat cabang.",
+    location: "POS -> Perbaikan -> Pengajuan Barang / HQ -> Perbaikan & Pengajuan",
+    targetRoute: "/pos/maintenance",
+  },
+  {
+    version: "2.0.45",
+    badge: "Peningkatan",
+    title: "Perbaikan pindah ke sidebar POS",
+    summary:
+      "Laporan kerusakan kini berada di halaman khusus dengan tab kerusakan dan pengajuan barang, titik merah untuk update, dan ruang chat penuh.",
+    location: "POS -> Sidebar -> Perbaikan",
+    targetRoute: "/pos/maintenance",
+  },
+  {
+    version: "2.0.44",
+    badge: "Fitur Baru",
+    title: "Pesanan WA punya 4 tahap yang jelas",
+    summary:
+      "Setelah pembayaran lunas, pesanan pindah ke tahap Diproses, lalu Siap Diambil dengan tombol Kabari WA, dan baru Selesai setelah pelanggan mengambil pesanannya.",
+    location: "POS -> Smart Cart -> Pesanan WA",
+    targetRoute: "/pos",
+  },
+  {
+    version: "2.0.44",
+    badge: "Perbaikan",
+    title: "Titik merah dan suara notifikasi kembali berbunyi",
+    summary:
+      "Notifikasi dipindai setiap 18 detik, saat aplikasi kembali aktif, dan saat koneksi pulih, serta hanya ditandai terbaca ketika daftarnya benar-benar dibuka.",
+    location: "POS & HQ -> Sidebar dan Lonceng Update",
+    targetRoute: "/dashboard",
+  },
+  {
+    version: "2.0.44",
+    badge: "Peningkatan",
+    title: "Detail tiket perbaikan lebih rapi",
+    summary:
+      "Detail tiket hanya menampilkan info, tracker tiga tahap, foto, dan tindak lanjut HQ. Ruang chat penuh dengan balas cepat dibuka lewat tombol Chat HQ atau Chat Cabang.",
+    location: "POS -> Lapor Kerusakan & HQ -> Perbaikan Outlet",
+    targetRoute: "/outlet-maintenance",
+  },
+  {
+    version: "2.0.44",
+    badge: "Perbaikan",
+    title: "Header kasir lega di tablet landscape",
+    summary:
+      "Tombol Lapor Kerusakan tidak lagi terpotong: Sync Sekarang hanya muncul saat offline atau ada antrean, dan kolom cari menu menyesuaikan lebar layar.",
+    location: "POS -> Kasir Utama",
+    targetRoute: "/pos",
+  },
+  {
+    version: "2.0.44",
+    badge: "Peningkatan",
+    title: "Gambar QRIS WhatsApp lebih simpel",
+    summary:
+      "Poster pembayaran kini berjudul PEMBAYARAN QRIS dengan nama outlet, nomor order, rincian, TOTAL, dan QRIS yang jelas tanpa istilah teknis.",
+    location: "POS -> Pesanan WA",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.43",
     badge: "Peningkatan",

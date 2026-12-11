@@ -93,6 +93,7 @@ const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
 const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
 const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda.ts");
 const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts");
+const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -10428,6 +10429,48 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
   assert.strictEqual(maintenanceProgressIndex("resolved"), 2);
 });
 
+test("POS maintenance is a sidebar page and is no longer a cashier toolbar action", () => {
+  const root = process.cwd();
+  const appSrc = fs.readFileSync(path.join(root, "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const routeSrc = fs.readFileSync(path.join(root, "src/routes/_authenticated/pos/maintenance.tsx"), "utf8");
+  assert.ok(/key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(appSrc), "maintenance must follow attendance in the POS rail");
+  assert.ok(appSrc.includes('to: "/pos/maintenance"') && appSrc.includes('label: "Perbaikan"'));
+  assert.ok(!appSrc.includes('data-testid="pos-toolbar-maintenance"'), "damage reporting must not occupy the cashier toolbar");
+  assert.ok(appSrc.includes("hasPosMaintenanceUnread") && appSrc.includes("maintenance:seen"), "sidebar dot must follow unread updates");
+  assert.ok(routeSrc.includes('createFileRoute("/_authenticated/pos/maintenance")'));
+});
+
+test("POS purchase request form persists item, quantity, estimate, reason and optional photo", () => {
+  const root = process.cwd();
+  const posSrc = fs.readFileSync(path.join(root, "src/components/pos/PosMaintenancePage.tsx"), "utf8");
+  const serviceSrc = fs.readFileSync(path.join(root, "src/services/outlet-maintenance.service.ts"), "utf8");
+  const migration = fs.readFileSync(path.join(root, "supabase/migrations/20261211221300_outlet_maintenance_purchase_requests.sql"), "utf8");
+  assert.ok(posSrc.includes('data-testid={tab === "maintenance" ? "pos-maintenance-report-button" : "pos-purchase-request-button"}'));
+  assert.ok(posSrc.includes("Nama Barang/Alat") && posSrc.includes("Jumlah (qty)") && posSrc.includes("Estimasi Harga (opsional)"));
+  assert.ok(posSrc.includes("Alasan/Kebutuhan") && posSrc.includes('accept="image/*"'));
+  assert.ok(posSrc.includes("requestType: tab") && posSrc.includes("quantity: tab === \"purchase\"") && posSrc.includes("estimatedPrice: tab === \"purchase\""));
+  assert.ok(serviceSrc.includes("request_type: input.requestType || \"maintenance\"") && serviceSrc.includes("estimated_price: input.estimatedPrice ?? null"));
+  assert.ok(migration.includes("request_type") && migration.includes("quantity integer") && migration.includes("estimated_price numeric"));
+});
+
+test("Damage detail can prefill a new purchase request from the original ticket", () => {
+  const posSrc = fs.readFileSync(path.join(process.cwd(), "src/components/pos/PosMaintenancePage.tsx"), "utf8");
+  assert.ok(posSrc.includes('data-testid="pos-maintenance-buy-new"'));
+  assert.ok(posSrc.includes('startForm("purchase"'));
+  assert.ok(posSrc.includes("Pengajuan pengganti dari tiket kerusakan"));
+});
+
+test("POS and HQ maintenance tabs show unread dots and open full two-way chats", () => {
+  const root = process.cwd();
+  const posSrc = fs.readFileSync(path.join(root, "src/components/pos/PosMaintenancePage.tsx"), "utf8");
+  const hqSrc = fs.readFileSync(path.join(root, "src/pages/hq/OutletMaintenanceHqPage.tsx"), "utf8");
+  assert.ok(posSrc.includes("unreadByTab[value]") && posSrc.includes('data-testid="pos-maintenance-full-chat"'));
+  assert.ok(posSrc.includes("MaintenanceTicketChat") && posSrc.includes('data-testid="pos-maintenance-chat-button"'));
+  assert.ok(hqSrc.includes("unreadByTab[value]") && hqSrc.includes("hq-maintenance-tab-${value}"));
+  assert.ok(hqSrc.includes('data-testid="hq-maintenance-full-chat"') && hqSrc.includes("Chat Cabang"));
+  assert.ok(hqSrc.includes("Setujui / Diproses") && hqSrc.includes("Selesai / Sudah Dibeli") && hqSrc.includes("Ditolak: ${reason}"));
+});
+
 test("Tiket kerusakan dapat dikonversi menjadi tugas owner dengan cabang terisi", () => {
   const { buildOwnerTaskFromMaintenanceTicket } = ownerAgenda;
   const seed = buildOwnerTaskFromMaintenanceTicket(
@@ -10667,7 +10710,7 @@ test("revoke-outlet-device-account memakai helper delete staff_profiles (bukan N
 
 console.log("\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK");
 
-test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat flex-wrap, dan Lapor Kerusakan pindah ke toolbar POS", () => {
+test("Smart Cart tetap anti-overflow dan Lapor Kerusakan pindah dari toolbar ke sidebar POS", () => {
   const posApp = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
@@ -10717,22 +10760,12 @@ test("Smart Cart memisahkan header (judul + badge + hapus) dari strip aksi cepat
     "Lapor Kerusakan panel must NOT live inside the Smart Cart quick-actions row",
   );
 
-  // Lapor Kerusakan kini punya bar sendiri di toolbar navigasi POS.
-  const toolbarIdx = posApp.indexOf('data-testid="pos-toolbar-maintenance"');
-  assert.ok(toolbarIdx > 0, "POS toolbar must render a dedicated maintenance-report slot");
+  // Lapor Kerusakan keluar dari toolbar dan dapat diakses melalui rail POS.
+  assert.ok(!posApp.includes('data-testid="pos-toolbar-maintenance"'), "POS toolbar must not contain a maintenance-report slot");
   assert.ok(
-    toolbarIdx < posApp.indexOf('data-testid="pos-cart-header-row"'),
-    "Maintenance slot must sit in the POS toolbar, outside the Smart Cart aside",
-  );
-  const toolbarBlock = posApp.slice(toolbarIdx, toolbarIdx + 700);
-  assert.ok(
-    toolbarBlock.includes("<PosMaintenanceReportPanel"),
-    "Lapor Kerusakan panel must be mounted in the POS toolbar slot",
-  );
-  assert.ok(
-    toolbarBlock.includes("outletId={selectedOutletId}") &&
-      toolbarBlock.includes("businessId={snapshot.businessId || \"\"}"),
-    "Maintenance panel must still report for the active outlet & business",
+    /key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(posApp) &&
+      posApp.includes('to: "/pos/maintenance"'),
+    "Perbaikan must follow Absen in the POS sidebar and open its dedicated page",
   );
 });
 
@@ -10773,11 +10806,11 @@ test("Sidebar HQ (desktop + mobile drawer) memuat link /owner-tasks dan /outlet-
   );
 
   const ownerLabels = posApp.match(/<span>Tugas Owner<\/span>/g) ?? [];
-  const maintenanceLabels = posApp.match(/<span>Perbaikan Outlet<\/span>/g) ?? [];
+  const maintenanceLabels = posApp.match(/<span>Perbaikan &amp; Pengajuan<\/span>/g) ?? [];
   assert.ok(ownerLabels.length >= 2, "Both HQ sidebars must label /owner-tasks as 'Tugas Owner'");
   assert.ok(
     maintenanceLabels.length >= 2,
-    "Both HQ sidebars must label /outlet-maintenance as 'Perbaikan Outlet'",
+    "Both HQ sidebars must label /outlet-maintenance as 'Perbaikan & Pengajuan'",
   );
 
   // Highlight status aktif untuk kedua halaman baru.
@@ -12231,6 +12264,160 @@ test("Regression UI rilis 2.0.43 menghubungkan shortcut, sesi chat, sync, dan mo
   assert.ok(shift.includes('movementType === "out"') && shift.includes("Beli plastik"), "Kas Keluar tetap berupa panel form dengan alasan cepat");
 });
 
+test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikasi", () => {
+  // 1. Detail tiket TIDAK lagi memuat kotak chat inline di kedua sisi.
+  const posMaint = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  const hqMaint = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
+  for (const [label, src, trigger] of [
+    ["POS", posMaint, "Chat HQ"],
+    ["HQ", hqMaint, "Chat Cabang"],
+  ]) {
+    assert.ok(src.includes(trigger), `${label} detail tiket tetap punya tombol chat`);
+    const inlineChatUses = (src.match(/<MaintenanceTicketChat/g) || []).length;
+    assert.strictEqual(
+      inlineChatUses,
+      1,
+      `${label} hanya boleh merender satu MaintenanceTicketChat (di dalam panel penuh), bukan inline di detail`,
+    );
+    assert.ok(
+      src.includes("Detail Tiket"),
+      `${label} panel chat penuh menyediakan tombol kembali ke Detail Tiket`,
+    );
+  }
+  assert.ok(
+    posMaint.lastIndexOf("pos-maintenance-full-chat") < posMaint.indexOf("<MaintenanceTicketChat"),
+    "POS: satu-satunya MaintenanceTicketChat berada di ruang chat penuh",
+  );
+
+  // 2. Toolbar POS tetap lega; laporan kerusakan pindah ke rail khusus.
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    app.includes("{(!isPosBrowserOnline || networkStatus.pendingCount > 0) && ("),
+    "tombol Sync Sekarang hanya muncul saat offline atau ada antrean",
+  );
+  assert.ok(
+    !app.includes('data-testid="pos-toolbar-maintenance"') && app.includes('to: "/pos/maintenance"'),
+    "laporan kerusakan tidak ada di toolbar dan tersedia dari halaman rail POS",
+  );
+  assert.ok(
+    app.includes("relative flex-1 min-w-0") && !app.includes("flex-1 min-w-[110px]"),
+    "kolom cari menu memakai flex-1 min-w-0 agar toolbar tidak meluap",
+  );
+
+  // 3. Kartu menu kasir bebas tombol interaktif "Habis Hari Ini".
+  assert.ok(
+    !app.includes("renderSoldOutToggle"),
+    "tombol Habis Hari Ini dihapus dari kartu menu kasir",
+  );
+  assert.ok(
+    app.includes("renderSoldOutBadge"),
+    "status habis hari ini tetap tampil sebagai badge pasif",
+  );
+
+  // 4. Poster QRIS WhatsApp disederhanakan.
+  const bill = readSrc("src/lib/qris-wa-bill-image.ts");
+  assert.ok(bill.includes('"PEMBAYARAN QRIS"'), "judul poster menjadi PEMBAYARAN QRIS");
+  assert.ok(!bill.includes("TAGIHAN + QRIS"), "judul lama TAGIHAN + QRIS hilang");
+  assert.ok(!bill.includes("nominal sudah terisi"), "istilah teknis Tag 54 dihapus dari poster");
+  assert.ok(!bill.includes("Gambar terkunci"), "teks gambar terkunci dihapus");
+  assert.ok(
+    bill.includes("Setelah pembayaran selesai, pesanan akan diproses."),
+    "satu kalimat penutup yang bersih di bawah QRIS",
+  );
+
+  // 5. Alur 4 tahap: label & urutan tahap konsisten.
+  assert.deepStrictEqual(
+    [...waOrderStages.WA_ORDER_STAGES],
+    ["awaiting_payment", "paid", "ready", "completed"],
+    "urutan tahap: Menunggu Bayar -> Diproses -> Siap Diambil -> Selesai",
+  );
+  assert.strictEqual(waOrderStages.WA_ORDER_STAGE_LABEL.paid, "Diproses");
+  assert.strictEqual(waOrderStages.WA_ORDER_STAGE_LABEL.ready, "Siap Diambil");
+  assert.strictEqual(waOrderStages.WA_ORDER_STAGE_LABEL.completed, "Selesai");
+  assert.strictEqual(waOrderStages.nextWaOrderStage("awaiting_payment"), "paid");
+  assert.strictEqual(waOrderStages.nextWaOrderStage("paid"), "ready");
+  assert.strictEqual(waOrderStages.nextWaOrderStage("ready"), "completed");
+  assert.strictEqual(waOrderStages.nextWaOrderStage("completed"), null);
+  assert.strictEqual(waOrderStages.waOrderAdvanceActionLabel("ready"), "Sudah Diambil / Selesai");
+  assert.ok(waOrderStages.canNotifyWaReady("ready") && !waOrderStages.canNotifyWaReady("paid"));
+
+  const readyMessage = waOrderStages.buildWaOrderReadyMessage({
+    orderNumber: "WA-123",
+    outletName: "Cabang Pasar Jumat",
+    customerName: "Budi",
+    grandTotal: 45000,
+  });
+  assert.ok(readyMessage.includes("WA-123"), "pesan siap diambil memuat nomor order");
+  assert.ok(readyMessage.includes("Cabang Pasar Jumat"), "pesan siap diambil memuat nama outlet");
+  assert.ok(/\p{Extended_Pictographic}/u.test(readyMessage) === false, "pesan WA tanpa emoji");
+  assert.strictEqual(
+    waOrderStages.buildWaOrderReadyUrl("halo", "0812-3456-7890"),
+    "https://wa.me/6281234567890?text=halo",
+  );
+  assert.ok(waOrderStages.buildWaOrderReadyUrl("halo", null).startsWith("https://wa.me/?text="));
+
+  assert.deepStrictEqual(
+    waOrderStages.countWaOrderStages([
+      { status: "awaiting_payment", expires_at: "2999-01-01T00:00:00.000Z" },
+      { status: "awaiting_payment", expires_at: "2000-01-01T00:00:00.000Z" },
+      { status: "paid" },
+      { status: "ready" },
+      { status: "cancelled" },
+    ]),
+    { awaiting_payment: 1, paid: 1, ready: 1, completed: 0 },
+  );
+
+  const waLayer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(
+    waLayer.includes("markWaPendingReady") && waLayer.includes("markWaPendingCompleted"),
+    "panel WA memindahkan pesanan ke Siap Diambil lalu Selesai",
+  );
+  assert.ok(waLayer.includes("Kabari WA"), "tombol 1-klik Kabari WA tersedia");
+  assert.ok(
+    waLayer.includes("listActiveWaPendingOrders") && !waLayer.includes('.eq("status", "awaiting_payment")'),
+    "panel WA memuat seluruh pesanan aktif, bukan hanya Menunggu Bayar",
+  );
+
+  const waService = readSrc("src/services/wa-pending-orders.service.ts");
+  assert.ok(
+    waService.includes('"awaiting_payment", "paid", "ready"') ||
+      waService.includes('"ready", "completed"'),
+    "service WA mengenal status ready & completed",
+  );
+
+  // 6. Titik merah + suara: poller ringan dan unlock audio tanpa `once`.
+  const poller = readSrc("src/hooks/useNotificationPoller.ts");
+  assert.ok(poller.includes("18_000") || poller.includes("15_000"), "poller notifikasi berjalan 15-20 detik");
+  assert.ok(
+    poller.includes('addEventListener("visibilitychange"') && poller.includes('addEventListener("focus"'),
+    "poller menyegarkan saat tab kembali fokus/terlihat",
+  );
+  assert.ok(poller.includes("markSeen"), "penanda sudah dilihat dipanggil saat daftar notifikasi dibuka");
+
+  const sound = readSrc("src/lib/pos-sound-engine.ts");
+  assert.ok(
+    !/addEventListener\([^)]*\{ once: true/.test(sound),
+    "listener unlock audio tidak sekali-pakai",
+  );
+  assert.ok(
+    sound.includes("pendingUnlockWaiters") && sound.includes("isPosSoundUnlocked"),
+    "suara yang terblokir autoplay diulang setelah gestur pengguna",
+  );
+  assert.ok(
+    !/matchMedia\([^)]*\)[\s\S]{0,80}pos-sound-engine/.test(sound),
+    "suara tidak dimatikan diam-diam oleh media query",
+  );
+  assert.ok(app.includes("20_000"), "poller HQ berjalan setiap 20 detik di semua halaman");
+  assert.ok(
+    app.includes("!hqOperationalStatus.ready") || app.includes("hqOperationalStatus.ready"),
+    "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
+  );
+  assert.ok(
+    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.45"'),
+    "versi rilis aplikasi menjadi 2.0.45",
+  );
+});
+
 test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
   const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
   assert.ok(inventory.includes('"inventory" | "requests"'), "inventori dan permintaan harus memiliki tab terpisah");
@@ -12260,7 +12447,11 @@ test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
   const sound = readSrc("src/lib/pos-sound-engine.ts");
   assert.ok(sound.includes('"wa_new_order"') && sound.includes('"hq_update"'), "sound engine memiliki event WA dan HQ");
   assert.ok(sound.includes('addEventListener("touchstart"') && sound.includes('addEventListener("click"'), "audio membuka kunci pada interaksi sentuh/klik");
-  assert.ok(readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.43"'), "versi rilis aplikasi menjadi 2.0.43");
+  assert.ok(
+    readSrc("src/lib/app-changelog.ts").includes("APP_RELEASE_VERSION = \"2.0.")
+      && !readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.43"'),
+    "versi rilis aplikasi sudah naik dari 2.0.43",
+  );
 });
 
 test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () => {

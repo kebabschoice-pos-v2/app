@@ -5,7 +5,7 @@ export type WaPendingMatchRow = {
   grand_total: number;
   created_at: string;
   expires_at: string;
-  status: "awaiting_payment" | "paid" | "expired" | "cancelled";
+  status: "awaiting_payment" | "paid" | "ready" | "completed" | "expired" | "cancelled";
 };
 
 export type WaPaymentMatcherInput = {

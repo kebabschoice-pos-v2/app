@@ -54,6 +54,12 @@ async function loadQrImage(dataUrl: string): Promise<HTMLImageElement> {
   });
 }
 
+/**
+ * Tata letak poster QRIS WhatsApp yang sengaja dibuat sesederhana mungkin:
+ * nama outlet -> nomor order -> rincian item -> TOTAL -> QRIS -> satu kalimat
+ * penutup. Tanpa istilah teknis EMV maupun catatan "gambar terkunci" supaya
+ * pelanggan langsung paham apa yang harus dibayar.
+ */
 function layoutBill(
   ctx: CanvasRenderingContext2D,
   payload: QrisWaBillPayload,
@@ -68,76 +74,77 @@ function layoutBill(
 
   if (draw) {
     ctx.fillStyle = CREAM;
-    ctx.fillRect(0, 0, CARD_W, 2000);
+    ctx.fillRect(0, 0, CARD_W, 2400);
     ctx.fillStyle = BRAND;
     ctx.fillRect(0, 0, CARD_W, 8);
   }
   y += 16;
 
-  ctx.font = font(26, 800);
-  const title = "TAGIHAN + QRIS";
+  // Judul tunggal.
+  ctx.font = font(30, 800);
   if (draw) {
     ctx.fillStyle = BRAND;
     ctx.textAlign = "center";
-    ctx.fillText(title, CARD_W / 2, y + 26);
+    ctx.fillText("PEMBAYARAN QRIS", CARD_W / 2, y + 30);
   }
-  y += 40;
+  y += 46;
 
-  const row = (label: string, value: string, bold = false) => {
-    ctx.font = font(bold ? 20 : 17, bold ? 700 : 500);
+  // Nama outlet.
+  ctx.font = font(20, 700);
+  for (const line of wrapText(ctx, payload.outletName || "Outlet", contentW)) {
     if (draw) {
-      ctx.textAlign = "left";
-      ctx.fillStyle = MUTED;
-      ctx.fillText(label, PAD, y + 18);
-      ctx.textAlign = "right";
+      ctx.textAlign = "center";
       ctx.fillStyle = INK;
-      ctx.fillText(value, CARD_W - PAD, y + 18);
+      ctx.fillText(line, CARD_W / 2, y + 18);
     }
-    y += 28;
-  };
+    y += 26;
+  }
 
-  row("Outlet", payload.outletName || "Outlet", true);
-  row("No. Order", payload.orderNumber);
-  if (payload.customerName) row("Pelanggan WA", payload.customerName);
+  // Nomor order.
+  ctx.font = font(15, 500);
+  if (draw) {
+    ctx.textAlign = "center";
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`No. Order ${payload.orderNumber}`, CARD_W / 2, y + 14);
+  }
+  y += 26;
 
-  y += 8;
+  y += 6;
   if (draw) {
     ctx.strokeStyle = "#D4D4D4";
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(PAD, y);
     ctx.lineTo(CARD_W - PAD, y);
     ctx.stroke();
   }
-  y += 16;
+  y += 18;
 
-  ctx.font = font(16, 700);
-  if (draw) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = INK;
-    ctx.fillText("Rincian", PAD, y + 16);
-  }
-  y += 26;
-
+  // Rincian item: nama di kiri, subtotal di kanan, satu blok per item.
   for (const item of payload.items || []) {
+    const qty = Number(item.quantity) || 1;
     ctx.font = font(16, 600);
-    for (const line of wrapText(ctx, `${item.quantity}x ${item.name}`, contentW - 120)) {
+    const nameLines = wrapText(ctx, `${qty}x ${item.name}`, contentW - 110);
+    const startY = y;
+    let nameY = y;
+    for (const line of nameLines) {
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = INK;
-        ctx.fillText(line, PAD, y + 16);
+        ctx.fillText(line, PAD, nameY + 15);
       }
-      y += 22;
+      nameY += 21;
     }
     ctx.font = font(16, 700);
     if (draw) {
       ctx.textAlign = "right";
       ctx.fillStyle = INK;
-      ctx.fillText(formatIdr(item.subtotal), CARD_W - PAD, y);
+      ctx.fillText(formatIdr(item.subtotal), CARD_W - PAD, startY + 15);
     }
-    y += 8;
+    y = nameY + 6;
   }
 
-  y += 8;
+  y += 6;
   if (draw) {
     ctx.strokeStyle = BRAND;
     ctx.lineWidth = 2;
@@ -146,34 +153,49 @@ function layoutBill(
     ctx.lineTo(CARD_W - PAD, y);
     ctx.stroke();
   }
-  y += 20;
-  row("TOTAL", formatIdr(payload.grandTotal), true);
+  y += 16;
+
+  // TOTAL: satu baris tebal yang mendominasi kartu.
+  ctx.font = font(18, 700);
+  if (draw) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = MUTED;
+    ctx.fillText("TOTAL", PAD, y + 20);
+  }
+  ctx.font = font(26, 800);
+  if (draw) {
+    ctx.textAlign = "right";
+    ctx.fillStyle = INK;
+    ctx.fillText(formatIdr(payload.grandTotal), CARD_W - PAD, y + 22);
+  }
+  y += 42;
 
   if (qrImg) {
-    y += 12;
-    const qrSize = 240;
+    y += 8;
+    const qrSize = 260;
+    const boxSize = qrSize + 28;
     if (draw) {
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect((CARD_W - qrSize - 16) / 2, y - 8, qrSize + 16, qrSize + 16);
-      ctx.drawImage(qrImg, (CARD_W - qrSize) / 2, y, qrSize, qrSize);
+      ctx.fillRect((CARD_W - boxSize) / 2, y - 8, boxSize, boxSize);
+      ctx.strokeStyle = "#D4D4D4";
+      ctx.lineWidth = 1;
+      ctx.strokeRect((CARD_W - boxSize) / 2, y - 8, boxSize, boxSize);
+      ctx.drawImage(qrImg, (CARD_W - qrSize) / 2, y + 6, qrSize, qrSize);
     }
-    y += qrSize + 20;
-    ctx.font = font(15, 600);
+    y += boxSize + 4;
+  }
+
+  // Satu kalimat penutup yang bersih.
+  ctx.font = font(15, 500);
+  for (const line of wrapText(ctx, "Setelah pembayaran selesai, pesanan akan diproses.", contentW)) {
     if (draw) {
       ctx.textAlign = "center";
       ctx.fillStyle = MUTED;
-      ctx.fillText("Scan QRIS — nominal sudah terisi (Tag 54)", CARD_W / 2, y);
+      ctx.fillText(line, CARD_W / 2, y + 16);
     }
     y += 24;
   }
-
-  ctx.font = font(13, 500);
-  if (draw) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = MUTED;
-    ctx.fillText("Gambar terkunci — tidak dapat mengubah nominal di sini", CARD_W / 2, y + 12);
-  }
-  y += 32;
+  y += 10;
   return Math.ceil(y + PAD);
 }
 
@@ -200,14 +222,14 @@ export async function buildQrisWaBillPngFile(payload: QrisWaBillPayload): Promis
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gagal ekspor PNG"))), "image/png");
   });
   const safeNo = String(payload.orderNumber || "order").replace(/[^a-zA-Z0-9_-]/g, "_");
-  return new File([blob], `tagihan-qris-${safeNo}.png`, { type: "image/png" });
+  return new File([blob], `pembayaran-qris-${safeNo}.png`, { type: "image/png" });
 }
 
 export async function shareQrisWaBillImage(payload: QrisWaBillPayload) {
   const file = await buildQrisWaBillPngFile(payload);
   // Tombol ini khusus "Bagikan ke WhatsApp": di APK arahkan langsung ke WA
   // (Intent ACTION_SEND via FileProvider), fallback ke chooser Android.
-  return sharePngFile(file, "Tagihan QRIS KebabsChoice", { androidTarget: "whatsapp" });
+  return sharePngFile(file, "Pembayaran QRIS KebabsChoice", { androidTarget: "whatsapp" });
 }
 
 /** Validates EMV payload has static POI and amount tag (no unique-code surcharge). */

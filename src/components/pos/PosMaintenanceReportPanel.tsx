@@ -65,10 +65,13 @@ export function PosMaintenanceReportPanel({
   businessId,
   outletId,
   reporterName,
+  compactLabel = false,
 }: {
   businessId: string;
   outletId: string | null;
   reporterName: string;
+  /** Teks ringkas ("Lapor") untuk toolbar tablet yang sempit. */
+  compactLabel?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<PosView>("form");
@@ -144,6 +147,25 @@ export function PosMaintenanceReportPanel({
     [rows, activeTicketId],
   );
   const seenKey = `kebabschoicepos_maintenance_seen_${businessId}_${outletId || ""}`;
+
+  /** Pesan HQ yang lebih baru dari kunjungan terakhir ke tiket tersebut. */
+  const unreadChatCountFor = useCallback(
+    (ticketId: string): number => {
+      let seen: Record<string, string> = {};
+      try {
+        seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
+      } catch {
+        return 0;
+      }
+      const latestHqAt = latestHqMessageAt[ticketId];
+      if (!latestHqAt) return 0;
+      const latestMs = new Date(latestHqAt).getTime();
+      const seenMs = new Date(seen[ticketId] || 0).getTime();
+      return Number.isFinite(latestMs) && latestMs > seenMs ? 1 : 0;
+    },
+    [latestHqMessageAt, seenKey],
+  );
+
   const hasUnreadUpdates = useMemo(() => {
     try {
       const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
@@ -158,23 +180,29 @@ export function PosMaintenanceReportPanel({
     } catch {
       return false;
     }
+    // seenVersion memaksa hitung ulang setelah penanda "sudah dilihat" ditulis.
   }, [rows, latestHqMessageAt, seenKey, seenVersion]);
 
+  // Tandai "sudah dilihat" HANYA setelah kasir membuka Detail Tiket — bukan
+  // saat panel masih di form/daftar. Kalau ditandai saat panel dibuka, titik
+  // merah di tombol "Lapor Kerusakan" hilang sebelum sempat terlihat.
   useEffect(() => {
-    if (!open || rows.length === 0) return;
+    if (!activeTicketId) return;
+    const row = rows.find((candidate) => candidate.id === activeTicketId);
+    if (!row) return;
     try {
       const seen = JSON.parse(localStorage.getItem(seenKey) || "{}") as Record<string, string>;
-      rows.forEach((row) => {
-        const latest = Math.max(
-          new Date(row.updated_at || row.created_at).getTime() || 0,
-          new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
-        );
-        seen[row.id] = new Date(latest).toISOString();
-      });
+      const latest = Math.max(
+        new Date(row.updated_at || row.created_at).getTime() || 0,
+        new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
+      );
+      seen[row.id] = new Date(latest).toISOString();
       localStorage.setItem(seenKey, JSON.stringify(seen));
       setSeenVersion((version) => version + 1);
-    } catch {}
-  }, [open, rows, latestHqMessageAt, seenKey]);
+    } catch {
+      // localStorage penuh/diblokir: titik merah tetap mengikuti sesi ini.
+    }
+  }, [activeTicketId, rows, latestHqMessageAt, seenKey]);
 
   const closePanel = () => {
     setOpen(false);
@@ -251,7 +279,7 @@ export function PosMaintenanceReportPanel({
         title="Lapor kerusakan outlet ke HQ"
       >
         <Wrench className="size-3" />
-        Lapor Kerusakan
+        {compactLabel ? "Lapor" : "Lapor Kerusakan"}
         {hasUnreadUpdates && <span aria-label="Update dari HQ belum dilihat" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
       </button>
 
@@ -348,6 +376,7 @@ export function PosMaintenanceReportPanel({
                     row={activeTicket}
                     businessId={businessId}
                     reporterName={reporterName}
+                    unreadChatCount={unreadChatCountFor(activeTicket.id)}
                     onZoomPhoto={setZoomPhoto}
                     onChatActivity={() => void reload()}
                   />
@@ -659,12 +688,14 @@ function TicketDetail({
   reporterName,
   onZoomPhoto,
   onChatActivity,
+  unreadChatCount = 0,
 }: {
   row: MaintenanceTicketWithOutlet;
   businessId: string;
   reporterName: string;
   onZoomPhoto: (src: string) => void;
   onChatActivity: () => void;
+  unreadChatCount?: number;
 }) {
   const activeIndex = maintenanceProgressIndex(row.status);
   const hasReply = Boolean(row.hq_notes && row.hq_notes.trim());
@@ -736,23 +767,25 @@ function TicketDetail({
         )}
       </div>
 
-      <Button
+      {/* Detail tiket = info + tracker + foto + tindak lanjut HQ + tombol chat.
+          Ruang chat penuh (dengan Balas Cepat & input pesan) hanya dibuka lewat
+          tombol "Chat HQ" supaya tidak ada dua kotak chat bertumpuk. */}
+      <button
         type="button"
-        variant="outline"
-        className="h-9 w-full text-xs font-bold"
         onClick={() => setIsFullChatOpen(true)}
+        className="relative inline-flex h-10 w-full items-center justify-center rounded-lg border border-[#15803D]/40 bg-[#15803D]/5 text-xs font-black text-[#0B3B22] hover:bg-[#15803D]/10 dark:text-[#A7F3D0]"
       >
         <MessageSquare className="mr-1.5 size-3.5" />
         Chat HQ
-      </Button>
-
-      <MaintenanceTicketChat
-        businessId={businessId}
-        ticketId={row.id}
-        senderRole="outlet"
-        senderName={reporterName}
-        onActivity={onChatActivity}
-      />
+        {unreadChatCount > 0 && (
+          <span
+            aria-label={`${unreadChatCount} pesan HQ belum dibaca`}
+            className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[0.5625rem] font-black tabular-nums text-white ring-2 ring-background"
+          >
+            {unreadChatCount > 99 ? "99+" : unreadChatCount}
+          </span>
+        )}
+      </button>
 
       {isFullChatOpen &&
         typeof document !== "undefined" &&
@@ -768,14 +801,23 @@ function TicketDetail({
                   <h3 className="text-sm font-black">Chat HQ</h3>
                   <p className="truncate text-[0.6875rem] text-muted-foreground">{row.title}</p>
                 </div>
-                <button
-                  type="button"
-                  aria-label="Tutup chat HQ"
-                  onClick={() => setIsFullChatOpen(false)}
-                  className="rounded-lg p-2 hover:bg-muted"
-                >
-                  <X className="size-4" />
-                </button>
+                  <button
+                    type="button"
+                    aria-label="Kembali ke Detail Tiket"
+                    onClick={() => setIsFullChatOpen(false)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-[0.6875rem] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    Detail Tiket
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tutup chat HQ"
+                    onClick={() => setIsFullChatOpen(false)}
+                    className="rounded-lg p-2 hover:bg-muted"
+                  >
+                    <X className="size-4" />
+                  </button>
               </header>
               <MaintenanceTicketChat
                 businessId={businessId}

@@ -1,7 +1,17 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveTenantScope, type TenantScope } from "@/lib/tenant-scope";
 
-export type WaPendingOrderStatus = "awaiting_payment" | "paid" | "expired" | "cancelled";
+/**
+ * Alur 4 tahap pesanan WA: awaiting_payment -> paid -> ready -> completed.
+ * `expired` & `cancelled` menutup pesanan tanpa masuk tahap mana pun.
+ */
+export type WaPendingOrderStatus =
+  | "awaiting_payment"
+  | "paid"
+  | "ready"
+  | "completed"
+  | "expired"
+  | "cancelled";
 
 export type WaPendingOrderRow = {
   id: string;
@@ -17,8 +27,12 @@ export type WaPendingOrderRow = {
   qris_external_reference_id: string;
   status: WaPendingOrderStatus;
   created_at: string;
+  updated_at?: string | null;
   expires_at: string;
   paid_at: string | null;
+  ready_at?: string | null;
+  completed_at?: string | null;
+  ready_notified_at?: string | null;
   cancelled_at: string | null;
 };
 
@@ -72,6 +86,11 @@ export async function createWaPendingOrder(input: {
   return data as WaPendingOrderRow;
 }
 
+/**
+ * Semua pesanan WA yang masih dikerjakan kasir: Menunggu Bayar (belum lewat
+ * tenggat), Diproses, dan Siap Diambil. Selesai/expired/cancelled tidak ikut
+ * supaya panel Pesanan WA hanya berisi pekerjaan aktif.
+ */
 export async function listActiveWaPendingOrders(
   businessId: string,
   outletId: string,
@@ -82,16 +101,47 @@ export async function listActiveWaPendingOrders(
     .select("*")
     .eq("business_id", scope.businessId)
     .eq("outlet_id", scope.outletId || outletId)
-    .eq("status", "awaiting_payment")
-    .gt("expires_at", nowIso)
-    .order("created_at", { ascending: true });
+    .in("status", ["awaiting_payment", "paid", "ready"])
+    .order("created_at", { ascending: true })
+    .limit(200);
   if (error) throw new Error(error.message);
-  return (data || []) as WaPendingOrderRow[];
+  // Menunggu Bayar yang sudah lewat tenggat tidak lagi tampil sebagai aktif;
+  // pesanan yang sudah lunas tetap tampil sampai diambil pelanggan.
+  return ((data || []) as WaPendingOrderRow[]).filter(
+    (row) => row.status !== "awaiting_payment" || String(row.expires_at) > nowIso,
+  );
 }
 
 export async function markWaPendingPaid(id: string, businessId: string): Promise<void> {
   const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
     .update({ status: "paid", paid_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("business_id", businessId);
+  if (error) throw new Error(error.message);
+}
+
+/** Tahap 3 — makanan matang dan siap diambil pelanggan. */
+export async function markWaPendingReady(id: string, businessId: string): Promise<void> {
+  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
+    .update({ status: "ready", ready_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("business_id", businessId);
+  if (error) throw new Error(error.message);
+}
+
+/** Tahap 4 — pelanggan sudah mengambil pesanan. */
+export async function markWaPendingCompleted(id: string, businessId: string): Promise<void> {
+  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
+    .update({ status: "completed", completed_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("business_id", businessId);
+  if (error) throw new Error(error.message);
+}
+
+/** Catat kapan tombol "Kabari WA" dipakai agar kasir tidak menekannya dua kali. */
+export async function markWaPendingNotified(id: string, businessId: string): Promise<void> {
+  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
+    .update({ ready_notified_at: new Date().toISOString() })
     .eq("id", id)
     .eq("business_id", businessId);
   if (error) throw new Error(error.message);

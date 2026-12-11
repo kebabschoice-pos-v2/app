@@ -190,8 +190,16 @@ import {
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
-import { listMaintenanceTicketsForHq } from "@/services/outlet-maintenance.service";
-import { listLatestOutletMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import {
+  listMaintenanceTicketsForHq,
+  listMaintenanceTicketsForOutlet,
+  maintenanceRequestStatusLabel,
+  resolveTicketOutletId,
+} from "@/services/outlet-maintenance.service";
+import {
+  listLatestHqMessageTimes,
+  listLatestOutletMessageTimes,
+} from "@/services/outlet-maintenance-messages.service";
 import { listStockRequestsForHq, listStockRequestsForOutlet } from "@/services/stock-requests.service";
 import { listOwnerTasks } from "@/services/owner-tasks.service";
 import {
@@ -395,7 +403,7 @@ import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from 
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { OwnerTasksPage } from "@/pages/hq/OwnerTasksPage";
 import { OutletMaintenanceHqPage } from "@/pages/hq/OutletMaintenanceHqPage";
-import { PosMaintenanceReportPanel } from "@/components/pos/PosMaintenanceReportPanel";
+import { PosMaintenancePage } from "@/components/pos/PosMaintenancePage";
 import {
   formatWaitingDuration,
   getQuickCashShortcuts,
@@ -452,6 +460,7 @@ type AppPage =
   | "pos-attendance-out"
   | "pos-attendance-history"
   | "pos-attendance-shifts"
+  | "pos-maintenance"
   | "orders"
   | "inventory"
   | "stock-opname"
@@ -500,6 +509,8 @@ type HqOperationalStatus = {
   activeShiftCount: number;
   pendingStockCount: number;
   openMaintenanceCount: number;
+  /** True setelah poller pertama selesai — mencegah "sudah dilihat" palsu saat data kosong. */
+  ready: boolean;
 };
 
 const EMPTY_HQ_OPERATIONAL_STATUS: HqOperationalStatus = {
@@ -510,6 +521,7 @@ const EMPTY_HQ_OPERATIONAL_STATUS: HqOperationalStatus = {
   activeShiftCount: 0,
   pendingStockCount: 0,
   openMaintenanceCount: 0,
+  ready: false,
 };
 
 // Lazy-load the heavy AI Chat panel (ai-elements / streamdown / mermaid / shiki)
@@ -2290,6 +2302,7 @@ function Sidebar({
   onCloseMobileDrawer,
   hqOperationalStatus = EMPTY_HQ_OPERATIONAL_STATUS,
   hasPosStockUnread = false,
+  hasPosMaintenanceUnread = false,
 }: {
   active: NavKey;
   role: string;
@@ -2306,6 +2319,7 @@ function Sidebar({
   onCloseMobileDrawer?: () => void;
   hqOperationalStatus?: HqOperationalStatus;
   hasPosStockUnread?: boolean;
+  hasPosMaintenanceUnread?: boolean;
 }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
@@ -2333,6 +2347,7 @@ function Sidebar({
     "pos-attendance-out",
     "pos-attendance-history",
     "pos-attendance-shifts",
+    "pos-maintenance",
   ].includes(active);
   const isPosMode = isCashier || isPosPage;
 
@@ -2528,6 +2543,15 @@ function Sidebar({
         isActive: isPosAttendance,
         title: t("rail.attendance_title", "Absensi & Jadwal Shift"),
       },
+      {
+        key: "pos-maintenance",
+        to: "/pos/maintenance",
+        label: "Perbaikan",
+        displayLabel: "Perbaikan",
+        icon: Wrench,
+        isActive: active === "pos-maintenance",
+        title: "Laporan Kerusakan & Pengajuan Barang",
+      },
     ];
 
     return (
@@ -2579,6 +2603,7 @@ function Sidebar({
                 <span className="relative">
                   <IconComp className="size-4 sm:size-5 shrink-0" />
                   {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
+                  {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
                 </span>
                 <span className="leading-none">{item.displayLabel}</span>
               </Link>
@@ -2924,7 +2949,7 @@ function Sidebar({
                 className={hqLinkClass(active === "outlet-maintenance")}
               >
                 <Wrench className="size-3.5 shrink-0" />
-                <span>Perbaikan Outlet</span>
+                <span>Perbaikan &amp; Pengajuan</span>
                 {hqOperationalStatus.maintenanceUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.maintenanceUnread > 99 ? "99+" : hqOperationalStatus.maintenanceUnread}</span>}
               </Link>
             )}
@@ -3053,7 +3078,7 @@ function Sidebar({
   );
 }
 
-function MobileNav({ active, role, hasPosStockUnread = false }: { active: NavKey; role?: string; hasPosStockUnread?: boolean }) {
+function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
   const isHQ = ["owner", "admin"].includes(normalizedRole);
@@ -3069,6 +3094,7 @@ function MobileNav({ active, role, hasPosStockUnread = false }: { active: NavKey
     "pos-attendance-out",
     "pos-attendance-history",
     "pos-attendance-shifts",
+    "pos-maintenance",
   ].includes(active);
   const isPosMode = isCashier || isPosPage;
 
@@ -3083,6 +3109,7 @@ function MobileNav({ active, role, hasPosStockUnread = false }: { active: NavKey
           icon: WalletCards,
         },
         { key: "pos-inventory" as NavKey, label: t("rail.stock", "Stok"), href: "/pos/inventory", icon: Boxes },
+        { key: "pos-maintenance" as NavKey, label: "Perbaikan", href: "/pos/maintenance", icon: Wrench },
         { key: "pos-profile" as NavKey, label: t("rail.profile", "Profil"), href: "/pos/profile", icon: UserRound },
       ]
     : [
@@ -3100,7 +3127,7 @@ function MobileNav({ active, role, hasPosStockUnread = false }: { active: NavKey
 
   return (
     <nav
-      className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-[1.75rem] border border-border bg-card/90 p-2 shadow-float backdrop-blur-2xl min-[680px]:hidden"
+      className={cn("fixed inset-x-3 bottom-3 z-40 grid rounded-[1.75rem] border border-border bg-card/90 p-2 shadow-float backdrop-blur-2xl min-[680px]:hidden", items.length > 5 ? "grid-cols-6" : "grid-cols-5")}
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -3118,6 +3145,7 @@ function MobileNav({ active, role, hasPosStockUnread = false }: { active: NavKey
             <span className="relative">
               <Icon className="size-4" />
               {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
+              {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
             </span>
             {getNavLabel(item.key, item.label, t)}
           </Link>
@@ -3466,7 +3494,7 @@ function MobileHqDrawer({
                     className={hqLinkClass(active === "outlet-maintenance")}
                   >
                     <Wrench className="size-3.5 shrink-0" />
-                    <span>Perbaikan Outlet</span>
+                    <span>Perbaikan &amp; Pengajuan</span>
                     {hqOperationalStatus.maintenanceUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.maintenanceUnread > 99 ? "99+" : hqOperationalStatus.maintenanceUnread}</span>}
                   </Link>
                 )}
@@ -6556,28 +6584,24 @@ function PosPage({
     );
   };
 
-  const renderSoldOutToggle = (productId: string, positionClassName = "") => {
+  /**
+   * Penanda status habis HARI INI — bukan tombol. Kartu menu di /pos harus
+   * bebas dari kontrol interaktif di atas foto produk agar kasir tidak salah
+   * pencet saat jam ramai; status diaktifkan dari pengaturan menu.
+   */
+  const renderSoldOutBadge = (productId: string, positionClassName = "") => {
     const isSoldOutToday = soldOutTodayIds.has(productId);
+    if (!isSoldOutToday) return null;
     return (
-      <button
-        type="button"
-        aria-pressed={isSoldOutToday}
-        aria-label={`${isSoldOutToday ? "Aktifkan kembali" : "Tandai Habis Hari Ini"}`}
+      <span
         data-testid={`sold-out-today-${productId}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleProductSoldOutToday(productId);
-        }}
         className={cn(
-          "relative z-20 shrink-0 rounded-md border px-1.5 py-1 text-[0.5625rem] font-bold",
+          "relative z-20 shrink-0 rounded-md border border-border bg-card/95 px-1.5 py-1 text-[0.5625rem] font-bold text-muted-foreground",
           positionClassName,
-          isSoldOutToday
-            ? "border-border bg-muted text-muted-foreground"
-            : "border-border bg-card text-foreground hover:bg-muted",
         )}
       >
-        {isSoldOutToday ? "Aktifkan Hari Ini" : "Habis Hari Ini"}
-      </button>
+        Habis Hari Ini
+      </span>
     );
   };
 
@@ -8591,6 +8615,9 @@ function PosPage({
     if (!ctx || typeof ctx !== "object") {
       throw new Error("Konteks order WA tidak valid");
     }
+    // Omzet & potong stok dicatat lunas di sini, lalu status tiket WA pindah ke
+    // "paid" (= tahap Diproses). Pesanan TIDAK dihapus dari panel Pesanan WA:
+    // kasir menandai "Siap Diambil" -> "Sudah Diambil / Selesai" berikutnya.
     await finalizePaidQrisOrder(ctx as Record<string, unknown>, settlementRef);
     const bizId = snapshot.businessId || row.business_id;
     if (!bizId) throw new Error("business_id tidak terdeteksi");
@@ -9004,7 +9031,7 @@ function PosPage({
         setIsPaymentModalOpen(false);
         setIsCustomerStepModalOpen(false);
         playSound("payment_success");
-        toast.success("Order WA diparkir — menunggu pembayaran QRIS");
+        toast.success("Order WA tersimpan — kirim tagihan QRIS lewat WhatsApp");
         void waPendingLayerRef.current?.refresh();
       } catch (err) {
         console.error("[WA Pending] park error:", err);
@@ -9992,16 +10019,16 @@ function PosPage({
     <div className="flex-1 w-full flex flex-col min-[680px]:flex-row min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-2">
       {/* TENGAH: TOOLBAR BERSIH + KATEGORI + KATALOG MENU KOTAK PROPORSIONAL */}
       <section className="flex-1 min-w-0 w-full flex flex-col min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-1.5">
-        {/* Toolbar Atas Bersih: Status Online + Cabang/Shift + Cari Menu Lebar */}
-        <div className="shrink-0 h-11 px-2.5 flex items-center gap-2 rounded-lg border border-border/60 bg-card shadow-xs">
+        {/* Toolbar Atas Bersih: Status Online + Cabang/Shift + Cari Menu Lebar. */}
+        <div className="shrink-0 h-11 px-2.5 flex items-center gap-1.5 rounded-lg border border-border/60 bg-card shadow-xs overflow-hidden">
           {/* Badge Status Online Ringkas */}
           {isPosBrowserOnline ? (
             <span
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-emerald-500/10 text-[0.6875rem] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+              className="inline-flex h-7 min-w-0 items-center gap-1.5 px-2 rounded-md bg-emerald-500/10 text-[0.6875rem] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
               title="Status Koneksi Kasir"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0" />
-              <span>
+              <span className="truncate">
                 {networkStatus.pendingCount > 0
                   ? `Online · ${networkStatus.pendingCount} menunggu sync`
                   : "Online · Tersinkron"}
@@ -10009,7 +10036,7 @@ function PosPage({
             </span>
           ) : (
             <span
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[0.6875rem] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0 border border-rose-500/20"
+              className="inline-flex h-7 min-w-0 items-center gap-1.5 px-2 rounded-md bg-rose-500/10 text-[0.6875rem] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap border border-rose-500/20"
               title="Mode Offline Aktif — Transaksi kasir tetap berjalan normal & tersimpan otomatis"
             >
               <span className="relative flex h-2 w-2 shrink-0">
@@ -10022,15 +10049,13 @@ function PosPage({
             </span>
           )}
 
-          {/* Antrean offline: tombol sinkron manual. Tanpa ini, antrean yang
-              tersisa saat tablet menyala dalam kondisi online tidak pernah
-              dikirim karena event "online" tidak pernah terpicu. */}
-          {(networkStatus.pendingCount > 0 || isPosBrowserOnline) && (
+          {/* Antrean offline: tombol sinkron manual hanya saat perlu. */}
+          {(!isPosBrowserOnline || networkStatus.pendingCount > 0) && (
             <button
               type="button"
               onClick={() => void handleManualSync()}
               disabled={isManualSyncing || !isPosBrowserOnline}
-              className="inline-flex h-7 items-center gap-1.5 px-2 rounded-md bg-secondary text-[0.6875rem] font-bold text-foreground whitespace-nowrap shrink-0 border border-border hover:bg-secondary/70 disabled:opacity-60 transition-colors"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 px-2 rounded-md bg-secondary text-[0.6875rem] font-bold text-foreground whitespace-nowrap border border-border hover:bg-secondary/70 disabled:opacity-60 transition-colors"
               title={
                 language === "en"
                   ? `${networkStatus.pendingCount} transactions waiting to reach the server. Click to sync now.`
@@ -10056,7 +10081,7 @@ function PosPage({
                 ? "Cabang Aktif: Terkunci — Klik untuk buka Shift & Kas"
                 : "Klik untuk kelola Shift & Kas"
             }
-            className="inline-flex h-7 max-w-[190px] lg:max-w-[260px] items-center gap-1.5 px-2.5 rounded-md bg-secondary/80 hover:bg-secondary text-[0.6875rem] font-semibold text-foreground whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex h-7 min-w-0 max-w-[150px] lg:max-w-[230px] items-center gap-1.5 px-2.5 rounded-md bg-secondary/80 hover:bg-secondary text-[0.6875rem] font-semibold text-foreground whitespace-nowrap transition-colors"
           >
             <span
               className={cn(
@@ -10085,7 +10110,7 @@ function PosPage({
             </span>
           </Link>
           {activeShiftNeedsAttention && (
-            <span aria-live="polite" className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 px-2 text-[0.6875rem] font-bold text-destructive">
+            <span aria-live="polite" className="hidden h-7 shrink-0 items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 px-2 text-[0.6875rem] font-bold text-destructive xl:inline-flex">
               <span className="size-1.5 rounded-full bg-red-500" />
               Shift sebelumnya belum ditutup
             </span>
@@ -10112,7 +10137,7 @@ function PosPage({
           )}
 
           {/* Input Cari Menu... yang Lebar */}
-          <div className="relative flex-1 min-w-[110px]" title="Cari Menu / Barcode Scanner">
+          <div className="relative flex-1 min-w-0" title="Cari Menu / Barcode Scanner">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
             <input
               type="text"
@@ -10134,14 +10159,6 @@ function PosPage({
             )}
           </div>
 
-          {/* Lapor Kerusakan Outlet ke HQ — bar navigasi POS sendiri, bukan di Smart Cart */}
-          <div data-testid="pos-toolbar-maintenance" className="shrink-0">
-            <PosMaintenanceReportPanel
-              businessId={snapshot.businessId || ""}
-              outletId={selectedOutletId}
-              reporterName={activeCashierName || profile?.displayName || "Kasir"}
-            />
-          </div>
         </div>
 
         {/* Category Filter Pills Horizontal */}
@@ -10290,12 +10307,14 @@ function PosPage({
                             </span>
                           )}
                           {isSoldOutToday && (
-                            <span className="rounded-md border border-border bg-muted px-1.5 py-0.5 text-[0.5625rem] font-bold text-muted-foreground">
+                            <span
+                              data-testid={`sold-out-today-${product.id}`}
+                              className="shrink-0 rounded-md border border-border bg-muted px-1.5 py-0.5 text-[0.5625rem] font-bold text-muted-foreground"
+                            >
                               Habis Hari Ini
                             </span>
                           )}
                         </div>
-                        {renderSoldOutToggle(product.id)}
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
@@ -10357,7 +10376,7 @@ function PosPage({
                           posViewMode === "compact" ? "aspect-[4/3]" : "h-28",
                         )}
                       >
-                        {renderSoldOutToggle(product.id, "absolute bottom-1 left-1")}
+                        {renderSoldOutBadge(product.id, "absolute bottom-1 left-1")}
                         {product.image_url ? (
                           <img
                             src={product.image_url}
@@ -16405,6 +16424,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const [isSnapshotLoading, setIsSnapshotLoading] = useState<boolean>(() => !initialSwr.hasCache);
   const [hqOperationalStatus, setHqOperationalStatus] = useState<HqOperationalStatus>(EMPTY_HQ_OPERATIONAL_STATUS);
   const [posStockUnread, setPosStockUnread] = useState(false);
+  const [posMaintenanceUnread, setPosMaintenanceUnread] = useState(false);
   const previousHqNotices = useRef<Set<string> | null>(null);
   const previousPosStockNotice = useRef<{ scope: string; fingerprint: string } | null>(null);
   const [, setLangTick] = useState(0);
@@ -16431,10 +16451,6 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return;
     }
     let cancelled = false;
-    const featureOpen =
-      page === "outlet-maintenance" ? "maintenance" :
-      page === "stock-transfer" ? "stock-transfer" :
-      page === "owner-tasks" ? "owner-tasks" : null;
     const readSeen = (feature: HqOperationalFeature): Record<string, string> => {
       try {
         return JSON.parse(localStorage.getItem(`kebabschoicepos_hq_seen_${businessId}_${feature}`) || "{}");
@@ -16494,7 +16510,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             title: `${ticket.outlet_name}: ${ticket.title}`,
             description: latestOutletMessages[ticket.id]
               ? "Pesan baru dari cabang"
-              : `Status: ${ticket.status === "reported" ? "Dilaporkan" : ticket.status === "in_progress" ? "Diproses" : ticket.status === "resolved" ? "Selesai" : "Ditolak"}`,
+              : ticket.request_type === "purchase"
+                ? `Pengajuan barang: ${maintenanceRequestStatusLabel(ticket)}`
+                : `Status: ${maintenanceRequestStatusLabel(ticket)}`,
             updatedAt,
             to: "/outlet-maintenance",
           });
@@ -16581,10 +16599,15 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         activeShiftCount,
         pendingStockCount: stockRows.length,
         openMaintenanceCount: openMaintenance.length,
+        ready: true,
       };
       const fingerprints = new Set(notices.map((notice) => `${notice.feature}:${notice.id}:${notice.updatedAt}`));
+      const openFeatureForSound =
+        page === "outlet-maintenance" ? "maintenance" :
+        page === "stock-transfer" ? "stock-transfer" :
+        page === "owner-tasks" ? "owner-tasks" : null;
       if (previousHqNotices.current && notices.some((notice) =>
-        !previousHqNotices.current?.has(`${notice.feature}:${notice.id}:${notice.updatedAt}`) && notice.feature !== featureOpen,
+        !previousHqNotices.current?.has(`${notice.feature}:${notice.id}:${notice.updatedAt}`) && notice.feature !== openFeatureForSound,
       )) {
         playSound("hq_update");
       }
@@ -16593,21 +16616,39 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     };
 
     void load();
-    const timer = window.setInterval(() => void load(), 60_000);
+    const timer = window.setInterval(() => void load(), 20_000);
+    const onWake = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void load();
+    };
     window.addEventListener("stock-requests:updated", load);
+    window.addEventListener("maintenance:hq-seen", load);
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onWake);
+    document.addEventListener("visibilitychange", onWake);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("stock-requests:updated", load);
+      window.removeEventListener("maintenance:hq-seen", load);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
+      document.removeEventListener("visibilitychange", onWake);
     };
   }, [snapshot.businessId, snapshot.role, page]);
 
+  // Penanda "sudah dilihat" hanya untuk notifikasi yang SUDAH tampil di layar
+  // fitur itu. Kode lama menghapus seluruh notifikasi fitur ini segera setelah
+  // halaman dibuka, sehingga titik merah di lonceng/sidebar bisa hilang dan
+  // badge fitur lain ikut kosong. Sekarang: tandai yang terlihat, sisakan
+  // yang belum terlihat, dan pastikan data sudah termuat (sebelumnya
+  // notifikasi yang datang setelah halaman terbuka tidak pernah ditandai).
   useEffect(() => {
     const feature: HqOperationalFeature | null =
-      page === "outlet-maintenance" ? "maintenance" :
       page === "stock-transfer" ? "stock-transfer" :
       page === "owner-tasks" ? "owner-tasks" : null;
     if (!feature || !snapshot.businessId) return;
+    if (!hqOperationalStatus.ready) return;
     const visibleNotices = hqOperationalStatus.notices.filter((notice) => notice.feature === feature);
     if (visibleNotices.length === 0) return;
     const key = `kebabschoicepos_hq_seen_${snapshot.businessId}_${feature}`;
@@ -16616,14 +16657,17 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       visibleNotices.forEach((notice) => { seen[notice.id] = notice.updatedAt; });
       localStorage.setItem(key, JSON.stringify(seen));
     } catch {}
-    setHqOperationalStatus((current) => ({
-      ...current,
-      notices: current.notices.filter((notice) => notice.feature !== feature),
-      ...(feature === "maintenance" ? { maintenanceUnread: 0 } : {}),
-      ...(feature === "stock-transfer" ? { stockUnread: 0 } : {}),
-      ...(feature === "owner-tasks" ? { ownerUnread: 0 } : {}),
-    }));
-  }, [page, snapshot.businessId, hqOperationalStatus.notices]);
+    setHqOperationalStatus((current) => {
+      const remaining = current.notices.filter((notice) => notice.feature !== feature);
+      return {
+        ...current,
+        notices: remaining,
+        maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance").length,
+        stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
+        ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
+      };
+    });
+  }, [page, snapshot.businessId, hqOperationalStatus.notices, hqOperationalStatus.ready]);
 
   useEffect(() => {
     const posPages = [
@@ -16669,16 +16713,92 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       setPosStockUnread(unreadRequests.length > 0);
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 45_000);
+    const timer = window.setInterval(() => void refresh(), 18_000);
+    const onWake = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refresh();
+    };
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onWake);
+    document.addEventListener("visibilitychange", onWake);
     window.addEventListener("stock-requests:updated", refresh);
     window.addEventListener("stock-requests:seen", refresh);
     window.addEventListener("outlet:changed", refresh);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
+      document.removeEventListener("visibilitychange", onWake);
       window.removeEventListener("stock-requests:updated", refresh);
       window.removeEventListener("stock-requests:seen", refresh);
       window.removeEventListener("outlet:changed", refresh);
+    };
+  }, [page, snapshot.businessId]);
+
+  useEffect(() => {
+    const posPages = [
+      "pos", "pos-orders", "pos-receipt", "pos-shift-cash", "pos-inventory", "pos-profile",
+      "pos-attendance-in", "pos-attendance-out", "pos-attendance-history", "pos-attendance-shifts",
+      "pos-maintenance",
+    ];
+    if (!posPages.includes(page)) {
+      setPosMaintenanceUnread(false);
+      return;
+    }
+    let cancelled = false;
+    const refresh = async () => {
+      const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
+      if (!businessId) {
+        setPosMaintenanceUnread(false);
+        return;
+      }
+      const staffOutlet = await resolveActiveStaffOutlet().catch(() => null);
+      const requestedOutletId = staffOutlet?.outletId ||
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id") || "";
+      const outletId = await resolveTicketOutletId({ businessId, outletId: requestedOutletId }).catch(() => null);
+      if (!outletId) {
+        if (!cancelled) setPosMaintenanceUnread(false);
+        return;
+      }
+      const tickets = await listMaintenanceTicketsForOutlet(businessId, outletId).catch(() => []);
+      const latestMessages = await listLatestHqMessageTimes({
+        businessId,
+        ticketIds: tickets.map((ticket) => ticket.id),
+      }).then((result) => result.latestByTicket).catch(() => ({} as Record<string, string>));
+      if (cancelled) return;
+      let seen: Record<string, string> = {};
+      try {
+        seen = JSON.parse(localStorage.getItem(`kebabschoicepos_maintenance_seen_${businessId}_${outletId}`) || "{}");
+      } catch {}
+      const hasUnread = tickets.some((ticket) => {
+        const latestAt = Math.max(
+          new Date(ticket.updated_at || ticket.created_at).getTime() || 0,
+          new Date(latestMessages[ticket.id] || 0).getTime() || 0,
+        );
+        return latestAt > (new Date(seen[ticket.id] || ticket.created_at).getTime() || 0);
+      });
+      setPosMaintenanceUnread(hasUnread);
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 18_000);
+    const onWake = () => {
+      if (document.visibilityState !== "hidden") void refresh();
+    };
+    window.addEventListener("focus", onWake);
+    window.addEventListener("online", onWake);
+    window.addEventListener("outlet:changed", onWake);
+    window.addEventListener("maintenance:seen", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      window.removeEventListener("online", onWake);
+      window.removeEventListener("outlet:changed", onWake);
+      window.removeEventListener("maintenance:seen", onWake);
+      document.removeEventListener("visibilitychange", onWake);
     };
   }, [page, snapshot.businessId]);
 
@@ -17510,6 +17630,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       "pos-attendance-out",
       "pos-attendance-history",
       "pos-attendance-shifts",
+      "pos-maintenance",
     ].includes(page);
 
     // RBAC GUARD 1: KASIR / STAFF / POS dilarang membuka modul HQ dan laporan finansial
@@ -17578,6 +17699,20 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           activeCashierName={activeCashierName}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={handleToggleSidebar}
+        />
+      );
+    }
+    if (page === "pos-maintenance") {
+      const posOutletId = snapshot.assignedOutletId ||
+        (typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_selected_outlet_id") || localStorage.getItem("kebabschoicepos_active_outlet_id")
+          : null) ||
+        snapshot.outlets?.find((outlet) => outlet.active !== false)?.id || null;
+      return (
+        <PosMaintenancePage
+          businessId={snapshot.businessId || ""}
+          outletId={posOutletId}
+          reporterName={activeCashierName || profile.displayName || "Kasir"}
         />
       );
     }
@@ -17751,7 +17886,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     <main
       className={cn(
         "min-h-app-screen bg-background text-foreground",
-        page === "pos" &&
+        (page === "pos" || page === "pos-maintenance") &&
           "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
@@ -17830,7 +17965,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       <div
         className={cn(
           "flex w-full min-w-0",
-          page === "pos" && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
+          (page === "pos" || page === "pos-maintenance") && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
         )}
       >
         <Sidebar
@@ -17839,6 +17974,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           snapshot={snapshot}
           hqOperationalStatus={hqOperationalStatus}
           hasPosStockUnread={posStockUnread}
+          hasPosMaintenanceUnread={posMaintenanceUnread}
           profile={profile}
           onSignOut={handleSignOut}
           onOpenThemeModal={openThemeModal}
@@ -17865,6 +18001,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] transition-all duration-300",
             page === "pos"
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
+              : page === "pos-maintenance"
+                ? "px-3 py-3 pb-24 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:pb-6"
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
@@ -17875,7 +18013,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           {content}
         </section>
       </div>
-      <MobileNav active={page} role={snapshot.role} hasPosStockUnread={posStockUnread} />
+      <MobileNav
+        active={page}
+        role={snapshot.role}
+        hasPosStockUnread={posStockUnread}
+        hasPosMaintenanceUnread={posMaintenanceUnread}
+      />
       <ThemeModal isOpen={themeModalOpen} onClose={() => setThemeModalOpen(false)} />
       <GlobalSearchModal
         isOpen={searchModalOpen}

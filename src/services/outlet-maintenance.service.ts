@@ -13,11 +13,15 @@ export type MaintenanceCategory =
 
 export type MaintenanceUrgency = "normal" | "urgent";
 export type MaintenanceStatus = "reported" | "in_progress" | "resolved";
+export type MaintenanceRequestType = "maintenance" | "purchase";
 
 export type MaintenanceTicketRow = {
   id: string;
   business_id: string;
   outlet_id: string;
+  request_type?: MaintenanceRequestType;
+  quantity?: number | null;
+  estimated_price?: number | null;
   reported_by_name: string;
   category: MaintenanceCategory;
   urgency: MaintenanceUrgency;
@@ -205,6 +209,9 @@ export async function resolveTicketOutletId(input: {
 export async function createMaintenanceTicket(input: {
   businessId: string;
   outletId: string;
+  requestType?: MaintenanceRequestType;
+  quantity?: number | null;
+  estimatedPrice?: number | null;
   reportedByName: string;
   category: MaintenanceCategory;
   urgency: MaintenanceUrgency;
@@ -227,6 +234,9 @@ export async function createMaintenanceTicket(input: {
     .insert({
       business_id: scope.businessId || input.businessId,
       outlet_id: resolvedOutletId,
+      request_type: input.requestType || "maintenance",
+      quantity: input.quantity ?? null,
+      estimated_price: input.estimatedPrice ?? null,
       reported_by_name: input.reportedByName.trim(),
       category: input.category,
       urgency: input.urgency,
@@ -278,3 +288,16 @@ export const MAINTENANCE_CATEGORY_LABEL: Record<MaintenanceCategory, string> = {
   listrik_air: "Listrik / Air",
   lainnya: "Lainnya",
 };
+
+export function isPurchaseRequestRejected(
+  ticket: Pick<MaintenanceTicketRow, "request_type" | "hq_notes">,
+): boolean {
+  return ticket.request_type === "purchase" && (ticket.hq_notes || "").startsWith("Ditolak:");
+}
+
+export function maintenanceRequestStatusLabel(
+  ticket: Pick<MaintenanceTicketRow, "request_type" | "status" | "hq_notes">,
+): string {
+  if (isPurchaseRequestRejected(ticket)) return "Ditolak";
+  return MAINTENANCE_STATUS_LABEL[ticket.status];
+}

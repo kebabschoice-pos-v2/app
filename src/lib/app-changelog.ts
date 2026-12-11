@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.40";
+export const APP_RELEASE_VERSION = "2.0.41";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,38 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.41",
+    badge: "Perbaikan",
+    title: "Cabang Pasar Jumat kini tampil di Perbaikan Outlet",
+    summary: "Nama cabang pelapor tiket kerusakan kembali muncul di kartu, detail, dan filter cabang HQ — termasuk tiket lama tanpa cabang.",
+    location: "HQ -> Cabang & Tim -> Perbaikan Outlet",
+    targetRoute: "/outlet-maintenance",
+  },
+  {
+    version: "2.0.41",
+    badge: "Fitur Baru",
+    title: "Minta Stok ke HQ tersambung langsung",
+    summary: "Permintaan stok dari POS kini masuk ke HQ. Setujui & Kirim atau Tolak dengan alasan langsung dari menu Transfer, dan status di POS ikut berubah.",
+    location: "POS -> Inventory & HQ -> Produk & Stok -> Transfer",
+    targetRoute: "/stock-transfer",
+  },
+  {
+    version: "2.0.41",
+    badge: "Fitur Baru",
+    title: "Belanja PO memotong saldo celengan",
+    summary: "Saat PO diterima, saldo Celengan Bahan Baku terpotong otomatis. Sisa belanja ditutup dari kas/modal dan tercatat di riwayat lengkap dengan nomor PO.",
+    location: "HQ -> Produk & Stok -> Purchase Order",
+    targetRoute: "/purchase-orders",
+  },
+  {
+    version: "2.0.41",
+    badge: "Fitur Baru",
+    title: "Hapus tugas rutin di Tugas Owner",
+    summary: "Setiap kartu tugas kini punya tombol hapus. Menghapus tugas rutin menghentikan jadwalnya sepenuhnya, termasuk yang sedang terkunci.",
+    location: "HQ -> Utama -> Tugas Owner",
+    targetRoute: "/owner-tasks",
+  },
   {
     version: "2.0.40",
     badge: "Peningkatan",

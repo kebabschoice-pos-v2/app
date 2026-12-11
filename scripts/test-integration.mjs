@@ -196,12 +196,19 @@ test("Unseen changelog filters older releases and stays seen after marking the l
   assert.ok(
     appChangelog
       .getUnseenChangelog("2.0.38")
-      .every((entry) => ["2.0.39", "2.0.40"].includes(entry.version)),
+      .every((entry) => ["2.0.39", "2.0.40", "2.0.41"].includes(entry.version)),
   );
+  // Setiap rilis yang lebih baru dari versi terlihat selalu muncul, dan versi
+  // terbaru tidak pernah dianggap "belum terlihat".
   assert.ok(
-    appChangelog.getUnseenChangelog("2.0.39").every((entry) => entry.version === "2.0.40"),
+    appChangelog
+      .getUnseenChangelog("2.0.39")
+      .every((entry) => ["2.0.40", "2.0.41"].includes(entry.version)),
   );
-  assert.strictEqual(appChangelog.getUnseenChangelog("2.0.40").length, 0);
+  assert.strictEqual(
+    appChangelog.getUnseenChangelog(appChangelog.APP_RELEASE_VERSION).length,
+    0,
+  );
 
   const originalWindow = globalThis.window;
   const hadWindow = Object.hasOwn(globalThis, "window");
@@ -10125,9 +10132,12 @@ test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts",
     src.includes("isMissingColumnError"),
     "agenda columns must degrade gracefully when the migration is not applied yet",
   );
+  // public.outlets TIDAK punya kolom deleted_at / is_deleted: memintanya membuat
+  // query 42703 dan dropdown cabang kosong. Penanda hapus/nonaktif dibaca lewat
+  // settings + active/is_active/status dan disaring oleh buildActiveOutletLookup.
   assert.ok(
     src.includes("fetchOutletLookup") &&
-      src.includes('.select("id,name,settings,deleted_at,is_deleted,active")') &&
+      src.includes('.select("id,name,settings,active,is_active,status")') &&
       src.includes("buildActiveOutletLookup"),
     "owner HQ must look up branch names from public.outlets AND drop deleted/inactive branches",
   );
@@ -10243,9 +10253,12 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
     path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"),
     "utf8",
   );
+  // Kolom deleted_at / is_deleted tidak ada di public.outlets (query 42703 ->
+  // semua tiket "Cabang tidak dikenal"). Penanda hapus dibaca dari settings dan
+  // flag active/is_active/status, lalu disaring buildActiveOutletLookup.
   assert.ok(
     maintSrc.includes("fetchMaintenanceOutletLookup") &&
-      maintSrc.includes('.select("id,name,settings,deleted_at,is_deleted,active")') &&
+      maintSrc.includes('.select("id,name,settings,active,is_active,status")') &&
       maintSrc.includes("buildActiveOutletLookup"),
     "HQ tickets must join outlet names from public.outlets AND hide deleted/inactive branches",
   );
@@ -11793,8 +11806,8 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
     const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
     assert.ok(src.includes("buildActiveOutletLookup"), `${rel} wajib memakai filter outlet aktif bersama`);
     assert.ok(
-      src.includes('"id,name,settings,deleted_at,is_deleted,active"'),
-      `${rel} wajib membaca kolom penanda hapus/nonaktif`,
+      src.includes('"id,name,settings,active,is_active,status"'),
+      `${rel} wajib membaca kolom penanda aktif/nonaktif yang benar-benar ada di public.outlets`,
     );
   }
 
@@ -11805,8 +11818,10 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
     path.join(process.cwd(), "src/services/outlet.service.ts"),
     "utf8",
   );
+  // Satu sumber aturan: isOutletDeletedOrArchived wajib mendelegasikan ke
+  // isActiveOutletRow (yang juga membaca active/is_active/status).
   assert.ok(
-    outletService.includes("s.archived === true || s.deleted_at || o.deleted_at || o.is_deleted === true"),
+    outletService.includes("return !isActiveOutletRow(o);"),
     "isOutletDeletedOrArchived tetap jadi acuan bersama",
   );
 });
@@ -11836,6 +11851,273 @@ test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", 
   assert.ok(
     !app.includes('active === "owner-tasks" ||\n    active === "outlet-maintenance"'),
     "Tugas Owner tidak boleh lagi ikut grup Cabang & Tim",
+  );
+});
+
+console.log("\n▶ Regresi 4 perbaikan operasional (outlet, stok, celengan, tugas)");
+
+const ownerAgendaModule = await loadTypeScriptModule("src/lib/owner-agenda.ts");
+const bomPocket = await loadTypeScriptModule("src/lib/money/bom-pocket.ts");
+const readSrc = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+
+test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar Jumat tetap dikenali)", () => {
+  // public.outlets produksi TIDAK punya deleted_at / is_deleted. Memintanya
+  // membuat query 42703 dan lookup HQ kosong -> semua tiket jadi
+  // "Cabang tidak dikenal".
+  for (const rel of [
+    "src/services/outlet-maintenance.service.ts",
+    "src/services/owner-tasks.service.ts",
+  ]) {
+    const src = readSrc(rel);
+    assert.ok(
+      !src.includes('"id,name,settings,deleted_at,is_deleted,active"'),
+      `${rel} tidak boleh meminta kolom outlets yang tidak ada`,
+    );
+    assert.ok(
+      src.includes('"id,name,settings,active,is_active,status"'),
+      `${rel} harus memakai kolom aktif yang real`,
+    );
+  }
+
+  // Filter aktif harus sepakat dengan aturan produksi.
+  for (const row of [
+    { id: "a", name: "kebab pasar jumat", active: true, is_active: true, status: "active", settings: {} },
+    { id: "b", name: "test", active: false, settings: {} },
+    { id: "c", name: "arsip", active: true, settings: { archived: true } },
+    { id: "d", name: "nonaktif", active: true, is_active: false },
+    { id: "e", name: "status", active: true, status: "inactive" },
+    { id: "f", name: "hapus", active: true, settings: { deleted_at: "2026-01-01" } },
+  ]) {
+    const expected = row.id === "a";
+    assert.strictEqual(
+      ownerAgendaModule.isActiveOutletRow(row),
+      expected,
+      `isActiveOutletRow(${row.id}) salah`,
+    );
+  }
+
+  const lookup = ownerAgendaModule.buildActiveOutletLookup([
+    { id: "2d459a1e-00ea-406b-99e4-55bee87c0368", name: "kebab pasar jumat", active: true },
+    { id: "055dc303-e85c-48c3-bf9a-a603736fdab0", name: "Kebab's.Choice test", active: false, settings: { archived: true } },
+  ]);
+  assert.strictEqual(lookup.length, 1);
+  const names = ownerAgendaModule.buildOutletNameMap(lookup);
+  assert.strictEqual(
+    ownerAgendaModule.resolveOutletName(names, "2d459a1e-00ea-406b-99e4-55bee87c0368"),
+    "kebab pasar jumat",
+  );
+  // Mismatch tipe/case UUID tidak boleh membuat cabang hilang.
+  assert.strictEqual(
+    ownerAgendaModule.resolveOutletName(names, " 2D459A1E-00EA-406B-99E4-55BEE87C0368 "),
+    "kebab pasar jumat",
+  );
+
+  // Fallback label untuk tiket lama yang cabangnya tidak ada.
+  assert.strictEqual(
+    ownerAgendaModule.resolveOutletDisplayLabel({ outletId: "hilang", reporterName: "iky" }),
+    "Cabang tidak terdaftar (pelapor: iky)",
+  );
+  assert.strictEqual(
+    ownerAgendaModule.resolveOutletDisplayLabel({ outletId: "hilang" }),
+    "Cabang tidak dikenal",
+  );
+  assert.strictEqual(
+    ownerAgendaModule.resolveOutletDisplayLabel({ outletId: null }),
+    "Pusat / semua cabang",
+  );
+
+  // Sisi kirim POS: outlet_id yang dikirim harus UUID asli, bukan "" / default.
+  const maintSvc = readSrc("src/services/outlet-maintenance.service.ts");
+  assert.ok(maintSvc.includes("resolveTicketOutletId"), "POS wajib resolve UUID cabang sebelum insert tiket");
+  assert.ok(
+    maintSvc.includes("resolveActiveStaffOutlet"),
+    "resolve tiket harus jatuh ke sesi/akun cabang aktif",
+  );
+  assert.ok(
+    /if \(!resolvedOutletId\) \{\s*throw new Error/.test(maintSvc),
+    "insert tiket wajib menolak outlet_id kosong",
+  );
+  const posMaint = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  assert.ok(posMaint.includes("resolveTicketOutletId("), "form lapor kerusakan wajib resolve cabang");
+});
+
+test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", () => {
+  const posInv = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  assert.ok(
+    !posInv.includes('localStorage.setItem'),
+    "permintaan stok tidak boleh lagi hanya disimpan di localStorage",
+  );
+  assert.ok(!posInv.includes("STORAGE_STOCK_REQUESTS"), "key localStorage permintaan stok harus hilang");
+  assert.ok(posInv.includes("createStockRequests("), "submit wajib menulis Supabase");
+  assert.ok(posInv.includes("listStockRequestsForOutlet("), "riwayat wajib dibaca dari Supabase");
+  assert.ok(
+    posInv.includes("resolveStockRequestOutletId("),
+    "outlet_id permintaan wajib UUID cabang asli",
+  );
+
+  const svc = readSrc("src/services/stock-requests.service.ts");
+  assert.ok(svc.includes('const TABLE = "outlet_stock_requests"'));
+  assert.ok(svc.includes("business_id") && svc.includes("outlet_id"));
+  assert.ok(
+    svc.includes("countPendingStockRequests") && svc.includes("approveStockRequest") &&
+      svc.includes("rejectStockRequest"),
+    "service wajib punya badge pending + setujui + tolak",
+  );
+
+  const transfer = readSrc("src/pages/inventory/StockTransferPage.tsx");
+  assert.ok(transfer.includes('"Permintaan Cabang"'), "menu Transfer wajib punya tab Permintaan Cabang");
+  assert.ok(transfer.includes("pendingRequestCount"), "tab wajib punya badge angka pending");
+  assert.ok(transfer.includes("Setujui &amp; Kirim"), "wajib ada aksi 1-klik Setujui & Kirim");
+  assert.ok(transfer.includes("createStockTransfer("), "Setujui & Kirim wajib meneruskan ke alur transfer");
+  assert.ok(transfer.includes("rejectNotes"), "Tolak wajib menyimpan catatan alasan");
+  assert.ok(transfer.includes("syncStockRequestWithTransfer("), "status transfer wajib menyinkronkan permintaan");
+
+  const sql = readSrc("supabase/migrations/20261211000000_outlet_stock_requests.sql");
+  assert.ok(sql.includes("CREATE TABLE IF NOT EXISTS public.outlet_stock_requests"));
+  assert.ok(sql.includes("business_id uuid NOT NULL REFERENCES public.businesses(id)"));
+  assert.ok(sql.includes("outlet_id uuid NOT NULL REFERENCES public.outlets(id)"));
+  assert.ok(sql.includes("REVOKE ALL ON TABLE public.outlet_stock_requests FROM anon;"));
+  assert.ok(sql.includes("ENABLE ROW LEVEL SECURITY"));
+  const policies = sql.match(/CREATE POLICY[\s\S]*?;/g) ?? [];
+  assert.ok(policies.length >= 4, "minimal SELECT/INSERT/UPDATE/DELETE policy");
+  for (const policy of policies) {
+    assert.ok(/TO authenticated/.test(policy), "policy hanya untuk authenticated");
+    assert.ok(!/TO anon/i.test(policy), "anon tidak boleh punya policy");
+  }
+  assert.ok(!/DO \$\$/.test(sql), "migrasi tidak boleh memakai DO $$ (pakai DO $body$)");
+  assert.ok(!/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(sql), "tidak boleh policy bolong");
+});
+
+test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () => {
+  const pockets = [
+    { item_id: "tortilla", item_name: "Tortilla", totalEarned: 300000 },
+    { item_id: "daging", item_name: "Daging", totalEarned: 10000 },
+  ];
+  const plan = bomPocket.planPocketDeduction({
+    lines: [
+      { inventory_item_id: "tortilla", item_name: "Tortilla", quantity: 15, unit_cost: 20000 },
+      { inventory_item_id: "daging", item_name: "Daging", quantity: 2, unit_cost: 50000 },
+    ],
+    pockets,
+  });
+  assert.strictEqual(plan.total_amount, 400000);
+  assert.strictEqual(plan.available_balance, 310000);
+  // Celengan dipakai sampai 0, sisanya ditutup dari kas — tidak pernah minus.
+  assert.strictEqual(plan.pocket_deducted, 310000);
+  assert.strictEqual(plan.shortfall, 90000);
+  for (const line of plan.lines) {
+    assert.ok(line.pocket_amount >= 0 && line.balance_after >= 0, "saldo celengan tidak boleh minus");
+  }
+  assert.strictEqual(
+    plan.lines.find((l) => l.inventory_item_id === "daging").pocket_amount,
+    10000,
+  );
+
+  // Dua baris PO untuk bahan yang sama berbagi saldo, tidak memotong dua kali.
+  const shared = bomPocket.planPocketDeduction({
+    lines: [
+      { inventory_item_id: "tortilla", quantity: 10, unit_cost: 20000 },
+      { inventory_item_id: "tortilla", quantity: 10, unit_cost: 20000 },
+    ],
+    pockets: [{ item_id: "tortilla", totalEarned: 300000 }],
+  });
+  assert.strictEqual(shared.pocket_deducted, 300000);
+  assert.strictEqual(shared.shortfall, 100000);
+
+  // Saldo = earned - spent + added, tidak pernah negatif.
+  assert.strictEqual(
+    bomPocket.pocketBalance({ item_id: "x", totalEarned: 100000, spent: 150000, added: 0 }),
+    0,
+  );
+  assert.strictEqual(
+    bomPocket.pocketBalance({ item_id: "x", totalEarned: 100000, spent: 20000, added: 5000 }),
+    85000,
+  );
+
+  // Riwayat idempoten: satu PO = satu baris jurnal.
+  const historyId = bomPocket.pocketDeductionHistoryId("po-uuid-1");
+  assert.ok(bomPocket.hasPocketDeductionHistory([{ id: historyId }], "po-uuid-1"));
+  assert.ok(!bomPocket.hasPocketDeductionHistory([], "po-uuid-1"));
+
+  // spent_amounts hanya bertambah untuk bahan yang benar-benar terpotong.
+  const next = bomPocket.applyPocketDeductionToSpent({ tortilla: 1000 }, plan);
+  assert.strictEqual(next.tortilla, 301000);
+  assert.strictEqual(next.daging, 10000);
+
+  const svc = readSrc("src/services/inventory.service.ts");
+  assert.ok(svc.includes("deductPocketForPurchaseOrder"), "service wajib menyediakan potong celengan PO");
+  assert.ok(
+    svc.includes('.is("pocket_deducted_at", null)'),
+    "klaim atomik pocket_deducted_at wajib ada (idempoten)",
+  );
+  assert.ok(
+    svc.includes("hasPocketDeductionHistory("),
+    "guard riwayat wajib mencegah potongan ganda",
+  );
+  assert.ok(
+    svc.includes("pocketDeductionHistoryId"),
+    "riwayat wajib mereferensikan nomor PO",
+  );
+  assert.ok(!/po-spend-/.test(svc), "potongan lama tanpa guard PO harus dihapus");
+
+  const po = readSrc("src/pages/inventory/PurchaseOrderPage.tsx");
+  assert.ok(po.includes("Potong dari Celengan Bahan Baku"), "toggle potong celengan wajib ada");
+  assert.ok(po.includes("Saldo celengan tersedia"), "UI wajib menampilkan saldo vs total PO");
+  assert.ok(po.includes("Selisih dari kas/modal"), "selisih wajib ditampilkan transparan");
+  assert.ok(po.includes("po-receive-dialog"), "konfirmasi terima barang wajib pratinjau potongan");
+  assert.ok(
+    !/\bwindow\.confirm\(|^\s*confirm\(/m.test(po),
+    "jangan pakai confirm() browser untuk potong celengan",
+  );
+
+  const money = readSrc("src/pages/money/MoneyAllocationPage.tsx");
+  assert.ok(money.includes('"belanja_po"'), "riwayat money-allocation wajib mengenal potong PO");
+  assert.ok(money.includes("Referensi {item.po_number}"), "riwayat wajib menampilkan nomor PO");
+  assert.ok(money.includes("cash_shortfall"), "riwayat wajib menampilkan selisih kas/modal");
+
+  const sql = readSrc("supabase/migrations/20261211010000_purchase_order_pocket_deduction.sql");
+  assert.ok(sql.includes("pocket_deducted_at timestamptz"));
+  assert.ok(sql.includes("pocket_deducted_amount"));
+  assert.ok(sql.includes("pocket_shortfall"));
+  assert.ok(!/DO \$\$/.test(sql), "migrasi tidak boleh memakai DO $$");
+});
+
+test("Tombol Hapus tugas di /owner-tasks (termasuk rutin terkunci)", () => {
+  const page = readSrc("src/pages/hq/OwnerTasksPage.tsx");
+  assert.ok(page.includes("deleteOwnerTask"), "halaman wajib memanggil deleteOwnerTask");
+  assert.ok(
+    page.includes("owner-task-delete-"),
+    "setiap kartu tugas wajib punya tombol hapus",
+  );
+  assert.ok(page.includes("pendingDeleteRef"), "lock in-flight hapus wajib ada");
+  assert.ok(page.includes("setPendingDeleteIds"), "optimistic delete state wajib ada");
+  // Rollback: state dikembalikan bila delete gagal.
+  assert.ok(
+    /catch \(err: any\) \{[\s\S]{0,200}setTasks\(snapshot\)/.test(page),
+    "delete gagal wajib rollback ke snapshot",
+  );
+  assert.ok(page.includes("Hapus Tugas"), "wajib ada dialog konfirmasi hapus");
+  assert.ok(
+    page.includes("rutinitasnya berhenti sepenuhnya"),
+    "konfirmasi wajib menjelaskan efek rutin",
+  );
+  // Tombol hapus tidak boleh disembunyikan di balik status terkunci.
+  const cardStart = page.indexOf("function AgendaCard");
+  const cardBody = page.slice(cardStart, cardStart + 7000);
+  assert.ok(
+    !/locked &&[\s\S]{0,40}onDelete/.test(cardBody) &&
+      !/onDelete.*locked/.test(cardBody.slice(0, 1200)),
+    "tombol hapus wajib tampil juga untuk tugas terkunci",
+  );
+
+  const svc = readSrc("src/services/owner-tasks.service.ts");
+  const deleteFn = svc.slice(svc.indexOf("export async function deleteOwnerTask"));
+  assert.ok(deleteFn.includes('.delete()') && deleteFn.includes("business_id"));
+  assert.ok(
+    /strict_owner_tasks_delete[\s\S]*?FOR DELETE TO authenticated/.test(
+      readSrc("supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql"),
+    ),
+    "policy RLS delete owner_tasks wajib tersedia",
   );
 });
 

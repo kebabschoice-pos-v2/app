@@ -23,6 +23,7 @@ export type QrisWaBillItem = {
   selected_modifiers?: ReceiptItemInput["selected_modifiers"];
   selected_addons?: ReceiptItemInput["selected_addons"];
   selected_variant_groups?: ReceiptItemInput["selected_variant_groups"];
+  selected_options?: ReceiptItemInput["selected_options"];
 };
 
 export type QrisWaBillPayload = {

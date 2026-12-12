@@ -429,6 +429,10 @@ import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/po
 import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from "@/services/wa-pending-orders.service";
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
+import {
+  getSelectedMenuOptionPrice,
+  normalizeSelectedMenuOptions,
+} from "@/lib/menu-selection-options";
 import { OwnerTasksPage } from "@/pages/hq/OwnerTasksPage";
 import { OutletMaintenanceHqPage } from "@/pages/hq/OutletMaintenanceHqPage";
 import { PosMaintenancePage } from "@/components/pos/PosMaintenancePage";
@@ -4495,6 +4499,7 @@ interface ReceiptData {
     variant_name?: string | null;
     selected_variant?: any;
     selected_variant_groups?: any[];
+    selected_options?: { name: string; group: string; price: number }[];
     selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
     selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
     notes?: string | null;
@@ -4529,6 +4534,7 @@ function cartItemToReceiptLine(item: CartItem): ReceiptData["items"][number] {
     selected_addons: selectedAddons,
     selected_modifiers: selectedModifiers,
     selected_variant_groups: item.selected_variant_groups || [],
+    selected_options: item.selected_options || [],
   });
   return {
     name: item.variant_name ? `${item.name} (${item.variant_name})` : item.name,
@@ -4542,6 +4548,7 @@ function cartItemToReceiptLine(item: CartItem): ReceiptData["items"][number] {
     variant_name: item.variant_name || null,
     selected_variant: item.selected_variant || null,
     selected_variant_groups: (item as any).selected_variant_groups || [],
+    selected_options: item.selected_options || [],
     selected_modifiers: selectedModifiers,
     selected_addons: selectedAddons,
     notes: item.notes || null,
@@ -4622,6 +4629,7 @@ function buildThermalPayloadFromReceiptData(
       variantName: it.variant_name || it.variantName || null,
       selected_variant: it.selected_variant,
       selected_variant_groups: it.selected_variant_groups,
+      selected_options: it.selected_options,
       selected_modifiers: it.selected_modifiers,
       selected_addons: it.selected_addons,
       notes: it.notes,
@@ -4928,6 +4936,7 @@ function ReceiptModal({
                 variantName: (it as any).variantName || null,
                 selected_variant: it.selected_variant,
                 selected_variant_groups: it.selected_variant_groups,
+                selected_options: it.selected_options,
                 selected_modifiers: it.selected_modifiers,
                 selected_addons: it.selected_addons,
                 notes: it.notes,
@@ -5114,9 +5123,16 @@ function ReceiptModal({
                     date: new Date(data.createdAt).toLocaleString("id-ID"),
                     items: data.items.map((it) => ({
                       name: it.name,
+                      variantName: it.variant_name || null,
+                      selected_variant: it.selected_variant,
+                      selected_variant_groups: it.selected_variant_groups,
+                      selected_options: it.selected_options,
+                      selected_modifiers: it.selected_modifiers,
+                      selected_addons: it.selected_addons,
                       quantity: it.quantity,
                       qty: it.quantity,
                       price: it.price,
+                      unit_base_price: it.unit_base_price,
                       subtotal: it.subtotal,
                     })),
                     subtotal: data.subtotal,
@@ -7797,27 +7813,47 @@ function PosPage({
       customizingProduct.variant_groups && customizingProduct.variant_groups.length > 0
         ? customizingProduct.variant_groups
         : [];
+    const selectedGroupOptionNames = new Set(
+      Object.values(selectedGroupOptions).flatMap((options) =>
+        (options || []).map((option) => String(option.name || "").trim().toLowerCase()),
+      ),
+    );
 
     if (vGroups.length > 0) {
       Object.values(selectedGroupOptions).forEach((opts) => {
         (opts || []).forEach((opt) => {
-          price += Number(opt.additional_price ?? opt.price_adjustment) || 0;
+          price += getSelectedMenuOptionPrice(opt);
         });
       });
     } else {
       if (selectedVariant) {
-        price += Number(selectedVariant.price_adjustment) || 0;
+        price += getSelectedMenuOptionPrice(selectedVariant);
       }
       if (selectedLevel) {
-        price += Number(selectedLevel.price_adjustment) || 0;
+        price += getSelectedMenuOptionPrice(selectedLevel);
       }
     }
 
+    if (
+      selectedLevel &&
+      vGroups.length > 0 &&
+      !selectedGroupOptionNames.has(selectedLevel.name.trim().toLowerCase())
+    ) {
+      price += getSelectedMenuOptionPrice(selectedLevel);
+    }
+    for (const prepName of selectedPreps) {
+      const prep = customizingProduct.modifiers?.find((modifier) => modifier.name === prepName);
+      if (prep && !selectedGroupOptionNames.has(prep.name.trim().toLowerCase())) {
+        price += getSelectedMenuOptionPrice(prep);
+      }
+    }
     for (const addon of selectedAddons) {
-      price += Number(addon.price_adjustment) || 0;
+      if (!selectedGroupOptionNames.has(addon.name.trim().toLowerCase())) {
+        price += getSelectedMenuOptionPrice(addon);
+      }
     }
     return price;
-  }, [customizingProduct, selectedGroupOptions, selectedVariant, selectedLevel, selectedAddons, orderType]);
+  }, [customizingProduct, selectedGroupOptions, selectedVariant, selectedLevel, selectedPreps, selectedAddons, orderType]);
 
   const calculatedItemTotal = calculatedUnitPrice * customizeQuantity;
 
@@ -7860,11 +7896,42 @@ function PosPage({
           options: chosen.map((o) => ({
             id: o.id,
             name: o.name,
-            price: Number(o.additional_price ?? o.price_adjustment) || 0,
+            group: g.name,
+            price: getSelectedMenuOptionPrice(o),
           })),
         };
       })
       .filter((g) => g.options.length > 0);
+    const groupSelectedOptions = normalizeSelectedMenuOptions(selectedVariantGroupsSummary);
+    const selectedGroupOptionNames = new Set(
+      groupSelectedOptions.map((option) => option.name.trim().toLowerCase()),
+    );
+    const legacySelectedOptions = [
+      ...(!vGroups.length && selectedVariant
+        ? [{ name: selectedVariant.name, group: "Ukuran", price: getSelectedMenuOptionPrice(selectedVariant) }]
+        : []),
+      ...(selectedLevel
+        ? [{ name: selectedLevel.name, group: "Level Pedas", price: getSelectedMenuOptionPrice(selectedLevel) }]
+        : []),
+      ...selectedPreps.flatMap((name) => {
+        const prep = customizingProduct.modifiers?.find((modifier) => modifier.name === name);
+        return prep
+          ? [{ name: prep.name, group: "Instruksi Dapur", price: getSelectedMenuOptionPrice(prep) }]
+          : [{ name, group: "Instruksi Dapur", price: 0 }];
+      }),
+      ...selectedAddons.map((addon) => ({
+        name: addon.name,
+        group: "Add-on",
+        price: getSelectedMenuOptionPrice(addon),
+      })),
+    ].filter((option) => !selectedGroupOptionNames.has(option.name.trim().toLowerCase()));
+    const seenSelectedOptionKeys = new Set<string>();
+    const selectedOptions = [...groupSelectedOptions, ...legacySelectedOptions].filter((option) => {
+      const key = `${option.group.toLowerCase()}|${option.name.toLowerCase()}`;
+      if (seenSelectedOptionKeys.has(key)) return false;
+      seenSelectedOptionKeys.add(key);
+      return true;
+    });
 
     const seenVariantKeys = new Set<string>();
     const variantNames: string[] = [];
@@ -7910,11 +7977,14 @@ function PosPage({
       selected_variant: legacyVariant,
       variant_name: variantNames.length > 0 ? variantNames.join(" • ") : undefined,
       selected_variant_groups: selectedVariantGroupsSummary,
+      selected_options: selectedOptions,
       selected_modifiers: deduplicatedModifiers,
-      selected_addons: selectedAddons.map((a) => ({
-        name: a.name,
-        price: Number(a.price_adjustment) || 0,
-      })),
+      selected_addons: selectedAddons
+        .filter((addon) => !selectedGroupOptionNames.has(addon.name.trim().toLowerCase()))
+        .map((addon) => ({
+          name: addon.name,
+          price: getSelectedMenuOptionPrice(addon),
+        })),
       notes: orderNotes.trim() || undefined,
     };
 
@@ -8143,6 +8213,9 @@ function PosPage({
           kds_station: resolveDrinkLabelStationForCartItem(item),
           variant: item.selected_variant || null,
           variant_groups: item.selected_variant_groups || [],
+          options: item.selected_options?.length
+            ? item.selected_options
+            : normalizeSelectedMenuOptions(item.selected_variant_groups || []),
           modifiers: item.selected_modifiers || [],
           addons: item.selected_addons || [],
           unit_base_price: cartItemToReceiptLine(item).unit_base_price,
@@ -9215,6 +9288,9 @@ function PosPage({
           kds_station: resolveDrinkLabelStationForCartItem(item),
           variant: item.selected_variant || null,
           variant_groups: item.selected_variant_groups || [],
+          options: item.selected_options?.length
+            ? item.selected_options
+            : normalizeSelectedMenuOptions(item.selected_variant_groups || []),
           modifiers: item.selected_modifiers || [],
           addons: item.selected_addons || [],
           unit_base_price: cartItemToReceiptLine(item).unit_base_price,
@@ -13961,6 +14037,7 @@ function OrdersPage({
       variant_name: item.variant_name || null,
       selected_variant: selectedOptions.variant || item.variant_name || null,
       selected_variant_groups: selectedOptions.variant_groups || [],
+      selected_options: selectedOptions.options || [],
       selected_modifiers: selectedOptions.modifiers || [],
       selected_addons: selectedOptions.addons || [],
       notes: item.notes || selectedOptions.notes || null,

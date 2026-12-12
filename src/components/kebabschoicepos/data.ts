@@ -253,8 +253,9 @@ export type CartItem = Product & {
     group_id?: string;
     group_name: string;
     selection_type: "single" | "multiple";
-    options: { id?: string; name: string; price: number }[];
+    options: { id?: string; name: string; group?: string; price: number }[];
   }[];
+  selected_options?: { name: string; group: string; price: number }[];
   notes?: string;
 };
 

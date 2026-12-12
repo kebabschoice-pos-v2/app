@@ -122,6 +122,7 @@ function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
         selected_modifiers?: QrisWaBillPayload["items"][number]["selected_modifiers"];
         selected_addons?: QrisWaBillPayload["items"][number]["selected_addons"];
         selected_variant_groups?: QrisWaBillPayload["items"][number]["selected_variant_groups"];
+        selected_options?: QrisWaBillPayload["items"][number]["selected_options"];
       }>)
     : [];
   return {
@@ -138,6 +139,7 @@ function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
       selected_modifiers: it.selected_modifiers || [],
       selected_addons: it.selected_addons || [],
       selected_variant_groups: it.selected_variant_groups || [],
+      selected_options: it.selected_options || [],
     })),
     grandTotal: Number(row.grand_total),
     qrisPayload: row.qris_payload,

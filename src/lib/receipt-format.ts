@@ -16,8 +16,9 @@ export interface ReceiptItemInput {
   selected_variant_groups?: Array<{
     group_name?: string | null;
     option_name?: string | null;
-    options?: Array<string | (ReceiptModifierInput & { additional_price?: number | null })>;
+    options?: Array<string | (ReceiptModifierInput & { group?: string | null })>;
   }>;
+  selected_options?: Array<string | (ReceiptModifierInput & { group?: string | null })> | null;
   modifiers?: Array<string | ReceiptModifierInput> | null;
   selected_modifiers?: Array<string | ReceiptModifierInput> | null;
   selected_addons?: Array<string | ReceiptModifierInput> | null;
@@ -32,9 +33,13 @@ export interface ReceiptItemInput {
 
 export interface ReceiptModifierInput {
   name?: string | null;
+  group?: string | null;
   price?: number | null;
   price_adjustment?: number | null;
   additional_price?: number | null;
+  extra_price?: number | null;
+  price_delta?: number | null;
+  amount?: number | null;
 }
 
 export interface FormattedReceiptItem {
@@ -87,22 +92,45 @@ function optionName(value: string | { name?: string | null }): string {
   return (typeof value === "string" ? value : value.name || "").trim();
 }
 
-function isAddonGroup(groupName?: string | null): boolean {
-  return /topping|add-?on|extra|ekstra|tambahan|modifier|level/i.test(String(groupName || ""));
+function isMainVariantOption(groupName?: string | null, name?: string | null): boolean {
+  return /ukuran|\bsize\b/i.test(String(groupName || "")) || MAIN_VARIANTS.has(String(name || "").trim().toLowerCase());
+}
+
+function selectedGroupOptions(item: ReceiptItemInput): ReceiptModifierInput[] {
+  if (item.selected_options?.length) {
+    return item.selected_options.flatMap((option) =>
+      typeof option === "string" ? [{ name: option, price: 0 }] : [option],
+    );
+  }
+  return (item.selected_variant_groups || []).flatMap((group) =>
+    (group.options || []).flatMap((option) => {
+      if (typeof option === "string") {
+        return [{ name: option, group: group.group_name || group.option_name, price: 0 }];
+      }
+      return [{
+        ...option,
+        group: option.group || group.group_name || group.option_name,
+      }];
+    }),
+  );
+}
+
+function modifierPrice(modifier: ReceiptModifierInput): number {
+  return Number(
+    modifier.price ??
+      modifier.additional_price ??
+      modifier.extra_price ??
+      modifier.price_adjustment ??
+      modifier.price_delta ??
+      modifier.amount,
+  );
 }
 
 function getPaidModifiers(item: ReceiptItemInput): Array<{ name: string; price: number }> {
   const seen = new Set<string>();
-  const selectedGroupAddons: ReceiptModifierInput[] = (item.selected_variant_groups || []).flatMap((group) => {
-    if (!isAddonGroup(group.group_name || group.option_name)) return [];
-    return (group.options || []).flatMap((option) => {
-      if (typeof option === "string") return [];
-      return [{
-        name: optionName(option),
-        price: option.price ?? option.price_adjustment ?? option.additional_price,
-      }];
-    });
-  });
+  const selectedGroupAddons = selectedGroupOptions(item).filter(
+    (option) => !isMainVariantOption(option.group, option.name),
+  );
   return [
     ...(item.selected_addons || []),
     ...(item.selected_modifiers || []),
@@ -112,7 +140,7 @@ function getPaidModifiers(item: ReceiptItemInput): Array<{ name: string; price: 
     .flatMap((modifier) => {
       if (typeof modifier === "string") return [];
       const name = String(modifier.name || "").trim();
-      const price = Number(modifier.price ?? modifier.price_adjustment);
+      const price = modifierPrice(modifier);
       const key = name.toLowerCase();
       if (!name || !Number.isFinite(price) || price <= 0 || seen.has(key)) return [];
       seen.add(key);
@@ -142,11 +170,8 @@ export function getReceiptItemPriceBreakdown(item: ReceiptItemInput): ReceiptIte
 
   const addons = paidModifiers.map(({ name, price }) => ({ name, amount: price * quantity }));
   const addonTotal = addons.reduce((sum, addon) => sum + addon.amount, 0);
-  const baseUnitPrice = item.unit_base_price == null ? Number.NaN : Number(item.unit_base_price);
-  const mainAmount = Number.isFinite(baseUnitPrice)
-    ? Math.round(baseUnitPrice * quantity)
-    : itemTotal - addonTotal;
-  if (mainAmount < 0 || mainAmount + addonTotal !== itemTotal) {
+  const mainAmount = itemTotal - addonTotal;
+  if (mainAmount < 0) {
     return { itemTotal, mainAmount: itemTotal, hasPaidAddons: false, addons: [] };
   }
 
@@ -171,35 +196,40 @@ export function formatReceiptItem(item: ReceiptItemInput): FormattedReceiptItem 
     typeof item.selected_variant === "string"
       ? item.selected_variant
       : item.selected_variant?.name;
-  const groupedVariants = (item.selected_variant_groups || []).flatMap((group) => {
-    if (isAddonGroup(group.group_name || group.option_name)) return [];
-    const options = (group.options || []).map(optionName).filter(Boolean);
-    const optionNameValue = String(group.option_name || "").trim();
-    if (optionNameValue && !options.includes(optionNameValue)) options.push(optionNameValue);
-    return options;
-  });
-  const groupedAddons = (item.selected_variant_groups || []).flatMap((group) =>
-    isAddonGroup(group.group_name || group.option_name)
-      ? (group.options || []).map(optionName).filter(Boolean)
-      : [],
+  const groupOptions = selectedGroupOptions(item);
+  const hasStructuredOptions = groupOptions.length > 0;
+  const variantParts = hasStructuredOptions
+    ? groupOptions
+        .filter((option) => isMainVariantOption(option.group, option.name))
+        .map((option) => optionName(option))
+    : [
+        ...parseVariantParts(item.variantName),
+        ...parseVariantParts(selectedVariant),
+        ...parseVariantParts(embeddedVariant),
+      ];
+  const uniqueVariantParts = variantParts.filter(
+    (part, index, parts) => parts.findIndex((other) => other.toLowerCase() === part.toLowerCase()) === index,
   );
-  const variantParts = [
-    ...parseVariantParts(item.variantName),
-    ...parseVariantParts(selectedVariant),
-    ...groupedVariants.flatMap(parseVariantParts),
-    ...parseVariantParts(embeddedVariant),
-  ].filter((part, index, parts) => parts.findIndex((other) => other.toLowerCase() === part.toLowerCase()) === index);
-  const mainVariantIndex = variantParts.findIndex((part) =>
-    MAIN_VARIANTS.has(part.toLowerCase()),
-  );
-  const rawPrimaryVariant =
-    mainVariantIndex >= 0 ? variantParts.splice(mainVariantIndex, 1)[0] : variantParts.shift();
-  const primaryVariant = rawPrimaryVariant ? titleCaseModifier(rawPrimaryVariant) : undefined;
+  const rawPrimaryVariant = hasStructuredOptions
+    ? uniqueVariantParts.join(" ")
+    : (() => {
+        const mainVariantIndex = uniqueVariantParts.findIndex((part) =>
+          MAIN_VARIANTS.has(part.toLowerCase()),
+        );
+        return mainVariantIndex >= 0
+          ? uniqueVariantParts.splice(mainVariantIndex, 1)[0]
+          : uniqueVariantParts.shift();
+      })();
+  const primaryVariant = rawPrimaryVariant
+    ? rawPrimaryVariant.split(/\s+/).map(titleCaseModifier).join(" ")
+    : undefined;
   const itemQty = item.quantity ?? item.qty ?? 1;
   const label = sanitizeEscPosText([itemQty, cleanName, primaryVariant].filter(Boolean).join(" "));
   const extraModifiers = [
-    ...variantParts,
-    ...groupedAddons,
+    ...(!hasStructuredOptions ? uniqueVariantParts : []),
+    ...groupOptions
+      .filter((option) => !isMainVariantOption(option.group, option.name))
+      .map(optionName),
     ...(item.modifiers || []).flatMap((modifier) => parseVariantParts(optionName(modifier))),
     ...(item.selected_modifiers || []).flatMap((modifier) => parseVariantParts(optionName(modifier))),
     ...(item.selected_addons || []).flatMap((addon) => parseVariantParts(optionName(addon))),

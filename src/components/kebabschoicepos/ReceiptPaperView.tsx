@@ -17,9 +17,20 @@ export interface ReceiptPaperItem {
   variantName?: string | null;
   selected_variant?: string | { name?: string | null } | null;
   selected_variant_groups?: Array<{
+    group_name?: string | null;
     option_name?: string | null;
-    options?: Array<{ name?: string | null } | string>;
+    options?: Array<{ name?: string | null; group?: string | null; price?: number | null } | string>;
   }>;
+  selected_options?: Array<{
+    name?: string | null;
+    group?: string | null;
+    price?: number | null;
+    additional_price?: number | null;
+    price_adjustment?: number | null;
+    extra_price?: number | null;
+    price_delta?: number | null;
+    amount?: number | null;
+  }> | null;
   modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
   selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
   selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;

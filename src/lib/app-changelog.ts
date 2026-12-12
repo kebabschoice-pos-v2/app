@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.54";
+export const APP_RELEASE_VERSION = "2.0.55";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.55",
+    badge: "Perbaikan",
+    title: "Harga opsi dinamis tampil di semua struk",
+    summary:
+      "Pilihan berbayar dari grup apa pun seperti saus dan packaging kini tersimpan konsisten dan ditampilkan sebagai baris terpisah di struk thermal, preview, dan gambar WhatsApp/QRIS; varian ukuran tetap masuk ke harga dasar.",
+    location: "POS -> Struk Thermal, Preview, dan WhatsApp/QRIS",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.54",
     badge: "Perbaikan",

@@ -90,6 +90,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
 ]);
 const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
 const receiptTextTools = await loadTypeScriptModule("src/lib/receipt-text-tools.ts");
+const menuSelectionOptions = await loadTypeScriptModule("src/lib/menu-selection-options.ts");
 const receiptSettingsCache = await loadTypeScriptModule("src/lib/receipt-settings-cache.ts");
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
@@ -13687,6 +13688,99 @@ test("Regression: harga dasar dan add-on berbayar tepat sama dengan subtotal", (
     hasPaidAddons: false,
     addons: [],
   });
+});
+
+test("Regression: grup opsi POS dinamis memisahkan ukuran, saus, packaging, dan level pedas di struk", () => {
+  const chosenGroups = [
+    { group_name: "Ukuran", options: [{ name: "Medium", price_adjustment: 1000 }] },
+    { group_name: "Saus", options: [{ name: "Lava", additional_price: 2000 }] },
+    { group_name: "Packaging", options: [{ name: "Box Packaging", extra_price: 3000 }] },
+    { group_name: "Level Pedas", options: [{ name: "Tidak Pedas", price_delta: 0 }] },
+  ];
+  const cartItem = {
+    selected_options: menuSelectionOptions.normalizeSelectedMenuOptions(chosenGroups),
+    quantity: 2,
+    unit_price: 26000,
+  };
+  assert.deepStrictEqual(cartItem.selected_options, [
+    { name: "Medium", group: "Ukuran", price: 1000 },
+    { name: "Lava", group: "Saus", price: 2000 },
+    { name: "Box Packaging", group: "Packaging", price: 3000 },
+    { name: "Tidak Pedas", group: "Level Pedas", price: 0 },
+  ]);
+
+  const orderItem = {
+    name: "Kebab (Medium • Lava • Box Packaging • Tidak Pedas)",
+    quantity: cartItem.quantity,
+    price: 26000,
+    unit_base_price: 21000,
+    subtotal: 52000,
+    selected_options: {
+      unit_base_price: 21000,
+      options: cartItem.selected_options,
+    },
+  };
+  const item = {
+    ...orderItem,
+    unit_base_price: orderItem.selected_options.unit_base_price,
+    selected_options: orderItem.selected_options.options,
+  };
+
+  assert.deepStrictEqual(item.selected_options, cartItem.selected_options);
+
+  assert.deepStrictEqual(receiptFormat.formatReceiptItem(item), {
+    label: "2 Kebab Medium",
+    modifiers: ["Lava", "Box Packaging", "Tidak Pedas"],
+  });
+  const breakdown = receiptFormat.getReceiptItemPriceBreakdown(item);
+  assert.deepStrictEqual(breakdown, {
+    itemTotal: 52000,
+    mainAmount: 42000,
+    hasPaidAddons: true,
+    addons: [
+      { name: "Lava", amount: 4000 },
+      { name: "Box Packaging", amount: 6000 },
+    ],
+  });
+  assert.equal(
+    breakdown.mainAmount + breakdown.addons.reduce((sum, addon) => sum + addon.amount, 0),
+    item.subtotal,
+  );
+
+  const formattedItem = receiptFormat.formatReceiptItem(item);
+  for (const columns of [32, 48]) {
+    const thermalBytes = receiptTextTools.encodeEscPosReceiptItemBlock(
+      {
+        label: formattedItem.label,
+        mainAmount: receiptFormat.formatReceiptAmount(breakdown.mainAmount),
+        modifiers: formattedItem.modifiers.map((name) => {
+          const addon = breakdown.addons.find((entry) => entry.name === name);
+          return {
+            label: name,
+            ...(addon ? { amount: `+${receiptFormat.formatReceiptAmount(addon.amount)}` } : {}),
+          };
+        }),
+      },
+      columns,
+    );
+    const thermalText = new TextDecoder().decode(thermalBytes);
+    assert.ok(thermalText.includes("  - Lava") && thermalText.includes("+4.000"));
+    assert.ok(thermalText.includes("  - Box Packaging") && thermalText.includes("+6.000"));
+    assert.ok(thermalText.includes("  - Tidak Pedas") && !thermalText.includes("+0"));
+  }
+
+  const posAppSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(posAppSource.includes("selected_options: selectedOptions"));
+  assert.ok(posAppSource.includes("options: item.selected_options?.length"));
+  assert.ok(posAppSource.includes("selected_options: selectedOptions.options || []"));
+  assert.ok(
+    readSrc("src/lib/qris-wa-bill-image.ts").includes("formatReceiptItem({ ...item, quantity: qty })"),
+    "PNG QRIS/WA harus memakai formatter bersama yang sama",
+  );
+  assert.ok(
+    readSrc("src/lib/receipt-image.ts").includes("getReceiptItemPriceBreakdown(item)"),
+    "PNG struk WhatsApp harus memakai pemecahan harga yang sama",
+  );
 });
 
 test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksimal 32 karakter", () => {

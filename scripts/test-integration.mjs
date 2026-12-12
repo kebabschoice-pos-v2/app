@@ -12393,7 +12393,14 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
 
   // 6. Titik merah + suara: poller ringan dan unlock audio tanpa `once`.
   const poller = readSrc("src/hooks/useNotificationPoller.ts");
-  assert.ok(poller.includes("18_000") || poller.includes("15_000"), "poller notifikasi berjalan 15-20 detik");
+  // Rilis 2.0.48: interval dinaikkan ke 60 detik (FCM Push yang real-time).
+  // Kontrak lengkapnya dijaga test "Kontrak interval Egress" di bawah.
+  assert.ok(
+    poller.includes("18_000") ||
+      poller.includes("15_000") ||
+      poller.includes("NOTIFICATION_POLL_INTERVAL_MS"),
+    "poller notifikasi memakai interval kontrak (>= 60 detik sejak 2.0.48)",
+  );
   assert.ok(
     poller.includes('addEventListener("visibilitychange"') && poller.includes('addEventListener("focus"'),
     "poller menyegarkan saat tab kembali fokus/terlihat",
@@ -12413,14 +12420,18 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     !/matchMedia\([^)]*\)[\s\S]{0,80}pos-sound-engine/.test(sound),
     "suara tidak dimatikan diam-diam oleh media query",
   );
-  assert.ok(app.includes("20_000"), "poller HQ berjalan setiap 20 detik di semua halaman");
+  // Rilis 2.0.48: poller HQ memakai NOTIFICATION_POLL_INTERVAL_MS (60 detik).
+  assert.ok(
+    app.includes("NOTIFICATION_POLL_INTERVAL_MS"),
+    "poller HQ memakai interval kontrak (60 detik sejak 2.0.48)",
+  );
   assert.ok(
     app.includes("!hqOperationalStatus.ready") || app.includes("hqOperationalStatus.ready"),
     "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
   );
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.47"'),
-    "versi rilis aplikasi menjadi 2.0.47",
+    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.48"'),
+    "versi rilis aplikasi menjadi 2.0.48",
   );
 });
 
@@ -13098,6 +13109,237 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
     outlet_id: "33333333-3333-4333-8333-333333333333",
     entity_id: "req-9",
   });
+});
+
+
+// ===========================================================================
+// Rilis 2.0.48 — Anggaran Egress Supabase
+// ---------------------------------------------------------------------------
+// Free Tier pernah tertembus 10 GB / 5 GB. Kontrak yang dijaga di sini:
+//   1. Poller notifikasi tidak memakai select('*').
+//   2. Poller notifikasi menghormati document.hidden.
+//   3. Interval poller notifikasi >= 60 detik.
+//   4. Listener focus/visibility memakai throttle minimal 15 detik.
+//   5. Tabel berisi base64 (foto tiket, selfie absensi) tidak pernah
+//      ditarik penuh pada query daftar/poller.
+//   6. Semua query daftar punya limit dan/atau jendela tanggal.
+// ===========================================================================
+
+const egressBudget = await loadTypeScriptModule("src/lib/egress-budget.ts");
+
+test("Kontrak interval Egress: notifikasi 60 dtk, wake throttle 15 dtk", () => {
+  assert.ok(
+    egressBudget.NOTIFICATION_POLL_INTERVAL_MS >= 60_000,
+    "interval poller notifikasi minimal 60 detik",
+  );
+  assert.ok(
+    egressBudget.LIST_REFRESH_INTERVAL_MS >= 60_000,
+    "refresh daftar minimal 60 detik",
+  );
+  assert.ok(
+    egressBudget.WAKE_THROTTLE_MS >= 15_000,
+    "throttle focus/visibility minimal 15 detik",
+  );
+  assert.ok(egressBudget.NOTIFICATION_POLL_LIMIT > 0 && egressBudget.NOTIFICATION_POLL_LIMIT <= 50);
+  assert.strictEqual(egressBudget.DEFAULT_HISTORY_WINDOW_DAYS, 31);
+});
+
+test("createWakeThrottle: menahan burst pindah tab, dan menolak saat layar mati", () => {
+  const throttle = egressBudget.createWakeThrottle(egressBudget.WAKE_THROTTLE_MS);
+  const t0 = 1_000_000;
+  assert.strictEqual(throttle.shouldRun(t0), true, "panggilan pertama lolos");
+  assert.strictEqual(throttle.shouldRun(t0 + 1_000), false, "1 detik kemudian ditahan");
+  assert.strictEqual(throttle.shouldRun(t0 + 14_999), false, "belum lewat 15 detik");
+  assert.strictEqual(throttle.shouldRun(t0 + 15_000), true, "lewat 15 detik lolos lagi");
+});
+
+test("Hook poller notifikasi: 60 detik, hormati document.hidden, tanpa select('*')", () => {
+  const hook = readSrc("src/hooks/useNotificationPoller.ts");
+  assert.ok(
+    hook.includes("NOTIFICATION_POLL_INTERVAL_MS"),
+    "interval diambil dari kontrak egress-budget",
+  );
+  assert.ok(
+    /Math\.max\(\s*NOTIFICATION_POLL_INTERVAL_MS/.test(hook),
+    "interval efektif tidak boleh lebih cepat dari 60 detik",
+  );
+  assert.ok(hook.includes("isDocumentHidden()"), "tick interval wajib melewati layar mati");
+  assert.ok(hook.includes("createWakeThrottle"), "focus/visibility wajib di-throttle");
+  assert.ok(!/select\(\s*["']\*["']\s*\)/.test(hook), "poller tidak boleh menarik seluruh kolom");
+});
+
+test("Poller notifikasi POS & HQ: proyeksi ringan + limit + hidden-skip", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+
+  // 3 poller (HQ operasional, stok POS, perbaikan POS) memakai interval kontrak.
+  const pollIntervals = app.match(/setInterval\([\s\S]{0,220}?\},\s*NOTIFICATION_POLL_INTERVAL_MS\)/g) || [];
+  assert.ok(
+    pollIntervals.length >= 3,
+    `ketiga poller notifikasi wajib NOTIFICATION_POLL_INTERVAL_MS (ditemukan ${pollIntervals.length})`,
+  );
+  assert.ok(
+    !/setInterval\([\s\S]{0,120}?,\s*(18_000|20_000|30_000|45_000)\)/.test(app),
+    "tidak boleh ada sisa interval lama (18/20/30/45 detik)",
+  );
+
+  // Probe query: daftar tiket & permintaan stok untuk badge tidak boleh penuh.
+  assert.ok(
+    app.includes("listMaintenanceTicketProbes"),
+    "badge perbaikan POS memakai probe ringan",
+  );
+  assert.ok(
+    app.includes("listMaintenanceTicketProbesForHq"),
+    "badge HQ memakai probe ringan",
+  );
+  assert.ok(
+    app.includes("listStockRequestProbesForOutlet"),
+    "badge stok POS memakai probe ringan",
+  );
+
+  // Query shift HQ tidak lagi select('*').
+  assert.ok(
+    app.includes(
+      '"id,status,start_time,opened_at,closed_at,updated_at,cashier_name,outlet_name,outlet_id,cash_difference"',
+    ),
+    "query shift HQ memakai proyeksi kolom eksplisit",
+  );
+
+  // Throttle pada listener wake.
+  assert.ok(
+    (app.match(/createWakeThrottle\(WAKE_THROTTLE_MS\)/g) || []).length >= 3,
+    "setiap poller memakai throttle wake sendiri",
+  );
+});
+
+test("Query daftar tiket tidak menarik foto base64, foto dimuat saat detail dibuka", () => {
+  const service = readSrc("src/services/outlet-maintenance.service.ts");
+  assert.ok(
+    service.includes("const TICKET_LIST_COLUMNS"),
+    "daftar tiket memakai daftar kolom eksplisit",
+  );
+  const ticketColumns = service.match(
+    /const TICKET_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/,
+  );
+  assert.ok(ticketColumns, "TICKET_LIST_COLUMNS harus berupa array kolom eksplisit");
+  assert.ok(
+    !ticketColumns[1].includes("photo_data_url"),
+    "TICKET_LIST_COLUMNS tidak boleh memuat photo_data_url (base64)",
+  );
+  assert.ok(
+    !/from\(TABLE as any\)[\s\S]{0,120}?\.select\(\s*["']\*["']/.test(service),
+    "daftar tiket tidak boleh select('*')",
+  );
+  assert.ok(
+    service.includes("export async function fetchMaintenanceTicketPhoto"),
+    "foto dimuat terpisah saat detail dibuka",
+  );
+  assert.ok(
+    service.includes("cacheEmpty: false"),
+    "kegagalan/kosong tidak boleh di-cache lama",
+  );
+  const hook = readSrc("src/hooks/useMaintenanceTicketPhoto.ts");
+  assert.ok(hook.includes("fetchMaintenanceTicketPhoto"));
+  for (const page of [
+    "src/components/pos/PosMaintenancePage.tsx",
+    "src/components/pos/PosMaintenanceReportPanel.tsx",
+    "src/pages/hq/OutletMaintenanceHqPage.tsx",
+  ]) {
+    const src = readSrc(page);
+    assert.ok(
+      src.includes("useMaintenanceTicketPhoto"),
+      `${page} wajib memuat foto lewat hook on-demand`,
+    );
+    assert.ok(
+      !/row\.photo_data_url\s*\?/.test(src),
+      `${page} tidak boleh merender thumbnail dari base64 daftar`,
+    );
+  }
+});
+
+test("Selfie absensi tidak ikut pada query daftar", () => {
+  const hr = readSrc("src/services/hr.service.ts");
+  assert.ok(hr.includes("const ATTENDANCE_LIST_COLUMNS"), "absensi memakai kolom eksplisit");
+  const attendanceColumns = hr.match(
+    /const ATTENDANCE_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/,
+  );
+  assert.ok(attendanceColumns, "ATTENDANCE_LIST_COLUMNS harus berupa array kolom eksplisit");
+  assert.ok(
+    !attendanceColumns[1].includes("face_snapshot_url"),
+    "kolom selfie tidak boleh ikut daftar",
+  );
+  assert.ok(
+    hr.includes("export async function fetchAttendanceFaceSnapshot"),
+    "selfie dimuat on-demand",
+  );
+  assert.ok(
+    /\.gte\("date",\s*isoDaysAgo\(DEFAULT_HISTORY_WINDOW_DAYS\)/.test(hr),
+    "absensi dibatasi jendela tanggal, bukan seluruh riwayat",
+  );
+  assert.ok(/\.limit\(2000\)/.test(hr), "absensi punya limit baris");
+});
+
+test("Tabel JSON/settings memakai cache TTL dan query terbatas", () => {
+  const outlet = readSrc("src/services/outlet.service.ts");
+  assert.ok(
+    outlet.includes("getOutletListUncached"),
+    "getOutletList memakai cache in-memory",
+  );
+  assert.ok(
+    outlet.includes("resolveActiveStaffOutletUncached"),
+    "resolusi outlet aktif perangkat di-cache",
+  );
+
+  const ownerTasks = readSrc("src/services/owner-tasks.service.ts");
+  assert.ok(ownerTasks.includes("const TASK_COLUMNS"), "tugas owner memakai kolom eksplisit");
+  assert.ok(
+    /\.limit\(Math\.max\(1, Math\.min\(options\.limit \?\? 300, 500\)\)\)/.test(ownerTasks),
+    "daftar tugas selalu dibatasi",
+  );
+
+  const stockRequests = readSrc("src/services/stock-requests.service.ts");
+  assert.ok(stockRequests.includes("const REQUEST_COLUMNS"), "permintaan stok memakai kolom eksplisit");
+  assert.ok(
+    stockRequests.includes("export async function listStockRequestProbesForOutlet"),
+    "badge stok punya probe ringan",
+  );
+
+  const waPending = readSrc("src/services/wa-pending-orders.service.ts");
+  assert.ok(waPending.includes("const WA_PENDING_COLUMNS"), "pesanan WA memakai kolom eksplisit");
+  assert.ok(
+    !/from\(WA_PENDING_TABLE[\s\S]{0,200}?\.select\(\s*["']\*["']/.test(waPending),
+    "pesanan WA tidak boleh select('*')",
+  );
+});
+
+test("Poller lain: shift kas, QRIS, KDS, WA, inventory patuh kontrak", () => {
+  const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  assert.ok(
+    shift.includes("SHIFT_SALES_POLL_INTERVAL_MS"),
+    "total shift memakai interval kontrak",
+  );
+  assert.ok(
+    shift.includes('.select("id, total, payment_method")'),
+    "total shift hanya menarik 3 kolom",
+  );
+
+  const qris = readSrc("src/services/qris.service.ts");
+  assert.ok(qris.includes("QRIS_FALLBACK_POLL_INTERVAL_MS"), "fallback QRIS memakai interval kontrak");
+  assert.ok(qris.includes("qrisRealtimeHealthy"), "poller QRIS diam saat Realtime sehat");
+  assert.ok(
+    !/isUnsubscribed\) return;\s*if \(typeof document[\s\S]{0,600}?\},\s*2500\)/.test(qris),
+    "poller 2,5 detik lama tidak boleh kembali",
+  );
+
+  const kds = readSrc("src/pages/KdsDisplayPage.tsx");
+  assert.ok(kds.includes("KDS_POLL_INTERVAL_MS"));
+  assert.ok(/document\.visibilityState === "hidden"/.test(kds), "KDS skip saat layar mati");
+
+  const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(wa.includes("LIST_REFRESH_INTERVAL_MS"), "poller WA memakai interval kontrak");
+  assert.ok(wa.includes("createWakeThrottle"), "listener WA di-throttle");
+
+  const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  assert.ok(inventory.includes("LIST_REFRESH_INTERVAL_MS"), "poller inventory memakai interval kontrak");
 });
 
 await settleAsyncTests();

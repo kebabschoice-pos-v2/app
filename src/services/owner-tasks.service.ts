@@ -91,12 +91,37 @@ async function updateOwnerTaskRow(
   return (retry.data ?? null) as Record<string, unknown> | null;
 }
 
-export async function listOwnerTasks(businessId: string): Promise<OwnerTaskRow[]> {
+/** Kolom daftar tugas — eksplisit (tanpa `select('*')`). */
+const TASK_COLUMNS = [
+  "id",
+  "business_id",
+  "outlet_id",
+  "title",
+  "description",
+  "priority",
+  "status",
+  "due_at",
+  "recurrence",
+  "category",
+  "created_by",
+  "completed_at",
+  "created_at",
+  "updated_at",
+  "entry_type",
+  "location",
+].join(",");
+
+export async function listOwnerTasks(
+  businessId: string,
+  options: { limit?: number } = {},
+): Promise<OwnerTaskRow[]> {
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("*")
+    .select(TASK_COLUMNS)
     .eq("business_id", businessId)
     .order("due_at", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    // Tidak pernah menarik seluruh riwayat tugas tanpa batas (rilis 2.0.48).
+    .limit(Math.max(1, Math.min(options.limit ?? 300, 500)));
   if (error) throw new Error(error.message);
   return (data || []) as OwnerTaskRow[];
 }

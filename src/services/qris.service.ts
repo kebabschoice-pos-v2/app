@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { QRIS_FALLBACK_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 import {
   assertQrisLedgerWritten,
   buildQrisInsertPayload,
@@ -781,6 +782,7 @@ export function subscribeQrisStatus(
   ) => void,
 ): () => void {
   let isUnsubscribed = false;
+  let qrisRealtimeHealthy = false;
 
   // 1. Supabase Realtime Subscription
   const channel = supabase
@@ -804,11 +806,21 @@ export function subscribeQrisStatus(
         }
       },
     )
-    .subscribe();
+    .subscribe((status) => {
+      // Realtime sehat: poller fallback boleh diam sepenuhnya.
+      qrisRealtimeHealthy = status === "SUBSCRIBED";
+    });
 
-  // 2. Light Polling Fallback (runs every 2.5 seconds)
+  // 2. Light Polling Fallback — HANYA bila Realtime tidak tersedia/terputus.
+  //
+  // Rilis 2.0.48: poller 2,5 detik ini menarik satu baris QRIS terus-menerus
+  // selama layar pembayaran terbuka (ratusan request per transaksi). Realtime
+  // di atas sudah mengirim status yang sama, jadi poller diperlambat ke 10
+  // detik dan berhenti total saat layar kasir tidak terlihat.
   const intervalId = setInterval(async () => {
     if (isUnsubscribed) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (qrisRealtimeHealthy) return;
     try {
       const res = await checkQrisPaymentStatus(externalReferenceId);
       if (res.status === "PAID" || res.status === "EXPIRED" || res.status === "FAILED") {
@@ -818,7 +830,7 @@ export function subscribeQrisStatus(
         });
       }
     } catch {}
-  }, 2500);
+  }, QRIS_FALLBACK_POLL_INTERVAL_MS);
 
   // Return teardown function
   return () => {

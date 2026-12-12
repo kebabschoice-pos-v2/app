@@ -61,6 +61,7 @@ import {
   shouldShowCashDifferenceInCloseModal,
   shouldShowExpectedCashInCloseModal,
 } from "@/lib/blind-close-shift";
+import { SHIFT_SALES_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 
 interface CashMovement {
   id: string;
@@ -993,9 +994,11 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       try {
         // Use .eq("status", "paid") so Postgres enum public.order_status ('draft','paid','refunded','cancelled')
         // never rejects the query with "invalid input value for enum order_status: 'completed'"
+        // Proyeksi ringan: hanya 3 kolom yang dipakai menjumlah kas/non-kas.
+        // Dulu `select('*')` tiap 10 detik — order lengkap dengan metadata.
         let q = supabase
           .from("sales_orders")
-          .select("*")
+          .select("id, total, payment_method")
           .eq("business_id", businessId)
           .eq("status", "paid")
           .gte("created_at", activeShift.startTime);
@@ -1009,9 +1012,8 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
         // Safe fallback if a legacy schema uses a text status column with other paid labels
         if (error) {
-          const fallbackQuery = supabase
-            .from("sales_orders")
-            .select("*")
+          const fallbackQuery = (supabase.from("sales_orders") as any)
+            .select("id, total, total_amount, payment_method, status")
             .eq("business_id", businessId)
             .gte("created_at", activeShift.startTime);
           const fallbackScoped =
@@ -1051,8 +1053,14 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     };
 
     fetchShiftSales();
-    const timer = setInterval(fetchShiftSales, 10000);
-    return () => clearInterval(timer);
+    // 30 detik (dulu 10 detik) + skip saat layar mati: total shift tetap
+    // terasa live, tetapi egress turun 3x. Order baru tetap memicu refresh
+    // lewat event `order:created` di layar kasir.
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void fetchShiftSales();
+    }, SHIFT_SALES_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
   }, [activeShift?.startTime, activeShift?.outletId, outletId, businessId]);
 
   // Compute live cash metrics for active shift

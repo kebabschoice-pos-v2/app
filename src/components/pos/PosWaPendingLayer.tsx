@@ -50,6 +50,7 @@ import {
   markWaPendingReady,
   type WaPendingOrderRow,
 } from "@/services/wa-pending-orders.service";
+import { createWakeThrottle, LIST_REFRESH_INTERVAL_MS, WAKE_THROTTLE_MS } from "@/lib/egress-budget";
 
 export type PosWaPendingLayerHandle = {
   refresh: () => Promise<void>;
@@ -240,7 +241,11 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       void load();
       // Poller ringan supaya pesanan baru / perubahan tahap muncul tanpa
       // menunggu kasir berpindah halaman.
-      const t = window.setInterval(() => void load(), 20_000);
+      // 60 detik: pesanan WA baru juga dibangunkan oleh FCM Push + Realtime.
+      const t = window.setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        void load();
+      }, LIST_REFRESH_INTERVAL_MS);
       return () => window.clearInterval(t);
     }, [load]);
 
@@ -251,15 +256,16 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
     // Segarkan saat tablet kembali aktif dari background.
     useEffect(() => {
-      const refresh = () => void load();
-      const onVisibility = () => {
-        if (typeof document !== "undefined" && document.visibilityState === "visible") refresh();
+      const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
+      const refresh = () => {
+        if (!throttle.shouldRun()) return;
+        void load();
       };
       window.addEventListener("focus", refresh);
-      document.addEventListener("visibilitychange", onVisibility);
+      document.addEventListener("visibilitychange", refresh);
       return () => {
         window.removeEventListener("focus", refresh);
-        document.removeEventListener("visibilitychange", onVisibility);
+        document.removeEventListener("visibilitychange", refresh);
       };
     }, [load]);
 

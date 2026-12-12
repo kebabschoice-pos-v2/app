@@ -1,4 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
+import { DEFAULT_HISTORY_WINDOW_DAYS, isoDaysAgo } from "@/lib/egress-budget";
+import { cached } from "@/lib/query-cache";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { getStaffList, type StaffItem, isOutletDeviceAccount, isOwnerAccount } from "./staff.service";
 import { getOutletList, resolveCurrentBusinessIds, type OutletItem } from "./outlet.service";
@@ -97,6 +99,56 @@ export interface StaffPayroll {
 }
 
 /** Map staff_attendances row (clock_in/out prod vs check_in/out migration) to app model. */
+/**
+ * Kolom daftar absensi — TANPA `face_snapshot_url`.
+ *
+ * Selfie absensi disimpan sebagai data URL base64 dan bisa puluhan KB per
+ * baris. Halaman absensi/payroll hanya butuh jam & status; foto dimuat di layar
+ * detail bila memang diperlukan.
+ */
+const ATTENDANCE_LIST_COLUMNS = [
+  "id",
+  "business_id",
+  "outlet_id",
+  "user_id",
+  "staff_name",
+  "date",
+  "check_in_time",
+  "check_out_time",
+  "type",
+  "status",
+  "device",
+  "notes",
+  "created_at",
+].join(",");
+
+/**
+ * Selfie satu baris absensi (data URL/base64), dimuat saat pengguna meminta.
+ *
+ * Dipisah dari `listAttendances()` supaya daftar absensi/payroll tidak menarik
+ * ribuan selfie setiap kali dibuka (penyebab utama Egress membengkak).
+ */
+export async function fetchAttendanceFaceSnapshot(
+  attendanceId: string,
+): Promise<string | null> {
+  const id = String(attendanceId || "").trim();
+  if (!id) return null;
+  return cached<string | null>(
+    `attendance:face:${id}`,
+    10 * 60 * 1000,
+    async () => {
+      const { data, error } = await supabase
+        .from("staff_attendances" as any)
+        .select("id,face_snapshot_url")
+        .eq("id", id)
+        .maybeSingle();
+      if (error) return null;
+      return ((data as any)?.face_snapshot_url ?? null) as string | null;
+    },
+    { cacheEmpty: false },
+  );
+}
+
 function mapAttendanceFromDb(d: Record<string, unknown>): StaffAttendance {
   return {
     id: String(d.id),
@@ -1382,17 +1434,22 @@ export async function getAttendanceList(filter?: {
     } catch {}
 
     if (allBizIds.length > 0) {
+      // Rilis 2.0.48: proyeksi eksplisit + jendela tanggal + limit baris.
+      // `face_snapshot_url` adalah selfie (data URL/base64) yang dulu ikut
+      // terunduh pada SETIAP pembukaan halaman absensi & payroll.
       let query = supabase
         .from("staff_attendances" as any)
-        .select("*");
+        .select(ATTENDANCE_LIST_COLUMNS);
       query =
         allBizIds.length === 1
           ? query.eq("business_id", allBizIds[0])
           : query.in("business_id", allBizIds);
       query = query.order("created_at", { ascending: false });
       if (filter?.date) query = query.eq("date", filter.date);
+      else query = query.gte("date", isoDaysAgo(DEFAULT_HISTORY_WINDOW_DAYS).slice(0, 10));
       if (filter?.userId) query = query.eq("user_id", filter.userId);
       if (filter?.outletId && filter.outletId !== "all") query = query.eq("outlet_id", filter.outletId);
+      query = query.limit(2000);
 
       const { data, error } = await query;
       if (!error && data && Array.isArray(data) && data.length > 0) {

@@ -39,6 +39,12 @@ import {
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import {
+  createWakeThrottle,
+  LIST_REFRESH_INTERVAL_MS,
+  WAKE_THROTTLE_MS,
+} from "@/lib/egress-budget";
+import { useMaintenanceTicketPhoto } from "@/hooks/useMaintenanceTicketPhoto";
 import { pushEvents } from "@/services/push-notifications.service";
 import {
   createNotificationSeenId,
@@ -129,8 +135,22 @@ export function PosMaintenanceReportPanel({
 
   useEffect(() => {
     void reload();
-    const timer = setInterval(() => void reload(), 45_000);
-    return () => clearInterval(timer);
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void reload();
+    }, LIST_REFRESH_INTERVAL_MS);
+    const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!throttle.shouldRun()) return;
+      void reload();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
   }, [reload]);
 
   const counts = useMemo(() => countMaintenanceByStatus(rows), [rows]);
@@ -622,12 +642,9 @@ function StatusTicketList({
                 onClick={() => onOpenTicket(row.id)}
                 className="flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-muted/40"
               >
+                {/* Foto tidak ikut query daftar (hemat Egress 2.0.48). */}
                 <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
-                  {row.photo_data_url ? (
-                    <img src={row.photo_data_url} alt="" className="size-10 object-cover" />
-                  ) : (
-                    <ImagePlus className="size-3.5 text-muted-foreground" />
-                  )}
+                  <ImagePlus className="size-3.5 text-muted-foreground" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1">
@@ -685,6 +702,8 @@ function TicketDetail({
   const activeIndex = maintenanceProgressIndex(row.status);
   const hasReply = Boolean(row.hq_notes && row.hq_notes.trim());
   const [isFullChatOpen, setIsFullChatOpen] = useState(false);
+  // Foto bukti dimuat sekali saat detail dibuka (tidak ikut query daftar).
+  const { photo, loading: photoLoading } = useMaintenanceTicketPhoto(row.id);
 
   return (
     <div className="space-y-3">
@@ -712,19 +731,23 @@ function TicketDetail({
         <p className="text-xs leading-relaxed whitespace-pre-wrap">{row.description}</p>
       )}
 
-      {row.photo_data_url ? (
+      {photo ? (
         <button
           type="button"
-          onClick={() => onZoomPhoto(row.photo_data_url as string)}
+          onClick={() => onZoomPhoto(photo)}
           className="block w-full overflow-hidden rounded-lg border border-border bg-muted"
           title="Klik untuk memperbesar foto"
         >
           <img
-            src={row.photo_data_url}
+            src={photo}
             alt="Foto kerusakan"
             className="max-h-44 w-full object-contain"
           />
         </button>
+      ) : photoLoading ? (
+        <p className="rounded-lg border border-dashed border-border p-2 text-center text-[0.625rem] text-muted-foreground">
+          Memuat foto…
+        </p>
       ) : (
         <p className="rounded-lg border border-dashed border-border p-2 text-center text-[0.625rem] text-muted-foreground">
           Tidak ada foto bukti.

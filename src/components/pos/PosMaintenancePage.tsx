@@ -35,6 +35,12 @@ import {
 } from "@/services/outlet-maintenance.service";
 import { pushEvents } from "@/services/push-notifications.service";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import {
+  createWakeThrottle,
+  LIST_REFRESH_INTERVAL_MS,
+  WAKE_THROTTLE_MS,
+} from "@/lib/egress-budget";
+import { useMaintenanceTicketPhoto } from "@/hooks/useMaintenanceTicketPhoto";
 import type { MaintenanceFilterStatus } from "@/lib/maintenance-agenda";
 import { filterMaintenanceRequests } from "@/lib/maintenance-agenda";
 import {
@@ -149,8 +155,23 @@ export function PosMaintenancePage({
 
   useEffect(() => {
     void reload();
-    const timer = window.setInterval(() => void reload(), 45_000);
-    return () => window.clearInterval(timer);
+    // 60 detik + skip saat layar mati; FCM Push menangani kejadian real-time.
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void reload();
+    }, LIST_REFRESH_INTERVAL_MS);
+    const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!throttle.shouldRun()) return;
+      void reload();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
   }, [reload]);
 
   const maintenanceRows = useMemo(
@@ -167,6 +188,8 @@ export function PosMaintenancePage({
     [currentRows, listStatus],
   );
   const activeTicket = rows.find((row) => row.id === activeTicketId) ?? null;
+  // Foto bukti dimuat sekali saat detail dibuka (bukan saat daftar dimuat).
+  const { photo: activeTicketPhoto } = useMaintenanceTicketPhoto(activeTicketId);
 
   const unreadByTab = useMemo(() => {
     const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
@@ -382,7 +405,8 @@ export function PosMaintenancePage({
                 className="flex w-full items-center gap-2.5 px-2.5 py-2.5 text-left hover:bg-muted/40"
               >
                 <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
-                  {row.photo_data_url ? <img src={row.photo_data_url} alt="" className="size-full object-cover" /> : <ImagePlus className="size-4 text-muted-foreground" />}
+                  {/* Foto tidak ikut query daftar (hemat Egress 2.0.48). */}
+                  <ImagePlus className="size-4 text-muted-foreground" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-black">{row.title}</span>
@@ -494,9 +518,9 @@ export function PosMaintenancePage({
             </div>
           )}
           {activeTicket.description && <p className="whitespace-pre-wrap text-xs leading-relaxed">{activeTicket.description}</p>}
-          {activeTicket.photo_data_url && (
-            <button type="button" onClick={() => setZoomPhoto(activeTicket.photo_data_url as string)} className="block w-full overflow-hidden rounded-lg border border-border bg-muted" title="Perbesar foto">
-              <img src={activeTicket.photo_data_url} alt="Foto bukti" className="max-h-52 w-full object-contain" />
+          {activeTicketPhoto && (
+            <button type="button" onClick={() => setZoomPhoto(activeTicketPhoto)} className="block w-full overflow-hidden rounded-lg border border-border bg-muted" title="Perbesar foto">
+              <img src={activeTicketPhoto} alt="Foto bukti" className="max-h-52 w-full object-contain" />
             </button>
           )}
           <div className="rounded-lg border border-[#15803D]/25 bg-[#F5F0DC]/60 p-2">

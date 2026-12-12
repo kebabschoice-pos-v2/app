@@ -625,7 +625,9 @@ export async function getBusinessOutlets(businessId?: string): Promise<MenuOutle
   } catch {}
 
   let query = (supabase.from("outlets" as any) as any)
-    .select("*")
+    // Hanya kolom yang dipakai tampilan daftar cabang (settings tidak diperlukan
+    // di sini) — hemat payload karena fungsi ini dipanggil dari banyak layar.
+    .select("id,business_id,name,code,address,active,is_active,status,created_at")
     .order("created_at", { ascending: true });
   if (targetBizIds.length > 0) {
     query = query.in("business_id", targetBizIds);
@@ -960,14 +962,20 @@ export async function getMenuItems(filters?: {
     console.warn("[menu.service] API items fetch error:", err);
   }
 
-  // Fallback direct from products (only active items)
-  const { data: prods } = await supabase
-    .from("products")
-    .select("*")
+  // Fallback direct from products (only active items).
+  // Dibatasi ke bisnis aktif + limit wajar: dulu `select('*')` untuk SEMUA
+  // bisnis tanpa limit, termasuk kolom `image_url` base64.
+  let fallbackQuery = (supabase.from("products") as any)
+    .select(
+      "id,business_id,name,category,price,cost_price,promo_price,tax_rate,sku,barcode,image_url,active,created_at,updated_at",
+    )
     .neq("active", false)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (bid) fallbackQuery = fallbackQuery.eq("business_id", bid);
+  const { data: prods } = await fallbackQuery;
 
-  const fallbackItems = (prods || [])
+  const fallbackItems = ((prods || []) as any[])
     .filter((p) => p.active !== false && !(p as any).is_deleted)
     .map((p) => ({
       id: p.id,

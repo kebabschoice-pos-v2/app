@@ -28,6 +28,7 @@ import {
   updateHRStaffProfile,
   getRosterSchedule,
   getTodayOutletRoster,
+  fetchAttendanceFaceSnapshot,
   formatLocalDateWIB,
   type StaffAttendance,
   type StaffShift,
@@ -1761,22 +1762,31 @@ export function AttendancePage({
                       <tr key={`att-hist-${item.id || idx}-${idx}`} className="hover:bg-muted/20">
                         {/* Snapshot thumbnail */}
                         <td className="px-4 py-3">
-                          {item.face_snapshot_url ? (
+                          {item.face_snapshot_url || item.id ? (
                             <button
-                              onClick={() =>
-                                setPreviewImage({
-                                  url: item.face_snapshot_url!,
-                                  name: item.staff_name,
-                                })
-                              }
+                              onClick={async () => {
+                                // Selfie dimuat on-demand (tidak ikut query daftar).
+                                const url =
+                                  item.face_snapshot_url ||
+                                  (await fetchAttendanceFaceSnapshot(item.id).catch(() => null));
+                                if (!url) {
+                                  toast.error("Foto verifikasi wajah tidak tersedia");
+                                  return;
+                                }
+                                setPreviewImage({ url, name: item.staff_name });
+                              }}
                               className="size-10 rounded-xl overflow-hidden border border-border hover:ring-2 hover:ring-primary transition-all flex items-center justify-center bg-muted/40"
                               title="Klik untuk perbesar foto wajah"
                             >
-                              <img
-                                src={item.face_snapshot_url}
-                                alt={item.staff_name}
-                                className="size-full object-cover"
-                              />
+                              {item.face_snapshot_url ? (
+                                <img
+                                  src={item.face_snapshot_url}
+                                  alt={item.staff_name}
+                                  className="size-full object-cover"
+                                />
+                              ) : (
+                                <UserCheck className="size-4 text-muted-foreground" />
+                              )}
                             </button>
                           ) : (
                             <div className="size-10 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-muted-foreground">

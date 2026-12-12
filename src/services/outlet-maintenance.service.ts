@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isTenantUuid, resolveTenantScope } from "@/lib/tenant-scope";
+import { cached, invalidateCache } from "@/lib/query-cache";
+import { NOTIFICATION_POLL_LIMIT } from "@/lib/egress-budget";
 import {
   buildActiveOutletLookup,
   normalizeOutletKey,
@@ -28,7 +30,15 @@ export type MaintenanceTicketRow = {
   urgency: MaintenanceUrgency;
   title: string;
   description: string | null;
-  photo_data_url: string | null;
+  /**
+   * Foto bukti berupa data URL base64 (± 80-200 KB per baris).
+   *
+   * KOLOM INI TIDAK IKUT pada query daftar/poller (lihat `TICKET_LIST_COLUMNS`):
+   * menariknya berulang kali adalah penyebab utama Egress 10 GB di Free Tier.
+   * UI memuatnya sekali lewat `fetchMaintenanceTicketPhoto()` saat tiket dibuka,
+   * jadi nilainya bisa `undefined` pada baris hasil daftar.
+   */
+  photo_data_url?: string | null;
   status: MaintenanceStatus;
   repair_cost: number;
   hq_notes: string | null;
@@ -46,6 +56,36 @@ export type MaintenanceTicketWithOutlet = MaintenanceTicketRow & {
 
 const TABLE = "outlet_maintenance_tickets";
 
+/**
+ * Kolom daftar tiket — SENGAJA tanpa `photo_data_url`.
+ *
+ * Rilis 2.0.48: egress Free Tier melampaui kuota karena daftar tiket (poller
+ * 18-45 detik) membawa foto base64 tiap baris. Daftar hanya butuh metadata;
+ * foto dimuat sekali saat tiket dibuka.
+ */
+const TICKET_LIST_COLUMNS = [
+  "id",
+  "business_id",
+  "outlet_id",
+  "request_type",
+  "quantity",
+  "estimated_price",
+  "reported_by_name",
+  "category",
+  "urgency",
+  "title",
+  "description",
+  "status",
+  "repair_cost",
+  "hq_notes",
+  "resolved_at",
+  "created_at",
+  "updated_at",
+].join(",");
+
+/** Lookup nama cabang di-cache: poller memanggilnya tiap tick. */
+const OUTLET_LOOKUP_TTL_MS = 5 * 60 * 1000;
+
 /** id cabang → nama cabang; gagal lookup tidak boleh memblokir daftar tiket.
  *
  * Filter outlet aktif WAJIB sama dengan OutletManagement.tsx: outlet yang sudah
@@ -59,23 +99,31 @@ const TABLE = "outlet_maintenance_tickets";
 export async function fetchMaintenanceOutletLookup(
   businessId: string,
 ): Promise<Record<string, string>> {
-  try {
-    const { data, error } = await (supabase.from("outlets" as any) as any)
-      .select("id,name,settings,active,is_active,status")
-      .eq("business_id", businessId);
-    if (error) {
-      console.warn("[outlet-maintenance] lookup cabang gagal:", error.message);
-      return {};
-    }
-    const map: Record<string, string> = {};
-    for (const row of buildActiveOutletLookup((data || []) as any[])) {
-      map[normalizeOutletKey(row.id)] = row.name;
-    }
-    return map;
-  } catch (err) {
-    console.warn("[outlet-maintenance] lookup cabang error:", err);
-    return {};
-  }
+  return cached<Record<string, string>>(
+    `maintenance:outlet-lookup:${businessId}`,
+    OUTLET_LOOKUP_TTL_MS,
+    async () => {
+      try {
+        const { data, error } = await (supabase.from("outlets" as any) as any)
+          .select("id,name,settings,active,is_active,status")
+          .eq("business_id", businessId);
+        if (error) {
+          console.warn("[outlet-maintenance] lookup cabang gagal:", error.message);
+          return {};
+        }
+        const map: Record<string, string> = {};
+        for (const row of buildActiveOutletLookup((data || []) as any[])) {
+          map[normalizeOutletKey(row.id)] = row.name;
+        }
+        return map;
+      } catch (err) {
+        console.warn("[outlet-maintenance] lookup cabang error:", err);
+        return {};
+      }
+    },
+    // Hasil kosong tidak di-cache: bisnis yang baru punya cabang harus langsung terlihat.
+    { cacheEmpty: false },
+  );
 }
 
 /**
@@ -87,20 +135,27 @@ export async function fetchMaintenanceOutletLookup(
 export async function fetchAllOutletNames(
   businessId: string,
 ): Promise<Record<string, string>> {
-  try {
-    const { data, error } = await (supabase.from("outlets" as any) as any)
-      .select("id,name")
-      .eq("business_id", businessId);
-    if (error) return {};
-    const map: Record<string, string> = {};
-    for (const row of (data || []) as Array<{ id?: string; name?: string }>) {
-      if (!row?.id) continue;
-      map[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
-    }
-    return map;
-  } catch {
-    return {};
-  }
+  return cached<Record<string, string>>(
+    `maintenance:all-outlet-names:${businessId}`,
+    OUTLET_LOOKUP_TTL_MS,
+    async () => {
+      try {
+        const { data, error } = await (supabase.from("outlets" as any) as any)
+          .select("id,name")
+          .eq("business_id", businessId);
+        if (error) return {};
+        const map: Record<string, string> = {};
+        for (const row of (data || []) as Array<{ id?: string; name?: string }>) {
+          if (!row?.id) continue;
+          map[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
+        }
+        return map;
+      } catch {
+        return {};
+      }
+    },
+    { cacheEmpty: false },
+  );
 }
 
 export function attachOutletNames(
@@ -129,7 +184,7 @@ async function queryTickets(
   const scope = await resolveTenantScope({ businessId });
   const scopedBusinessId = scope.businessId || businessId;
   const base = (supabase.from(TABLE as any) as any)
-    .select("*")
+    .select(TICKET_LIST_COLUMNS)
     .eq("business_id", scopedBusinessId)
     .order("created_at", { ascending: false })
     .limit(200);
@@ -150,6 +205,107 @@ async function queryTickets(
     .then((res) => res.counts)
     .catch(() => ({}) as Record<string, number>);
   return withNames.map((row) => ({ ...row, message_count: counts[row.id] ?? 0 }));
+}
+
+/**
+ * Daftar tiket nota-poll-poller: hanya kolom yang dipakai untuk DETEKSI
+ * notifikasi (bukan untuk render), tanpa foto base64, tanpa lookup cabang,
+ * tanpa hitung pesan. Dipakai titik merah POS dan badge HQ.
+ */
+export type MaintenanceTicketProbe = {
+  id: string;
+  outlet_id: string;
+  request_type?: MaintenanceRequestType;
+  title: string;
+  status: MaintenanceStatus;
+  /** Hanya untuk label "Ditolak" pada pengajuan barang. */
+  hq_notes: string | null;
+  created_at: string;
+  updated_at: string | null;
+};
+
+const TICKET_PROBE_COLUMNS = "id,outlet_id,request_type,title,status,hq_notes,created_at,updated_at";
+
+export async function listMaintenanceTicketProbes(input: {
+  businessId: string;
+  outletId?: string | null;
+  limit?: number;
+}): Promise<MaintenanceTicketProbe[]> {
+  const scope = await resolveTenantScope({
+    businessId: input.businessId,
+    outletId: input.outletId || null,
+  });
+  const businessId = scope.businessId || input.businessId;
+  let query = (supabase.from(TABLE as any) as any)
+    .select(TICKET_PROBE_COLUMNS)
+    .eq("business_id", businessId);
+  const outletId = scope.outletId || input.outletId;
+  if (isTenantUuid(outletId)) query = query.eq("outlet_id", String(outletId).trim());
+  const { data, error } = await query
+    .order("updated_at", { ascending: false })
+    .limit(Math.max(1, Math.min(input.limit ?? NOTIFICATION_POLL_LIMIT, 50)));
+  if (error) throw new Error(error.message);
+  return (data || []) as MaintenanceTicketProbe[];
+}
+
+/**
+ * Probe untuk badge HQ: sama ringannya, ditambah nama cabang dari cache
+ * (lookup `outlets` di-cache 5 menit, jadi tidak menambah query per tick).
+ */
+export async function listMaintenanceTicketProbesForHq(input: {
+  businessId: string;
+  limit?: number;
+}): Promise<Array<MaintenanceTicketProbe & { outlet_name: string }>> {
+  const scope = await resolveTenantScope({ businessId: input.businessId });
+  const businessId = scope.businessId || input.businessId;
+  const [{ data, error }, outletNames, allNames] = await Promise.all([
+    (supabase.from(TABLE as any) as any)
+      .select(TICKET_PROBE_COLUMNS)
+      .eq("business_id", businessId)
+      .order("updated_at", { ascending: false })
+      .limit(Math.max(1, Math.min(input.limit ?? NOTIFICATION_POLL_LIMIT, 50))),
+    fetchMaintenanceOutletLookup(businessId),
+    fetchAllOutletNames(businessId),
+  ]);
+  if (error) throw new Error(error.message);
+  const rows = (data || []) as MaintenanceTicketProbe[];
+  return rows.map((row) => ({
+    ...row,
+    outlet_name: resolveOutletDisplayLabel({
+      outletId: row.outlet_id,
+      outletName: outletNames[normalizeOutletKey(row.outlet_id)] || allNames[normalizeOutletKey(row.outlet_id)],
+    }),
+  }));
+}
+
+/**
+ * Foto bukti satu tiket (data URL base64).
+ *
+ * Dipanggil saat tiket benar-benar dibuka, bukan saat daftar dimuat. Hasilnya
+ * di-cache per tiket supaya membuka-menutup tiket berkali-kali tidak menarik
+ * base64 yang sama berulang kali.
+ */
+export async function fetchMaintenanceTicketPhoto(ticketId: string): Promise<string | null> {
+  if (!isTenantUuid(ticketId) && !String(ticketId || "").trim()) return null;
+  const key = `maintenance:photo:${ticketId}`;
+  return cached<string | null>(
+    key,
+    10 * 60 * 1000,
+    async () => {
+      const { data, error } = await (supabase.from(TABLE as any) as any)
+        .select("id,photo_data_url")
+        .eq("id", ticketId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data?.photo_data_url ?? null) as string | null;
+    },
+    { cacheEmpty: false },
+  );
+}
+
+/** Buang cache foto satu tiket (dipanggil setelah foto baru diunggah). */
+export function invalidateMaintenancePhotoCache(ticketId?: string): void {
+  invalidateCache(ticketId ? `maintenance:photo:${ticketId}` : "maintenance:photo:");
 }
 
 export async function listMaintenanceTicketsForOutlet(
@@ -237,9 +393,10 @@ export async function createMaintenanceTicket(input: {
       businessId: scope.businessId || input.businessId,
       outletId: resolvedOutletId,
     }))
-    .select("*")
+    .select(TICKET_LIST_COLUMNS)
     .single();
   if (error) throw new Error(error.message);
+  invalidateCache("maintenance:outlet-lookup:");
   return data as MaintenanceTicketRow;
 }
 

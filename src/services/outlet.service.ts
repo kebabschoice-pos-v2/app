@@ -11,6 +11,7 @@ import {
   type OutletMode,
   type OutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
+import { cached, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
 import { isActiveOutletRow } from "@/lib/owner-agenda";
 
@@ -328,6 +329,18 @@ async function persistOutletOperationalConfig(
  * Fetch all outlets for the current business with assigned managers and staff
  */
 export async function getOutletList(businessId?: string): Promise<OutletItem[]> {
+  /**
+   * Daftar cabang + `settings` di-cache 5 menit (rilis 2.0.48): `outlets.settings`
+   * adalah JSON paling gemuk di database dan fungsi ini dipanggil dari dashboard,
+   * dropdown kasir, laporan, dan poller. Diinvalidasi oleh event `outlet:*`.
+   */
+  const cacheKey = `outlet-list:${businessId || "active"}`;
+  return cached<OutletItem[]>(cacheKey, SESSION_CACHE_TTL_MS * 2, () =>
+    getOutletListUncached(businessId),
+  );
+}
+
+async function getOutletListUncached(businessId?: string): Promise<OutletItem[]> {
   try {
     const { allIds } = await resolveCurrentBusinessIds(businessId);
 
@@ -1453,6 +1466,33 @@ export interface ResolvedStaffOutlet {
  * 5. Fallback ke outlet pertama milik business_id
  */
 export async function resolveActiveStaffOutlet(
+  explicitUserId?: string,
+): Promise<ResolvedStaffOutlet> {
+  /**
+   * Cache sesi perangkat (rilis 2.0.48).
+   *
+   * Poller notifikasi memanggil fungsi ini SETIAP tick, padahal hasilnya hanya
+   * berubah saat kasir berpindah cabang (event `outlet:changed`) atau login.
+   * Tanpa cache: 2-3 query `outlets` (kolom `settings` JSON) per 20 detik per
+   * tablet — penyumbang Egress terbesar setelah foto base64.
+   *
+   * Key berisi uid + outlet pilihan di localStorage, jadi perubahan pilihan
+   * langsung menghasilkan key baru walau TTL belum habis.
+   */
+  const storedKey =
+    typeof window === "undefined"
+      ? "-"
+      : [
+          localStorage.getItem("kebabschoicepos_selected_outlet_id") || "",
+          localStorage.getItem("kebabschoicepos_active_outlet_id") || "",
+        ].join("|");
+  const key = `active-staff-outlet:${explicitUserId || "self"}:${storedKey}`;
+  return cached<ResolvedStaffOutlet>(key, SESSION_CACHE_TTL_MS, () =>
+    resolveActiveStaffOutletUncached(explicitUserId),
+  );
+}
+
+async function resolveActiveStaffOutletUncached(
   explicitUserId?: string,
 ): Promise<ResolvedStaffOutlet> {
   let uid = explicitUserId;

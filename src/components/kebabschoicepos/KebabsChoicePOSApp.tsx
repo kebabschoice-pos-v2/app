@@ -191,6 +191,8 @@ import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView"
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import {
+  listMaintenanceTicketProbes,
+  listMaintenanceTicketProbesForHq,
   listMaintenanceTicketsForHq,
   listMaintenanceTicketsForOutlet,
   maintenanceRequestStatusLabel,
@@ -200,7 +202,11 @@ import {
   listLatestHqMessageTimes,
   listLatestOutletMessageTimes,
 } from "@/services/outlet-maintenance-messages.service";
-import { listStockRequestsForHq, listStockRequestsForOutlet } from "@/services/stock-requests.service";
+import {
+  listStockRequestProbesForOutlet,
+  listStockRequestsForHq,
+  listStockRequestsForOutlet,
+} from "@/services/stock-requests.service";
 import { listOwnerTasks } from "@/services/owner-tasks.service";
 import {
   isOnline,
@@ -409,6 +415,13 @@ import {
   NOTIFICATIONS_SEEN_UPDATED_EVENT,
   notificationTimestampMs,
 } from "@/lib/notification-state";
+import {
+  createWakeThrottle,
+  LIST_REFRESH_INTERVAL_MS,
+  NOTIFICATION_POLL_INTERVAL_MS,
+  NOTIFICATION_POLL_LIMIT,
+  WAKE_THROTTLE_MS,
+} from "@/lib/egress-budget";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
@@ -1193,7 +1206,9 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .limit(8),
     (supabase
       .from("outlets" as any) as any)
-      .select("*")
+      // Kolom eksplisit: `outlets.*` membawa banyak kolom tak terpakai dan
+      // snapshot ini dimuat ulang pada setiap event perubahan.
+      .select("id,name,code,address,active,is_active,status,settings,business_id,created_at")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: true }),
     Promise.resolve(
@@ -6100,12 +6115,16 @@ function PosPage({
         try {
           const { data: dbShifts } = await supabase
             .from("pos_shifts" as any)
-            .select("*")
+            .select(
+              "id,cashier_name,cashier_id,team_members,outlet_name,outlet_id," +
+                "opening_cash,starting_cash,start_time,opened_at,status," +
+                "cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes",
+            )
             .eq("business_id", snapshot.businessId)
             .eq("status", "open")
             .eq("outlet_id", selectedOutletId)
             .order("start_time", { ascending: false })
-            .limit(50);
+            .limit(10);
 
           if (!isCancelled) setActiveShiftOpenCount(dbShifts?.length || 0);
           if (dbShifts && dbShifts.length > 0 && !isCancelled) {
@@ -16506,24 +16525,31 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     };
 
     const load = async () => {
+      // Poller HQ: semua query memakai proyeksi ringan + limit kecil (rilis 2.0.48).
+      // Dulu tiket penuh (foto base64), 200 permintaan stok, dan 150 shift
+      // `select('*')` ditarik tiap 20 detik — penyumbang Egress terbesar di HQ.
       const [maintenanceResult, stockResult, tasksResult, shiftsResult] = await Promise.all([
-        listMaintenanceTicketsForHq(businessId).catch(() => []),
-        listStockRequestsForHq({ businessId, limit: 200 }).catch(() => []),
-        listOwnerTasks(businessId).catch(() => []),
+        listMaintenanceTicketProbesForHq({ businessId, limit: NOTIFICATION_POLL_LIMIT }).catch(() => []),
+        listStockRequestsForHq({
+          businessId,
+          limit: NOTIFICATION_POLL_LIMIT,
+          probeOnly: true,
+        }).catch(() => []),
+        listOwnerTasks(businessId, { limit: 100 }).catch(() => []),
         (async () => {
           const { data, error } = await supabase
             .from("pos_shifts" as any)
-            .select("*")
+            .select("id,status,start_time,opened_at,closed_at,updated_at,cashier_name,outlet_name,outlet_id,cash_difference")
             .eq("business_id", businessId)
             .order("updated_at", { ascending: false })
-            .limit(150);
+            .limit(NOTIFICATION_POLL_LIMIT);
           if (error) throw error;
           return data || [];
         })().catch(() => []),
       ]);
       if (cancelled) return;
 
-      const maintenanceRows = maintenanceResult as Awaited<ReturnType<typeof listMaintenanceTicketsForHq>>;
+      const maintenanceRows = maintenanceResult as Awaited<ReturnType<typeof listMaintenanceTicketProbesForHq>>;
       const latestOutletMessages = await listLatestOutletMessageTimes({
         businessId,
         ticketIds: maintenanceRows.map((ticket) => ticket.id),
@@ -16661,9 +16687,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     };
 
     void load();
-    const timer = window.setInterval(() => void load(), 20_000);
-    const onWake = () => {
+    const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void load();
+    }, NOTIFICATION_POLL_INTERVAL_MS);
+    const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!wakeThrottle.shouldRun()) return;
       void load();
     };
     const onSeenUpdated = () => {
@@ -16748,7 +16778,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const outletId = staffOutlet?.outletId ||
         localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
         localStorage.getItem("kebabschoicepos_active_outlet_id") || "";
-      const requests = await listStockRequestsForOutlet({ businessId, outletId, limit: 200 });
+      // Probe ringan: hanya baris yang sudah dijawab HQ, tanpa notes/review.
+      const requests = await listStockRequestProbesForOutlet({
+        businessId,
+        outletId,
+        limit: NOTIFICATION_POLL_LIMIT,
+      });
       if (cancelled) return;
       const unreadRequests = requests.filter((request) => {
         if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
@@ -16774,9 +16809,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       setPosStockUnread(unreadRequests.length > 0);
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 18_000);
-    const onWake = () => {
+    // 60 detik + skip saat layar mati: FCM Push sudah real-time (rilis 2.0.48).
+    const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refresh();
+    }, NOTIFICATION_POLL_INTERVAL_MS);
+    const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!wakeThrottle.shouldRun()) return;
       void refresh();
     };
     const onSeenUpdated = () => {
@@ -16831,7 +16871,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         if (!cancelled) setPosMaintenanceUnread(false);
         return;
       }
-      const tickets = await listMaintenanceTicketsForOutlet(businessId, outletId).catch(() => []);
+      // Probe ringan (tanpa foto base64 / nama cabang / hitung pesan) — cukup
+      // untuk titik merah & suara. Daftar penuh hanya dimuat di halaman fitur.
+      const tickets = await listMaintenanceTicketProbes({
+        businessId,
+        outletId,
+        limit: NOTIFICATION_POLL_LIMIT,
+      }).catch(() => []);
       const latestMessages = await listLatestHqMessageTimes({
         businessId,
         ticketIds: tickets.map((ticket) => ticket.id),
@@ -16859,9 +16905,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       setPosMaintenanceUnread(unreadNotifications.length > 0);
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 18_000);
-    const onWake = () => {
+    const timer = window.setInterval(() => {
       if (document.visibilityState !== "hidden") void refresh();
+    }, NOTIFICATION_POLL_INTERVAL_MS);
+    const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!wakeThrottle.shouldRun()) return;
+      void refresh();
     };
     const onSeenUpdated = () => {
       setPosMaintenanceUnread(posMaintenanceNotifications.current.some((notice) =>
@@ -17179,7 +17229,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     try {
       let openShiftsQuery = supabase
         .from("pos_shifts" as any)
-        .select("*")
+        .select("id,status,opened_at,start_time")
         .eq("status", "open")
         .eq("outlet_id", out.id);
       if (snapshot.businessId) {

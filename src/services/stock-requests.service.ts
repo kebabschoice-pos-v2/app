@@ -1,5 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isTenantUuid, resolveTenantScope } from "@/lib/tenant-scope";
+import { cached, invalidateCache } from "@/lib/query-cache";
+import { NOTIFICATION_POLL_LIMIT } from "@/lib/egress-budget";
 import { buildActiveOutletLookup, normalizeOutletKey } from "@/lib/owner-agenda";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 
@@ -57,6 +59,48 @@ export type StockRequestWithOutlet = StockRequestRow & {
 
 const TABLE = "outlet_stock_requests";
 
+/**
+ * Kolom permintaan stok — tanpa `select('*')`.
+ *
+ * Tabel ini relatif ringan, tetapi dipolling dari POS, HQ, dan Inventory
+ * sekaligus; proyeksi eksplisit mencegah kolom baru (mis. lampiran foto)
+ * ikut terbawa ke setiap tick.
+ */
+const REQUEST_COLUMNS = [
+  "id",
+  "business_id",
+  "outlet_id",
+  "inventory_item_id",
+  "item_name",
+  "qty",
+  "unit",
+  "notes",
+  "urgency",
+  "status",
+  "requested_by_name",
+  "requested_at",
+  "reviewed_at",
+  "reviewed_by_name",
+  "review_notes",
+  "transfer_id",
+  "created_at",
+  "updated_at",
+].join(",");
+
+/** Kolom minimal untuk badge notifikasi (tanpa notes / review). */
+const REQUEST_PROBE_COLUMNS = "id,outlet_id,item_name,qty,unit,status,requested_at,updated_at";
+
+/**
+ * Beri tahu seluruh layar (POS, HQ, Inventory) bahwa data permintaan berubah.
+ * Cache referensi ikut dibuang supaya nama/status baru langsung terbaca.
+ */
+function dispatchStockRequestsUpdated(): void {
+  invalidateCache("stock-requests:");
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("stock-requests:updated"));
+  }
+}
+
 /** Tabel belum dimigrasi (schema cache / does not exist). */
 export function isStockRequestTableMissingError(message: string): boolean {
   const lower = String(message || "").toLowerCase();
@@ -103,15 +147,28 @@ async function attachOutletNames(rows: StockRequestRow[]): Promise<StockRequestW
     new Set(rows.map((row) => row.business_id).filter(Boolean) as string[]),
   );
   const nameMap: Record<string, string> = {};
-  if (businessIds.length > 0) {
-    try {
-      const { data } = await (supabase.from("outlets" as any) as any)
-        .select("id,name")
-        .in("business_id", businessIds);
-      for (const row of (data || []) as any[]) {
-        if (row?.id) nameMap[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
-      }
-    } catch {}
+  for (const businessId of businessIds) {
+    // Nama cabang jarang berubah tapi dipanggil setiap tick poller → cache 5 menit.
+    const partial = await cached<Record<string, string>>(
+      `stock-requests:outlet-names:${businessId}`,
+      5 * 60 * 1000,
+      async () => {
+        try {
+          const { data } = await (supabase.from("outlets" as any) as any)
+            .select("id,name")
+            .eq("business_id", businessId);
+          const map: Record<string, string> = {};
+          for (const row of (data || []) as any[]) {
+            if (row?.id) map[normalizeOutletKey(row.id)] = String(row.name || "").trim() || "Cabang";
+          }
+          return map;
+        } catch {
+          return {};
+        }
+      },
+      { cacheEmpty: false },
+    );
+    Object.assign(nameMap, partial);
   }
   return rows.map((row) => ({
     ...row,
@@ -183,12 +240,11 @@ export async function createStockRequests(input: {
 
   const { data, error } = await (supabase.from(TABLE as any) as any)
     .insert(payload)
-    .select("*");
+    .select(REQUEST_COLUMNS);
   if (error) throw new Error(error.message);
 
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("stock-requests:updated"));
-  }
+  invalidateCache("stock-requests:");
+  dispatchStockRequestsUpdated();
   return (data || []) as StockRequestRow[];
 }
 
@@ -205,7 +261,7 @@ export async function listStockRequestsForOutlet(input: {
   if (!outletId) return [];
 
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("*")
+    .select(REQUEST_COLUMNS)
     .eq("business_id", input.businessId)
     .eq("outlet_id", outletId)
     .order("requested_at", { ascending: false })
@@ -219,16 +275,54 @@ export async function listStockRequestsForOutlet(input: {
   return attachOutletNames((data || []) as StockRequestRow[]);
 }
 
+/**
+ * Probe ringan untuk titik merah POS: hanya permintaan yang SUDAH dijawab HQ
+ * (approved/sent/completed/rejected) karena hanya status itu yang memicu badge.
+ *
+ * Tanpa notes/review_notes/transfer_id dan dibatasi `NOTIFICATION_POLL_LIMIT`
+ * baris terbaru — poller tidak boleh menarik seluruh riwayat cabang.
+ */
+export async function listStockRequestProbesForOutlet(input: {
+  businessId: string;
+  outletId?: string | null;
+  limit?: number;
+}): Promise<Array<Pick<StockRequestRow, "id" | "status" | "updated_at" | "requested_at">>> {
+  const outletId = await resolveStockRequestOutletId({
+    businessId: input.businessId,
+    outletId: input.outletId,
+  });
+  if (!outletId) return [];
+  const { data, error } = await (supabase.from(TABLE as any) as any)
+    .select("id,status,updated_at,requested_at")
+    .eq("business_id", input.businessId)
+    .eq("outlet_id", outletId)
+    .in("status", ["approved", "sent", "completed", "rejected"])
+    .order("updated_at", { ascending: false })
+    .limit(Math.max(1, Math.min(input.limit ?? NOTIFICATION_POLL_LIMIT, 50)));
+  if (error) {
+    if (!isStockRequestTableMissingError(error.message)) {
+      console.warn("[stock-requests] gagal memuat probe:", error.message);
+    }
+    return [];
+  }
+  return (data || []) as Array<Pick<StockRequestRow, "id" | "status" | "updated_at" | "requested_at">>;
+}
+
 /** Semua permintaan HQ (semua cabang) — dipakai tab "Permintaan Cabang". */
 export async function listStockRequestsForHq(input: {
   businessId: string;
   status?: StockRequestStatus | "all";
   limit?: number;
+  /**
+   * `true` untuk poller badge: kolom ringan (tanpa notes/review) sehingga
+   * tiap tick tidak menarik kolom teks besar yang tak dipakai deteksi.
+   */
+  probeOnly?: boolean;
 }): Promise<StockRequestWithOutlet[]> {
   const scope = await resolveTenantScope({ businessId: input.businessId });
   const businessId = scope.businessId || input.businessId;
   let query = (supabase.from(TABLE as any) as any)
-    .select("*")
+    .select(input.probeOnly ? REQUEST_PROBE_COLUMNS : REQUEST_COLUMNS)
     .eq("business_id", businessId);
   if (input.status && input.status !== "all") query = query.eq("status", input.status);
   const { data, error } = await query
@@ -278,9 +372,7 @@ export async function approveStockRequest(input: {
     .eq("business_id", input.businessId)
     .eq("status", "pending");
   if (error) throw new Error(error.message);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("stock-requests:updated"));
-  }
+  dispatchStockRequestsUpdated();
 }
 
 export async function rejectStockRequest(input: {
@@ -301,9 +393,7 @@ export async function rejectStockRequest(input: {
     .eq("business_id", input.businessId)
     .eq("status", "pending");
   if (error) throw new Error(error.message);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("stock-requests:updated"));
-  }
+  dispatchStockRequestsUpdated();
 }
 
 export async function cancelStockRequest(input: {
@@ -316,9 +406,7 @@ export async function cancelStockRequest(input: {
     .eq("business_id", input.businessId)
     .eq("status", "pending");
   if (error) throw new Error(error.message);
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("stock-requests:updated"));
-  }
+  dispatchStockRequestsUpdated();
 }
 
 /**
@@ -344,9 +432,7 @@ export async function syncStockRequestWithTransfer(input: {
       .update({ status: mapped, updated_at: new Date().toISOString() })
       .eq("transfer_id", input.transferId)
       .eq("business_id", input.businessId);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("stock-requests:updated"));
-    }
+    dispatchStockRequestsUpdated();
   } catch (err) {
     console.warn("[stock-requests] sinkron status transfer gagal:", err);
   }

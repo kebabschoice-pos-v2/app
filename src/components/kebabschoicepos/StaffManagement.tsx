@@ -88,6 +88,7 @@ import {
   saveRosterSchedule,
   generateAutomaticRoster,
   cleanupOldAttendancePhotos,
+  fetchAttendanceFaceSnapshot,
   exportAttendanceToCsv,
   mergeFingerprintUsbAttendances,
   type FingerprintUsbAttendanceInput,
@@ -2950,14 +2951,30 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                 {attendances.map((item, idx) => (
                   <tr key={`hq-att-${item.id || idx}-${idx}`} className="hover:bg-muted/20">
                     <td className="px-4 py-3">
-                      {item.face_snapshot_url ? (
-                        <div className="size-10 rounded-xl overflow-hidden border border-border bg-muted/40">
-                          <img
-                            src={item.face_snapshot_url}
-                            alt={item.staff_name}
-                            className="size-full object-cover"
-                          />
-                        </div>
+                      {/* Selfie dimuat on-demand (tidak ikut query daftar absensi). */}
+                      {item.face_snapshot_url || item.id ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const url =
+                              item.face_snapshot_url ||
+                              (await fetchAttendanceFaceSnapshot(item.id).catch(() => null));
+                            if (!url) return;
+                            window.open(url, "_blank", "noopener,noreferrer");
+                          }}
+                          className="flex size-10 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/40"
+                          title="Lihat foto verifikasi wajah"
+                        >
+                          {item.face_snapshot_url ? (
+                            <img
+                              src={item.face_snapshot_url}
+                              alt={item.staff_name}
+                              className="size-full object-cover"
+                            />
+                          ) : (
+                            <UserCheck className="size-4 text-muted-foreground" />
+                          )}
+                        </button>
                       ) : (
                         <div className="size-10 rounded-xl bg-muted/40 border border-border flex items-center justify-center text-muted-foreground">
                           <UserCheck className="size-4" />

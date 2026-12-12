@@ -6,6 +6,12 @@ import {
   readNotificationSeenState,
   NOTIFICATIONS_SEEN_UPDATED_EVENT,
 } from "@/lib/notification-state";
+import {
+  createWakeThrottle,
+  isDocumentHidden,
+  NOTIFICATION_POLL_INTERVAL_MS,
+  WAKE_THROTTLE_MS,
+} from "@/lib/egress-budget";
 
 /**
  * Poller ringan untuk titik merah notifikasi.
@@ -15,8 +21,11 @@ import {
  * dibuka lebar-lebar (bahkan lewat form/daftar), sehingga titik merah di tombol
  * navbar hilang sebelum kasir sempat melihatnya. Hook ini:
  *
- *  - polling setiap 15-20 detik, saat tab kembali fokus / terlihat, dan saat
- *    koneksi pulih (visibilitychange + focus + online),
+ *  - polling setiap 60 detik (dulu 18 detik — FCM Push kini menangani
+ *    real-time, jadi poller hanya jaring pengaman) dan TIDAK berjalan saat
+ *    tab tidak terlihat / layar mati (hemat Egress Free Tier),
+ *  - refresh saat tab kembali fokus / terlihat / online, tetapi maksimal sekali
+ *    per 15 detik lewat `createWakeThrottle` supaya pindah tab tidak jadi burst,
  *  - memakai dokumen "fingerprint" unik per notifikasi supaya notifikasi baru
  *    yang muncul setelah halaman lain dibuka tetap menyalakan titik merah,
  *  - menandai "sudah dilihat" hanya lewat `markSeen` yang dipanggil UI setelah
@@ -26,7 +35,7 @@ import {
 export type NotificationPollerOptions = {
   /** Ambil dokumen notifikasi terkini. Boleh melempar; dianggap kosong. */
   load: () => Promise<NotificationDocument>;
-  /** Interval normal dalam milidetik (15-20 detik sesuai kontrak UX). */
+  /** Interval normal dalam milidetik (>= 60 detik sejak rilis 2.0.48). */
   intervalMs?: number;
   enabled?: boolean;
 };
@@ -38,7 +47,13 @@ export type NotificationDocument = {
   updatedAt: string;
 };
 
-const DEFAULT_INTERVAL_MS = 18_000;
+const DEFAULT_INTERVAL_MS = NOTIFICATION_POLL_INTERVAL_MS;
+
+/** Interval polling efektif: tidak boleh lebih cepat dari kontrak 60 detik. */
+export function resolvePollInterval(intervalMs?: number): number {
+  if (!Number.isFinite(intervalMs) || (intervalMs as number) <= 0) return DEFAULT_INTERVAL_MS;
+  return Math.max(NOTIFICATION_POLL_INTERVAL_MS, Math.floor(intervalMs as number));
+}
 
 export function readSeenMap(): Record<string, string> {
   return Object.fromEntries(Object.entries(readNotificationSeenState().last_seen_at).map(([id, timestamp]) => [
@@ -92,7 +107,8 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
   refresh: () => Promise<void>;
   markSeen: (notices?: NotificationDocument[]) => void;
 } {
-  const { load, intervalMs = DEFAULT_INTERVAL_MS, enabled = true } = options;
+  const { load, intervalMs, enabled = true } = options;
+  const effectiveInterval = resolvePollInterval(intervalMs);
   const [notices, setNotices] = useState<NotificationDocument[]>([]);
   const [seen, setSeen] = useState<Record<string, string>>(() => readSeenMap());
   const loadRef = useRef(load);
@@ -117,9 +133,15 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), intervalMs);
+    const timer = window.setInterval(() => {
+      // Layar mati / tab tidak aktif: lewati. FCM Push yang membangunkan UI.
+      if (isDocumentHidden()) return;
+      void refresh();
+    }, effectiveInterval);
+
+    const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
     const onWake = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (!throttle.shouldRun()) return;
       void refresh();
     };
     window.addEventListener("focus", onWake);
@@ -131,7 +153,7 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
       window.removeEventListener("online", onWake);
       document.removeEventListener("visibilitychange", onWake);
     };
-  }, [enabled, intervalMs, refresh]);
+  }, [enabled, effectiveInterval, refresh]);
 
   const markSeen = useCallback(
     (target?: NotificationDocument[]) => {

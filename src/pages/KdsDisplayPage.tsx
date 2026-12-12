@@ -20,8 +20,9 @@ import {
   type KdsStation,
   type KdsStatus,
 } from "@/lib/kds-ticket";
+import { KDS_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 
-const POLL_MS = 10_000;
+const POLL_MS = KDS_POLL_INTERVAL_MS;
 const KDS_OUTLET_KEY = "kebabschoicepos_kds_outlet_id";
 const ACCENT = "#1B7F4E";
 
@@ -180,7 +181,11 @@ export function KdsDisplayPage() {
   // Initial load + fallback polling setiap 10 detik
   useEffect(() => {
     void reload();
-    const id = window.setInterval(() => void reload(), POLL_MS);
+    const id = window.setInterval(() => {
+      // Layar dapur yang dimatikan tidak perlu menarik tiket terus-menerus.
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void reload();
+    }, POLL_MS);
     return () => clearInterval(id);
   }, [reload]);
 

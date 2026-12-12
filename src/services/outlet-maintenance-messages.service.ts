@@ -48,6 +48,17 @@ export type MaintenanceMessageInput = {
 const TABLE = "outlet_maintenance_messages";
 const MAX_MESSAGES_PER_TICKET = 200;
 
+/**
+ * Kolom pesan chat.
+ *
+ * `photo_data_url` IKUT di sini karena chat hanya dimuat sekali saat tiket
+ * dibuka (tidak di-polling), jadi biayanya wajar dan foto lampiran tetap
+ * tampil. Query daftar/badge memakai `MESSAGE_META_COLUMNS` yang tanpa foto.
+ */
+const MESSAGE_COLUMNS =
+  "id,ticket_id,business_id,sender_role,sender_name,message,photo_data_url,created_at";
+const MESSAGE_META_COLUMNS = "ticket_id,sender_role,created_at";
+
 export { MAINTENANCE_CHAT_UNAVAILABLE_TEXT, isMaintenanceChatMissingTableError };
 
 export class MaintenanceMessagesUnavailableError extends Error {
@@ -68,7 +79,7 @@ export async function listMessages(input: {
   }
   const scope = await resolveTenantScope({ businessId: input.businessId });
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("*")
+    .select(MESSAGE_COLUMNS)
     .eq("business_id", scope.businessId || input.businessId)
     .eq("ticket_id", input.ticketId)
     .order("created_at", { ascending: true })
@@ -152,7 +163,7 @@ export async function listLatestHqMessageTimes(input: {
   }
   const scope = await resolveTenantScope({ businessId: input.businessId });
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("ticket_id,sender_role,created_at")
+    .select(MESSAGE_META_COLUMNS)
     .eq("business_id", scope.businessId || input.businessId)
     .in("ticket_id", ticketIds)
     .eq("sender_role", "hq")
@@ -182,7 +193,7 @@ export async function listLatestOutletMessageTimes(input: {
   }
   const scope = await resolveTenantScope({ businessId: input.businessId });
   const { data, error } = await (supabase.from(TABLE as any) as any)
-    .select("ticket_id,sender_role,created_at")
+    .select(MESSAGE_META_COLUMNS)
     .eq("business_id", scope.businessId || input.businessId)
     .in("ticket_id", ticketIds)
     .eq("sender_role", "outlet")

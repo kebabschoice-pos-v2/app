@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { invalidateCache, readCache, writeCache } from "@/lib/query-cache";
 import { resolveCurrentBusinessIds } from "./outlet.service";
 import {
   type ReceiptSettings,
@@ -345,6 +346,13 @@ export async function getReceiptSettings(
     }
 
     // Method 2: Direct Client Fallback querying BOTH receipt_settings and outlets.settings.receipt
+    //
+    // Rilis 2.0.48: seluruh blok fallback di-cache 5 menit. Dulu fungsi ini
+    // dipanggil ulang setiap `loadSnapshot` (yang dipicu event order/menu),
+    // dan tiap panggilan menarik receipt_settings + outlets.settings penuh.
+    const receiptFallbackKey = `receipt-settings:${allBizIds.join(",")}:${targetOutletId || "hq"}`;
+    const cachedFallback = readCache<ReceiptSettings | null>(receiptFallbackKey);
+    if (cachedFallback) return cachedFallback;
     // Always query with .in("business_id", allBizIds) so multi-business / membership setups never miss rows!
     let rsData: any = null;
     try {
@@ -563,8 +571,10 @@ export async function getReceiptSettings(
       updated_at: primary?.updated_at || secondary?.updated_at || new Date().toISOString(),
     };
 
-    console.log("RECEIPT FETCH TABLE:", sourceTable);
-    console.log("DATABASE RESPONSE:", merged);
+    // Simpan hasil ke cache in-memory 5 menit: `getReceiptSettings` dipanggil
+    // ulang setiap snapshot refresh / cetak struk, dan tanpa cache tiap
+    // panggilan menarik receipt_settings + outlets.settings penuh.
+    writeCache(receiptFallbackKey, merged, 5 * 60 * 1000);
     cacheReceiptSettingsLocally(merged);
     if (targetOutletId) {
       // Simpan juga di key HQ bisnis induk bila belum ada agar fallback bisnis selalu sinkron
@@ -965,6 +975,9 @@ export async function updateReceiptSettings(
       address: cleanPayload.address || undefined,
       phone: cleanPayload.phone || undefined,
     };
+    // Setting struk disimpan → cache in-memory `getReceiptSettings` dibuang agar
+    // pembacaan berikutnya mengambil nilai baru, bukan nilai 5 menit lalu.
+    invalidateCache("receipt-settings:");
     cacheReceiptSettingsLocally(saved);
     return saved;
   } catch (err) {

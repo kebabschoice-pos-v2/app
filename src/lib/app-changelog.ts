@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.47";
+export const APP_RELEASE_VERSION = "2.0.48";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,33 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.48",
+    badge: "Peningkatan",
+    title: "Kuota Supabase kembali aman",
+    summary:
+      "Poller notifikasi POS & HQ kini berjalan tiap 60 detik dan berhenti saat layar mati, sehingga pemakaian data turun drastis tanpa mengurangi notifikasi real-time.",
+    location: "POS & HQ -> Semua halaman",
+    targetRoute: "/dashboard",
+  },
+  {
+    version: "2.0.48",
+    badge: "Peningkatan",
+    title: "Daftar lebih ringan, foto dimuat saat dibuka",
+    summary:
+      "Daftar tiket perbaikan, absensi, dan riwayat tidak lagi mengunduh foto base64. Foto bukti dan selfie dimuat hanya ketika detailnya dibuka.",
+    location: "Perbaikan & Pengajuan, Absensi, Pesanan",
+    targetRoute: "/outlet-maintenance",
+  },
+  {
+    version: "2.0.48",
+    badge: "Perbaikan",
+    title: "Pindah tab tidak memicu unduhan berulang",
+    summary:
+      "Pembaruan saat aplikasi kembali aktif dibatasi maksimal satu kali per 15 detik dan memakai cache lima menit untuk data cabang serta pengaturan struk.",
+    location: "POS & HQ -> Sinkronisasi latar belakang",
+    targetRoute: "/pos/profile",
+  },
   {
     version: "2.0.47",
     badge: "Fitur Baru",

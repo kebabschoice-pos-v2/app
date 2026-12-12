@@ -37,6 +37,30 @@ export type WaPendingOrderRow = {
 };
 
 const WA_PENDING_TABLE = "wa_pending_orders";
+
+/** Kolom panel Pesanan WA — eksplisit, tanpa `select('*')`. */
+const WA_PENDING_COLUMNS = [
+  "id",
+  "business_id",
+  "outlet_id",
+  "order_number",
+  "customer_name",
+  "customer_phone",
+  "items_json",
+  "order_context",
+  "grand_total",
+  "qris_payload",
+  "qris_external_reference_id",
+  "status",
+  "created_at",
+  "updated_at",
+  "expires_at",
+  "paid_at",
+  "ready_at",
+  "completed_at",
+  "ready_notified_at",
+  "cancelled_at",
+].join(",");
 const DEFAULT_TTL_MIN = 30;
 
 export async function resolveScopeForWa(
@@ -79,7 +103,7 @@ export async function createWaPendingOrder(input: {
       status: "awaiting_payment",
       expires_at: expiresAt,
     })
-    .select("*")
+    .select(WA_PENDING_COLUMNS)
     .single();
 
   if (error) throw new Error(error.message);
@@ -98,12 +122,14 @@ export async function listActiveWaPendingOrders(
   const scope = await resolveScopeForWa(businessId, outletId);
   const nowIso = new Date().toISOString();
   const { data, error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .select("*")
+    // Proyeksi eksplisit: `items_json` tetap diambil karena panel WA merender
+    // item pesanan, tetapi kolom lain yang tidak dipakai tidak ikut turun.
+    .select(WA_PENDING_COLUMNS)
     .eq("business_id", scope.businessId)
     .eq("outlet_id", scope.outletId || outletId)
     .in("status", ["awaiting_payment", "paid", "ready"])
     .order("created_at", { ascending: true })
-    .limit(200);
+    .limit(100);
   if (error) throw new Error(error.message);
   // Menunggu Bayar yang sudah lewat tenggat tidak lagi tampil sebagai aktif;
   // pesanan yang sudah lunas tetap tampil sampai diambil pelanggan.

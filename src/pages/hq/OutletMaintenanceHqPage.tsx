@@ -36,6 +36,12 @@ import {
   type MaintenanceTicketWithOutlet,
 } from "@/services/outlet-maintenance.service";
 import {
+  createWakeThrottle,
+  LIST_REFRESH_INTERVAL_MS,
+  WAKE_THROTTLE_MS,
+} from "@/lib/egress-budget";
+import { useMaintenanceTicketPhoto } from "@/hooks/useMaintenanceTicketPhoto";
+import {
   countMaintenanceByStatus,
   filterMaintenanceTickets,
   nextMaintenanceStatus,
@@ -124,8 +130,22 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
 
   useEffect(() => {
     void reload();
-    const timer = window.setInterval(() => void reload(), 30_000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void reload();
+    }, LIST_REFRESH_INTERVAL_MS);
+    const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
+    const onWake = () => {
+      if (!throttle.shouldRun()) return;
+      void reload();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
   }, [reload]);
 
   const tabRows = useMemo(
@@ -446,12 +466,13 @@ function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: 
       data-testid="maintenance-hq-row"
       className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-muted/40"
     >
+      {/*
+        Daftar tidak memuat foto base64 (hemat Egress 2.0.48). Thumbnail di sini
+        dulu menarik ± 100 KB per baris setiap poller. Ikon ringan dipakai
+        sebagai penanda "ada foto"; foto asli dimuat saat tiket dibuka.
+      */}
       <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
-        {row.photo_data_url ? (
-          <img src={row.photo_data_url} alt="" className="size-12 object-cover" />
-        ) : (
-          <ImageIcon className="size-4 text-muted-foreground" />
-        )}
+        <ImageIcon className="size-4 text-muted-foreground" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
@@ -511,6 +532,8 @@ function TicketDetailDrawer({
   const [cost, setCost] = useState(row.repair_cost ? String(row.repair_cost) : "");
   const [busy, setBusy] = useState(false);
   const [isFullChatOpen, setIsFullChatOpen] = useState(false);
+  // Foto bukti dimuat sekali saat drawer dibuka (tidak ikut query daftar).
+  const { photo, loading: photoLoading } = useMaintenanceTicketPhoto(row.id);
 
   useEffect(() => {
     setNotes(row.hq_notes ?? "");
@@ -655,19 +678,23 @@ function TicketDetailDrawer({
             <p className="text-xs leading-relaxed whitespace-pre-wrap">{row.description}</p>
           )}
 
-          {row.photo_data_url ? (
+          {photo ? (
             <button
               type="button"
-              onClick={() => onZoomPhoto(row.photo_data_url as string)}
+              onClick={() => onZoomPhoto(photo)}
               className="block w-full overflow-hidden rounded-lg border border-border bg-muted"
               title="Klik untuk memperbesar foto"
             >
               <img
-                src={row.photo_data_url}
+                src={photo}
                 alt="Foto kerusakan"
                 className="max-h-56 w-full object-contain"
               />
             </button>
+          ) : photoLoading ? (
+            <p className="rounded-lg border border-dashed border-border p-2 text-center text-[0.625rem] text-muted-foreground">
+              Memuat foto…
+            </p>
           ) : (
             <p className="rounded-lg border border-dashed border-border p-2 text-center text-[0.625rem] text-muted-foreground">
               Tidak ada foto bukti kerusakan.

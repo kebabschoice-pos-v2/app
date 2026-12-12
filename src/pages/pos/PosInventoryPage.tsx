@@ -48,6 +48,7 @@ import {
 import { isLikelyNetworkError } from "@/lib/network-errors";
 import { isOnline } from "@/services/offline-sync.service";
 import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
+import { LIST_REFRESH_INTERVAL_MS } from "@/lib/egress-budget";
 
 interface OutletInventoryItem {
   id: string;
@@ -145,7 +146,12 @@ export function PosInventoryPage() {
   useEffect(() => {
     loadInventory();
     void loadStockRequests();
-    const requestRefreshTimer = window.setInterval(() => void loadStockRequests(), 45_000);
+    // 60 detik + skip saat layar mati (rilis 2.0.48); event `stock-requests:updated`
+    // tetap memberi pembaruan instan setelah aksi kasir/HQ.
+    const requestRefreshTimer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void loadStockRequests();
+    }, LIST_REFRESH_INTERVAL_MS);
 
     const handleInvUpdate = () => {
       loadInventory();

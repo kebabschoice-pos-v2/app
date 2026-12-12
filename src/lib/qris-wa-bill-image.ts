@@ -1,5 +1,11 @@
 import { generateQrDataUrl } from "./qr-tools.ts";
 import { sharePngFile } from "./image-share.ts";
+import {
+  formatReceiptAmount,
+  formatReceiptItem,
+  getReceiptItemPriceBreakdown,
+  type ReceiptItemInput,
+} from "./receipt-format.ts";
 
 const CARD_W = 580;
 const PAD = 28;
@@ -12,6 +18,11 @@ export type QrisWaBillItem = {
   name: string;
   quantity: number;
   subtotal: number;
+  price?: number;
+  unit_base_price?: number | null;
+  selected_modifiers?: ReceiptItemInput["selected_modifiers"];
+  selected_addons?: ReceiptItemInput["selected_addons"];
+  selected_variant_groups?: ReceiptItemInput["selected_variant_groups"];
 };
 
 export type QrisWaBillPayload = {
@@ -123,23 +134,52 @@ function layoutBill(
   // Rincian item: nama di kiri, subtotal di kanan, satu blok per item.
   for (const item of payload.items || []) {
     const qty = Number(item.quantity) || 1;
-    ctx.font = font(16, 600);
-    const nameLines = wrapText(ctx, `${qty}x ${item.name}`, contentW - 110);
+    const formattedItem = formatReceiptItem({ ...item, quantity: qty });
+    const priceBreakdown = getReceiptItemPriceBreakdown(item);
+    const addonAmounts = new Map(
+      priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
+    );
+    const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
+    ctx.font = font(16, 800);
+    const nameMaxWidth = Math.max(90, contentW - ctx.measureText(mainAmount).width - 16);
+    const nameLines = wrapText(ctx, formattedItem.label, nameMaxWidth);
     const startY = y;
     let nameY = y;
-    for (const line of nameLines) {
+    for (let lineIndex = 0; lineIndex < nameLines.length; lineIndex++) {
+      const line = nameLines[lineIndex]!;
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = INK;
         ctx.fillText(line, PAD, nameY + 15);
+        if (lineIndex === 0) {
+          ctx.textAlign = "right";
+          ctx.fillText(mainAmount, CARD_W - PAD, startY + 15);
+        }
       }
       nameY += 21;
     }
-    ctx.font = font(16, 700);
-    if (draw) {
-      ctx.textAlign = "right";
-      ctx.fillStyle = INK;
-      ctx.fillText(formatIdr(item.subtotal), CARD_W - PAD, startY + 15);
+    for (const modifier of formattedItem.modifiers) {
+      const addonAmount = addonAmounts.get(modifier.toLowerCase());
+      const amountLabel = addonAmount === undefined ? "" : `+${formatReceiptAmount(addonAmount)}`;
+      ctx.font = font(14, 500);
+      const modifierWidth = Math.max(
+        90,
+        contentW - 20 - (amountLabel ? ctx.measureText(amountLabel).width + 12 : 0),
+      );
+      const modifierLines = wrapText(ctx, modifier, modifierWidth);
+      for (let lineIndex = 0; lineIndex < modifierLines.length; lineIndex++) {
+        const line = modifierLines[lineIndex]!;
+        if (draw) {
+          ctx.textAlign = "left";
+          ctx.fillStyle = MUTED;
+          ctx.fillText(`  - ${line}`, PAD + 12, nameY + 14);
+          if (lineIndex === 0 && amountLabel) {
+            ctx.textAlign = "right";
+            ctx.fillText(amountLabel, CARD_W - PAD, nameY + 14);
+          }
+        }
+        nameY += 19;
+      }
     }
     y = nameY + 6;
   }

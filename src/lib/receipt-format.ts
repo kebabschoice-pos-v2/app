@@ -14,20 +14,39 @@ export interface ReceiptItemInput {
   variantName?: string | null;
   selected_variant?: string | { name?: string | null } | null;
   selected_variant_groups?: Array<{
+    group_name?: string | null;
     option_name?: string | null;
-    options?: Array<{ name?: string | null } | string>;
+    options?: Array<string | (ReceiptModifierInput & { additional_price?: number | null })>;
   }>;
-  modifiers?: Array<string | { name?: string | null }> | null;
-  selected_modifiers?: Array<string | { name?: string | null }> | null;
-  selected_addons?: Array<string | { name?: string | null }> | null;
+  modifiers?: Array<string | ReceiptModifierInput> | null;
+  selected_modifiers?: Array<string | ReceiptModifierInput> | null;
+  selected_addons?: Array<string | ReceiptModifierInput> | null;
   notes?: string | null;
   quantity?: number;
   qty?: number;
+  price?: number | null;
+  unit_price?: number | null;
+  unit_base_price?: number | null;
+  subtotal?: number | null;
+}
+
+export interface ReceiptModifierInput {
+  name?: string | null;
+  price?: number | null;
+  price_adjustment?: number | null;
+  additional_price?: number | null;
 }
 
 export interface FormattedReceiptItem {
   label: string;
   modifiers: string[];
+}
+
+export interface ReceiptItemPriceBreakdown {
+  itemTotal: number;
+  mainAmount: number;
+  hasPaidAddons: boolean;
+  addons: Array<{ name: string; amount: number }>;
 }
 
 const MAIN_VARIANTS = new Set(["small", "medium", "large", "regular", "jumbo"]);
@@ -53,6 +72,68 @@ function optionName(value: string | { name?: string | null }): string {
   return (typeof value === "string" ? value : value.name || "").trim();
 }
 
+function isAddonGroup(groupName?: string | null): boolean {
+  return /topping|add-?on|extra|ekstra|tambahan|modifier|level/i.test(String(groupName || ""));
+}
+
+function getPaidModifiers(item: ReceiptItemInput): Array<{ name: string; price: number }> {
+  const seen = new Set<string>();
+  const selectedGroupAddons: ReceiptModifierInput[] = (item.selected_variant_groups || []).flatMap((group) => {
+    if (!isAddonGroup(group.group_name || group.option_name)) return [];
+    return (group.options || []).flatMap((option) => {
+      if (typeof option === "string") return [];
+      return [{
+        name: optionName(option),
+        price: option.price ?? option.price_adjustment ?? option.additional_price,
+      }];
+    });
+  });
+  return [
+    ...(item.selected_addons || []),
+    ...(item.selected_modifiers || []),
+    ...(item.modifiers || []),
+    ...selectedGroupAddons,
+  ]
+    .flatMap((modifier) => {
+      if (typeof modifier === "string") return [];
+      const name = String(modifier.name || "").trim();
+      const price = Number(modifier.price ?? modifier.price_adjustment);
+      const key = name.toLowerCase();
+      if (!name || !Number.isFinite(price) || price <= 0 || seen.has(key)) return [];
+      seen.add(key);
+      return [{ name, price: Math.round(price) }];
+    });
+}
+
+export function formatReceiptAmount(amount: number): string {
+  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(
+    Math.round(Number(amount) || 0),
+  );
+}
+
+export function getReceiptItemPriceBreakdown(item: ReceiptItemInput): ReceiptItemPriceBreakdown {
+  const quantity = Math.max(1, Math.floor(Number(item.quantity ?? item.qty ?? 1) || 1));
+  const unitPrice = Number(item.price ?? item.unit_price) || 0;
+  const rawTotal = item.subtotal ?? unitPrice * quantity;
+  const itemTotal = Math.round(Number(rawTotal) || 0);
+  const paidModifiers = getPaidModifiers(item);
+  if (paidModifiers.length === 0) {
+    return { itemTotal, mainAmount: itemTotal, hasPaidAddons: false, addons: [] };
+  }
+
+  const addons = paidModifiers.map(({ name, price }) => ({ name, amount: price * quantity }));
+  const addonTotal = addons.reduce((sum, addon) => sum + addon.amount, 0);
+  const baseUnitPrice = item.unit_base_price == null ? Number.NaN : Number(item.unit_base_price);
+  const mainAmount = Number.isFinite(baseUnitPrice)
+    ? Math.round(baseUnitPrice * quantity)
+    : itemTotal - addonTotal;
+  if (mainAmount < 0 || mainAmount + addonTotal !== itemTotal) {
+    return { itemTotal, mainAmount: itemTotal, hasPaidAddons: false, addons: [] };
+  }
+
+  return { itemTotal, mainAmount, hasPaidAddons: true, addons };
+}
+
 function titleCaseModifier(value: string): string {
   return value
     .trim()
@@ -72,11 +153,17 @@ export function formatReceiptItem(item: ReceiptItemInput): FormattedReceiptItem 
       ? item.selected_variant
       : item.selected_variant?.name;
   const groupedVariants = (item.selected_variant_groups || []).flatMap((group) => {
+    if (isAddonGroup(group.group_name || group.option_name)) return [];
     const options = (group.options || []).map(optionName).filter(Boolean);
     const optionNameValue = String(group.option_name || "").trim();
     if (optionNameValue && !options.includes(optionNameValue)) options.push(optionNameValue);
     return options;
   });
+  const groupedAddons = (item.selected_variant_groups || []).flatMap((group) =>
+    isAddonGroup(group.group_name || group.option_name)
+      ? (group.options || []).map(optionName).filter(Boolean)
+      : [],
+  );
   const variantParts = [
     ...parseVariantParts(item.variantName),
     ...parseVariantParts(selectedVariant),
@@ -93,6 +180,7 @@ export function formatReceiptItem(item: ReceiptItemInput): FormattedReceiptItem 
   const label = sanitizeEscPosText([itemQty, cleanName, primaryVariant].filter(Boolean).join(" "));
   const extraModifiers = [
     ...variantParts,
+    ...groupedAddons,
     ...(item.modifiers || []).flatMap((modifier) => parseVariantParts(optionName(modifier))),
     ...(item.selected_modifiers || []).flatMap((modifier) => parseVariantParts(optionName(modifier))),
     ...(item.selected_addons || []).flatMap((addon) => parseVariantParts(optionName(addon))),

@@ -11,10 +11,16 @@ import {
 } from "./receipt-settings-cache.ts";
 import { generateQrDataUrl } from "./qr-tools";
 import { cropImageWhitespace } from "./receipt-image-crop.ts";
+import {
+  formatReceiptAmount,
+  formatReceiptItem,
+  getReceiptItemPriceBreakdown,
+  type ReceiptItemInput,
+} from "./receipt-format.ts";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
 
-export interface ReceiptImageItem {
+export interface ReceiptImageItem extends ReceiptItemInput {
   name: string;
   quantity: number;
   price: number;
@@ -300,42 +306,54 @@ function layoutReceipt(
   const itemDetailPx = Math.max(14, itemTitlePx - 2);
 
   for (const item of payload.items || []) {
-    const rawName = String(item.name || "").trim();
-    const rawVariant = String(item.variant || "").trim();
-    const variantAlreadyInName =
-      Boolean(rawVariant) && rawName.toLowerCase().includes(rawVariant.toLowerCase());
-    ctx.font = font(itemTitlePx, 700);
-    for (const line of wrapText(ctx, rawName, CONTENT_W)) {
+    const formattedItem = formatReceiptItem({
+      ...item,
+      variantName: item.variant ?? item.variantName,
+    });
+    const priceBreakdown = getReceiptItemPriceBreakdown(item);
+    const addonAmounts = new Map(
+      priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
+    );
+    const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
+    ctx.font = font(itemTitlePx, 800);
+    const nameMaxWidth = Math.max(50, CONTENT_W - ctx.measureText(mainAmount).width - 14);
+    const nameLines = wrapText(ctx, formattedItem.label, nameMaxWidth);
+    for (let lineIndex = 0; lineIndex < nameLines.length; lineIndex++) {
+      const line = nameLines[lineIndex]!;
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = INK;
         ctx.fillText(line, PAD_X, y + itemTitlePx);
+        if (lineIndex === 0) {
+          ctx.textAlign = "right";
+          ctx.fillText(mainAmount, RECEIPT_IMAGE_WIDTH - PAD_X, y + itemTitlePx);
+        }
       }
       y += itemTitlePx + 7;
     }
-    const extra = [
-      !variantAlreadyInName ? rawVariant : "",
-      item.notes ? `"${item.notes}"` : "",
-    ]
-      .filter(Boolean)
-      .join(" • ");
-    if (extra) {
+    for (const modifier of formattedItem.modifiers) {
+      const addonAmount = addonAmounts.get(modifier.toLowerCase());
+      const amountLabel = addonAmount === undefined ? "" : `+${formatReceiptAmount(addonAmount)}`;
       ctx.font = font(itemDetailPx - 2, 500);
-      for (const line of wrapText(ctx, extra, CONTENT_W - 16)) {
+      const modifierWidth = Math.max(
+        50,
+        CONTENT_W - 16 - (amountLabel ? ctx.measureText(amountLabel).width + 12 : 0),
+      );
+      const modifierLines = wrapText(ctx, modifier, modifierWidth);
+      for (let lineIndex = 0; lineIndex < modifierLines.length; lineIndex++) {
+        const line = modifierLines[lineIndex]!;
         if (draw) {
           ctx.textAlign = "left";
           ctx.fillStyle = MUTED;
-          ctx.fillText(line, PAD_X + 16, y + (itemDetailPx - 2));
+          ctx.fillText(`  - ${line}`, PAD_X + 16, y + (itemDetailPx - 2));
+          if (lineIndex === 0 && amountLabel) {
+            ctx.textAlign = "right";
+            ctx.fillText(amountLabel, RECEIPT_IMAGE_WIDTH - PAD_X, y + (itemDetailPx - 2));
+          }
         }
         y += itemDetailPx + 5;
       }
     }
-    row(`  ${item.quantity} x ${formatIdr(item.price)}`, formatIdr(item.subtotal), {
-      size: itemDetailPx,
-      color: MUTED,
-      valueColor: INK,
-      mono: true,
-    });
     y += 4;
   }
   divider();

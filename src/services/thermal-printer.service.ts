@@ -13,11 +13,17 @@ import {
   type ReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
-import { formatTwoColumn, wrapWordBoundaryText } from "../lib/receipt-text-tools.ts";
+import {
+  encodeEscPosReceiptItemBlock,
+  formatTwoColumn,
+  wrapWordBoundaryText,
+} from "../lib/receipt-text-tools.ts";
 import {
   buildCompactReceiptHeader,
+  formatReceiptAmount,
   formatReceiptItem,
   formatReceiptPaymentMethod,
+  getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "../lib/receipt-format.ts";
 import { generateQrDataUrl } from "../lib/qr-tools.ts";
@@ -77,12 +83,13 @@ export interface ThermalReceiptItem {
     option_name?: string | null;
     options?: Array<{ name?: string | null } | string>;
   }>;
-  modifiers?: Array<string | { name?: string | null }> | null;
-  selected_modifiers?: Array<string | { name?: string | null }> | null;
-  selected_addons?: Array<string | { name?: string | null }> | null;
+  modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
+  selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
+  selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
   notes?: string | null;
   quantity?: number;
   qty?: number;
+  unit_base_price?: number | null;
   price: number;
   subtotal: number;
 }
@@ -1415,11 +1422,12 @@ export async function renderThermalReceiptWysiwygRaster(
     // 5. Items List
     for (const it of payload.items || []) {
       const formattedItem = formatReceiptItem(it);
+      const priceBreakdown = getReceiptItemPriceBreakdown(it);
       ctx.font = `700 ${itemTextPx}px ${fontStack}`;
       ctx.textAlign = "left";
       ctx.fillStyle = "#000000";
-      const subtotalStr = formatCurrency(it.subtotal);
-      const labelMaxWidth = Math.max(50, CONTENT_W - ctx.measureText(subtotalStr).width - itemTextPx);
+      const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
+      const labelMaxWidth = Math.max(50, CONTENT_W - ctx.measureText(mainAmount).width - itemTextPx);
       const wrappedName = wrapCanvasText(ctx, formattedItem.label, labelMaxWidth);
       for (let lineIndex = 0; lineIndex < wrappedName.length; lineIndex++) {
         const line = wrappedName[lineIndex]!;
@@ -1429,7 +1437,7 @@ export async function renderThermalReceiptWysiwygRaster(
           if (lineIndex === 0) {
             ctx.textAlign = "right";
             ctx.font = `700 ${itemTextPx}px ${monoStack}`;
-            ctx.fillText(subtotalStr, canvasWidth - PAD, y + itemTextPx * 0.85);
+            ctx.fillText(mainAmount, canvasWidth - PAD, y + itemTextPx * 0.85);
           }
         }
         y += Math.round(itemTextPx * 1.25);
@@ -1437,11 +1445,25 @@ export async function renderThermalReceiptWysiwygRaster(
       for (const modifier of formattedItem.modifiers) {
         const varPx = Math.max(9, itemTextPx - 2);
         ctx.font = `500 ${varPx}px ${fontStack}`;
-        const wrappedModifier = wrapCanvasText(ctx, modifier, CONTENT_W - 14);
-        for (const line of wrappedModifier) {
+        const addon = priceBreakdown.addons.find(
+          (line) => line.name.toLowerCase() === modifier.toLowerCase(),
+        );
+        const addonAmount = addon ? `+${formatReceiptAmount(addon.amount)}` : "";
+        const modifierMaxWidth = Math.max(
+          50,
+          CONTENT_W - 14 - (addonAmount ? ctx.measureText(addonAmount).width + varPx : 0),
+        );
+        const wrappedModifier = wrapCanvasText(ctx, modifier, modifierMaxWidth);
+        for (let lineIndex = 0; lineIndex < wrappedModifier.length; lineIndex++) {
+          const line = wrappedModifier[lineIndex]!;
           if (draw) {
             ctx.textAlign = "left";
             ctx.fillText(`- ${line}`, PAD + 12, y + varPx * 0.85);
+            if (lineIndex === 0 && addonAmount) {
+              ctx.textAlign = "right";
+              ctx.font = `500 ${varPx}px ${monoStack}`;
+              ctx.fillText(addonAmount, canvasWidth - PAD, y + varPx * 0.85);
+            }
           }
           y += Math.round(varPx * 1.2);
         }
@@ -1887,17 +1909,26 @@ export function encodeEscPosReceipt(
 
   for (const it of payload.items) {
     const formattedItem = formatReceiptItem(it);
-    const wrappedItemLabel = wrapWordBoundaryText(formattedItem.label, maxChars);
-    const subtotalStr = formatCurrency(it.subtotal);
-    if (wrappedItemLabel.length > 0) {
-      appendLine(formatTwoColumn(wrappedItemLabel[0]!, subtotalStr, maxChars));
-      for (const line of wrappedItemLabel.slice(1)) appendLine(line);
-    }
-    for (const modifier of formattedItem.modifiers) {
-      for (const line of wrapWordBoundaryText(modifier, maxChars - 4)) {
-        appendLine(`  - ${line}`);
-      }
-    }
+    const priceBreakdown = getReceiptItemPriceBreakdown(it);
+    const addonsByName = new Map(
+      priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
+    );
+    appendBytes(
+      encodeEscPosReceiptItemBlock(
+        {
+          label: formattedItem.label,
+          mainAmount: formatReceiptAmount(priceBreakdown.mainAmount),
+          modifiers: formattedItem.modifiers.map((label) => {
+            const addonAmount = addonsByName.get(label.toLowerCase());
+            return {
+              label,
+              amount: addonAmount === undefined ? undefined : `+${formatReceiptAmount(addonAmount)}`,
+            };
+          }),
+        },
+        maxChars,
+      ),
+    );
   }
 
   // Divider

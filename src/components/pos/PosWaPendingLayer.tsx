@@ -113,7 +113,16 @@ function rowOutletName(row: WaPendingOrderRow): string {
 
 function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
   const items = Array.isArray(row.items_json)
-    ? (row.items_json as Array<{ name?: string; quantity?: number; subtotal?: number }>)
+    ? (row.items_json as Array<{
+        name?: string;
+        quantity?: number;
+        price?: number;
+        unit_base_price?: number | null;
+        subtotal?: number;
+        selected_modifiers?: QrisWaBillPayload["items"][number]["selected_modifiers"];
+        selected_addons?: QrisWaBillPayload["items"][number]["selected_addons"];
+        selected_variant_groups?: QrisWaBillPayload["items"][number]["selected_variant_groups"];
+      }>)
     : [];
   return {
     outletName: rowOutletName(row),
@@ -123,7 +132,12 @@ function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
     items: items.map((it) => ({
       name: String(it.name || "Item"),
       quantity: Number(it.quantity) || 1,
+      price: Number(it.price) || undefined,
+      unit_base_price: it.unit_base_price == null ? null : Number(it.unit_base_price),
       subtotal: Number(it.subtotal) || 0,
+      selected_modifiers: it.selected_modifiers || [],
+      selected_addons: it.selected_addons || [],
+      selected_variant_groups: it.selected_variant_groups || [],
     })),
     grandTotal: Number(row.grand_total),
     qrisPayload: row.qris_payload,

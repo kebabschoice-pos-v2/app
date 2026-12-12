@@ -89,6 +89,7 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/stock-request-stock.ts"),
 ]);
 const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+const receiptTextTools = await loadTypeScriptModule("src/lib/receipt-text-tools.ts");
 const receiptSettingsCache = await loadTypeScriptModule("src/lib/receipt-settings-cache.ts");
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
@@ -13621,6 +13622,104 @@ test("Regression: item menggabungkan varian utama dan memecah modifier per baris
     }),
     { label: "1 Original Large", modifiers: ["Tidak Pedas", "Keju"] },
   );
+});
+
+test("Regression: harga dasar dan add-on berbayar tepat sama dengan subtotal", () => {
+  const qtyOne = receiptFormat.getReceiptItemPriceBreakdown({
+    name: "Original",
+    quantity: 1,
+    price: 15000,
+    unit_base_price: 13000,
+    subtotal: 15000,
+    selected_addons: [{ name: "Keju", price: 2000 }],
+    selected_modifiers: ["Tidak Pedas"],
+  });
+  assert.deepStrictEqual(qtyOne, {
+    itemTotal: 15000,
+    mainAmount: 13000,
+    hasPaidAddons: true,
+    addons: [{ name: "Keju", amount: 2000 }],
+  });
+  assert.equal(qtyOne.mainAmount + qtyOne.addons.reduce((sum, addon) => sum + addon.amount, 0), 15000);
+
+  const qtyMultiple = receiptFormat.getReceiptItemPriceBreakdown({
+    name: "Original",
+    quantity: 2,
+    price: 15000,
+    unit_base_price: 13000,
+    subtotal: 30000,
+    selected_addons: [{ name: "Keju", price: 2000 }],
+  });
+  assert.deepStrictEqual(qtyMultiple, {
+    itemTotal: 30000,
+    mainAmount: 26000,
+    hasPaidAddons: true,
+    addons: [{ name: "Keju", amount: 4000 }],
+  });
+  assert.equal(qtyMultiple.mainAmount + qtyMultiple.addons.reduce((sum, addon) => sum + addon.amount, 0), 30000);
+
+  const groupedAddon = receiptFormat.getReceiptItemPriceBreakdown({
+    name: "Original",
+    quantity: 1,
+    price: 15000,
+    subtotal: 15000,
+    selected_variant_groups: [
+      { group_name: "Topping", options: [{ name: "Keju", price: 2000 }] },
+    ],
+  });
+  assert.deepStrictEqual(groupedAddon, {
+    itemTotal: 15000,
+    mainAmount: 13000,
+    hasPaidAddons: true,
+    addons: [{ name: "Keju", amount: 2000 }],
+  });
+
+  const legacyItem = receiptFormat.getReceiptItemPriceBreakdown({
+    name: "Original",
+    quantity: 1,
+    price: 15000,
+    subtotal: 15000,
+    selected_addons: ["Keju"],
+  });
+  assert.deepStrictEqual(legacyItem, {
+    itemTotal: 15000,
+    mainAmount: 15000,
+    hasPaidAddons: false,
+    addons: [],
+  });
+});
+
+test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksimal 32 karakter", () => {
+  const bytes = receiptTextTools.encodeEscPosReceiptItemBlock(
+    {
+      label: "1 Original Small",
+      mainAmount: "13.000",
+      modifiers: [
+        { label: "Tidak Pedas" },
+        { label: "Keju", amount: "+2.000" },
+      ],
+    },
+    32,
+  );
+  const findSequence = (sequence, from = 0) => {
+    for (let index = from; index <= bytes.length - sequence.length; index++) {
+      if (sequence.every((byte, offset) => bytes[index + offset] === byte)) return index;
+    }
+    return -1;
+  };
+  const boldOn = findSequence([0x1b, 0x45, 0x01]);
+  const name = findSequence(Array.from(new TextEncoder().encode("1 Original Small")));
+  const boldOff = findSequence([0x1b, 0x45, 0x00]);
+  const modifier = findSequence(Array.from(new TextEncoder().encode("  - Tidak Pedas")));
+  assert.ok(boldOn >= 0 && boldOn < name, "ESC E 1 must precede the menu name");
+  assert.ok(boldOff > name && boldOff < modifier, "ESC E 0 must follow the menu row and precede modifiers");
+
+  const text = new TextDecoder().decode(bytes).replace(/\x1bE[\x00\x01]/g, "");
+  const lines = text.split("\n").filter(Boolean);
+  assert.ok(lines.length >= 3);
+  assert.ok(lines.every((line) => line.length <= 32), "58mm text lines must not exceed 32 characters");
+  assert.ok(lines[0].includes("13.000"));
+  assert.ok(lines.some((line) => line.startsWith("  - Keju") && line.includes("+2.000")));
 });
 
 test("Regression: header ringkas dua baris dan menyembunyikan Pelanggan Umum", () => {

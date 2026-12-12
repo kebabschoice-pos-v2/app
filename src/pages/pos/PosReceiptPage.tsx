@@ -80,6 +80,11 @@ interface ReceiptOrder {
     subtotal: number;
     variant_name?: string | null;
     notes?: string | null;
+    unit_base_price?: number | null;
+    selected_variant?: any;
+    selected_variant_groups?: any[];
+    selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
+    selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
   }>;
 }
 
@@ -225,14 +230,25 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
           mapped = (orderRows as any[]).map((ord: any) => {
             const relatedItems = (itemRows || [])
               .filter((it) => it.order_id === ord.id)
-              .map((it) => ({
-                name: it.name || "Item Menu",
-                quantity: it.quantity || 1,
-                unit_price: Number(it.unit_price) || 0,
-                subtotal: Number(it.subtotal) || Number(it.unit_price) || 0,
-                variant_name: it.variant_name,
-                notes: it.notes,
-              }));
+              .map((it) => {
+                const selectedOptions = (it.selected_options || {}) as any;
+                return {
+                  name: it.name || "Item Menu",
+                  quantity: it.quantity || 1,
+                  unit_price: Number(it.unit_price) || 0,
+                  subtotal: Number(it.subtotal) || Number(it.unit_price) || 0,
+                  variant_name: it.variant_name,
+                  notes: it.notes,
+                  unit_base_price:
+                    selectedOptions.unit_base_price == null
+                      ? null
+                      : Number(selectedOptions.unit_base_price),
+                  selected_variant: selectedOptions.variant,
+                  selected_variant_groups: selectedOptions.variant_groups,
+                  selected_modifiers: selectedOptions.modifiers,
+                  selected_addons: selectedOptions.addons,
+                };
+              });
 
             const outInfo = ord.outlet_id ? outletMap[ord.outlet_id] : null;
             return {
@@ -518,6 +534,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
           quantity: it.quantity,
           qty: it.quantity,
           price: it.unit_price,
+          unit_base_price: it.unit_base_price,
           subtotal: it.subtotal,
         })),
         subtotal: selectedOrder.subtotal ?? selectedOrder.total,
@@ -720,7 +737,10 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                   notes: it.notes || null,
                   quantity: it.quantity,
                   price: it.unit_price,
+                  unit_base_price: it.unit_base_price,
                   subtotal: it.subtotal,
+                  selected_modifiers: it.selected_modifiers || [],
+                  selected_addons: it.selected_addons || [],
                 })),
                 subtotal: selectedOrder.subtotal ?? selectedOrder.total,
                 discountAmount: selectedOrder.discount_amount ?? 0,
@@ -917,7 +937,13 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                           quantity: it.quantity,
                           qty: it.quantity,
                           price: it.unit_price,
+                          unit_base_price: it.unit_base_price,
                           subtotal: it.subtotal,
+                          selected_variant: it.selected_variant,
+                          selected_variant_groups: it.selected_variant_groups,
+                          selected_modifiers: it.selected_modifiers || [],
+                          selected_addons: it.selected_addons || [],
+                          notes: it.notes || null,
                         })),
                         subtotal: selectedOrder.subtotal ?? selectedOrder.total,
                         discount: selectedOrder.discount_amount ?? 0,

@@ -428,6 +428,7 @@ import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
 import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from "@/services/wa-pending-orders.service";
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
+import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
 import { OwnerTasksPage } from "@/pages/hq/OwnerTasksPage";
 import { OutletMaintenanceHqPage } from "@/pages/hq/OutletMaintenanceHqPage";
 import { PosMaintenancePage } from "@/components/pos/PosMaintenancePage";
@@ -4489,7 +4490,14 @@ interface ReceiptData {
     productName?: string | null;
     quantity: number;
     price: number;
+    unit_base_price?: number | null;
     subtotal: number;
+    variant_name?: string | null;
+    selected_variant?: any;
+    selected_variant_groups?: any[];
+    selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
+    selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
+    notes?: string | null;
   } & DrinkLabelOrderItem>;
   subtotal?: number;
   discountAmount?: number;
@@ -4510,19 +4518,32 @@ interface ReceiptData {
 }
 
 function cartItemToReceiptLine(item: CartItem): ReceiptData["items"][number] {
+  const unitPrice = item.unit_price || item.price;
+  const selectedAddons = item.selected_addons || [];
+  const selectedModifiers = item.selected_modifiers || [];
+  const unitPriceBreakdown = getReceiptItemPriceBreakdown({
+    name: item.name,
+    quantity: 1,
+    price: unitPrice,
+    subtotal: unitPrice,
+    selected_addons: selectedAddons,
+    selected_modifiers: selectedModifiers,
+    selected_variant_groups: item.selected_variant_groups || [],
+  });
   return {
     name: item.variant_name ? `${item.name} (${item.variant_name})` : item.name,
     productName: item.name,
     quantity: item.quantity,
-    price: item.unit_price || item.price,
-    subtotal: (item.unit_price || item.price) * item.quantity,
+    price: unitPrice,
+    unit_base_price: unitPriceBreakdown.mainAmount,
+    subtotal: unitPrice * item.quantity,
     category: item.category || null,
     category_id: (item as any).category_id || (item as any).categoryId || null,
     variant_name: item.variant_name || null,
     selected_variant: item.selected_variant || null,
     selected_variant_groups: (item as any).selected_variant_groups || [],
-    selected_modifiers: item.selected_modifiers || [],
-    selected_addons: item.selected_addons || [],
+    selected_modifiers: selectedModifiers,
+    selected_addons: selectedAddons,
     notes: item.notes || null,
   };
 }
@@ -4607,6 +4628,7 @@ function buildThermalPayloadFromReceiptData(
       quantity: it.quantity,
       qty: it.quantity,
       price: it.price,
+      unit_base_price: it.unit_base_price,
       subtotal: it.subtotal,
     })),
     subtotal: data.subtotal,
@@ -8123,6 +8145,7 @@ function PosPage({
           variant_groups: item.selected_variant_groups || [],
           modifiers: item.selected_modifiers || [],
           addons: item.selected_addons || [],
+          unit_base_price: cartItemToReceiptLine(item).unit_base_price,
           notes: item.notes || "",
           order_meta: {
             outlet_id: chosenOutletId || null,
@@ -9040,11 +9063,7 @@ function PosPage({
         },
         outletName: chosenOutlet?.name || null,
       };
-      const itemsJson = cart.map((item) => ({
-        name: item.variant_name ? `${item.name} (${item.variant_name})` : item.name,
-        quantity: item.quantity,
-        subtotal: (item.unit_price || item.price) * item.quantity,
-      }));
+      const itemsJson = cart.map((item) => cartItemToReceiptLine(item));
       try {
         setIsSubmittingCheckout(true);
         const row = await createWaPendingOrder({
@@ -9198,6 +9217,7 @@ function PosPage({
           variant_groups: item.selected_variant_groups || [],
           modifiers: item.selected_modifiers || [],
           addons: item.selected_addons || [],
+          unit_base_price: cartItemToReceiptLine(item).unit_base_price,
           notes: item.notes || "",
           order_meta: {
             outlet_id: chosenOutletId || null,
@@ -13928,6 +13948,8 @@ function OrdersPage({
       productName: product?.name || item.product_name || selectedOptions.product_name || item.name,
       quantity: Number(item.quantity) || 1,
       price: Number(item.unit_price ?? item.price) || 0,
+      unit_base_price:
+        selectedOptions.unit_base_price == null ? null : Number(selectedOptions.unit_base_price),
       subtotal:
         Number(item.subtotal) ||
         (Number(item.unit_price ?? item.price) || 0) * (Number(item.quantity) || 1),
@@ -14064,6 +14086,9 @@ function OrdersPage({
       subtotal: number;
       variant?: string | null;
       notes?: string | null;
+      unit_base_price?: number | null;
+      selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
+      selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }>;
     }>,
   ) => {
     const displayMeta = resolveOrderDisplayMeta(order as any);
@@ -14079,9 +14104,12 @@ function OrdersPage({
           notes: it.notes || null,
           quantity: Number(it.quantity) || 1,
           price: Number(it.unit_price ?? it.price) || 0,
+          unit_base_price: it.selected_options?.unit_base_price ?? null,
           subtotal:
             Number(it.subtotal) ||
             (Number(it.unit_price ?? it.price) || 0) * (Number(it.quantity) || 1),
+          selected_modifiers: it.selected_options?.modifiers || [],
+          selected_addons: it.selected_options?.addons || [],
         }));
       } else {
         const rawOrderItems = Array.isArray((order as any).items) ? (order as any).items : [];
@@ -14093,9 +14121,12 @@ function OrdersPage({
                 notes: it.notes || null,
                 quantity: Number(it.quantity) || 1,
                 price: Number(it.unit_price ?? it.price) || 0,
+                unit_base_price: it.selected_options?.unit_base_price ?? null,
                 subtotal:
                   Number(it.subtotal) ||
                   (Number(it.unit_price ?? it.price) || 0) * (Number(it.quantity) || 1),
+                selected_modifiers: it.selected_options?.modifiers || [],
+                selected_addons: it.selected_options?.addons || [],
               }))
             : [
                 {

@@ -99,3 +99,56 @@ export function formatTwoColumn(left: string, right: string, width: number): str
   const spacesNeeded = Math.max(1, maxWidth - finalLeft.length - finalRight.length);
   return finalLeft + " ".repeat(spacesNeeded) + finalRight;
 }
+
+export interface EscPosReceiptModifierLine {
+  label: string;
+  amount?: string;
+}
+
+export interface EscPosReceiptItemBlock {
+  label: string;
+  mainAmount: string;
+  modifiers: EscPosReceiptModifierLine[];
+}
+
+export function encodeEscPosReceiptItemBlock(
+  item: EscPosReceiptItemBlock,
+  width: number,
+): Uint8Array {
+  const maxChars = Math.max(1, Math.floor(width));
+  const encoder = new TextEncoder();
+  const bytes: number[] = [];
+  const appendText = (text: string) => bytes.push(...encoder.encode(text));
+  const appendLine = (text: string) => appendText(`${text}\n`);
+
+  bytes.push(0x1b, 0x45, 0x01);
+  const mainAmount = String(item.mainAmount || "").trim();
+  const nameWidth = Math.max(1, maxChars - mainAmount.length - 1);
+  const nameLines = wrapWordBoundaryText(item.label, nameWidth);
+  if (nameLines.length > 0) {
+    appendLine(formatTwoColumn(nameLines[0]!, mainAmount, maxChars));
+    for (const line of nameLines.slice(1)) appendLine(formatTwoColumn(line, "", maxChars));
+  }
+  bytes.push(0x1b, 0x45, 0x00);
+
+  for (const modifier of item.modifiers || []) {
+    const prefix = "  - ";
+    if (modifier.amount) {
+      const amount = String(modifier.amount).trim();
+      const labelWidth = Math.max(1, maxChars - amount.length - 1 - prefix.length);
+      const modifierLines = wrapWordBoundaryText(modifier.label, labelWidth);
+      if (modifierLines.length > 0) {
+        appendLine(`  ${formatTwoColumn(`- ${modifierLines[0]}`, amount, maxChars - 2)}`);
+        for (const line of modifierLines.slice(1)) {
+          appendLine(`  ${formatTwoColumn(`- ${line}`, "", maxChars - 2)}`);
+        }
+      }
+    } else {
+      for (const line of wrapWordBoundaryText(modifier.label, maxChars - prefix.length)) {
+        appendLine(`${prefix}${line}`);
+      }
+    }
+  }
+
+  return new Uint8Array(bytes);
+}

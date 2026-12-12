@@ -5,8 +5,10 @@ import { generateQrDataUrl } from "@/lib/qr-tools";
 import { cropImageWhitespace } from "@/lib/receipt-image-crop";
 import {
   buildCompactReceiptHeader,
+  formatReceiptAmount,
   formatReceiptItem,
   formatReceiptPaymentMethod,
+  getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "@/lib/receipt-format";
 
@@ -18,12 +20,13 @@ export interface ReceiptPaperItem {
     option_name?: string | null;
     options?: Array<{ name?: string | null } | string>;
   }>;
-  modifiers?: Array<string | { name?: string | null }> | null;
-  selected_modifiers?: Array<string | { name?: string | null }> | null;
-  selected_addons?: Array<string | { name?: string | null }> | null;
+  modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
+  selected_modifiers?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
+  selected_addons?: Array<string | { name?: string | null; price?: number | null; price_adjustment?: number | null }> | null;
   notes?: string | null;
   quantity?: number;
   qty?: number;
+  unit_base_price?: number | null;
   price: number;
   subtotal: number;
 }
@@ -337,21 +340,30 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div style={{ fontSize: `${itemTextPx}px` }} className="space-y-1.5 font-mono">
           {data.items.map((item, idx) => {
             const formattedItem = formatReceiptItem(item);
+            const priceBreakdown = getReceiptItemPriceBreakdown(item);
+            const addonAmounts = new Map(
+              priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
+            );
             return (
               <div key={idx} className="space-y-0.5">
                 <div className="flex justify-between items-baseline gap-1 font-bold text-zinc-950">
                   <span style={{ wordBreak: "normal", overflowWrap: "break-word" }} className="min-w-0">
                     {formattedItem.label}
                   </span>
-                  <span className="shrink-0 text-right">{formatRupiah(item.subtotal)}</span>
+                  <span className="shrink-0 text-right">{formatReceiptAmount(priceBreakdown.mainAmount)}</span>
                 </div>
                 {formattedItem.modifiers.map((modifier, modifierIndex) => (
                   <div
                     key={modifierIndex}
                     style={{ fontSize: `${Math.max(9, itemTextPx - 2)}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-                    className="whitespace-pre-wrap text-zinc-600"
+                    className="flex justify-between gap-1 whitespace-pre-wrap text-zinc-600"
                   >
-                    {`  - ${modifier}`}
+                    <span>{`  - ${modifier}`}</span>
+                    {addonAmounts.has(modifier.toLowerCase()) && (
+                      <span className="shrink-0 text-right">
+                        +{formatReceiptAmount(addonAmounts.get(modifier.toLowerCase()) || 0)}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

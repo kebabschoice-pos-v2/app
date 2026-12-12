@@ -19,7 +19,12 @@ import { formatRupiah } from "@/components/kebabschoicepos/data";
 import { matchWaPendingPayment, type WaPendingMatchRow } from "@/lib/wa-payment-matcher";
 import { shareQrisWaBillImage, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { subscribePaymentNotifications } from "@/lib/native-qris-auto-confirm";
-import { playSound } from "@/lib/pos-sound-engine";
+import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
+import { NotificationSoundControls } from "@/components/pos/NotificationSoundControls";
+import {
+  buildNotificationAlert,
+  type NotificationAlertSource,
+} from "@/lib/notification-alert";
 import { formatWaitingDuration } from "@/lib/pos-operational-shortcuts";
 import {
   createNotificationSeenId,
@@ -200,7 +205,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       setListOpen(true);
     }, [markStageSeen, rows]);
 
-    const load = useCallback(async () => {
+    const load = useCallback(async (source: NotificationAlertSource = "poller") => {
       if (!businessId || !outletId) {
         setRows([]);
         return;
@@ -215,15 +220,27 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         );
         const previousSnapshot = previousNotificationSnapshot.current;
         if (hasNewNotificationDelta(previousSnapshot, currentSnapshot)) {
-          const changedRows = nextRows.filter((row) => {
+          // Hanya pesanan yang BENAR-BENAR baru masuk tahap Menunggu Bayar
+          // yang layak membunyikan nada + toast. Perubahan tahap lain
+          // (Diproses/Siap Diambil) hampir selalu berasal dari aksi kasir di
+          // perangkat ini sendiri, jadi sengaja senyap.
+          const newAwaitingPaymentRows = nextRows.filter((row) => {
+            if (row.status !== "awaiting_payment") return false;
             const id = createNotificationSeenId("wa-order", businessId, row.id);
-            return (currentSnapshot[id] || 0) > (previousSnapshot?.[id] || 0);
+            return !previousSnapshot?.[id];
           });
-          const newAwaitingPayment = changedRows.some((row) =>
-            row.status === "awaiting_payment" && !previousSnapshot?.[createNotificationSeenId("wa-order", businessId, row.id)],
-          );
-          const becameReady = changedRows.some((row) => row.status === "ready");
-          playSound(newAwaitingPayment ? "wa_new_order" : becameReady ? "kds_new_order" : "hq_update");
+          if (newAwaitingPaymentRows.length > 0) {
+            const first = newAwaitingPaymentRows[0]!;
+            emitNotificationAlert(
+              buildNotificationAlert("wa_order_created", {
+                portal: "pos",
+                description: `${first.order_number || "Pesanan WA"} — ${
+                  first.customer_name || "Pelanggan"
+                } menunggu pembayaran`,
+              }),
+              { source, onOpen: () => openPendingList() },
+            );
+          }
         }
         previousNotificationSnapshot.current = currentSnapshot;
         previousPendingIds.current = new Set(
@@ -234,34 +251,35 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       } catch (err) {
         console.warn("[WA Pending] load:", err);
       }
-    }, [businessId, outletId]);
+    }, [businessId, outletId, openPendingList]);
 
     useImperativeHandle(ref, () => ({
-      refresh: load,
+      refresh: () => load("poller"),
       openList: openPendingList,
       showNewBill: (row, bill) => {
-        if (!previousPendingIds.current || !previousPendingIds.current.has(row.id)) {
-          playSound("wa_new_order");
-          previousPendingIds.current?.add(row.id);
-        }
+        // Pesanan ini baru dibuat oleh perangkat INI: senyap (tanpa nada),
+        // dan snapshot langsung diperbarui supaya poller berikutnya tidak
+        // menganggapnya sebagai pesanan baru.
         const notificationId = createNotificationSeenId("wa-order", businessId, row.id);
         previousNotificationSnapshot.current = {
           ...(previousNotificationSnapshot.current || {}),
           [notificationId]: new Date(row.updated_at || row.created_at).getTime() || 0,
         };
+        previousPendingIds.current?.add(row.id);
         setNewBill({ row, bill });
-        void load();
+        void load("self");
       },
     }), [businessId, load, openPendingList]);
 
     useEffect(() => {
-      void load();
+      // Muatan pertama = baseline: tidak pernah berbunyi.
+      void load("baseline");
       // Poller ringan supaya pesanan baru / perubahan tahap muncul tanpa
       // menunggu kasir berpindah halaman.
       // 60 detik: pesanan WA baru juga dibangunkan oleh FCM Push + Realtime.
       const t = window.setInterval(() => {
         if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-        void load();
+        void load("poller");
       }, LIST_REFRESH_INTERVAL_MS);
       return () => window.clearInterval(t);
     }, [load]);
@@ -271,12 +289,13 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       return () => window.clearInterval(timer);
     }, []);
 
-    // Segarkan saat tablet kembali aktif dari background.
+    // Segarkan saat tablet kembali aktif dari background — sinkronisasi
+    // baseline, jadi tanpa nada.
     useEffect(() => {
       const throttle = createWakeThrottle(WAKE_THROTTLE_MS);
       const refresh = () => {
         if (!throttle.shouldRun()) return;
-        void load();
+        void load("wake");
       };
       window.addEventListener("focus", refresh);
       document.addEventListener("visibilitychange", refresh);
@@ -287,7 +306,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     }, [load]);
 
     useEffect(() => {
-      return listenForPushDataUpdated(() => void load());
+      return listenForPushDataUpdated(() => void load("push"));
     }, [load]);
 
     useEffect(() => {
@@ -334,9 +353,11 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         toast.success("Pembayaran Order WA lunas — pesanan masuk tahap Diproses");
         setUniquePrompt(null);
         setAmbiguous(null);
-        playSound("payment_success");
+        // Aksi kasir sendiri: toast di atas sudah menjadi konfirmasi, jadi
+        // tidak perlu nada tambahan (2.0.56: bunyi selalu punya keterangan,
+        // dan aksi sendiri tidak berbunyi).
         setActiveStage("paid");
-        await load();
+        await load("self");
       } catch (err) {
         toast.error("Gagal konfirmasi Order WA", {
           description: err instanceof Error ? err.message : undefined,
@@ -355,13 +376,12 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         if (next === "ready") {
           await markWaPendingReady(row.id, businessId);
           toast.success("Pesanan ditandai Siap Diambil");
-          playSound("payment_success");
         } else {
           await markWaPendingCompleted(row.id, businessId);
           toast.success("Pesanan selesai — sudah diambil pelanggan");
-          playSound("payment_success");
         }
-        await load();
+        // Aksi perangkat ini sendiri: toast menjadi konfirmasi, tanpa nada.
+        await load("self");
       } catch (err) {
         toast.error("Gagal memperbarui pesanan WA", {
           description: err instanceof Error ? err.message : undefined,
@@ -389,7 +409,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
             ? "WhatsApp pelanggan dibuka dengan pesan siap diambil"
             : "WhatsApp dibuka — pilih chat pelanggan lalu kirim pesannya",
         );
-        await load();
+        await load("self");
       } catch {
         toast.error("Gagal membuka WhatsApp");
       }
@@ -460,7 +480,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                   <button
                     type="button"
                     aria-label="Muat ulang pesanan WA"
-                    onClick={() => void load()}
+                    onClick={() => void load("poller")}
                     className="flex size-8 items-center justify-center rounded-lg hover:bg-muted"
                   >
                     <RefreshCw className="size-3.5" />
@@ -475,6 +495,8 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                   </button>
                 </div>
               </div>
+
+              <NotificationSoundControls variant="compact" className="shrink-0" />
 
               {/* Tiga tab tahap aktif — angka besar, tanpa warna amber. */}
               <div role="tablist" aria-label="Tahap pesanan WhatsApp" className="flex shrink-0 items-stretch border-b border-border px-1">
@@ -574,7 +596,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                                 onClick={async () => {
                                   await cancelWaPendingOrder(row.id, businessId);
                                   toast.success("Pesanan WA dibatalkan");
-                                  await load();
+                                  await load("self");
                                 }}
                               >
                                 <Ban className="mr-1 size-3.5" />

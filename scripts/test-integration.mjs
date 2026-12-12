@@ -103,6 +103,7 @@ const pushNotificationPayload = await loadTypeScriptModule(
   "src/lib/push-notification-payload.ts",
 );
 const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
+const notificationAlert = await loadTypeScriptModule("src/lib/notification-alert.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -12603,13 +12604,20 @@ test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
   assert.ok(!inventory.includes("bg-warning-soft") && !inventory.includes("text-warning"), "status stok tidak memakai warna amber");
 
   const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
-  assert.ok(wa.includes('playSound("wa_new_order")'), "pesanan WA baru memainkan bunyi notifikasi");
+  // Sejak 2.0.56 nada WA memakai jalur alert berlabel (toast + profil "order").
+  assert.ok(
+    wa.includes('emitNotificationAlert(') && wa.includes('buildNotificationAlert("wa_order_created"'),
+    "pesanan WA baru memainkan bunyi notifikasi berlabel",
+  );
   assert.ok(wa.includes("openPendingList") && wa.includes("markNotificationsSeen"), "pesanan WA menyimpan status terakhir dilihat");
   const maintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
   assert.ok(maintenance.includes("listLatestHqMessageTimes") && maintenance.includes("hasUnreadUpdates"), "chat HQ menghasilkan status unread per tiket");
 
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(app.includes('playSound("hq_update")') && app.includes("hasNewNotificationDelta"), "update HQ di POS memainkan bunyi hanya pada delta polling");
+  assert.ok(
+    app.includes("emitNotificationAlert") && app.includes("hasNewNotificationDelta"),
+    "update HQ di POS hanya berbunyi pada delta polling, lewat alert berlabel",
+  );
   assert.ok(app.includes("HqUpdatesBell") && app.includes("Update Penting"), "HQ memiliki panel lonceng update");
   assert.ok(app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"), "sidebar HQ memiliki hitungan unread per fitur");
   assert.ok(app.includes("Status cepat operasional HQ") && app.includes("Omzet Hari Ini"), "dashboard HQ memiliki strip status cepat");
@@ -12931,12 +12939,16 @@ test("Regression 3: seen timestamp memakai max server/client dan event langsung 
 test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah baseline", () => {
   const wav = posSoundEngine.createNotificationChimeDataUri();
   assert.match(wav, /^data:audio\/wav;base64,/);
-  assert.ok(wav.length > 1000, "WAV chime harus punya audio dua nada, bukan URI kosong");
+  assert.ok(wav.length > 1000, "WAV chime harus punya audio bernada, bukan URI kosong");
   const wavBytes = Buffer.from(wav.slice("data:audio/wav;base64,".length), "base64");
   assert.equal(wavBytes.toString("ascii", 0, 4), "RIFF");
   assert.equal(wavBytes.toString("ascii", 8, 12), "WAVE");
-  assert.equal(wavBytes.readUInt32LE(24), 22050);
-  assert.equal(wavBytes.readUInt32LE(40), Math.floor(22050 * 0.35) * 2);
+  // Sejak 2.0.56 chime memakai profil bell 32 kHz (bukan beep 22.05 kHz lama).
+  assert.equal(wavBytes.readUInt32LE(24), posSoundEngine.NOTIFICATION_SOUND_SAMPLE_RATE);
+  assert.equal(
+    wavBytes.readUInt32LE(40),
+    Math.ceil(posSoundEngine.notificationSoundDurationSeconds("general") * 32_000) * 2,
+  );
   const initialSnapshot = notificationState.createNotificationSnapshot(
     [{ id: "ticket", updated_at: "2026-01-01T00:00:00.000Z" }],
     (row) => row.id,
@@ -12947,7 +12959,11 @@ test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah base
   assert.equal(notificationState.hasNewNotificationDelta(initialSnapshot, { ticket: initialSnapshot.ticket + 1 }), true);
   const soundSource = readSrc("src/lib/pos-sound-engine.ts");
   const appSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(soundSource.includes("data:audio/wav;base64,") && soundSource.includes("new Audio(NOTIFICATION_CHIME_DATA_URI)"));
+  assert.ok(
+    soundSource.includes("data:audio/wav;base64,") &&
+      soundSource.includes("getNotificationProfileAudio"),
+    "nada notifikasi tetap WAV in-memory tanpa file eksternal",
+  );
   assert.ok(appSource.includes("hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)"));
   assert.equal(posSoundEngine.DEFAULT_POS_SOUND_SETTINGS.enabled, true);
 });
@@ -13924,6 +13940,249 @@ test("Regression: cache printer menyimpan huruf besar-kecil owner dan pengaturan
     if (previousCustomEvent === undefined) delete globalThis.CustomEvent;
     else globalThis.CustomEvent = previousCustomEvent;
   }
+});
+
+// --- RILIS 2.0.56: Notifikasi bersuara selalu berlabel, dedupe push vs poller,
+//     nada bell offline, dan satu layout POS untuk halaman Perbaikan. ---
+console.log("\n▶ 156. RILIS 2.0.56 — NOTIFIKASI BERLABEL, DEDUPE PUSH, NADA BELL & LAYOUT PERBAIKAN");
+test("2.0.56: setiap kategori notifikasi punya label toast spesifik berbahasa Indonesia", () => {
+  const alerts = notificationAlert;
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.wa_order_created, "Pesanan WA Baru");
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.chat_from_outlet, "Chat Baru dari Cabang");
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.chat_from_hq, "Chat Baru dari HQ");
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.stock_request_created, "Permintaan Stok Baru");
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.maintenance_ticket_created, "Tiket Perbaikan Baru");
+  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.maintenance_purchase_created, "Pengajuan Barang Baru");
+  // Tanpa emoji: label murni teks.
+  for (const label of Object.values(alerts.NOTIFICATION_ALERT_LABELS)) {
+    assert.equal(/^[\p{L}\p{N} .,:—-]+$/u.test(label), true, `label tanpa emoji: ${label}`);
+  }
+});
+
+test("2.0.56: event push FCM dipetakan ke kategori & profil nada yang benar", () => {
+  const alerts = notificationAlert;
+  assert.equal(alerts.resolveNotificationAlertKind({ event: "wa_order_created" }), "wa_order_created");
+  assert.equal(alerts.resolveNotificationAlertKind({ event: "stock_request_created" }), "stock_request_created");
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "maintenance_ticket_created", title: "Pengajuan barang baru" }),
+    "maintenance_purchase_created",
+  );
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "maintenance_ticket_created", title: "Laporan kerusakan baru" }),
+    "maintenance_ticket_created",
+  );
+  // Portal penerima HQ + chat tanpa sender_role = pesan datang dari cabang.
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "maintenance_chat_message", portal: "hq" }),
+    "chat_from_outlet",
+  );
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "maintenance_chat_message", portal: "pos" }),
+    "chat_from_hq",
+  );
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "maintenance_chat_message", portal: "hq", senderRole: "hq" }),
+    "chat_from_hq",
+  );
+  // Profil nada: hanya pesanan WA yang "order", sisanya "general".
+  assert.equal(alerts.NOTIFICATION_ALERT_SOUND_PROFILE.wa_order_created, "order");
+  assert.equal(alerts.NOTIFICATION_ALERT_SOUND_PROFILE.stock_request_created, "general");
+  assert.equal(alerts.NOTIFICATION_ALERT_SOUND_PROFILE.chat_from_outlet, "general");
+  assert.equal(alerts.NOTIFICATION_ALERT_SOUND_PROFILE.maintenance_purchase_created, "general");
+
+  const pushAlert = alerts.notificationAlertFromPush({
+    event: "wa_order_created",
+    portal: "pos",
+    title: "Pesanan WA baru",
+    body: "#A1 — Budi menunggu pembayaran QRIS",
+  });
+  assert.equal(pushAlert.label, "Pesanan WA Baru");
+  assert.equal(pushAlert.route, "/pos/orders");
+  assert.equal(pushAlert.soundProfile, "order");
+  assert.ok(pushAlert.description.includes("Budi"));
+});
+
+test("2.0.56: bunyi hanya untuk push/poller — baseline, wake, dan aksi sendiri senyap", () => {
+  const alerts = notificationAlert;
+  assert.equal(alerts.shouldPlayNotificationAlert("push"), true);
+  assert.equal(alerts.shouldPlayNotificationAlert("poller"), true);
+  assert.equal(alerts.shouldPlayNotificationAlert("baseline"), false);
+  assert.equal(alerts.shouldPlayNotificationAlert("wake"), false);
+  assert.equal(alerts.shouldPlayNotificationAlert("self"), false);
+  assert.equal(alerts.shouldPlayNotificationAlert(null), false);
+  assert.equal(alerts.shouldPlayNotificationAlert(undefined), false);
+
+  let clock = 1_000;
+  const gate = alerts.createNotificationAlertGate({ windowMs: 8_000, now: () => clock });
+  assert.equal(gate.shouldEmit("wa_order_created", "baseline"), false, "baseline tidak memakai slot dedupe");
+  assert.equal(gate.shouldEmit("wa_order_created", "self"), false, "aksi sendiri tidak berbunyi");
+  assert.equal(gate.shouldEmit("wa_order_created", "push"), true, "push pertama berbunyi");
+  clock += 2_000;
+  assert.equal(gate.shouldEmit("wa_order_created", "poller"), false, "poller 2 detik setelah push diredam");
+  clock += 1_000;
+  assert.equal(gate.shouldEmit("stock_request_created", "poller"), true, "kategori berbeda tetap boleh berbunyi");
+  clock += 6_000;
+  assert.equal(gate.shouldEmit("wa_order_created", "poller"), true, "setelah jendela 8 detik boleh lagi");
+  assert.equal(gate.lastEmittedAt("wa_order_created"), 10_000);
+  gate.reset();
+  assert.equal(gate.lastEmittedAt("wa_order_created"), null);
+});
+
+test("2.0.56: gerbang dedupe bersama menahan toast kedua untuk kategori yang sama", () => {
+  const alerts = notificationAlert;
+  assert.equal(alerts.NOTIFICATION_ALERT_DEDUPE_MS, 8_000);
+  const gate = alerts.notificationAlertGate;
+  gate.reset();
+  const alert = alerts.buildNotificationAlert("stock_request_created", { portal: "hq" });
+  assert.equal(gate.shouldEmit(alert.kind, "push", 50_000), true);
+  assert.equal(gate.shouldEmit(alert.kind, "poller", 50_000 + 7_999), false);
+  assert.equal(gate.shouldEmit(alert.kind, "poller", 50_000 + 8_000), true);
+  gate.reset();
+});
+
+test("2.0.56: sumber bunyi di UI selalu memakai emitNotificationAlert berlabel", () => {
+  const appSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const pushSource = readSrc("src/services/push-notifications.service.ts");
+  const waSource = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+
+  // Tidak ada lagi `playSound("hq_update")` lepas tanpa toast: semua notifikasi
+  // sekarang lewat emitNotificationAlert yang selalu menampilkan label dulu.
+  assert.ok(
+    !appSource.includes('playSound("hq_update")'),
+    "poller HQ/POS tidak lagi memutar nada lepas tanpa toast berlabel",
+  );
+  assert.ok(
+    pushSource.includes("emitNotificationAlert") && pushSource.includes("notificationAlertFromPush"),
+    "push foreground memakai pemetaan label + nada yang sama",
+  );
+  assert.ok(
+    !pushSource.includes("toast(title ||"),
+    "toast push tidak lagi memakai judul mentah dari FCM",
+  );
+  assert.ok(
+    waSource.includes('load("baseline")') && waSource.includes('load("self")') && waSource.includes('load("wake")'),
+    "poller pesanan WA membedakan baseline, aksi sendiri, dan bangun dari background",
+  );
+  assert.ok(
+    !waSource.includes('playSound("payment_success")'),
+    "konfirmasi pembayaran oleh kasir sendiri tidak lagi berbunyi",
+  );
+  assert.ok(
+    appSource.includes("POS_PAGE_KEYS") && appSource.includes("isPosPageKey"),
+    "daftar halaman POS berasal dari satu konstanta",
+  );
+});
+
+test("2.0.56: tekstur nada bell lebih lembut dari beep lama dan kedua profil valid", () => {
+  const engine = posSoundEngine;
+  assert.deepStrictEqual([...engine.NOTIFICATION_SOUND_PROFILES], ["order", "general"]);
+  assert.ok(engine.NOTIFICATION_SOUND_SAMPLE_RATE >= 32_000, "resolusi sampel cukup untuk parsial tinggi");
+
+  const order = engine.NOTIFICATION_SOUND_RECIPES.order;
+  const general = engine.NOTIFICATION_SOUND_RECIPES.general;
+  assert.ok(
+    Math.abs(order.frequencies[0] - 523.25) < 0.01 &&
+      Math.abs(order.frequencies[1] - 659.25) < 0.01 &&
+      Math.abs(order.frequencies[2] - 783.99) < 0.01,
+    "profil order memakai arpeggio C5 -> E5 -> G5",
+  );
+  assert.ok(
+    Math.abs(general.frequencies[0] - 783.99) < 0.01 &&
+      Math.abs(general.frequencies[1] - 1046.5) < 0.01,
+    "profil general memakai G5 -> C6",
+  );
+
+  const orderDuration = engine.notificationSoundDurationSeconds("order");
+  const generalDuration = engine.notificationSoundDurationSeconds("general");
+  assert.ok(orderDuration >= 0.55 && orderDuration <= 0.75, `ekor order ~0.65 s (dapat ${orderDuration})`);
+  assert.ok(generalDuration >= 0.4 && generalDuration <= 0.5, `ekor general ~0.45 s (dapat ${generalDuration})`);
+});
+
+test("2.0.56: WAV PCM yang dihasilkan bersih — attack halus, tanpa klik, puncak terukur", () => {
+  const engine = posSoundEngine;
+  for (const profile of ["order", "general"]) {
+    const wav = Buffer.from(engine.renderNotificationSoundWav(profile));
+    const sampleRate = engine.NOTIFICATION_SOUND_SAMPLE_RATE;
+    const expectedSamples = Math.ceil(engine.notificationSoundDurationSeconds(profile) * sampleRate);
+    assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+    assert.equal(wav.toString("ascii", 8, 12), "WAVE");
+    const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+    assert.equal(view.getUint32(24, true), sampleRate, "sample rate di header");
+    assert.equal(view.getUint16(34, true), 16, "16-bit PCM");
+    assert.equal(view.getUint32(40, true), expectedSamples * 2, "panjang data PCM");
+
+    let peak = 0;
+    let maxDelta = 0;
+    let previous = 0;
+    for (let index = 0; index < expectedSamples; index += 1) {
+      const sample = view.getInt16(44 + index * 2, true);
+      peak = Math.max(peak, Math.abs(sample));
+      maxDelta = Math.max(maxDelta, Math.abs(sample - previous));
+      previous = sample;
+    }
+    // Puncak ternormalisasi ~0.62 -> tidak memekakkan telinga.
+    assert.ok(peak > 15_000 && peak <= 21_000, `${profile}: puncak terukur (${peak})`);
+
+    // "Tanpa klik" diukur dari kontinuitas gelombang, bukan dari kemiringan
+    // absolut: batas turunan tertinggi diturunkan dari parsial tertinggi
+    // (4.16x) pada sample rate ini. Nilai di atas batas itu berarti ada
+    // diskontinuitas/step — itulah bunyi klik.
+    const recipe = engine.NOTIFICATION_SOUND_RECIPES[profile];
+    const highestPartialHz = Math.max(...recipe.frequencies) * 4.16;
+    const analyticSlopeLimit = peak * ((2 * Math.PI * highestPartialHz) / sampleRate) * 1.25;
+    assert.ok(
+      maxDelta <= analyticSlopeLimit,
+      `${profile}: gelombang kontinu tanpa step (${maxDelta} <= ${Math.round(analyticSlopeLimit)})`,
+    );
+
+    // Soft attack: file dimulai dari senyap sempurna (0), jadi tidak ada pop
+    // di awal. Nada berikutnya bertumpuk additif di atas ekor nada sebelumnya —
+    // kontinuitasnya sudah dicakup batas turunan di atas.
+    assert.equal(view.getInt16(44, true), 0, `${profile}: sampel pertama senyap`);
+    // Fade keluar: sampel terakhir kembali mendekati nol.
+    assert.ok(Math.abs(view.getInt16(44 + (expectedSamples - 1) * 2, true)) < 1_200, `${profile}: ekor meredup`);
+    // Nada berdata-URI dan dibuat offline tanpa file eksternal.
+    const uri = engine.createNotificationSoundDataUri(profile);
+    assert.match(uri, /^data:audio\/wav;base64,/);
+    assert.ok(uri.length > 10_000, `${profile}: audio benar-benar terisi`);
+  }
+  // Nama lama tetap menunjuk ke profil general (kompatibilitas).
+  assert.equal(engine.createNotificationChimeDataUri(), engine.createNotificationSoundDataUri("general"));
+});
+
+test("2.0.56: halaman Perbaikan memakai satu layout POS yang sama dengan halaman POS lain", () => {
+  const appSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const routeSource = readSrc("src/routes/_authenticated/pos/maintenance.tsx");
+
+  // Satu konstanta untuk semua halaman POS; tidak ada array duplikat lagi.
+  const duplicatedPosArrays =
+    appSource.match(/"pos-receipt",\s*"pos-shift-cash",\s*"pos-inventory",\s*"pos-profile",\s*"pos-attendance-in",/g) || [];
+  assert.equal(duplicatedPosArrays.length, 1, "daftar halaman POS hanya didefinisikan sekali");
+
+  // Header HQ memakai daftar terpusat itu, sehingga tersembunyi di
+  // /pos/maintenance dan tidak muncul sidebar/header ganda.
+  assert.ok(
+    /isPosPageKey\(active\)[\s\S]{0,200}isPosPage && "min-\[680px\]:hidden"/.test(appSource),
+    "header HQ disembunyikan di semua halaman POS termasuk Perbaikan",
+  );
+  // Konten tidak lagi memakai jalur layout khusus pos-maintenance yang
+  // mendorong halaman ke bawah.
+  assert.ok(
+    !appSource.includes('page === "pos-maintenance"\n                ? "px-3 py-3 pb-24'),
+    "tidak ada wrapper layout khusus untuk halaman Perbaikan",
+  );
+  assert.ok(
+    !appSource.includes('(page === "pos" || page === "pos-maintenance")'),
+    "viewport terkunci hanya untuk halaman Kasir, bukan Perbaikan",
+  );
+  assert.ok(
+    routeSource.includes('page="pos-maintenance"') && routeSource.includes('"/_authenticated/pos/maintenance"'),
+    "rute POS Perbaikan tetap merender aplikasi POS yang sama",
+  );
+  assert.ok(
+    readSrc("src/routes/_authenticated/outlet-maintenance.tsx").includes('page="outlet-maintenance"'),
+    "halaman Perbaikan HQ tidak berubah",
+  );
 });
 
 await settleAsyncTests();

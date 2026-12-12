@@ -22,6 +22,18 @@ export const POS_SOUND_EVENT_LABELS: Record<PosSoundEvent, string> = {
   error_alert: "Peringatan error",
 };
 
+/**
+ * Event notifikasi memakai profil WAV baru (2.0.56); event aksi kasir tetap
+ * memakai oscillator pendek karena harus terdengar instan saat ditekan.
+ */
+export const POS_SOUND_EVENT_PROFILE: Partial<Record<PosSoundEvent, NotificationSoundProfile>> = {
+  wa_new_order: "order",
+  kds_new_order: "order",
+  hq_update: "general",
+  payment_success: "general",
+  qris_auto_paid: "general",
+};
+
 export interface PosSoundSettings {
   enabled: boolean;
   volume: number;
@@ -82,8 +94,6 @@ let audioContext: AudioContext | null = null;
 let soundDatabasePromise: Promise<IDBDatabase | null> | null = null;
 let audioUnlocked = false;
 let pendingUnlockWaiters: Array<() => void> = [];
-let notificationChimeAudio: HTMLAudioElement | null = null;
-let notificationChimePrimed = false;
 const customAudioCache = new Map<PosSoundEvent, { audio: HTMLAudioElement; objectUrl: string }>();
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -101,10 +111,165 @@ function encodeBase64(bytes: Uint8Array): string {
   return encoded;
 }
 
-export function createNotificationChimeDataUri(): string {
-  const sampleRate = 22_050;
-  const durationSeconds = 0.35;
-  const sampleCount = Math.floor(sampleRate * durationSeconds);
+/* -------------------------------------------------------------------------
+ * Sintesis notifikasi (rilis 2.0.56)
+ *
+ * Suara lama adalah beep dua nada dengan gelombang sinus/triangle bersudut
+ * tajam — terdengar kaku seperti timer oven. Sekarang seluruh preset
+ * notifikasi disintesis menjadi PCM WAV 16-bit mono secara offline:
+ *
+ *  - soft attack ~12 ms (smoothstep) supaya tidak ada "pop"/klik di awal,
+ *  - natural exponential decay per parsial (parsial tinggi meredup lebih
+ *    cepat, seperti glass bell / marimba sungguhan),
+ *  - campuran fundamental + overtone harmonik lembut (1x, 2x, 3x, 4.16x),
+ *  - volume puncak terukur (~0.6) agar tidak memekakkan telinga di tablet,
+ *  - ekor nada dipotong dengan fade 8 ms agar berakhir tepat di nol.
+ *
+ * Zero file eksternal: semuanya string data-URI yang dibuat di memori,
+ * kompatibel dengan WebView Android maupun browser desktop.
+ * ---------------------------------------------------------------------- */
+
+export const NOTIFICATION_SOUND_PROFILES = ["order", "general"] as const;
+
+export type NotificationSoundProfile = (typeof NOTIFICATION_SOUND_PROFILES)[number];
+
+/** Resolusi sampel: cukup untuk parsial bell tanpa membengkakkan bundle. */
+export const NOTIFICATION_SOUND_SAMPLE_RATE = 32_000;
+
+/** Puncak amplitudo ternormalisasi — terukur, tidak memekakkan telinga. */
+const NOTIFICATION_SOUND_PEAK = 0.62;
+
+/** Panjang attack (detik) — di bawah 10 ms masih terdengar seperti klik. */
+const NOTIFICATION_SOUND_ATTACK_SECONDS = 0.012;
+
+/** Fade penutup agar nada terakhir tidak terpotong kasar. */
+const NOTIFICATION_SOUND_RELEASE_SECONDS = 0.008;
+
+interface BellPartial {
+  /** Rasio terhadap frekuensi dasar. */
+  ratio: number;
+  /** Amplitudo relatif. */
+  amplitude: number;
+  /** Pengali kecepatan decay — parsial tinggi meredup lebih cepat. */
+  decayScale: number;
+}
+
+/** Overtone lembut khas glass bell: harmonik + satu parsial inharmonik tipis. */
+const BELL_PARTIALS: readonly BellPartial[] = [
+  { ratio: 1, amplitude: 1, decayScale: 1 },
+  { ratio: 2.001, amplitude: 0.3, decayScale: 1.6 },
+  { ratio: 3.004, amplitude: 0.13, decayScale: 2.3 },
+  { ratio: 4.16, amplitude: 0.055, decayScale: 3.1 },
+];
+
+export interface NotificationSoundRecipe {
+  /** Frekuensi nada berurutan (Hz). */
+  frequencies: readonly number[];
+  /** Jeda antar-awal nada (detik). */
+  spacing: number;
+  /** Lama tiap nada berdering sebelum potong (detik). */
+  ring: number;
+  /** Konstanta decay eksponensial (detik) — makin besar makin lembut. */
+  decay: number;
+}
+
+/**
+ * Dua profil nada:
+ *  - "order"  : arpeggio C5 → E5 → G5 (cerah, mudah dihafal kasir), ekor ~0.65 s.
+ *  - "general": G5 → C6 glass chime yang kalem, total ~0.45 s.
+ */
+export const NOTIFICATION_SOUND_RECIPES: Record<NotificationSoundProfile, NotificationSoundRecipe> = {
+  order: {
+    frequencies: [523.25, 659.25, 783.99],
+    spacing: 0.135,
+    ring: 0.38,
+    decay: 0.15,
+  },
+  general: {
+    frequencies: [783.99, 1046.5],
+    spacing: 0.12,
+    ring: 0.33,
+    decay: 0.13,
+  },
+};
+
+function smoothstep(progress: number): number {
+  const clamped = Math.min(1, Math.max(0, progress));
+  return clamped * clamped * (3 - 2 * clamped);
+}
+
+export function notificationSoundDurationSeconds(profile: NotificationSoundProfile): number {
+  const recipe = NOTIFICATION_SOUND_RECIPES[profile];
+  return (recipe.frequencies.length - 1) * recipe.spacing + recipe.ring;
+}
+
+/** Satu nada bell: fundamental + overtone, attack halus, decay eksponensial. */
+function renderBellNote(
+  buffer: Float64Array,
+  startSample: number,
+  frequency: number,
+  ringSeconds: number,
+  decaySeconds: number,
+  sampleRate: number,
+): void {
+  const noteSamples = Math.min(
+    Math.floor(ringSeconds * sampleRate),
+    buffer.length - startSample,
+  );
+  const attackSamples = Math.max(1, Math.floor(NOTIFICATION_SOUND_ATTACK_SECONDS * sampleRate));
+  const releaseSamples = Math.max(1, Math.floor(NOTIFICATION_SOUND_RELEASE_SECONDS * sampleRate));
+
+  for (let index = 0; index < noteSamples; index += 1) {
+    const time = index / sampleRate;
+    // Attack smoothstep: turunan nol di kedua ujung -> bebas klik.
+    const attack = index < attackSamples ? smoothstep(index / attackSamples) : 1;
+    // Fade keluar pendek di ekor nada.
+    const remaining = noteSamples - index;
+    const release = remaining < releaseSamples ? remaining / releaseSamples : 1;
+
+    let sample = 0;
+    for (const partial of BELL_PARTIALS) {
+      const partialFrequency = frequency * partial.ratio;
+      if (partialFrequency >= sampleRate / 2) continue; // hindari aliasing
+      const decay = Math.exp(-time / (decaySeconds / partial.decayScale));
+      sample +=
+        Math.sin(2 * Math.PI * partialFrequency * time) * partial.amplitude * decay;
+    }
+    buffer[startSample + index] = (buffer[startSample + index] ?? 0) + sample * attack * release;
+  }
+}
+
+/**
+ * Render PCM WAV 16-bit mono untuk satu profil. Murni (tanpa DOM) supaya bisa
+ * diuji langsung di Node.
+ */
+export function renderNotificationSoundWav(
+  profile: NotificationSoundProfile,
+): Uint8Array {
+  const recipe = NOTIFICATION_SOUND_RECIPES[profile];
+  const sampleRate = NOTIFICATION_SOUND_SAMPLE_RATE;
+  const durationSeconds = notificationSoundDurationSeconds(profile);
+  const sampleCount = Math.max(1, Math.ceil(durationSeconds * sampleRate));
+  const buffer = new Float64Array(sampleCount);
+
+  recipe.frequencies.forEach((frequency, index) => {
+    renderBellNote(
+      buffer,
+      Math.floor(index * recipe.spacing * sampleRate),
+      frequency,
+      recipe.ring,
+      recipe.decay,
+      sampleRate,
+    );
+  });
+
+  // Normalisasi ke puncak terukur: kerasnya konsisten walau jumlah nada beda.
+  let peak = 0;
+  for (let index = 0; index < sampleCount; index += 1) {
+    peak = Math.max(peak, Math.abs(buffer[index] ?? 0));
+  }
+  const scale = peak > 0 ? NOTIFICATION_SOUND_PEAK / peak : 0;
+
   const wav = new Uint8Array(44 + sampleCount * 2);
   const view = new DataView(wav.buffer);
   const writeText = (offset: number, value: string) => {
@@ -124,49 +289,69 @@ export function createNotificationChimeDataUri(): string {
   writeText(36, "data");
   view.setUint32(40, sampleCount * 2, true);
 
-  const halfSamples = Math.floor(sampleCount / 2);
   for (let index = 0; index < sampleCount; index += 1) {
-    const noteIndex = index < halfSamples ? index : index - halfSamples;
-    const noteLength = index < halfSamples ? halfSamples : sampleCount - halfSamples;
-    const frequency = index < halfSamples ? 880 : 1175;
-    const progress = noteIndex / noteLength;
-    const envelope = Math.min(1, noteIndex / (sampleRate * 0.008), (1 - progress) / 0.08);
-    const sample = Math.sin((2 * Math.PI * frequency * noteIndex) / sampleRate) * 0.9 * Math.max(0, envelope);
-    view.setInt16(44 + index * 2, Math.round(sample * 32767), true);
+    const value = Math.max(-1, Math.min(1, (buffer[index] ?? 0) * scale));
+    view.setInt16(44 + index * 2, Math.round(value * 32767), true);
   }
-  return `data:audio/wav;base64,${encodeBase64(wav)}`;
+  return wav;
 }
 
-const NOTIFICATION_CHIME_DATA_URI = createNotificationChimeDataUri();
+const notificationDataUriCache = new Map<NotificationSoundProfile, string>();
 
-function getNotificationChimeAudio(): HTMLAudioElement | null {
+/** Data-URI WAV per profil; dibuat sekali lalu dipakai ulang (lazy). */
+export function createNotificationSoundDataUri(profile: NotificationSoundProfile): string {
+  const cached = notificationDataUriCache.get(profile);
+  if (cached) return cached;
+  const uri = `data:audio/wav;base64,${encodeBase64(renderNotificationSoundWav(profile))}`;
+  notificationDataUriCache.set(profile, uri);
+  return uri;
+}
+
+/**
+ * Kompatibilitas: nama lama dipakai test & beberapa pemanggil.
+ * Profil "general" adalah pengganti langsung chime dua nada lama.
+ */
+export function createNotificationChimeDataUri(): string {
+  return createNotificationSoundDataUri("general");
+}
+
+const notificationAudioCache = new Map<NotificationSoundProfile, HTMLAudioElement>();
+
+function getNotificationProfileAudio(profile: NotificationSoundProfile): HTMLAudioElement | null {
   if (typeof Audio === "undefined") return null;
-  if (!notificationChimeAudio) {
-    notificationChimeAudio = new Audio(NOTIFICATION_CHIME_DATA_URI);
-    notificationChimeAudio.preload = "auto";
-    notificationChimeAudio.setAttribute("playsinline", "true");
+  let audio = notificationAudioCache.get(profile);
+  if (!audio) {
+    audio = new Audio(createNotificationSoundDataUri(profile));
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "true");
+    notificationAudioCache.set(profile, audio);
   }
-  return notificationChimeAudio;
+  return audio;
 }
+
+/** Tandai elemen audio profil ini sudah pernah diputar (diperlukan WebView). */
+const primedProfiles = new Set<NotificationSoundProfile>();
 
 function primeNotificationChime(): void {
-  if (notificationChimePrimed) return;
-  const audio = getNotificationChimeAudio();
-  if (!audio) return;
-  const volume = audio.volume;
-  audio.volume = 0;
-  audio.currentTime = 0;
-  try {
-    void audio.play().then(() => {
-      audio.pause();
-      audio.currentTime = 0;
+  for (const profile of NOTIFICATION_SOUND_PROFILES) {
+    if (primedProfiles.has(profile)) continue;
+    const audio = getNotificationProfileAudio(profile);
+    if (!audio) continue;
+    const volume = audio.volume;
+    audio.volume = 0;
+    audio.currentTime = 0;
+    try {
+      void audio.play().then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.volume = volume;
+        primedProfiles.add(profile);
+      }).catch(() => {
+        audio.volume = volume;
+      });
+    } catch {
       audio.volume = volume;
-      notificationChimePrimed = true;
-    }).catch(() => {
-      audio.volume = volume;
-    });
-  } catch {
-    audio.volume = volume;
+    }
   }
 }
 
@@ -498,45 +683,77 @@ function schedulePreset(context: AudioContext, event: PosSoundEvent, volume: num
   }
 }
 
+/**
+ * Putar preset WAV profil bell. Tidak pernah melempar dan tidak pernah
+ * memblokir aksi kasir.
+ */
+function playProfileSound(profile: NotificationSoundProfile, volume: number): void {
+  const audio = getNotificationProfileAudio(profile);
+  if (!audio) {
+    synthesizePreset(
+      profile === "order" ? "wa_new_order" : "hq_update",
+      volume,
+    );
+    return;
+  }
+  audio.volume = clampSoundVolume(volume);
+  try {
+    audio.currentTime = 0;
+    void audio.play().catch(() => {
+      const fallback: PosSoundEvent = profile === "order" ? "wa_new_order" : "hq_update";
+      synthesizePreset(fallback, volume);
+      if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(fallback, volume));
+    });
+  } catch {
+    synthesizePreset(profile === "order" ? "wa_new_order" : "hq_update", volume);
+  }
+}
+
+/**
+ * Profil suara untuk satu event notifikasi. Dipakai UI notifikasi supaya toast,
+ * label, dan nada yang berbunyi selalu berasal dari kategori yang sama.
+ */
+export function playNotificationProfile(profile: NotificationSoundProfile): boolean {
+  const settings = getPosSoundSettings();
+  if (!settings.enabled) return false;
+  if (clampSoundVolume(settings.volume) <= 0) return false;
+  const event: PosSoundEvent = profile === "order" ? "wa_new_order" : "hq_update";
+  if (settings.events[event] === false) return false;
+  playProfileSound(profile, settings.volume);
+  return true;
+}
+
+/** Tombol "Tes Suara" pada popover/pengaturan notifikasi. */
+export function testNotificationSound(profile: NotificationSoundProfile): boolean {
+  return playNotificationProfile(profile);
+}
+
 export function playSound(event: PosSoundEvent): void {
   const settings = getPosSoundSettings();
   if (!shouldPlayPosSound(settings, event)) return;
 
   const cached = customAudioCache.get(event);
-  if (!cached && (event === "hq_update" || event === "wa_new_order" || event === "payment_success")) {
-    const audio = getNotificationChimeAudio();
-    if (audio) {
-      audio.volume = clampSoundVolume(settings.volume);
-      try {
-        audio.currentTime = 0;
-        void audio.play().catch(() => {
-          synthesizePreset(event, settings.volume);
-          if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(event, settings.volume));
-        });
-        return;
-      } catch {
-        // Peramban yang menolak HTMLAudioElement tetap mendapat fallback oscillator.
-      }
+  if (cached) {
+    const audio = cached.audio;
+    audio.volume = clampSoundVolume(settings.volume);
+    try {
+      audio.currentTime = 0;
+      void audio.play().catch(() => {
+        // Audio custom diblokir autoplay: pakai preset yang aman, dan ulangi
+        // begitu ada gestur pengguna.
+        synthesizePreset(event, settings.volume);
+        if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(event, settings.volume));
+      });
+    } catch {
+      synthesizePreset(event, settings.volume);
     }
-    synthesizePreset(event, settings.volume);
-    return;
-  }
-  if (resolvePosSoundSource(Boolean(cached)) === "preset") {
-    synthesizePreset(event, settings.volume);
     return;
   }
 
-  const audio = cached!.audio;
-  audio.volume = clampSoundVolume(settings.volume);
-  try {
-    audio.currentTime = 0;
-    void audio.play().catch(() => {
-      // Audio custom diblokir autoplay: pakai preset yang aman, dan ulangi
-      // begitu ada gestur pengguna.
-      synthesizePreset(event, settings.volume);
-      if (!audioUnlocked) queueUntilUnlocked(() => synthesizePreset(event, settings.volume));
-    });
-  } catch {
-    synthesizePreset(event, settings.volume);
+  const profile = POS_SOUND_EVENT_PROFILE[event];
+  if (profile) {
+    playProfileSound(profile, settings.volume);
+    return;
   }
+  synthesizePreset(event, settings.volume);
 }

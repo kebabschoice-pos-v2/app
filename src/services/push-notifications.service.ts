@@ -6,10 +6,13 @@ import {
   PushNotifications,
   type Token,
 } from "@capacitor/push-notifications";
-import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
-import { playSound } from "@/lib/pos-sound-engine";
+import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
+import {
+  notificationAlertFromPush,
+  type NotificationAlertPortal,
+} from "@/lib/notification-alert";
 import { dispatchPushDataUpdated } from "@/lib/push-data-updated";
 import {
   DEVICE_PUSH_TOKENS_TABLE,
@@ -124,21 +127,32 @@ function attachListeners(): void {
   void PushNotifications.addListener(
     "pushNotificationReceived",
     (notification: PushNotificationSchema) => {
-      dispatchPushDataUpdated((notification?.data || {}) as Record<string, unknown>);
-      // Aplikasi sedang terbuka: FCM tidak menampilkan banner, jadi tampilkan
-      // toast ringan + chime WAV dari pos-sound-engine.
-      const title = String(notification?.title || "").trim();
-      const body = String(notification?.body || "").trim();
-      try {
-        toast(title || "Notifikasi baru", { description: body || undefined });
-      } catch {
-        // Toast tidak tersedia di lingkungan tanpa sonner — abaikan.
-      }
-      try {
-        playSound("hq_update");
-      } catch {
-        // Audio tidak boleh mengganggu penerimaan notifikasi.
-      }
+      const data = (notification?.data || {}) as Record<string, unknown>;
+      const portal: NotificationAlertPortal =
+        String(data.portal ?? "").toLowerCase() === "hq"
+          ? "hq"
+          : sessionContext?.portal === "hq"
+            ? "hq"
+            : "pos";
+
+      // Satu toast berlabel spesifik + maksimal satu nada per kategori.
+      // Gerbang 8 detik di dalam emitNotificationAlert mencegah event
+      // `push:data-updated` yang menyusul dari poller membunyikan suara kedua.
+      const alert = notificationAlertFromPush({
+        event: String(data.event ?? ""),
+        portal,
+        title: notification?.title,
+        body: notification?.body,
+        senderRole: (data.sender_role as string | undefined) ?? null,
+      });
+      emitNotificationAlert(alert, {
+        source: "push",
+        onOpen: (opened) => navigateToRoute(opened.route),
+      });
+
+      // Data tetap disegarkan SETELAH keputusan alert, agar poller melihat
+      // timestamp yang sama dan gerbang deduplikasi bekerja konsisten.
+      dispatchPushDataUpdated(data);
     },
   );
 

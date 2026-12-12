@@ -407,6 +407,14 @@ import {
 } from "@/lib/theme";
 import { playPosSound } from "@/lib/pos-sound";
 import { playSound } from "@/lib/pos-sound-engine";
+import { NotificationSoundControls } from "@/components/pos/NotificationSoundControls";
+import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
+import {
+  buildNotificationAlert,
+  type NotificationAlert,
+  type NotificationAlertKind,
+  type NotificationAlertSource,
+} from "@/lib/notification-alert";
 import {
   createNotificationSeenId,
   hasNewNotificationDelta,
@@ -477,6 +485,36 @@ import {
   parseNumberFromDots,
   sanitizeQuantityInput,
 } from "@/lib/input-formatters";
+
+/**
+ * SATU daftar halaman POS (rilis 2.0.56).
+ *
+ * Sebelumnya daftar ini disalin di lima tempat dan dua salinan lupa memuat
+ * `pos-maintenance`. Akibatnya halaman Perbaikan tidak dianggap halaman POS:
+ * `Header` tidak disembunyikan (`isPosPage && "min-[680px]:hidden"`), sehingga
+ * di tablet muncul header HQ + sidebar POS sekaligus, tombol buka/tutup
+ * sidebar tampil dua kali, dan konten terdorong ke bawah. Semua komponen
+ * sekarang membaca konstanta ini supaya tidak bisa berbeda lagi.
+ */
+const POS_PAGE_KEYS = [
+  "pos",
+  "pos-orders",
+  "pos-receipt",
+  "pos-shift-cash",
+  "pos-inventory",
+  "pos-profile",
+  "pos-attendance-in",
+  "pos-attendance-out",
+  "pos-attendance-history",
+  "pos-attendance-shifts",
+  "pos-maintenance",
+] as const satisfies readonly AppPage[];
+
+type PosPageKey = (typeof POS_PAGE_KEYS)[number];
+
+function isPosPageKey(value: string | null | undefined): value is PosPageKey {
+  return Boolean(value) && (POS_PAGE_KEYS as readonly string[]).includes(value as string);
+}
 
 type AppPage =
   | "dashboard"
@@ -1858,18 +1896,10 @@ function Header({
     };
   }, []);
 
-  const isPosPage = [
-    "pos",
-    "pos-orders",
-    "pos-receipt",
-    "pos-shift-cash",
-    "pos-inventory",
-    "pos-profile",
-    "pos-attendance-in",
-    "pos-attendance-out",
-    "pos-attendance-history",
-    "pos-attendance-shifts",
-  ].includes(active);
+  // Header HQ disembunyikan di semua halaman POS (tablet). Daftar halaman POS
+  // WAJIB berasal dari POS_PAGE_KEYS agar halaman Perbaikan tidak lagi
+  // merender header HQ + sidebar POS sekaligus (bug layout 2.0.56).
+  const isPosPage = isPosPageKey(active);
 
   return (
     <header
@@ -2275,6 +2305,38 @@ function hqAnyOutletKds(snapshot?: Snapshot | null): boolean {
   return anyCachedOutletHasKds();
 }
 
+/**
+ * Petakan notifikasi HQ yang berubah ke satu alert berlabel spesifik.
+ * Deskripsi pengirim HQ memakai teks notice asli, sehingga toast selalu
+ * menyebut sumbernya ("Permintaan Stok Baru", "Tiket Perbaikan Baru", dst.).
+ */
+function buildHqNotificationAlert(
+  changedNotice: HqOperationalNotice | undefined,
+  allNotices: HqOperationalNotice[],
+): NotificationAlert | null {
+  if (!changedNotice) return null;
+  let kind: NotificationAlertKind;
+  if (changedNotice.feature === "stock-transfer") {
+    kind = "stock_request_created";
+  } else if (changedNotice.feature === "owner-tasks") {
+    kind = "owner_task";
+  } else if (changedNotice.feature === "maintenance") {
+    const isChat = /pesan baru dari cabang/i.test(changedNotice.description);
+    const isPurchase =
+      /pengajuan/i.test(changedNotice.description) ||
+      allNotices.some((notice) => notice === changedNotice && /pengajuan/i.test(notice.description));
+    if (isChat) kind = "chat_from_outlet";
+    else if (isPurchase) kind = "maintenance_purchase_created";
+    else kind = "maintenance_ticket_created";
+  } else {
+    kind = "generic";
+  }
+  return buildNotificationAlert(kind, {
+    portal: "hq",
+    description: `${changedNotice.title} — ${changedNotice.description}`,
+  });
+}
+
 function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
   const [open, setOpen] = useState(false);
   const unreadCount = status.maintenanceUnread + status.stockUnread + status.ownerUnread;
@@ -2299,6 +2361,7 @@ function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
             <p className="text-xs font-black text-foreground">Update Penting</p>
             <span className="text-[10px] font-semibold text-muted-foreground">{unreadCount} belum dilihat</span>
           </div>
+          <NotificationSoundControls />
           <div className="max-h-80 overflow-y-auto p-2">
             {status.notices.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs text-muted-foreground">Tidak ada update penting baru.</p>
@@ -2319,6 +2382,11 @@ function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
     </div>
   );
 }
+
+/**
+ * Kontrol suara notifikasi dipindah ke komponen bersama (2.0.56) supaya
+ * popover HQ dan panel POS memakai implementasi yang sama persis.
+ */
 
 function Sidebar({
   active,
@@ -2370,19 +2438,7 @@ function Sidebar({
   ].includes(active);
 
   // Show POS OUTLET SYSTEM if cashier, or if an user is on any POS page
-  const isPosPage = [
-    "pos",
-    "pos-orders",
-    "pos-receipt",
-    "pos-shift-cash",
-    "pos-inventory",
-    "pos-profile",
-    "pos-attendance-in",
-    "pos-attendance-out",
-    "pos-attendance-history",
-    "pos-attendance-shifts",
-    "pos-maintenance",
-  ].includes(active);
+  const isPosPage = isPosPageKey(active);
   const isPosMode = isCashier || isPosPage;
 
   // Active shift state for POS banner (resolved strictly per active outlet)
@@ -3117,19 +3173,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
   const normalizedRole = (role || "").toLowerCase();
   const isHQ = ["owner", "admin"].includes(normalizedRole);
   const isCashier = normalizedRole === "cashier" || (!isHQ && normalizedRole === "staff");
-  const isPosPage = [
-    "pos",
-    "pos-orders",
-    "pos-receipt",
-    "pos-shift-cash",
-    "pos-inventory",
-    "pos-profile",
-    "pos-attendance-in",
-    "pos-attendance-out",
-    "pos-attendance-history",
-    "pos-attendance-shifts",
-    "pos-maintenance",
-  ].includes(active);
+  const isPosPage = isPosPageKey(active);
   const isPosMode = isCashier || isPosPage;
 
   const items = isPosMode
@@ -16644,7 +16688,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return isNotificationUnread(createNotificationSeenId(feature, businessId, id), updatedAt);
     };
 
-    const load = async () => {
+    const load = async (source: NotificationAlertSource = "poller") => {
       // Poller HQ: semua query memakai proyeksi ringan + limit kecil (rilis 2.0.48).
       // Dulu tiket penuh (foto base64), 200 permintaan stok, dan 150 shift
       // `select('*')` ditarik tiap 20 detik — penyumbang Egress terbesar di HQ.
@@ -16800,21 +16844,39 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         previousSnapshot?.businessId === businessId &&
         hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)
       ) {
-        playSound("hq_update");
+        // Kategori ditentukan dari WHAT yang berubah, bukan lagi satu label
+        // generik "Update Penting" untuk semua kejadian.
+        const changed = notices.filter((notice) => {
+          const key =
+            notice.feature === "maintenance"
+              ? `maintenance:${notice.id}`
+              : notice.feature === "stock-transfer"
+                ? `stock-transfer:${notice.id}`
+                : `owner-tasks:task:${notice.id}`;
+          return (currentNotificationSnapshot[key] || 0) > (previousSnapshot.snapshot[key] || 0);
+        });
+        const alert = buildHqNotificationAlert(changed[0], notices);
+        if (alert) {
+          emitNotificationAlert(alert, {
+            source,
+            onOpen: (opened) => navigate({ to: opened.route as never }),
+          });
+        }
       }
       previousHqNotices.current = { businessId, snapshot: currentNotificationSnapshot };
       setHqOperationalStatus(nextState);
     };
 
-    void load();
+    void load("baseline");
     const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      void load();
+      void load("poller");
     }, NOTIFICATION_POLL_INTERVAL_MS);
     const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
     const onWake = () => {
       if (!wakeThrottle.shouldRun()) return;
-      void load();
+      // Sinkronisasi setelah tab/app bangun dari background: baseline, senyap.
+      void load("wake");
     };
     const onSeenUpdated = () => {
       setHqOperationalStatus((current) => {
@@ -16829,10 +16891,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
         };
       });
-      void load();
+      void load("poller");
     };
-    const stopListeningForPush = listenForPushDataUpdated(() => void load());
-    window.addEventListener("stock-requests:updated", load);
+    const stopListeningForPush = listenForPushDataUpdated(() => void load("push"));
+    // Aksi HQ sendiri setelah menjawab permintaan stok: senyap.
+    const onLocalStockRequest = () => void load("self");
+    window.addEventListener("stock-requests:updated", onLocalStockRequest);
     window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
@@ -16840,7 +16904,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return () => {
       cancelled = true;
       window.clearInterval(timer);
-      window.removeEventListener("stock-requests:updated", load);
+      window.removeEventListener("stock-requests:updated", onLocalStockRequest);
       window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
@@ -16881,16 +16945,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   }, [page, snapshot.businessId, hqOperationalStatus.notices, hqOperationalStatus.ready]);
 
   useEffect(() => {
-    const posPages = [
-      "pos", "pos-orders", "pos-receipt", "pos-shift-cash", "pos-inventory", "pos-profile",
-      "pos-attendance-in", "pos-attendance-out", "pos-attendance-history", "pos-attendance-shifts",
-    ];
-    if (!posPages.includes(page)) {
+    if (!isPosPageKey(page)) {
       setPosStockUnread(false);
       return;
     }
     let cancelled = false;
-    const refresh = async () => {
+    const refresh = async (source: NotificationAlertSource = "poller") => {
       const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
       if (!businessId) {
         setPosStockUnread(false);
@@ -16921,7 +16981,19 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         notificationTimestampMs(request.updated_at || request.requested_at),
       ]));
       if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
-        playSound("hq_update");
+        const changedRequest = requests.find((request) =>
+          notificationTimestampMs(request.updated_at || request.requested_at) >
+          (previous.snapshot[createNotificationSeenId("stock-transfer", businessId, request.id)] || 0),
+        );
+        emitNotificationAlert(
+          buildNotificationAlert("stock_request_updated", {
+            portal: "pos",
+            description: changedRequest
+              ? `Permintaan stok ${changedRequest.status}`
+              : "Permintaan stok diperbarui HQ",
+          }),
+          { source, onOpen: () => navigate({ to: "/pos/inventory" }) },
+        );
       }
       previousPosStockNotice.current = { scope, snapshot: currentSnapshot };
       posStockNotifications.current = unreadRequests.map((request) => ({
@@ -16930,57 +17002,61 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       }));
       setPosStockUnread(unreadRequests.length > 0);
     };
-    void refresh();
+    void refresh("baseline");
     // 60 detik + skip saat layar mati: FCM Push sudah real-time (rilis 2.0.48).
     const timer = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      void refresh();
+      void refresh("poller");
     }, NOTIFICATION_POLL_INTERVAL_MS);
     const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
     const onWake = () => {
       if (!wakeThrottle.shouldRun()) return;
-      void refresh();
+      // Bangun dari background / reconnect = sinkronisasi baseline, senyap.
+      void refresh("wake");
     };
     const onSeenUpdated = () => {
       setPosStockUnread(posStockNotifications.current.some((notice) =>
         isNotificationUnread(notice.id, notice.timestamp),
       ));
-      void refresh();
+      void refresh("poller");
     };
-    const stopListeningForPush = listenForPushDataUpdated(() => void refresh());
+    // Event DOM selalu mengirim `Event`, bukan nama sumber: bungkus dulu agar
+    // tipe listener tetap kompatibel dan sumbernya eksplisit.
+    const onLocalStockRequest = () => {
+      // Aksi kasir ini sendiri (membuat permintaan stok): segarkan data tapi
+      // jangan pernah berbunyi untuk perubahan yang kita buat sendiri.
+      void refresh("self");
+    };
+    const onPushDataUpdated = () => void refresh("push");
+    const stopListeningForPush = listenForPushDataUpdated(() => void refresh("push"));
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     document.addEventListener("visibilitychange", onWake);
-    window.addEventListener("stock-requests:updated", refresh);
-    window.addEventListener("stock-requests:seen", refresh);
+    window.addEventListener("stock-requests:updated", onLocalStockRequest);
+    window.addEventListener("stock-requests:seen", onLocalStockRequest);
     window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
-    window.addEventListener("outlet:changed", refresh);
+    window.addEventListener("outlet:changed", onLocalStockRequest);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
       document.removeEventListener("visibilitychange", onWake);
-      window.removeEventListener("stock-requests:updated", refresh);
-      window.removeEventListener("stock-requests:seen", refresh);
+      window.removeEventListener("stock-requests:updated", onLocalStockRequest);
+      window.removeEventListener("stock-requests:seen", onLocalStockRequest);
       window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
-      window.removeEventListener("outlet:changed", refresh);
+      window.removeEventListener("outlet:changed", onLocalStockRequest);
       stopListeningForPush();
     };
   }, [page, snapshot.businessId]);
 
   useEffect(() => {
-    const posPages = [
-      "pos", "pos-orders", "pos-receipt", "pos-shift-cash", "pos-inventory", "pos-profile",
-      "pos-attendance-in", "pos-attendance-out", "pos-attendance-history", "pos-attendance-shifts",
-      "pos-maintenance",
-    ];
-    if (!posPages.includes(page)) {
+    if (!isPosPageKey(page)) {
       setPosMaintenanceUnread(false);
       return;
     }
     let cancelled = false;
-    const refresh = async () => {
+    const refresh = async (source: NotificationAlertSource = "poller") => {
       const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
       if (!businessId) {
         setPosMaintenanceUnread(false);
@@ -17021,29 +17097,50 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const scope = `${businessId}_${outletId}`;
       const previous = previousPosMaintenanceNotice.current;
       if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
-        playSound("hq_update");
+        const changed = currentNotifications.find(
+          (notice) => notice.timestamp > (previous.snapshot[notice.id] || 0),
+        );
+        const changedTicket = changed
+          ? tickets.find((ticket) => createNotificationSeenId("maintenance", businessId, ticket.id) === changed.id)
+          : undefined;
+        const hasNewMessage =
+          Boolean(changed) &&
+          !previous.snapshot[changed!.id] &&
+          Boolean(latestMessages[changedTicket?.id || ""]);
+        emitNotificationAlert(
+          buildNotificationAlert(hasNewMessage ? "chat_from_hq" : "maintenance_ticket_updated", {
+            portal: "pos",
+            description: changedTicket
+              ? `${changedTicket.title || "Tiket perbaikan"} — ${
+                  hasNewMessage ? "pesan baru dari HQ" : "status diperbarui HQ"
+                }`
+              : "Tiket perbaikan diperbarui HQ",
+          }),
+          { source, onOpen: () => navigate({ to: "/pos/maintenance" }) },
+        );
       }
       previousPosMaintenanceNotice.current = { scope, snapshot: currentSnapshot };
       const unreadNotifications = currentNotifications.filter((notice) => isNotificationUnread(notice.id, notice.timestamp));
       posMaintenanceNotifications.current = unreadNotifications;
       setPosMaintenanceUnread(unreadNotifications.length > 0);
     };
-    void refresh();
+    void refresh("baseline");
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void refresh();
+      if (document.visibilityState !== "hidden") void refresh("poller");
     }, NOTIFICATION_POLL_INTERVAL_MS);
     const wakeThrottle = createWakeThrottle(WAKE_THROTTLE_MS);
     const onWake = () => {
       if (!wakeThrottle.shouldRun()) return;
-      void refresh();
+      // Bangun dari background / ganti outlet: baseline, senyap.
+      void refresh("wake");
     };
     const onSeenUpdated = () => {
       setPosMaintenanceUnread(posMaintenanceNotifications.current.some((notice) =>
         isNotificationUnread(notice.id, notice.timestamp),
       ));
-      void refresh();
+      void refresh("poller");
     };
-    const stopListeningForPush = listenForPushDataUpdated(() => void refresh());
+    const stopListeningForPush = listenForPushDataUpdated(() => void refresh("push"));
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     window.addEventListener("outlet:changed", onWake);
@@ -17251,18 +17348,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return () => window.removeEventListener("pos:toggle-tablet-focus", handleFocusToggleEvent);
   }, [isTabletFocusMode]);
 
-  const isPosMode = [
-    "pos",
-    "pos-orders",
-    "pos-receipt",
-    "pos-shift-cash",
-    "pos-inventory",
-    "pos-profile",
-    "pos-attendance-in",
-    "pos-attendance-out",
-    "pos-attendance-history",
-    "pos-attendance-shifts",
-  ].includes(page);
+  const isPosMode = isPosPageKey(page);
 
   // Saat online di POS (saat boot /pos atau pergantian outlet), selalu sinkronkan receipt_settings terbaru dari HQ Supabase
   useEffect(() => {
@@ -17880,20 +17966,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     const isHQRole = isHQRoleCheck(userRole);
     const isCashierRole = isStrictPOSOnlyRole(userRole) || (!isHQRole && userRole !== "owner");
     const isManagerRole = userRole === "manager";
-    const isPosPage = [
-      "pos",
-      "pos-orders",
-      "pos-receipt",
-      "pos-shift-cash",
-      "pos-inventory",
-      "pos-profile",
-      "pos-attendance-in",
-      "pos-attendance-out",
-      "pos-attendance-history",
-      "pos-attendance-shifts",
-      "pos-maintenance",
-    ].includes(page);
-
+    const isPosPage = isPosPageKey(page);
     // RBAC GUARD 1: KASIR / STAFF / POS dilarang membuka modul HQ dan laporan finansial
     if (isCashierRole && !isPosPage) {
       return (
@@ -18147,7 +18220,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     <main
       className={cn(
         "min-h-app-screen bg-background text-foreground",
-        (page === "pos" || page === "pos-maintenance") &&
+        // Hanya Kasir yang butuh viewport terkunci penuh (katalog + cart).
+        // Halaman POS lain, termasuk Perbaikan, memakai alur scroll normal yang
+        // sama agar tidak ada wrapper bertumpuk.
+        page === "pos" &&
           "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
@@ -18226,7 +18302,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       <div
         className={cn(
           "flex w-full min-w-0",
-          (page === "pos" || page === "pos-maintenance") && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
+          page === "pos" && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
         )}
       >
         <Sidebar
@@ -18262,8 +18338,6 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] transition-all duration-300",
             page === "pos"
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
-              : page === "pos-maintenance"
-                ? "px-3 py-3 pb-24 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:pb-6"
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",

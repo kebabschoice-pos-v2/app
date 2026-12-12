@@ -13,6 +13,7 @@ import {
   resetCustomPosSound,
   saveCustomPosSound,
   savePosSoundSettings,
+  testNotificationSound,
   validateCustomAudioUpload,
   type PosSoundEvent,
   type PosSoundSettings,
@@ -101,7 +102,7 @@ export function PosExperienceSettings() {
             <Volume2 className="size-4 text-primary" />
             <div>
               <h2 className="text-sm font-black text-foreground">Efek Suara</h2>
-              <p className="text-xs text-muted-foreground">Preset offline atau audio custom lokal.</p>
+              <p className="text-xs text-muted-foreground">Nada offline; coba langsung di perangkat ini.</p>
             </div>
           </div>
           <Switch
@@ -109,6 +110,33 @@ export function PosExperienceSettings() {
             aria-label="Efek Suara"
             onCheckedChange={(enabled) => updateSettings({ ...soundSettings, enabled })}
           />
+        </div>
+
+        {/* Pratinjau dua profil nada notifikasi (rilis 2.0.56). */}
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/20 p-2.5">
+          <p className="mr-auto text-[11px] font-semibold text-muted-foreground">
+            Profil nada notifikasi
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!soundSettings.enabled}
+            onClick={() => testNotificationSound("order")}
+            className="h-8 rounded-lg text-xs font-semibold"
+          >
+            Tes Pesanan WA
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!soundSettings.enabled}
+            onClick={() => testNotificationSound("general")}
+            className="h-8 rounded-lg text-xs font-semibold"
+          >
+            Tes Suara Umum
+          </Button>
         </div>
 
         <label className="block space-y-1.5">

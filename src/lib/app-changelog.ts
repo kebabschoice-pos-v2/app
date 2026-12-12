@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.55";
+export const APP_RELEASE_VERSION = "2.0.56";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.56",
+    badge: "Perbaikan",
+    title: "Notifikasi berbunyi hanya saat ada kabar nyata",
+    summary:
+      "Bunyi hantu saat buka halaman, login, ganti cabang, atau setelah aplikasi bangun dari background dihapus; setiap nada kini selalu disertai toast berlabel seperti Pesanan WA Baru, Permintaan Stok Baru, dan Tiket Perbaikan Baru yang bisa diketuk untuk membuka halamannya. Nada beep lama diganti bel lembut offline, dan halaman Perbaikan di POS kembali memakai satu sidebar dengan menu POS lain.",
+    location: "POS & HQ -> Notifikasi, Lonceng Update Penting, Perbaikan",
+    targetRoute: "/pos/maintenance",
+  },
   {
     version: "2.0.55",
     badge: "Perbaikan",

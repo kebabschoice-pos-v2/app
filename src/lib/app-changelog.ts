@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.53";
+export const APP_RELEASE_VERSION = "2.0.54";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.54",
+    badge: "Perbaikan",
+    title: "Nomor order rapi dan preview menampilkan add-on",
+    summary:
+      "Awalan pagar nomor order dinormalisasi menjadi satu; preview struk menampilkan varian, modifier gratis, dan harga add-on dengan total yang sesuai.",
+    location: "Pengaturan Struk -> Preview Thermal",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.53",
     badge: "Peningkatan",

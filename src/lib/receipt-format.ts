@@ -51,6 +51,21 @@ export interface ReceiptItemPriceBreakdown {
 
 const MAIN_VARIANTS = new Set(["small", "medium", "large", "regular", "jumbo"]);
 
+export const RECEIPT_SETTINGS_PREVIEW_ITEMS: Array<
+  ReceiptItemInput & { total: number; price: number; qty: number }
+> = [
+  {
+    name: "Original",
+    variantName: "Small",
+    qty: 1,
+    price: 13000,
+    unit_base_price: 11000,
+    total: 13000,
+    selected_modifiers: [{ name: "Tidak Pedas", price: 0 }],
+    selected_addons: [{ name: "Keju", price: 2000 }],
+  },
+];
+
 export function sanitizeEscPosText(text: unknown): string {
   return String(text ?? "")
     .replace(/\r\n?/g, "\n")
@@ -109,6 +124,10 @@ export function formatReceiptAmount(amount: number): string {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(
     Math.round(Number(amount) || 0),
   );
+}
+
+export function formatReceiptOrderNumber(orderNumber: string): string {
+  return `#${String(orderNumber || "").replace(/^#+/, "")}`;
 }
 
 export function getReceiptItemPriceBreakdown(item: ReceiptItemInput): ReceiptItemPriceBreakdown {
@@ -233,7 +252,7 @@ export function buildCompactReceiptHeader(input: ReceiptHeaderInput): {
   const customerName = String(input.customerName || "").trim();
   const orderTypeLine = sanitizeEscPosText(formatOrderType(input.orderType, input.tableNumber));
   return {
-    orderLineLeft: sanitizeEscPosText(`#${input.orderNumber}`),
+    orderLineLeft: sanitizeEscPosText(formatReceiptOrderNumber(input.orderNumber)),
     orderLineRight: formatReceiptDateTime(rawDate),
     cashierLine:
       input.showCashier === false

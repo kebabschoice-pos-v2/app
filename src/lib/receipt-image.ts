@@ -14,6 +14,7 @@ import { cropImageWhitespace } from "./receipt-image-crop.ts";
 import {
   formatReceiptAmount,
   formatReceiptItem,
+  formatReceiptOrderNumber,
   getReceiptItemPriceBreakdown,
   type ReceiptItemInput,
 } from "./receipt-format.ts";
@@ -286,7 +287,7 @@ function layoutReceipt(
   const metaFontPx = settings.meta_text_px
     ? Math.round(settings.meta_text_px * 1.5)
     : 18;
-  row("No. Order", `#${payload.orderNumber}`, { size: metaFontPx, weight: 700 });
+  row("No. Order", formatReceiptOrderNumber(payload.orderNumber), { size: metaFontPx, weight: 700 });
   const queue = payload.customerQueueName || "";
   if (showQueue !== false && queue) row("Antrean", queue, { size: Math.round(metaFontPx * 1.25), weight: 800 });
   if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { size: metaFontPx, weight: 700 });

@@ -13693,7 +13693,7 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
   const bytes = receiptTextTools.encodeEscPosReceiptItemBlock(
     {
       label: "1 Original Small",
-      mainAmount: "13.000",
+      mainAmount: "11.000",
       modifiers: [
         { label: "Tidak Pedas" },
         { label: "Keju", amount: "+2.000" },
@@ -13718,8 +13718,52 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
   const lines = text.split("\n").filter(Boolean);
   assert.ok(lines.length >= 3);
   assert.ok(lines.every((line) => line.length <= 32), "58mm text lines must not exceed 32 characters");
-  assert.ok(lines[0].includes("13.000"));
+  assert.ok(lines[0].includes("11.000"));
   assert.ok(lines.some((line) => line.startsWith("  - Keju") && line.includes("+2.000")));
+});
+
+test("Regression: preview thermal menampilkan varian, modifier gratis, dan harga add-on", () => {
+  const [sample] = receiptFormat.RECEIPT_SETTINGS_PREVIEW_ITEMS;
+  assert.deepStrictEqual(receiptFormat.formatReceiptItem(sample), {
+    label: "1 Original Small",
+    modifiers: ["Tidak Pedas", "Keju"],
+  });
+  const priceBreakdown = receiptFormat.getReceiptItemPriceBreakdown(sample);
+  assert.deepStrictEqual(priceBreakdown, {
+    itemTotal: 13000,
+    mainAmount: 11000,
+    hasPaidAddons: true,
+    addons: [{ name: "Keju", amount: 2000 }],
+  });
+  assert.equal(
+    priceBreakdown.mainAmount + priceBreakdown.addons[0].amount,
+    sample.total,
+    "total sampel harus sama dengan harga dasar ditambah add-on",
+  );
+  assert.equal(receiptFormat.formatReceiptAmount(priceBreakdown.addons[0].amount), "2.000");
+  const previewPage = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  const paperView = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(previewPage.includes("RECEIPT_SETTINGS_PREVIEW_ITEMS"), "halaman preview memakai sampel yang diuji");
+  assert.ok(paperView.includes("+{formatReceiptAmount(addonAmounts.get(modifier.toLowerCase()) || 0)}"));
+  assert.ok(paperView.includes("font-bold text-zinc-950"), "baris nama menu harus tebal");
+});
+
+test("Regression: nomor order menampilkan tepat satu tanda pagar", () => {
+  const header = receiptFormat.buildCompactReceiptHeader({
+    orderNumber: "##ORD-2026-0928",
+  });
+  assert.equal(header.orderLineLeft, "#ORD-2026-0928");
+  assert.equal(receiptFormat.formatReceiptOrderNumber("ORD-2026-0928"), "#ORD-2026-0928");
+  assert.equal(receiptFormat.formatReceiptOrderNumber("####ORD-2026-0928"), "#ORD-2026-0928");
+  assert.equal(receiptFormat.formatReceiptOrderNumber(""), "#");
+  assert.ok(
+    readSrc("src/lib/receipt-image.ts").includes("formatReceiptOrderNumber(payload.orderNumber)"),
+    "PNG struk memakai formatter nomor order yang sama",
+  );
+  assert.ok(
+    readSrc("src/lib/whatsapp-receipt.ts").includes("formatReceiptOrderNumber(payload.orderNumber)"),
+    "struk WhatsApp memakai formatter nomor order yang sama",
+  );
 });
 
 test("Regression: header ringkas dua baris dan menyembunyikan Pelanggan Umum", () => {

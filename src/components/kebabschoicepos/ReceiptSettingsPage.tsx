@@ -53,6 +53,7 @@ import {
   type ConnectedPrinterInfo,
 } from "@/services/thermal-printer.service";
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
+import { RECEIPT_SETTINGS_PREVIEW_ITEMS } from "@/lib/receipt-format";
 
 export function ReceiptSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -429,11 +430,7 @@ export function ReceiptSettingsPage() {
 
   // Calculate live preview totals
   const previewItems = useMemo(
-    () => [
-      { name: "Kebab Beef Jumbo (Pedas)", qty: 2, price: 32000, total: 64000 },
-      { name: "Kebab Chicken Mozzarella", qty: 1, price: 28000, total: 28000 },
-      { name: "Es Teh Manis Nusantara", qty: 2, price: 8000, total: 16000 },
-    ],
+    () => RECEIPT_SETTINGS_PREVIEW_ITEMS,
     [],
   );
 
@@ -441,12 +438,6 @@ export function ReceiptSettingsPage() {
     () => previewItems.reduce((acc, curr) => acc + curr.total, 0),
     [previewItems],
   );
-  const taxAmount = useMemo(
-    () => (form.show_tax ? Math.round(subtotal * 0.1) : 0),
-    [subtotal, form.show_tax],
-  );
-  const grandTotal = subtotal + taxAmount;
-
   return (
     <div className="space-y-6 w-full max-w-none">
       {/* Header Banner */}
@@ -1595,7 +1586,7 @@ export function ReceiptSettingsPage() {
               {/* Thermal Paper Container — uses unified ReceiptPaperView */}
               <ReceiptPaperView
                 data={{
-                  orderNumber: "#ORD-2026-0928",
+                  orderNumber: "ORD-2026-0928",
                   createdAt: "2026-09-28T15:30:00+07:00",
                   orderType: "dine_in",
                   tableNumber: "5",
@@ -1608,23 +1599,21 @@ export function ReceiptSettingsPage() {
                     : undefined,
                   items: previewItems.map((it) => ({
                     name: it.name,
+                    variantName: it.variantName,
                     quantity: it.qty,
                     qty: it.qty,
                     price: it.price,
+                    unit_base_price: it.unit_base_price,
+                    selected_modifiers: it.selected_modifiers,
+                    selected_addons: it.selected_addons,
                     subtotal: it.total,
                   })),
                   subtotal,
-                  discount: form.show_discount !== false ? 5000 : 0,
-                  discountAmount: form.show_discount !== false ? 5000 : 0,
-                  tax: form.show_tax ? taxAmount : 0,
-                  taxAmount: form.show_tax ? taxAmount : 0,
-                  taxRate: 10,
-                  taxName: "PB1 / Pajak Resto",
-                  total: grandTotal - (form.show_discount !== false ? 5000 : 0),
-                  cashTendered: 150000,
-                  cashReceived: 150000,
-                  change: 150000 - (grandTotal - (form.show_discount !== false ? 5000 : 0)),
-                  changeAmount: 150000 - (grandTotal - (form.show_discount !== false ? 5000 : 0)),
+                  total: subtotal,
+                  cashTendered: 20000,
+                  cashReceived: 20000,
+                  change: 20000 - subtotal,
+                  changeAmount: 20000 - subtotal,
                 }}
                 settings={{
                   ...form,

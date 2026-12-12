@@ -2,6 +2,7 @@ import {
   getActiveReceiptSettings,
   resolveActivePosOutletName,
 } from "./receipt-settings-cache.ts";
+import { formatReceiptOrderNumber } from "./receipt-format.ts";
 
 export interface WhatsAppReceiptItem {
   name: string;
@@ -146,7 +147,7 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   }
 
   lines.push("--------------------------------");
-  lines.push(`No. Order: *#${payload.orderNumber}*`);
+  lines.push(`No. Order: *${formatReceiptOrderNumber(payload.orderNumber)}*`);
   lines.push(`Waktu: ${dateLabel}`);
   if (payload.orderType) {
     lines.push(`Tipe: ${payload.orderType.replace(/_/g, " ").toUpperCase()}`);

@@ -1126,12 +1126,14 @@ export async function renderThermalReceiptWysiwygRaster(
   const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
     ? Number(settings.logo_width_px)
     : (paperSize === "80mm" ? 200 : 150);
-  const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
-  const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
-  const metaTextPx = Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11;
-  const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13;
-  const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
-  const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
+  const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
+  const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
+  const storeNamePx = scaleTextPx(Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20);
+  const headerInfoPx = scaleTextPx(Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12);
+  const metaTextPx = scaleTextPx(Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11);
+  const itemTextPx = scaleTextPx(Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13);
+  const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
+  const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
   const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
 
   const showQr = settings.show_qr ?? payload.show_qr ?? payload.showQr ?? false;
@@ -1720,9 +1722,6 @@ export function encodeEscPosReceipt(
     payload.paperSize ||
     "58mm";
 
-  const maxChars = effectivePaperSize === "80mm" ? 48 : 32;
-  const divider = "-".repeat(maxChars);
-
   // Settings take priority #1 (overriding default/hardcoded text)
   const storeTitle = (
     settings.store_name ||
@@ -1763,13 +1762,20 @@ export function encodeEscPosReceipt(
     "sm";
 
   const bodyFontSize =
-    settings.body_font_size ||
-    payload.body_font_size ||
-    payload.bodyFontSize ||
     settings.font_size ||
     payload.font_size ||
     payload.fontSize ||
+    settings.body_font_size ||
+    payload.body_font_size ||
+    payload.bodyFontSize ||
     "md";
+
+  const maxChars = bodyFontSize === "sm"
+    ? (effectivePaperSize === "80mm" ? 64 : 42)
+    : (effectivePaperSize === "80mm" ? 48 : 32);
+  const divider = "-".repeat(maxChars);
+  const bodyFontCommand = bodyFontSize === "sm" ? ESC_POS.FONT_B : ESC_POS.FONT_A;
+  const bodyTextSizeCommand = bodyFontSize === "lg" ? ESC_POS.TEXT_DOUBLE_HEIGHT : ESC_POS.TEXT_NORMAL;
 
   const footerFontSize =
     settings.footer_font_size ||
@@ -1781,11 +1787,8 @@ export function encodeEscPosReceipt(
   appendBytes(ESC_POS.INIT);
 
   // Set default initial font
-  if (bodyFontSize === "sm") {
-    appendBytes(ESC_POS.FONT_B);
-  } else {
-    appendBytes(ESC_POS.FONT_A);
-  }
+  appendBytes(bodyFontCommand);
+  appendBytes(bodyTextSizeCommand);
 
   // 2. Header (Center)
   appendBytes(ESC_POS.ALIGN_CENTER);
@@ -1837,6 +1840,7 @@ export function encodeEscPosReceipt(
   } else {
     appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
   }
+  appendBytes(ESC_POS.TEXT_NORMAL);
 
   const effectiveOutletName = resolveActivePosOutletName(
     payload.outletName,
@@ -1858,8 +1862,9 @@ export function encodeEscPosReceipt(
     for (const l of wrappedHeader) appendLine(l);
   }
 
-  // Kembalikan ke Font A (ESC M 0 = 0x1B 0x4D 0x00) sebelum garis pemisah dan metadata
-  appendBytes(ESC_POS.FONT_A);
+  // Restore owner-selected body font and size after the custom header font.
+  appendBytes(bodyFontCommand);
+  appendBytes(bodyTextSizeCommand);
 
   // Divider
   appendLine(divider);
@@ -1897,14 +1902,8 @@ export function encodeEscPosReceipt(
   appendLine(divider);
 
   // 4. Items List: FONT_B (sm), FONT_A (md), atau TEXT_DOUBLE_HEIGHT (lg)
-  if (bodyFontSize === "sm") {
-    appendBytes(ESC_POS.FONT_B);
-  } else if (bodyFontSize === "lg") {
-    appendBytes(ESC_POS.FONT_A);
-    appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
-  } else {
-    appendBytes(ESC_POS.FONT_A);
-  }
+  appendBytes(bodyFontCommand);
+  appendBytes(bodyTextSizeCommand);
 
   for (const it of payload.items) {
     const formattedItem = formatReceiptItem(it);
@@ -1919,10 +1918,6 @@ export function encodeEscPosReceipt(
         appendLine(`  - ${line}`);
       }
     }
-  }
-
-  if (bodyFontSize === "lg") {
-    appendBytes(ESC_POS.TEXT_NORMAL);
   }
 
   // Divider
@@ -1964,13 +1959,7 @@ export function encodeEscPosReceipt(
   }
 
   appendBytes(ESC_POS.BOLD_ON);
-  if (bodyFontSize === "lg") {
-    appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
-  }
   appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));
-  if (bodyFontSize === "lg") {
-    appendBytes(ESC_POS.TEXT_NORMAL);
-  }
   appendBytes(ESC_POS.BOLD_OFF);
 
   appendLine(formatReceiptPaymentMethod(payload.paymentMethod));
@@ -2004,6 +1993,7 @@ export function encodeEscPosReceipt(
     } else {
       appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
     }
+    appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.ALIGN_CENTER);
     const msg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
     const wrappedFooter = wrapWordBoundaryText(msg, footerWrapChars);
@@ -2029,6 +2019,7 @@ export function encodeEscPosReceipt(
       if (qrLabel) {
         appendLine();
         appendBytes(ESC_POS.FONT_B);
+        appendBytes(ESC_POS.TEXT_NORMAL);
         appendBytes(ESC_POS.ALIGN_CENTER);
         appendLine(qrLabel.trim());
         endedWithQrSymbol = false;
@@ -2121,8 +2112,9 @@ async function sendToBtCharacteristic(characteristic: any, data: Uint8Array): Pr
     } else {
       await characteristic.writeValue(chunk);
     }
-    // Small breathing pause for printer MCU buffer
-    await new Promise((r) => setTimeout(r, 20));
+    if (offset + CHUNK_SIZE < data.length) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
   }
 }
 
@@ -2625,24 +2617,10 @@ async function printReceiptInternal(
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
 
-  // Baca cache dulu agar cetak tetap bisa berlanjut jika server tidak tersedia.
-  let activeSettings = isClient()
+  // Use the synchronous local cache so receipt printing never waits on Supabase.
+  const activeSettings = isClient()
     ? getActiveReceiptSettings(payload.businessId, payload.outletId)
     : ({} as any);
-  let refreshedSettings = false;
-
-  if (isClient() && typeof navigator !== "undefined" && navigator.onLine === true) {
-    try {
-      const { loadActiveReceiptSettings } = await import("./receipt.service.ts");
-      activeSettings = await loadActiveReceiptSettings(
-        payload.businessId,
-        payload.outletId || null,
-      );
-      refreshedSettings = true;
-    } catch (settingsErr) {
-      console.warn("[ThermalPrinter] Using cached receipt settings:", settingsErr);
-    }
-  }
 
   const cacheIsNewerThanOverride = Boolean(
     activeSettings.updated_at &&
@@ -2651,8 +2629,8 @@ async function printReceiptInternal(
           new Date(customSettings.updated_at).getTime()),
   );
   const effectiveSettings: Partial<ReceiptSettings> = {
-    ...(refreshedSettings || cacheIsNewerThanOverride ? customSettings || {} : activeSettings),
-    ...(refreshedSettings || cacheIsNewerThanOverride ? activeSettings : customSettings || {}),
+    ...(cacheIsNewerThanOverride ? customSettings || {} : activeSettings),
+    ...(cacheIsNewerThanOverride ? activeSettings : customSettings || {}),
   };
 
   const effectivePaperSize =

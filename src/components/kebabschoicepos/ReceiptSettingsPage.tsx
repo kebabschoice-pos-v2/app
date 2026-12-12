@@ -823,7 +823,7 @@ export function ReceiptSettingsPage() {
                     <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-input bg-muted/20 p-1">
                       <button
                         type="button"
-                        onClick={() => setForm({ ...form, font_size: "sm" })}
+                        onClick={() => setForm({ ...form, font_size: "sm", body_font_size: "sm" })}
                         disabled={!canEdit}
                         className={cn(
                           "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
@@ -836,7 +836,7 @@ export function ReceiptSettingsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setForm({ ...form, font_size: "md" })}
+                        onClick={() => setForm({ ...form, font_size: "md", body_font_size: "md" })}
                         disabled={!canEdit}
                         className={cn(
                           "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",
@@ -849,7 +849,7 @@ export function ReceiptSettingsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setForm({ ...form, font_size: "lg" })}
+                        onClick={() => setForm({ ...form, font_size: "lg", body_font_size: "lg" })}
                         disabled={!canEdit}
                         className={cn(
                           "py-1.5 px-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer",

@@ -7354,10 +7354,10 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
       "outlet.service.ts and server-auth.ts must include parent business_id for POS outlet login accounts",
     );
     assert.ok(
-      thermalService.includes("activeSettings = await loadActiveReceiptSettings") &&
-        thermalService.includes("navigator.onLine === true") &&
+      !thermalService.includes("activeSettings = await loadActiveReceiptSettings") &&
+        !thermalService.includes("navigator.onLine === true") &&
         receiptService.includes("forceRefresh: true"),
-      "thermal-printer.service.ts printReceipt must synchronize latest receipt_settings from Supabase when online",
+      "thermal printing must use local settings without online refresh; settings service can still force-refresh outside print",
     );
 
     // Simulation: POS terminal account (no owned business, linked via outlet_login_email to HQ business)
@@ -7679,6 +7679,8 @@ await (async () => {
   const prevWin = globalThis.window;
   const prevNav = globalThis.navigator;
   const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  let supabaseFetchCalls = 0;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
     const thermalSrc = read("src/services/thermal-printer.service.ts");
@@ -7705,6 +7707,11 @@ await (async () => {
     };
     globalThis.localStorage = mockStorage;
     globalThis.navigator = { userAgent: "NodeTest", onLine: true };
+    globalThis.fetch = async () => {
+      supabaseFetchCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      throw new Error("Simulated slow Supabase request");
+    };
 
     let nativeBtSentBuffers = [];
     globalThis.window = {
@@ -7746,6 +7753,14 @@ await (async () => {
       !thermalSrc.includes("freshOnlineSettings = await Promise.race"),
       "printReceipt must NOT block Bluetooth transmission awaiting Supabase Promise.race",
     );
+    const printInternalStart = thermalSrc.indexOf("async function printReceiptInternal(");
+    const autoPrintStart = thermalSrc.indexOf("export async function autoPrintReceiptForOrder(", printInternalStart);
+    const printInternalSource = thermalSrc.slice(printInternalStart, autoPrintStart);
+    assert.doesNotMatch(
+      printInternalSource,
+      /loadActiveReceiptSettings|await import\(["']\.\/receipt\.service/,
+      "thermal print must not await a Supabase receipt-settings refresh before dispatch",
+    );
     assert.ok(
       posAppSrc.includes('"Mencetak..."') &&
         posReceiptSrc.includes('"Mencetak..."') &&
@@ -7784,7 +7799,61 @@ await (async () => {
     assert.strictEqual(printRes.success, true);
     assert.strictEqual(printRes.mode, "thermal");
     assert.ok(elapsedMs < 100, `printReceipt must dispatch in < 100ms from local cache (took ${elapsedMs.toFixed(1)}ms)`);
+    assert.strictEqual(supabaseFetchCalls, 0, "thermal print must not issue a network request before dispatch");
     assert.ok(mutexStates.includes(true) && tpMod.isPrintMutexLocked() === false, "Global print mutex must lock immediately and unlock on completion");
+
+    // ------------------------------------------------------------------
+    // 1b. ESC/POS FONT SIZE COMMANDS, COLUMN WIDTH & HEADER FONT PERSISTENCE
+    // ------------------------------------------------------------------
+    const buildFontReceipt = (fontSize, paperSize) =>
+      Buffer.from(
+        tpMod.encodeEscPosReceipt(
+          {
+            businessId: "11111111-1111-1111-1111-111111111111",
+            outletId: "22222222-2222-2222-2222-222222222222",
+            orderNumber: `ORD-FONT-${fontSize}`,
+            items: [{ name: "Kebab Beef", quantity: 1, price: 20000, subtotal: 20000 }],
+            total: 20000,
+            paymentMethod: "cash",
+          },
+          {
+            font_size: fontSize,
+            body_font_size: fontSize,
+            updated_at: "2999-01-01T00:00:00.000Z",
+            paper_size: paperSize,
+            header_font_size: "md",
+            footer_font_size: "md",
+            header_info_px: 14,
+            footer_text_px: 13,
+            show_business_name: false,
+            show_logo: false,
+            show_address: false,
+            show_phone: false,
+            show_footer: false,
+            show_queue: false,
+            show_tax: false,
+            show_discount: false,
+            feed_lines: 0,
+          },
+        ),
+      );
+    const assertBodyFont = (fontSize, paperSize, expectedFont, expectedSize, columns) => {
+      const bytes = buildFontReceipt(fontSize, paperSize);
+      const text = bytes.toString("binary");
+      assert.ok(
+        bytes.includes(Buffer.from([...expectedFont, ...expectedSize])),
+        `${fontSize} ${paperSize} receipt must emit the selected ESC/POS font and size commands`,
+      );
+      assert.ok(text.includes("-".repeat(columns)), `${fontSize} ${paperSize} receipt must use ${columns} columns`);
+      const orderIndex = bytes.indexOf(Buffer.from(`ORD-FONT-${fontSize}`));
+      const lastFontIndex = bytes.lastIndexOf(Buffer.from([0x1b, 0x4d]), orderIndex);
+      assert.ok(orderIndex >= 0 && lastFontIndex >= 0, "receipt metadata must be preceded by an explicit selected font");
+      assert.strictEqual(bytes[lastFontIndex + 2], expectedFont[2], "header processing must not reset the selected body font");
+    };
+    assertBodyFont("sm", "58mm", [0x1b, 0x4d, 0x01], [0x1d, 0x21, 0x00], 42);
+    assertBodyFont("md", "58mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x00], 32);
+    assertBodyFont("lg", "58mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x01], 32);
+    assertBodyFont("sm", "80mm", [0x1b, 0x4d, 0x01], [0x1d, 0x21, 0x00], 64);
 
     // ------------------------------------------------------------------
     // 2. ZERO "CABANG: FLAGSHIP" FALLBACK — ALWAYS USE ACTIVE OUTLET
@@ -7991,6 +8060,8 @@ await (async () => {
     else globalThis.navigator = prevNav;
     if (prevStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = prevStorage;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
   }
 })();
 

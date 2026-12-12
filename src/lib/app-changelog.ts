@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.50";
+export const APP_RELEASE_VERSION = "2.0.51";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.51",
+    badge: "Perbaikan",
+    title: "Font thermal sesuai pilihan dan cetak lebih cepat",
+    summary:
+      "Ukuran teks kecil, normal, dan besar kini diterapkan ke struk thermal serta preview; pencetakan langsung memakai cache lokal tanpa menunggu Supabase.",
+    location: "Pengaturan Printer & POS -> Struk Thermal",
+    targetRoute: "/printer-settings",
+  },
   {
     version: "2.0.50",
     badge: "Perbaikan",

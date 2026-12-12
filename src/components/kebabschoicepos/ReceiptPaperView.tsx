@@ -93,17 +93,19 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const showFooter = settings.show_footer !== false;
 
     const paperSize = settings.paper_size || "58mm";
+    const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
+    const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
 
     // Pixel sizes with fallbacks
     const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
       ? Number(settings.logo_width_px)
       : (paperSize === "80mm" ? 200 : 150);
-    const storeNamePx = Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20;
-    const headerInfoPx = Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12;
-    const metaTextPx = Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11;
-    const itemTextPx = Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13;
-    const totalTextPx = Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16;
-    const footerTextPx = Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11;
+    const storeNamePx = scaleTextPx(Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20);
+    const headerInfoPx = scaleTextPx(Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12);
+    const metaTextPx = scaleTextPx(Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11);
+    const itemTextPx = scaleTextPx(Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13);
+    const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
+    const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
     const feedLines = Number.isFinite(Number(settings.feed_lines))
       ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))

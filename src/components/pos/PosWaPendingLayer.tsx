@@ -51,6 +51,7 @@ import {
   type WaPendingOrderRow,
 } from "@/services/wa-pending-orders.service";
 import { createWakeThrottle, LIST_REFRESH_INTERVAL_MS, WAKE_THROTTLE_MS } from "@/lib/egress-budget";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 export type PosWaPendingLayerHandle = {
   refresh: () => Promise<void>;
@@ -267,6 +268,10 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         window.removeEventListener("focus", refresh);
         document.removeEventListener("visibilitychange", refresh);
       };
+    }, [load]);
+
+    useEffect(() => {
+      return listenForPushDataUpdated(() => void load());
     }, [load]);
 
     useEffect(() => {

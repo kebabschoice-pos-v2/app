@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.48";
+export const APP_RELEASE_VERSION = "2.0.49";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.49",
+    badge: "Peningkatan",
+    title: "Data langsung diperbarui saat notifikasi push masuk",
+    summary:
+      "Push FCM langsung menyegarkan notifikasi, tiket dan chat perbaikan, permintaan stok, serta pesanan WA tanpa mempercepat polling 60 detik.",
+    location: "POS & HQ -> Notifikasi perangkat",
+    targetRoute: "/dashboard",
+  },
   {
     version: "2.0.48",
     badge: "Peningkatan",

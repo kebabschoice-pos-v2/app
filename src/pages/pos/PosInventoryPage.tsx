@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTranslation } from "@/lib/i18n";
 import {
   Boxes,
@@ -49,6 +49,7 @@ import { isLikelyNetworkError } from "@/lib/network-errors";
 import { isOnline } from "@/services/offline-sync.service";
 import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
 import { LIST_REFRESH_INTERVAL_MS } from "@/lib/egress-budget";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 interface OutletInventoryItem {
   id: string;
@@ -117,7 +118,7 @@ export function PosInventoryPage() {
    * sehingga status Menunggu Respon HQ -> Disetujui/Dikirim/Selesai/Ditolak
    * selalu sama di tablet dan di HQ.
    */
-  const loadStockRequests = async (businessId?: string, outletId?: string) => {
+  const loadStockRequests = useCallback(async (businessId?: string, outletId?: string) => {
     const bid = businessId || activeBusinessId || (await resolveActiveBusinessId().catch(() => ""));
     if (!bid) {
       setRequests([]);
@@ -141,7 +142,7 @@ export function PosInventoryPage() {
     } finally {
       setRequestsLoading(false);
     }
-  };
+  }, [activeBusinessId, activeOutletId]);
 
   useEffect(() => {
     loadInventory();
@@ -180,6 +181,11 @@ export function PosInventoryPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== "requests") return;
+    return listenForPushDataUpdated(() => void loadStockRequests());
+  }, [activeTab, loadStockRequests]);
 
   async function loadInventory() {
     setLoading(true);

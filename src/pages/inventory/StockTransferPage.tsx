@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -47,6 +47,7 @@ import {
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-request-stock";
 import { pushEvents } from "@/services/push-notifications.service";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 export function StockTransferPage() {
   const [transfers, setTransfers] = useState<StockTransferRecord[]>([]);
@@ -140,7 +141,7 @@ export function StockTransferPage() {
     }
   }
 
-  async function loadStockRequests() {
+  const loadStockRequests = useCallback(async () => {
     setRequestsLoading(true);
     try {
       const businessId = await resolveActiveBusinessId();
@@ -163,7 +164,7 @@ export function StockTransferPage() {
     } finally {
       setRequestsLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -189,6 +190,11 @@ export function StockTransferPage() {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (pageTab !== "requests") return;
+    return listenForPushDataUpdated(() => void loadStockRequests());
+  }, [pageTab, loadStockRequests]);
 
   // Exclude selected origin outlet from destination dropdown so transfer to same branch is impossible
   const destinationOutlets = useMemo(

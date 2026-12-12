@@ -62,6 +62,7 @@ import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceSt
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestOutletMessageTimes } from "@/services/outlet-maintenance-messages.service";
 import { pushEvents } from "@/services/push-notifications.service";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import {
   createNotificationSeenId,
   isNotificationUnread,
@@ -141,10 +142,12 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
     };
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
+    const stopListeningForPush = listenForPushDataUpdated(() => void reload());
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
+      stopListeningForPush();
     };
   }, [reload]);
 

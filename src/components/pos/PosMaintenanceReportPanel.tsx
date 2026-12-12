@@ -46,6 +46,7 @@ import {
 } from "@/lib/egress-budget";
 import { useMaintenanceTicketPhoto } from "@/hooks/useMaintenanceTicketPhoto";
 import { pushEvents } from "@/services/push-notifications.service";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import {
   createNotificationSeenId,
   isNotificationUnread,
@@ -146,10 +147,12 @@ export function PosMaintenanceReportPanel({
     };
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
+    const stopListeningForPush = listenForPushDataUpdated(() => void reload());
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
+      stopListeningForPush();
     };
   }, [reload]);
 

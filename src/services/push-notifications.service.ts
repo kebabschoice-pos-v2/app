@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { playSound } from "@/lib/pos-sound-engine";
+import { dispatchPushDataUpdated } from "@/lib/push-data-updated";
 import {
   DEVICE_PUSH_TOKENS_TABLE,
   PUSH_NOTIFICATION_CHANNEL_ID,
@@ -123,6 +124,7 @@ function attachListeners(): void {
   void PushNotifications.addListener(
     "pushNotificationReceived",
     (notification: PushNotificationSchema) => {
+      dispatchPushDataUpdated((notification?.data || {}) as Record<string, unknown>);
       // Aplikasi sedang terbuka: FCM tidak menampilkan banner, jadi tampilkan
       // toast ringan + chime WAV dari pos-sound-engine.
       const title = String(notification?.title || "").trim();
@@ -143,8 +145,10 @@ function attachListeners(): void {
   void PushNotifications.addListener(
     "pushNotificationActionPerformed",
     (action: ActionPerformed) => {
+      const data = (action?.notification?.data || {}) as Record<string, unknown>;
+      dispatchPushDataUpdated(data);
       const route = resolvePushNotificationRoute(
-        (action?.notification?.data || {}) as Record<string, unknown>,
+        data,
         sessionContext?.portal || "pos",
       );
       navigateToRoute(route);

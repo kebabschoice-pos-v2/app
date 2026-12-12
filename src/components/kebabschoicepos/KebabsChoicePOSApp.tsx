@@ -422,6 +422,7 @@ import {
   NOTIFICATION_POLL_LIMIT,
   WAKE_THROTTLE_MS,
 } from "@/lib/egress-budget";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
@@ -16711,6 +16712,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       });
       void load();
     };
+    const stopListeningForPush = listenForPushDataUpdated(() => void load());
     window.addEventListener("stock-requests:updated", load);
     window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     window.addEventListener("focus", onWake);
@@ -16724,6 +16726,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
       document.removeEventListener("visibilitychange", onWake);
+      stopListeningForPush();
     };
   }, [snapshot.businessId, snapshot.role, page]);
 
@@ -16825,6 +16828,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       ));
       void refresh();
     };
+    const stopListeningForPush = listenForPushDataUpdated(() => void refresh());
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -16842,6 +16846,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       window.removeEventListener("stock-requests:seen", refresh);
       window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       window.removeEventListener("outlet:changed", refresh);
+      stopListeningForPush();
     };
   }, [page, snapshot.businessId]);
 
@@ -16919,6 +16924,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       ));
       void refresh();
     };
+    const stopListeningForPush = listenForPushDataUpdated(() => void refresh());
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     window.addEventListener("outlet:changed", onWake);
@@ -16932,6 +16938,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       window.removeEventListener("outlet:changed", onWake);
       window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       document.removeEventListener("visibilitychange", onWake);
+      stopListeningForPush();
     };
   }, [page, snapshot.businessId]);
 

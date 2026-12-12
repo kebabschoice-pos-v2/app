@@ -17,6 +17,7 @@ import {
 import { mergeOptimisticMessages } from "@/lib/maintenance-chat";
 import { resolveTicketOutletId } from "@/services/outlet-maintenance.service";
 import { pushEvents } from "@/services/push-notifications.service";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 type ChatMessage = MaintenanceMessageRow | MaintenanceMessageInput;
 
@@ -77,6 +78,10 @@ export function MaintenanceTicketChat({
 
   useEffect(() => {
     void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    return listenForPushDataUpdated(() => void reload());
   }, [reload]);
 
   const messages = mergeOptimisticMessages(serverRows, pending);

@@ -98,6 +98,7 @@ const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
 const pushNotificationPayload = await loadTypeScriptModule(
   "src/lib/push-notification-payload.ts",
 );
+const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -12430,8 +12431,8 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
   );
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.48"'),
-    "versi rilis aplikasi menjadi 2.0.48",
+    readSrc("src/lib/app-changelog.ts").includes(`APP_RELEASE_VERSION = "${appChangelog.APP_RELEASE_VERSION}"`),
+    "versi rilis aplikasi cocok dengan changelog aktif",
   );
 });
 
@@ -12923,6 +12924,88 @@ test("Push Notification Native 2.0.47: mapping rute saat notifikasi diketuk", ()
   assert.equal(pushPayload.isStaleFcmTokenError("INVALID_ARGUMENT"), true);
   assert.equal(pushPayload.isStaleFcmTokenError("INTERNAL"), false);
   assert.equal(pushPayload.maskPushToken("abcdefghijklmnop").includes("..."), true);
+});
+
+test("Push Notification 2.0.49: event data push ter-dispatch dan listener menerima detail", () => {
+  const originalWindow = globalThis.window;
+  const hadWindow = Object.hasOwn(globalThis, "window");
+  const originalCustomEvent = globalThis.CustomEvent;
+  const hadCustomEvent = Object.hasOwn(globalThis, "CustomEvent");
+  const listeners = new Map();
+  class TestCustomEvent {
+    constructor(type, options) {
+      this.type = type;
+      this.detail = options?.detail;
+    }
+  }
+  const fakeWindow = {
+    addEventListener(type, listener) {
+      const callbacks = listeners.get(type) || new Set();
+      callbacks.add(listener);
+      listeners.set(type, callbacks);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    dispatchEvent(event) {
+      for (const listener of listeners.get(event.type) || []) listener(event);
+      return true;
+    },
+  };
+
+  Object.defineProperty(globalThis, "window", { configurable: true, value: fakeWindow });
+  Object.defineProperty(globalThis, "CustomEvent", { configurable: true, value: TestCustomEvent });
+  try {
+    const payload = { event: "maintenance_chat_message", entity_id: "ticket-1" };
+    let received = null;
+    const unsubscribe = pushDataUpdated.listenForPushDataUpdated((data) => {
+      received = data;
+    });
+
+    pushDataUpdated.dispatchPushDataUpdated(payload);
+    assert.strictEqual(received, payload, "listener menerima object payload yang sama");
+
+    const dispatched = [...listeners.get("push:data-updated")][0];
+    assert.equal(pushDataUpdated.PUSH_DATA_UPDATED_EVENT, "push:data-updated");
+    assert.ok(dispatched, "listener global dipasang untuk event push:data-updated");
+
+    unsubscribe();
+    received = null;
+    pushDataUpdated.dispatchPushDataUpdated(payload);
+    assert.equal(received, null, "listener dilepas saat cleanup");
+  } finally {
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    else delete globalThis.window;
+    if (hadCustomEvent) Object.defineProperty(globalThis, "CustomEvent", { configurable: true, value: originalCustomEvent });
+    else delete globalThis.CustomEvent;
+  }
+
+  const service = readSrc("src/services/push-notifications.service.ts");
+  const foregroundHandler = service.slice(
+    service.indexOf('"pushNotificationReceived"'),
+    service.indexOf('"pushNotificationActionPerformed"'),
+  );
+  const actionHandler = service.slice(service.indexOf('"pushNotificationActionPerformed"'));
+  assert.ok(foregroundHandler.includes("dispatchPushDataUpdated("), "push foreground memancarkan event");
+  assert.ok(actionHandler.includes("dispatchPushDataUpdated("), "ketukan notifikasi memancarkan event");
+
+  const listenerSources = [
+    "src/hooks/useNotificationPoller.ts",
+    "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx",
+    "src/components/pos/PosMaintenancePage.tsx",
+    "src/components/pos/PosMaintenanceReportPanel.tsx",
+    "src/pages/hq/OutletMaintenanceHqPage.tsx",
+    "src/components/maintenance/MaintenanceTicketChat.tsx",
+    "src/pages/pos/PosInventoryPage.tsx",
+    "src/pages/inventory/StockTransferPage.tsx",
+    "src/components/pos/PosWaPendingLayer.tsx",
+  ];
+  for (const sourcePath of listenerSources) {
+    assert.ok(
+      readSrc(sourcePath).includes("listenForPushDataUpdated"),
+      `${sourcePath} harus mendengarkan event push:data-updated`,
+    );
+  }
 });
 
 test("Push Notification Native 2.0.47: no-op aman di browser web", async () => {

@@ -12,6 +12,7 @@ import {
   NOTIFICATION_POLL_INTERVAL_MS,
   WAKE_THROTTLE_MS,
 } from "@/lib/egress-budget";
+import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 /**
  * Poller ringan untuk titik merah notifikasi.
@@ -144,6 +145,7 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
       if (!throttle.shouldRun()) return;
       void refresh();
     };
+    const stopListeningForPush = listenForPushDataUpdated(() => void refresh());
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -152,6 +154,7 @@ export function useNotificationPoller(options: NotificationPollerOptions): {
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
       document.removeEventListener("visibilitychange", onWake);
+      stopListeningForPush();
     };
   }, [enabled, effectiveInterval, refresh]);
 

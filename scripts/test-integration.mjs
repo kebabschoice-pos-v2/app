@@ -88,6 +88,8 @@ const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginati
   loadTypeScriptModule("src/lib/pos-operational-shortcuts.ts"),
   loadTypeScriptModule("src/lib/stock-request-stock.ts"),
 ]);
+const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+const receiptSettingsCache = await loadTypeScriptModule("src/lib/receipt-settings-cache.ts");
 const orderReportingLogic = await loadTypeScriptModule("src/lib/order-reporting.ts");
 const qrisSchema = await loadTypeScriptModule("src/lib/qris-schema.ts");
 const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
@@ -5282,7 +5284,7 @@ await (async () => {
     const decodedBytes = Buffer.from(printCall.base64, "base64");
     assert.strictEqual(decodedBytes[0], 0x1b);
     assert.strictEqual(decodedBytes[1], 0x40);
-    assert.ok(decodedBytes.toString("utf8").includes("KEBAB'S CHOICE"));
+    assert.ok(decodedBytes.toString("utf8").includes("Kebab's Choice"));
 
     // 4. Browser fallback remains intact when Capacitor.isNativePlatform() is false
     await thermalPrinterMod.disconnectPrinter();
@@ -7352,8 +7354,9 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
       "outlet.service.ts and server-auth.ts must include parent business_id for POS outlet login accounts",
     );
     assert.ok(
-      thermalService.includes("loadActiveReceiptSettings") &&
-      thermalService.includes("freshOnlineSettings"),
+      thermalService.includes("activeSettings = await loadActiveReceiptSettings") &&
+        thermalService.includes("navigator.onLine === true") &&
+        receiptService.includes("forceRefresh: true"),
       "thermal-printer.service.ts printReceipt must synchronize latest receipt_settings from Supabase when online",
     );
 
@@ -7841,8 +7844,8 @@ await (async () => {
       "ReceiptPaperView.tsx must omit the entire Kasir: row when show_cashier === false",
     );
     assert.ok(
-      thermalSrc.includes('if (showCashier !== false) {\n      drawMetaRow("Kasir:"'),
-      "renderThermalReceiptCanvas (wysiwyg_image) must omit the entire Kasir: row when show_cashier === false",
+      thermalSrc.includes("showCashier: showCashier !== false"),
+      "renderThermalReceiptCanvas must omit the cashier name when show_cashier === false while retaining order type",
     );
 
     const escHiddenCashier = tpMod.encodeEscPosReceipt(
@@ -13423,6 +13426,113 @@ test("Poller lain: shift kas, QRIS, KDS, WA, inventory patuh kontrak", () => {
 
   const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
   assert.ok(inventory.includes("LIST_REFRESH_INTERVAL_MS"), "poller inventory memakai interval kontrak");
+});
+
+test("Regression: nama toko printer harus mempertahankan kapitalisasi owner", () => {
+  const thermalPrinter = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(
+    !/storeTitle\s*=\s*[^;]*\.toUpperCase\(\)|appendLine\(storeTitle\.toUpperCase\(\)\)/.test(thermalPrinter),
+    "nama toko yang diketik owner tidak boleh dipaksa menjadi huruf kapital",
+  );
+  const settingsPage = readSrc("src/pages/settings/PrinterSettingsPage.tsx");
+  const receiptService = readSrc("src/services/receipt.service.ts");
+  assert.ok(settingsPage.includes("cacheReceiptSettingsLocally"));
+  assert.ok(settingsPage.includes("updateReceiptSettings"));
+  assert.ok(receiptService.includes('cache: options.forceRefresh ? "no-store" : "default"'));
+  assert.ok(!readSrc("src/lib/receipt-image.ts").includes("storeTitle.toUpperCase()"));
+  assert.ok(!readSrc("src/lib/whatsapp-receipt.ts").includes("storeTitle.toUpperCase()"));
+});
+
+test("Regression: sanitasi ESC/POS menghasilkan teks ASCII yang aman", () => {
+  const sanitized = receiptFormat.sanitizeEscPosText(
+    "Small • TIDAK PEDAS — “lava” ‘kebab’ café 😋",
+  );
+  assert.equal(sanitized, 'Small, TIDAK PEDAS - "lava" \'kebab\' caf ');
+  assert.ok(/^[\x20-\x7E\n]*$/.test(sanitized), "teks thermal hanya berisi ASCII printable");
+});
+
+test("Regression: item menggabungkan varian utama dan memecah modifier per baris", () => {
+  assert.deepStrictEqual(
+    receiptFormat.formatReceiptItem({
+      name: "Original (small • TIDAK PEDAS • lava)",
+      quantity: 1,
+    }),
+    { label: "1 Original Small", modifiers: ["Tidak Pedas", "Lava"] },
+  );
+  assert.deepStrictEqual(
+    receiptFormat.formatReceiptItem({
+      name: "Original",
+      variantName: "Large",
+      modifiers: ["TIDAK PEDAS", "Keju"],
+    }),
+    { label: "1 Original Large", modifiers: ["Tidak Pedas", "Keju"] },
+  );
+});
+
+test("Regression: header ringkas dua baris dan menyembunyikan Pelanggan Umum", () => {
+  const header = receiptFormat.buildCompactReceiptHeader({
+    orderNumber: "ORD-42",
+    createdAt: new Date(2026, 1, 3, 14, 5),
+    cashierName: "Budi",
+    orderType: "takeaway",
+    customerName: "Pelanggan Umum",
+  });
+  assert.deepStrictEqual(header, {
+    orderLineLeft: "#ORD-42",
+    orderLineRight: "03/02/26 14:05",
+    cashierLine: "Kasir: Budi | Takeaway",
+    orderTypeLine: "Takeaway",
+    customerLine: undefined,
+  });
+  const namedCustomer = receiptFormat.buildCompactReceiptHeader({
+    orderNumber: "ORD-43",
+    customerName: "Sari",
+  });
+  assert.equal(namedCustomer.customerLine, "Pelanggan: Sari");
+});
+
+test("Regression: cache printer menyimpan huruf besar-kecil owner dan pengaturan outlet", () => {
+  const previousWindow = globalThis.window;
+  const previousStorage = globalThis.localStorage;
+  const previousCustomEvent = globalThis.CustomEvent;
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, String(value)),
+    key: (index) => Array.from(values.keys())[index] ?? null,
+    get length() {
+      return values.size;
+    },
+  };
+  globalThis.window = new EventTarget();
+  globalThis.localStorage = storage;
+  globalThis.CustomEvent = class extends Event {
+    constructor(name, options = {}) {
+      super(name);
+      this.detail = options.detail;
+    }
+  };
+  try {
+    receiptSettingsCache.cacheReceiptSettingsLocally({
+      business_id: "business-test",
+      outlet_id: "outlet-test",
+      store_name: "MiXeD Case Shop",
+      receipt_header: "welcome In",
+      receipt_footer: "Thank You",
+      show_cashier: true,
+    });
+    const active = receiptSettingsCache.getActiveReceiptSettings("business-test", "outlet-test");
+    assert.equal(active.store_name, "MiXeD Case Shop");
+    assert.equal(active.receipt_header, "welcome In");
+    assert.equal(JSON.parse(storage.getItem("kebabschoicepos_printer_settings")).storeName, "MiXeD Case Shop");
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+    if (previousCustomEvent === undefined) delete globalThis.CustomEvent;
+    else globalThis.CustomEvent = previousCustomEvent;
+  }
 });
 
 await settleAsyncTests();

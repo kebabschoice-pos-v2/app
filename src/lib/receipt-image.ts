@@ -173,7 +173,7 @@ function layoutReceipt(
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
 
-  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim().toUpperCase();
+  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim();
   const addressText = payload.branchAddress || payload.address || settings.address;
   const phoneText = payload.phone || settings.phone;
   const headerText = payload.receiptHeader || settings.receipt_header;

@@ -17,6 +17,11 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  cacheReceiptSettingsLocally,
+  getActiveReceiptSettings,
+} from "@/lib/receipt-settings-cache";
+import { updateReceiptSettings } from "@/services/receipt.service";
+import {
   connectBluetoothPrinter,
   connectUsbPrinter,
   connectRawBtPrinter,
@@ -176,9 +181,22 @@ export function PrinterSettingsPage() {
       autoCut,
       openCashDrawer,
       copies,
+      updated_at: new Date().toISOString(),
     };
     localStorage.setItem("kebabschoicepos_printer_settings", JSON.stringify(data));
     setAutoPrintReceipt(autoPrint);
+
+    const activeReceiptSettings = getActiveReceiptSettings();
+    const nextReceiptSettings = cacheReceiptSettingsLocally({
+      ...activeReceiptSettings,
+      store_name: storeName,
+      address: branchAddress,
+      receipt_footer: footerMessage,
+      paper_size: paperSize,
+      auto_print_receipt: autoPrint,
+      auto_print: autoPrint,
+      updated_at: data.updated_at,
+    });
 
     try {
       const { data: allOutlets } = await supabase.from("outlets").select("id, settings");
@@ -198,6 +216,12 @@ export function PrinterSettingsPage() {
       }
     } catch (sbErr) {
       console.warn("Printer settings Supabase sync warning:", sbErr);
+    }
+
+    try {
+      await updateReceiptSettings(nextReceiptSettings);
+    } catch (receiptErr) {
+      console.warn("Receipt settings Supabase sync warning:", receiptErr);
     }
 
     if (typeof window !== "undefined") {

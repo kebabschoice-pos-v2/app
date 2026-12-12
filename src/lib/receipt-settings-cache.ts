@@ -366,6 +366,7 @@ export function cacheReceiptSettingsLocally(
         detail: finalSettings,
       }),
     );
+    window.dispatchEvent(new Event("settings:updated"));
   } catch (err) {
     console.warn("[receipt-settings-cache] Failed to cache receipt settings locally:", err);
   }

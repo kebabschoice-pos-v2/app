@@ -509,6 +509,12 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         date: new Date(selectedOrder.created_at).toLocaleString("id-ID"),
         items: (selectedOrder.items || []).map((it) => ({
           name: it.variant_name ? `${it.name} (${it.variant_name})` : it.name,
+          variantName: it.variant_name || (it as any).variantName || null,
+          selected_variant: (it as any).selected_variant,
+          selected_variant_groups: (it as any).selected_variant_groups,
+          selected_modifiers: (it as any).selected_modifiers,
+          selected_addons: (it as any).selected_addons,
+          notes: (it as any).notes,
           quantity: it.quantity,
           qty: it.quantity,
           price: it.unit_price,

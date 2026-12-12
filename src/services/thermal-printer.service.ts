@@ -14,6 +14,12 @@ import {
 } from "../lib/receipt-settings-cache.ts";
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
 import { formatTwoColumn, wrapWordBoundaryText } from "../lib/receipt-text-tools.ts";
+import {
+  buildCompactReceiptHeader,
+  formatReceiptItem,
+  formatReceiptPaymentMethod,
+  sanitizeEscPosText,
+} from "../lib/receipt-format.ts";
 import { generateQrDataUrl } from "../lib/qr-tools.ts";
 import {
   buildKitchenTicketText,
@@ -66,6 +72,15 @@ export interface ConnectedPrinterInfo {
 export interface ThermalReceiptItem {
   name: string;
   variantName?: string | null;
+  selected_variant?: string | { name?: string | null } | null;
+  selected_variant_groups?: Array<{
+    option_name?: string | null;
+    options?: Array<{ name?: string | null } | string>;
+  }>;
+  modifiers?: Array<string | { name?: string | null }> | null;
+  selected_modifiers?: Array<string | { name?: string | null }> | null;
+  selected_addons?: Array<string | { name?: string | null }> | null;
+  notes?: string | null;
   quantity?: number;
   qty?: number;
   price: number;
@@ -1123,7 +1138,7 @@ export async function renderThermalReceiptWysiwygRaster(
   const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
-  const storeTitle = (settings.store_name || payload.storeName || "KEBAB'S CHOICE").trim().toUpperCase();
+  const storeTitle = (settings.store_name || payload.storeName || "KEBAB'S CHOICE").trim();
   const addressText = settings.address || payload.branchAddress || payload.address;
   const phoneText = settings.phone || payload.phone;
   const headerMessage = settings.receipt_header || payload.headerMessage || payload.receiptHeader;
@@ -1209,7 +1224,7 @@ export async function renderThermalReceiptWysiwygRaster(
   // Text wrap function for canvas (strict word boundary)
   const wrapCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
     const lines: string[] = [];
-    const paragraphs = String(text || "").split(/\r?\n/);
+    const paragraphs = sanitizeEscPosText(text).split(/\r?\n/);
     for (const para of paragraphs) {
       const words = para.trim().split(/\s+/).filter(Boolean);
       if (words.length === 0) continue;
@@ -1298,7 +1313,7 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     if (showPhone && phoneText) {
-      if (draw) ctx.fillText(`Telp: ${phoneText}`, canvasWidth / 2, y + headerInfoPx * 0.85);
+      if (draw) ctx.fillText(sanitizeEscPosText(`Telp: ${phoneText}`), canvasWidth / 2, y + headerInfoPx * 0.85);
       y += Math.round(headerInfoPx * 1.2);
     }
 
@@ -1334,38 +1349,36 @@ export async function renderThermalReceiptWysiwygRaster(
       if (draw) {
         ctx.textAlign = "left";
         ctx.font = `500 ${metaFontPx}px ${monoStack}`;
-        ctx.fillText(label, PAD, y + metaFontPx * 0.85);
+        ctx.fillText(sanitizeEscPosText(label), PAD, y + metaFontPx * 0.85);
 
         ctx.textAlign = "right";
         ctx.font = `${boldValue ? 700 : 500} ${metaFontPx}px ${monoStack}`;
-        ctx.fillText(value, canvasWidth - PAD, y + metaFontPx * 0.85);
+        ctx.fillText(sanitizeEscPosText(value), canvasWidth - PAD, y + metaFontPx * 0.85);
       }
       y += Math.round(metaFontPx * 1.35);
     };
 
-    const rawDate = payload.createdAt || payload.date || new Date().toISOString();
-    const dateObj = new Date(rawDate);
-    const isValidDate = !isNaN(dateObj.getTime());
-    const formattedDate = isValidDate
-      ? dateObj.toLocaleString("id-ID", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : String(rawDate);
+    const drawMetaLine = (text: string) => {
+      if (draw) {
+        ctx.textAlign = "left";
+        ctx.font = `500 ${metaFontPx}px ${monoStack}`;
+        ctx.fillText(sanitizeEscPosText(text), PAD, y + metaFontPx * 0.85);
+      }
+      y += Math.round(metaFontPx * 1.35);
+    };
 
-    drawMetaRow("No:", payload.orderNumber, true);
-    drawMetaRow("Waktu:", formattedDate);
-    const typeLabel = (payload.orderType ? payload.orderType.replace("_", " ") : "DINE IN").toUpperCase();
-    const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
-    drawMetaRow("Tipe:", `${typeLabel}${tableInfo}`, true);
-    if (showCashier !== false) {
-      drawMetaRow("Kasir:", payload.cashierName || "Kasir");
-    }
-    drawMetaRow("Metode:", (payload.paymentMethod || "CASH").toUpperCase(), true);
-    drawMetaRow("Pelanggan:", payload.customerName || "-");
+    const compactHeader = buildCompactReceiptHeader({
+      orderNumber: payload.orderNumber,
+      createdAt: payload.createdAt || payload.date,
+      cashierName: showCashier !== false ? payload.cashierName : "-",
+      orderType: payload.orderType,
+      tableNumber: payload.tableNumber,
+      customerName: payload.customerName,
+      showCashier: showCashier !== false,
+    });
+    drawMetaRow(compactHeader.orderLineLeft, compactHeader.orderLineRight, true);
+    drawMetaLine(compactHeader.cashierLine);
+    if (compactHeader.customerLine) drawMetaLine(compactHeader.customerLine);
 
     if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
       y += 4;
@@ -1399,38 +1412,39 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // 5. Items List
     for (const it of payload.items || []) {
-      const itemQty = it.quantity ?? it.qty ?? 1;
-      const subtotalStr = formatCurrency(it.subtotal);
-      const qtyPriceStr = `  ${itemQty} x ${formatCurrency(it.price)}`;
-
-      // Item Name
+      const formattedItem = formatReceiptItem(it);
       ctx.font = `700 ${itemTextPx}px ${fontStack}`;
       ctx.textAlign = "left";
       ctx.fillStyle = "#000000";
-      const wrappedName = wrapCanvasText(ctx, it.name, CONTENT_W);
-      for (const nl of wrappedName) {
-        if (draw) ctx.fillText(nl, PAD, y + itemTextPx * 0.85);
+      const subtotalStr = formatCurrency(it.subtotal);
+      const labelMaxWidth = Math.max(50, CONTENT_W - ctx.measureText(subtotalStr).width - itemTextPx);
+      const wrappedName = wrapCanvasText(ctx, formattedItem.label, labelMaxWidth);
+      for (let lineIndex = 0; lineIndex < wrappedName.length; lineIndex++) {
+        const line = wrappedName[lineIndex]!;
+        if (draw) {
+          ctx.textAlign = "left";
+          ctx.fillText(line, PAD, y + itemTextPx * 0.85);
+          if (lineIndex === 0) {
+            ctx.textAlign = "right";
+            ctx.font = `700 ${itemTextPx}px ${monoStack}`;
+            ctx.fillText(subtotalStr, canvasWidth - PAD, y + itemTextPx * 0.85);
+          }
+        }
         y += Math.round(itemTextPx * 1.25);
       }
-
-      // Variant Name if present
-      if (it.variantName) {
+      for (const modifier of formattedItem.modifiers) {
         const varPx = Math.max(9, itemTextPx - 2);
         ctx.font = `500 ${varPx}px ${fontStack}`;
-        if (draw) ctx.fillText(`  [${it.variantName}]`, PAD, y + varPx * 0.85);
-        y += Math.round(varPx * 1.2);
+        const wrappedModifier = wrapCanvasText(ctx, modifier, CONTENT_W - 14);
+        for (const line of wrappedModifier) {
+          if (draw) {
+            ctx.textAlign = "left";
+            ctx.fillText(`- ${line}`, PAD + 12, y + varPx * 0.85);
+          }
+          y += Math.round(varPx * 1.2);
+        }
       }
-
-      // Qty x Price (left), Subtotal (right)
-      ctx.font = `500 ${itemTextPx}px ${monoStack}`;
-      if (draw) {
-        ctx.textAlign = "left";
-        ctx.fillText(qtyPriceStr, PAD, y + itemTextPx * 0.85);
-        ctx.textAlign = "right";
-        ctx.font = `700 ${itemTextPx}px ${monoStack}`;
-        ctx.fillText(subtotalStr, canvasWidth - PAD, y + itemTextPx * 0.85);
-      }
-      y += Math.round(itemTextPx * 1.35) + 3;
+      y += 3;
     }
 
     // Divider
@@ -1502,10 +1516,12 @@ export async function renderThermalReceiptWysiwygRaster(
     }
     y += Math.round(totalTextPx * 1.35) + 4;
 
-    if (payload.cashTendered && payload.cashTendered > 0) {
+    drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true);
+
+    if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
       drawTotalRow("Tunai Diterima", formatCurrency(payload.cashTendered));
       const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
-      drawTotalRow("Kembalian", formatCurrency(change), true);
+      drawTotalRow("KEMBALI", formatCurrency(change), true);
     }
 
     // Divider
@@ -1551,7 +1567,7 @@ export async function renderThermalReceiptWysiwygRaster(
         ctx.font = `700 ${Math.max(9, footerTextPx - 1)}px ${fontStack}`;
         ctx.textAlign = "center";
         ctx.fillStyle = "#000000";
-        if (draw) ctx.fillText(qrLabel, canvasWidth / 2, y + 8);
+        if (draw) ctx.fillText(sanitizeEscPosText(qrLabel), canvasWidth / 2, y + 8);
         y += 12;
       }
     }
@@ -1632,7 +1648,7 @@ export function encodeEscPosReceipt(
   };
 
   const appendLine = (text = "") => {
-    appendText(text + "\n");
+    appendText(sanitizeEscPosText(text) + "\n");
   };
 
   const activeSettings = isClient()
@@ -1797,7 +1813,7 @@ export function encodeEscPosReceipt(
     if (storeNameSize === "lg") {
       appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
     }
-    appendLine(storeTitle.toUpperCase());
+    appendLine(storeTitle);
     appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.BOLD_OFF);
   }
@@ -1848,31 +1864,20 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 3. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
-  const rawDate = payload.createdAt || payload.date || new Date().toISOString();
-  const dateObj = new Date(rawDate);
-  const isValidDate = !isNaN(dateObj.getTime());
-  const timeStr = isValidDate
-    ? dateObj.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-    : "";
-  const dateStr = isValidDate ? dateObj.toLocaleDateString("id-ID") : String(rawDate);
-  const dateTimeStr = [timeStr, dateStr].filter(Boolean).join(" ");
-
+  // 3. Order Metadata (2 Baris Ringkas)
+  const compactHeader = buildCompactReceiptHeader({
+    orderNumber: payload.orderNumber,
+    createdAt: payload.createdAt || payload.date,
+    cashierName: showCashier !== false ? payload.cashierName : "-",
+    orderType: payload.orderType,
+    tableNumber: payload.tableNumber,
+    customerName: payload.customerName,
+    showCashier: showCashier !== false,
+  });
   appendBytes(ESC_POS.ALIGN_LEFT);
-  appendLine(formatTwoColumn("No:", payload.orderNumber, maxChars));
-  appendLine(formatTwoColumn("Waktu:", dateTimeStr, maxChars));
-  if (payload.orderType) {
-    const formattedType = payload.orderType.replace("_", " ").toUpperCase();
-    const tableInfo = payload.tableNumber ? ` (Meja ${payload.tableNumber})` : "";
-    appendLine(formatTwoColumn("Tipe:", `${formattedType}${tableInfo}`, maxChars));
-  }
-  if (showCashier !== false && payload.cashierName) {
-    appendLine(formatTwoColumn("Kasir:", payload.cashierName, maxChars));
-  }
-  appendLine(formatTwoColumn("Metode:", (payload.paymentMethod || "CASH").toUpperCase(), maxChars));
-  if (payload.customerName) {
-    appendLine(formatTwoColumn("Pelanggan:", payload.customerName, maxChars));
-  }
+  appendLine(formatTwoColumn(compactHeader.orderLineLeft, compactHeader.orderLineRight, maxChars));
+  appendLine(compactHeader.cashierLine);
+  if (compactHeader.customerLine) appendLine(compactHeader.customerLine);
   if (showQueue !== false) {
     const qNum = payload.queueNumber;
     const qName = payload.customerQueueName;
@@ -1902,20 +1907,18 @@ export function encodeEscPosReceipt(
   }
 
   for (const it of payload.items) {
-    const wrappedItemName = wrapWordBoundaryText(it.name, maxChars);
-    for (const l of wrappedItemName) {
-      appendLine(l);
+    const formattedItem = formatReceiptItem(it);
+    const wrappedItemLabel = wrapWordBoundaryText(formattedItem.label, maxChars);
+    const subtotalStr = formatCurrency(it.subtotal);
+    if (wrappedItemLabel.length > 0) {
+      appendLine(formatTwoColumn(wrappedItemLabel[0]!, subtotalStr, maxChars));
+      for (const line of wrappedItemLabel.slice(1)) appendLine(line);
     }
-    if (it.variantName) {
-      const wrappedVar = wrapWordBoundaryText(`  [${it.variantName}]`, maxChars);
-      for (const l of wrappedVar) {
-        appendLine(l);
+    for (const modifier of formattedItem.modifiers) {
+      for (const line of wrapWordBoundaryText(modifier, maxChars - 4)) {
+        appendLine(`  - ${line}`);
       }
     }
-    const itemQty = it.quantity ?? it.qty ?? 1;
-    const qtyPrice = `  ${itemQty} x ${formatCurrency(it.price)}`;
-    const subtotalStr = formatCurrency(it.subtotal);
-    appendLine(formatTwoColumn(qtyPrice, subtotalStr, maxChars));
   }
 
   if (bodyFontSize === "lg") {
@@ -1970,10 +1973,12 @@ export function encodeEscPosReceipt(
   }
   appendBytes(ESC_POS.BOLD_OFF);
 
-  if (payload.cashTendered && payload.cashTendered > 0) {
+  appendLine(formatReceiptPaymentMethod(payload.paymentMethod));
+
+  if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
     appendLine(formatTwoColumn("Tunai Diterima", formatCurrency(payload.cashTendered), maxChars));
     const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
-    appendLine(formatTwoColumn("Kembalian", formatCurrency(change), maxChars));
+    appendLine(formatTwoColumn("KEMBALI", formatCurrency(change), maxChars));
   }
 
   // Divider
@@ -2620,25 +2625,34 @@ async function printReceiptInternal(
 ): Promise<{ success: boolean; mode: "thermal" | "browser" }> {
   const cfg = getSavedPrinterConfig();
 
-  // Baca receipt_settings secara instan dari cache lokal (< 1ms, tanpa memblokir cetak ke Bluetooth)
-  const activeSettings = isClient()
+  // Baca cache dulu agar cetak tetap bisa berlanjut jika server tidak tersedia.
+  let activeSettings = isClient()
     ? getActiveReceiptSettings(payload.businessId, payload.outletId)
     : ({} as any);
+  let refreshedSettings = false;
 
-  // Sinkronisasi receipt_settings terbaru dari Supabase berjalan di latar belakang (fire-and-forget)
-  // untuk transaksi berikutnya sehingga eksekusi printReceipt() langsung instan (< 100ms)
-  if (isClient() && typeof navigator !== "undefined" && navigator.onLine !== false) {
-    void import("./receipt.service.ts")
-      .then(({ loadActiveReceiptSettings }) =>
-        loadActiveReceiptSettings(payload.businessId, payload.outletId || null),
-      )
-      .then((freshOnlineSettings) => freshOnlineSettings)
-      .catch(() => null);
+  if (isClient() && typeof navigator !== "undefined" && navigator.onLine === true) {
+    try {
+      const { loadActiveReceiptSettings } = await import("./receipt.service.ts");
+      activeSettings = await loadActiveReceiptSettings(
+        payload.businessId,
+        payload.outletId || null,
+      );
+      refreshedSettings = true;
+    } catch (settingsErr) {
+      console.warn("[ThermalPrinter] Using cached receipt settings:", settingsErr);
+    }
   }
 
+  const cacheIsNewerThanOverride = Boolean(
+    activeSettings.updated_at &&
+      (!customSettings?.updated_at ||
+        new Date(activeSettings.updated_at).getTime() >=
+          new Date(customSettings.updated_at).getTime()),
+  );
   const effectiveSettings: Partial<ReceiptSettings> = {
-    ...activeSettings,
-    ...(customSettings || {}),
+    ...(refreshedSettings || cacheIsNewerThanOverride ? customSettings || {} : activeSettings),
+    ...(refreshedSettings || cacheIsNewerThanOverride ? activeSettings : customSettings || {}),
   };
 
   const effectivePaperSize =
@@ -2916,7 +2930,7 @@ function encodeEscPosKitchenTicketFastText(text: string): Uint8Array {
     append(ESC_POS.ALIGN_LEFT);
     if (opts?.large) append(ESC_POS.TEXT_DOUBLE_SIZE);
     if (opts?.bold) append(ESC_POS.BOLD_ON);
-    const enc = encoder.encode(line + "\n");
+    const enc = encoder.encode(sanitizeEscPosText(line) + "\n");
     for (let i = 0; i < enc.length; i++) bytes.push(enc[i]!);
     if (opts?.bold) append(ESC_POS.BOLD_OFF);
     if (opts?.large) append(ESC_POS.TEXT_NORMAL);
@@ -2947,6 +2961,7 @@ async function renderKitchenTicketWysiwygRaster(
   text: string,
   paperSize: PaperSize,
 ): Promise<Uint8Array> {
+  text = sanitizeEscPosText(text);
   if (!isClient()) return encodeEscPosKitchenTicketFastText(text);
   const canvasWidth = paperSize === "80mm" ? 576 : 384;
   const PAD = 8;

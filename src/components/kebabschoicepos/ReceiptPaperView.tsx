@@ -3,10 +3,25 @@ import { cn } from "@/lib/utils";
 import { resolveActivePosOutletName, type ReceiptSettings } from "@/lib/receipt-settings-cache";
 import { generateQrDataUrl } from "@/lib/qr-tools";
 import { cropImageWhitespace } from "@/lib/receipt-image-crop";
+import {
+  buildCompactReceiptHeader,
+  formatReceiptItem,
+  formatReceiptPaymentMethod,
+  sanitizeEscPosText,
+} from "@/lib/receipt-format";
 
 export interface ReceiptPaperItem {
   name: string;
   variantName?: string | null;
+  selected_variant?: string | { name?: string | null } | null;
+  selected_variant_groups?: Array<{
+    option_name?: string | null;
+    options?: Array<{ name?: string | null } | string>;
+  }>;
+  modifiers?: Array<string | { name?: string | null }> | null;
+  selected_modifiers?: Array<string | { name?: string | null }> | null;
+  selected_addons?: Array<string | { name?: string | null }> | null;
+  notes?: string | null;
   quantity?: number;
   qty?: number;
   price: number;
@@ -135,24 +150,21 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       "KEBAB'S CHOICE"
     ).trim();
 
-    const addressText = settings.address;
-    const phoneText = settings.phone;
-    const headerMessage = settings.receipt_header;
-    const footerMessage = settings.receipt_footer;
+    const printableStoreTitle = sanitizeEscPosText(storeTitle);
+    const addressText = sanitizeEscPosText(settings.address || "");
+    const phoneText = sanitizeEscPosText(settings.phone || "");
+    const headerMessage = sanitizeEscPosText(settings.receipt_header || "");
+    const footerMessage = sanitizeEscPosText(settings.receipt_footer || "");
 
-    // Date formatting
-    const rawDate = data.createdAt || data.date || new Date();
-    const dateObj = typeof rawDate === "string" ? new Date(rawDate) : rawDate;
-    const isValidDate = dateObj instanceof Date && !isNaN(dateObj.getTime());
-    const formattedDate = isValidDate
-      ? dateObj.toLocaleString("id-ID", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : String(rawDate);
+    const compactHeader = buildCompactReceiptHeader({
+      orderNumber: data.orderNumber,
+      createdAt: data.createdAt || data.date,
+      cashierName: showCashier ? data.cashierName : "-",
+      orderType: data.orderType,
+      tableNumber: data.tableNumber,
+      customerName: data.customerName,
+      showCashier,
+    });
 
     // Generate real QR code when show_qr && qrUrl
     useEffect(() => {
@@ -182,7 +194,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const discountVal = data.discount ?? data.discountAmount ?? 0;
     const serviceChargeVal = data.serviceCharge ?? data.serviceChargeAmount ?? 0;
     const taxVal = data.tax ?? data.taxAmount ?? 0;
-    const cashVal = data.cashTendered ?? data.cashReceived;
+    const cashVal = /^(cash|tunai)$/i.test(data.paymentMethod || "")
+      ? data.cashTendered ?? data.cashReceived
+      : undefined;
     const changeVal =
       data.change ??
       data.changeAmount ??
@@ -227,9 +241,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           {showBusinessName && (
             <h3
               style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-              className="font-black uppercase tracking-wider text-zinc-950 leading-tight"
+              className="font-black tracking-normal text-zinc-950 leading-tight"
             >
-              {storeTitle}
+              {printableStoreTitle}
             </h3>
           )}
 
@@ -271,7 +285,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
               className="italic px-1 pt-0.5 leading-tight text-zinc-700"
             >
-              &ldquo;{headerMessage}&rdquo;
+              "{headerMessage}"
             </p>
           )}
         </div>
@@ -279,43 +293,21 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* Divider */}
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
-        {/* 2. Order Metadata (6 Baris Rata Kiri-Kanan Presisi) */}
+        {/* 2. Order Metadata (2 Baris Ringkas) */}
         <div style={{ fontSize: `${metaTextPx}px` }} className="space-y-0.5 text-zinc-700 font-mono">
           <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">No:</span>
-            <span className="truncate text-right font-bold text-zinc-950">{data.orderNumber}</span>
-          </div>
-          <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">Waktu:</span>
-            <span className="truncate text-right text-zinc-900">{formattedDate}</span>
-          </div>
-          <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">Tipe:</span>
-            <span className="truncate text-right font-bold text-zinc-950 uppercase">
-              {data.orderType ? data.orderType.replace("_", " ") : "DINE IN"}
-              {data.tableNumber ? ` (Meja ${data.tableNumber})` : ""}
-            </span>
+            <span className="shrink-0 font-bold text-zinc-950">{compactHeader.orderLineLeft}</span>
+            <span className="truncate text-right text-zinc-900">{compactHeader.orderLineRight}</span>
           </div>
           {showCashier && (
-            <div className="flex justify-between items-center gap-2 overflow-hidden">
-              <span className="shrink-0 text-zinc-600">Kasir:</span>
-              <span className="truncate text-right text-zinc-900">
-                {data.cashierName || "Kasir"}
-              </span>
-            </div>
+            <div className="break-words text-zinc-900">{compactHeader.cashierLine}</div>
           )}
-          <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">Metode:</span>
-            <span className="truncate text-right font-bold text-zinc-950 uppercase">
-              {data.paymentMethod || "CASH"}
-            </span>
-          </div>
-          <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 text-zinc-600">Pelanggan:</span>
-            <span className="truncate text-right font-semibold text-zinc-900">
-              {data.customerName || "-"}
-            </span>
-          </div>
+          {!showCashier && (
+            <div className="break-words text-zinc-900">{compactHeader.orderTypeLine}</div>
+          )}
+          {compactHeader.customerLine && (
+            <div className="break-words font-semibold text-zinc-900">{compactHeader.customerLine}</div>
+          )}
 
           {showQueue && (data.queueNumber || data.customerQueueName || data.ojolOrderCode) && (
             <div className="my-1 rounded border border-dashed border-zinc-300 bg-zinc-50 p-1 text-center">
@@ -323,13 +315,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                 <div className="text-[10px] font-bold text-zinc-800 uppercase">
                   Antrean:{" "}
                   <span className="font-black text-zinc-950">
-                    {[data.queueNumber, data.customerQueueName].filter(Boolean).join(" - ")}
+                    {sanitizeEscPosText([data.queueNumber, data.customerQueueName].filter(Boolean).join(" - "))}
                   </span>
                 </div>
               )}
               {data.ojolOrderCode && (
                 <div className="text-[9px] font-bold text-zinc-600 uppercase">
-                  Kode Ojol: <span className="font-black text-zinc-950">{data.ojolOrderCode}</span>
+                  Kode Ojol: <span className="font-black text-zinc-950">{sanitizeEscPosText(data.ojolOrderCode)}</span>
                 </div>
               )}
             </div>
@@ -342,31 +334,24 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* 3. Items List */}
         <div style={{ fontSize: `${itemTextPx}px` }} className="space-y-1.5 font-mono">
           {data.items.map((item, idx) => {
-            const itemQty = item.quantity ?? item.qty ?? 1;
+            const formattedItem = formatReceiptItem(item);
             return (
               <div key={idx} className="space-y-0.5">
-                <div
-                  style={{ wordBreak: "normal", overflowWrap: "break-word" }}
-                  className="font-bold text-zinc-950 block"
-                >
-                  {item.name}
+                <div className="flex justify-between items-baseline gap-1 font-bold text-zinc-950">
+                  <span style={{ wordBreak: "normal", overflowWrap: "break-word" }} className="min-w-0">
+                    {formattedItem.label}
+                  </span>
+                  <span className="shrink-0 text-right">{formatRupiah(item.subtotal)}</span>
                 </div>
-                {item.variantName && (
+                {formattedItem.modifiers.map((modifier, modifierIndex) => (
                   <div
+                    key={modifierIndex}
                     style={{ fontSize: `${Math.max(9, itemTextPx - 2)}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-                    className="text-zinc-600 pl-2"
+                    className="whitespace-pre-wrap text-zinc-600"
                   >
-                    [{item.variantName}]
+                    {`  - ${modifier}`}
                   </div>
-                )}
-                <div className="flex justify-between items-baseline text-zinc-700">
-                  <span className="pl-2 shrink-0">
-                    {itemQty} x {formatRupiah(item.price)}
-                  </span>
-                  <span className="font-bold text-zinc-950 text-right">
-                    {formatRupiah(item.subtotal)}
-                  </span>
-                </div>
+                ))}
               </div>
             );
           })}
@@ -415,7 +400,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           {showTax && taxVal > 0 && (
             <div className="flex justify-between text-zinc-700">
               <span>
-                {data.taxName || "Pajak Resto PB1"}
+                {sanitizeEscPosText(data.taxName || "Pajak Resto PB1")}
                 {data.taxRate ? ` (${data.taxRate}%)` : " (10%)"}
                 {data.taxMode === "inclusive" ? " [Inc]" : ""}:
               </span>
@@ -436,6 +421,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             <span>{formatRupiah(data.total)}</span>
           </div>
 
+          <div className="font-bold text-zinc-950">{formatReceiptPaymentMethod(data.paymentMethod)}</div>
+
           {cashVal !== undefined && cashVal > 0 && (
             <div className="pt-0.5 space-y-0.5 border-t border-dashed border-zinc-200 mt-1">
               <div className="flex justify-between text-zinc-700">
@@ -444,7 +431,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               </div>
               {changeVal !== undefined && (
                 <div className="flex justify-between text-zinc-900 font-semibold">
-                  <span>Kembalian</span>
+                  <span>KEMBALI</span>
                   <span className="font-black text-zinc-950">{formatRupiah(changeVal)}</span>
                 </div>
               )}
@@ -490,7 +477,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             {qrLabel && (
               <p
                 style={{ fontSize: `${Math.max(9, footerTextPx - 1)}px` }}
-                className="font-bold text-zinc-700 text-center uppercase tracking-wide"
+                className="font-bold text-zinc-700 text-center tracking-wide"
               >
                 {qrLabel}
               </p>

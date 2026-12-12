@@ -122,7 +122,7 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   const lines: string[] = [];
 
   if (showBusinessName !== false) {
-    lines.push(`*${storeTitle.toUpperCase()}*`);
+    lines.push(`*${storeTitle}*`);
   }
 
   const effectiveOutletName = resolveActivePosOutletName(

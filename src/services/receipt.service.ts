@@ -195,6 +195,7 @@ async function resolveActiveBusinessId(
 export async function getReceiptSettings(
   businessId?: string,
   outletId?: string | null,
+  options: { forceRefresh?: boolean } = {},
 ): Promise<ReceiptSettings> {
   try {
     // Pastikan akun POS cabang mengambil business_id induk dari baris outlets milik cabang tersebut
@@ -275,6 +276,7 @@ export async function getReceiptSettings(
         }`;
 
         const res = await fetch(resolveApiUrl(url), {
+          cache: options.forceRefresh ? "no-store" : "default",
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
 
@@ -351,8 +353,10 @@ export async function getReceiptSettings(
     // dipanggil ulang setiap `loadSnapshot` (yang dipicu event order/menu),
     // dan tiap panggilan menarik receipt_settings + outlets.settings penuh.
     const receiptFallbackKey = `receipt-settings:${allBizIds.join(",")}:${targetOutletId || "hq"}`;
-    const cachedFallback = readCache<ReceiptSettings | null>(receiptFallbackKey);
-    if (cachedFallback) return cachedFallback;
+    if (!options.forceRefresh) {
+      const cachedFallback = readCache<ReceiptSettings | null>(receiptFallbackKey);
+      if (cachedFallback) return cachedFallback;
+    }
     // Always query with .in("business_id", allBizIds) so multi-business / membership setups never miss rows!
     let rsData: any = null;
     try {
@@ -596,7 +600,7 @@ export async function loadActiveReceiptSettings(
   businessId?: string,
   outletId?: string | null,
 ): Promise<ReceiptSettings> {
-  const settings = await getReceiptSettings(businessId, outletId);
+  const settings = await getReceiptSettings(businessId, outletId, { forceRefresh: true });
   cacheReceiptSettingsLocally(settings);
   return settings;
 }

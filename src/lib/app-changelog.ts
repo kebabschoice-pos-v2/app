@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.49";
+export const APP_RELEASE_VERSION = "2.0.50";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.50",
+    badge: "Perbaikan",
+    title: "Struk thermal mengikuti pengaturan printer",
+    summary:
+      "Kapitalisasi toko dipertahankan, karakter ESC/POS disanitasi, item dan modifier dirapikan per baris, serta metadata dan pembayaran dibuat lebih ringkas.",
+    location: "Pengaturan Printer & POS -> Struk Thermal",
+    targetRoute: "/printer-settings",
+  },
   {
     version: "2.0.49",
     badge: "Peningkatan",

@@ -23,11 +23,14 @@ import {
 } from "@/integrations/supabase/role-resolver";
 import { getManagerPermissions } from "@/services/manager-permissions.service";
 import { consumePosRevokedNotice } from "@/lib/pos-tenant-access";
+import { unregisterPushNotifications } from "@/services/push-notifications.service";
 
 type Props = { loginType?: LoginType };
 
 async function performCleanPortalSignOut() {
   clearAuthSessionCache();
+  // Hapus token push perangkat ini sebelum sesi Supabase dicabut.
+  await unregisterPushNotifications().catch(() => {});
   if (typeof window !== "undefined") {
     try {
       localStorage.removeItem("kebabschoicepos_swr_snapshot_v1");

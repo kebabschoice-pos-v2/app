@@ -15,6 +15,8 @@ import {
   type MaintenanceMessageSenderRole,
 } from "@/services/outlet-maintenance-messages.service";
 import { mergeOptimisticMessages } from "@/lib/maintenance-chat";
+import { resolveTicketOutletId } from "@/services/outlet-maintenance.service";
+import { pushEvents } from "@/services/push-notifications.service";
 
 type ChatMessage = MaintenanceMessageRow | MaintenanceMessageInput;
 
@@ -138,6 +140,19 @@ export function MaintenanceTicketChat({
       setServerRows((prev) => (prev.some((row) => row.id === saved.id) ? prev : [...prev, saved]));
       setPending((prev) => prev.filter((row) => row.id !== optimisticId));
       onActivity?.();
+      // Push Notification Native: outlet -> HQ, atau HQ -> cabang pemilik tiket.
+      void resolveTicketOutletId({ businessId, outletId: null })
+        .then((resolvedOutletId) =>
+          pushEvents.maintenanceChatMessage({
+            businessId,
+            outletId: resolvedOutletId || null,
+            entityId: ticketId,
+            senderRole,
+            senderName,
+            title: text.trim().slice(0, 60) || "Chat tiket perbaikan",
+          }),
+        )
+        .catch(() => {});
     } catch (err) {
       setPending((prev) => prev.filter((row) => row.id !== optimisticId));
       setDraft(text);

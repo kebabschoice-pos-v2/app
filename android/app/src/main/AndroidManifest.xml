@@ -27,6 +27,14 @@
 
         </activity>
 
+        <!-- Push Notification Native (Firebase Cloud Messaging HTTP v1).
+             Channel dibuat di MainActivity.onCreate; metadata ini memastikan FCM
+             memakai channel high-priority tersebut sehingga notifikasi tampil
+             sebagai heads-up banner + bunyi + getar walau APK ditutup / layar kunci. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/default_notification_channel_id" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -53,6 +61,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Notifikasi Android 13+ (POST_NOTIFICATIONS) untuk Push Notification Native -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Kamera untuk absensi wajah (getUserMedia di WebView) -->
     <uses-permission android:name="android.permission.CAMERA" />

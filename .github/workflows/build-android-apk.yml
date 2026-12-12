@@ -138,6 +138,21 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
+      - name: Restore Firebase google-services.json (opsional)
+        # Hanya berjalan bila GitHub Secret GOOGLE_SERVICES_JSON_BASE64 diisi.
+        # Tanpa secret ini, build APK tetap sukses; plugin google-services
+        # dilewati oleh pengecekan file exists di android/app/build.gradle.
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > android/app/google-services.json
+            python3 -c "import json;json.load(open('android/app/google-services.json'));print('google-services.json valid')"
+            echo "Firebase Push Notification aktif untuk build APK ini."
+          else
+            echo "Secret GOOGLE_SERVICES_JSON_BASE64 belum diisi — build tetap dilanjutkan tanpa Firebase."
+          fi
+
       - name: Compute APK version & build signed APK (fixed keystore)
         id: apk_meta
         run: |

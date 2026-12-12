@@ -1,13 +1,18 @@
 package com.kebabschoice.pos;
 
 import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
+import android.provider.Settings;
 import android.webkit.PermissionRequest;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -31,6 +36,12 @@ public class MainActivity extends BridgeActivity {
 
     private static final String RAWBT_PACKAGE = "ru.a402d.rawbtprinter";
 
+    /** Channel FCM high-priority; ID-nya juga dipakai AndroidManifest + payload FCM. */
+    private static final String PUSH_CHANNEL_ID = "kebabschoice_alerts";
+    private static final String PUSH_CHANNEL_NAME = "Notifikasi KebabsChoice";
+    private static final String PUSH_CHANNEL_DESCRIPTION =
+        "Permintaan stok, laporan kerusakan, pengajuan barang, dan pesanan WA";
+
     private PermissionRequest pendingWebPermission;
     private ActivityResultLauncher<String> cameraPermissionLauncher;
 
@@ -44,6 +55,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(ScreenBrightnessPlugin.class);
         registerPlugin(ImageSharePlugin.class);
+
+        // Channel dibuat lebih awal dari FCM agar notifikasi pertama (walau APK baru
+        // dibuka dari notifikasi) tetap memakai IMPORTANCE_HIGH + getar + nada sistem.
+        createPushNotificationChannel();
 
         cameraPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),
@@ -86,6 +101,36 @@ public class MainActivity extends BridgeActivity {
         }
         if (allowed.isEmpty()) request.deny();
         else request.grant(allowed.toArray(new String[0]));
+    }
+
+    // ---------------------------------------------------------------------
+    // Push Notification Native: channel high-priority (heads-up + bunyi + getar)
+    // ---------------------------------------------------------------------
+    private void createPushNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        // Sekali dibuat; setelan pengguna pada channel yang sudah ada tidak ditimpa.
+        if (manager.getNotificationChannel(PUSH_CHANNEL_ID) != null) return;
+
+        NotificationChannel channel = new NotificationChannel(
+            PUSH_CHANNEL_ID,
+            PUSH_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(PUSH_CHANNEL_DESCRIPTION);
+        channel.enableVibration(true);
+        channel.setVibrationPattern(new long[] { 0, 400, 200, 400 });
+        channel.enableLights(true);
+        channel.setLightColor(0xFF15803D); // Hijau brand KebabsChoice
+        channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+        channel.setShowBadge(true);
+        // Nada notifikasi bawaan sistem (tidak butuh file res/raw tambahan).
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .build();
+        channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, audioAttributes);
+        manager.createNotificationChannel(channel);
     }
 
     private class PosWebChromeClient extends BridgeWebChromeClient {

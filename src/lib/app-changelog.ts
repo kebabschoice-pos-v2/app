@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.46";
+export const APP_RELEASE_VERSION = "2.0.47";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,33 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.47",
+    badge: "Fitur Baru",
+    title: "Notifikasi push native di tablet",
+    summary:
+      "Permintaan stok, laporan kerusakan, pengajuan barang, dan pesanan WA kini muncul di status bar Android dengan bunyi nada sistem serta getar walau aplikasi ditutup atau layar terkunci.",
+    location: "POS & HQ -> Notifikasi perangkat",
+    targetRoute: "/pos/profile",
+  },
+  {
+    version: "2.0.47",
+    badge: "Fitur Baru",
+    title: "Ketuk notifikasi langsung ke halaman terkait",
+    summary:
+      "Ketukan pada notifikasi membuka halaman permintaan stok, tiket perbaikan, atau daftar pesanan sesuai jenis kejadiannya tanpa perlu mencari menu.",
+    location: "POS & HQ -> Status bar Android",
+    targetRoute: "/dashboard",
+  },
+  {
+    version: "2.0.47",
+    badge: "Peningkatan",
+    title: "Token perangkat terkelola otomatis",
+    summary:
+      "Token push tiap perangkat disimpan per bisnis dan portal, dibersihkan saat keluar akun atau perangkat dicabut, dan token usang dihapus otomatis oleh server.",
+    location: "POS & HQ -> Akun perangkat",
+    targetRoute: "/pos/profile",
+  },
   {
     version: "2.0.46",
     badge: "Perbaikan",

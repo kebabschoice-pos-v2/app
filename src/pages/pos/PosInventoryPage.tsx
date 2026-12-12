@@ -29,6 +29,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
+import { pushEvents } from "@/services/push-notifications.service";
 import {
   getInventoryItems,
   getStockMovements,
@@ -393,6 +394,16 @@ export function PosInventoryPage() {
           });
           toast.success("Permintaan stok terkirim ke HQ", {
             description: `${item.name} (${qty} ${item.unit})`,
+          });
+          // Push Notification Native ke HQ (fire-and-forget, tidak memblokir kasir).
+          pushEvents.stockRequestCreated({
+            businessId,
+            outletId,
+            outletName,
+            itemName: item.name,
+            qty,
+            unit: item.unit,
+            entityId: clientRequestId,
           });
         } catch (reqErr: any) {
           if (isLikelyNetworkError(reqErr)) {

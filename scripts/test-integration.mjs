@@ -95,6 +95,9 @@ const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda
 const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts");
 const notificationState = await loadTypeScriptModule("src/lib/notification-state.ts");
 const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
+const pushNotificationPayload = await loadTypeScriptModule(
+  "src/lib/push-notification-payload.ts",
+);
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -12416,8 +12419,8 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
   );
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.46"'),
-    "versi rilis aplikasi menjadi 2.0.46",
+    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.47"'),
+    "versi rilis aplikasi menjadi 2.0.47",
   );
 });
 
@@ -12776,6 +12779,325 @@ test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah base
   assert.ok(soundSource.includes("data:audio/wav;base64,") && soundSource.includes("new Audio(NOTIFICATION_CHIME_DATA_URI)"));
   assert.ok(appSource.includes("hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)"));
   assert.equal(posSoundEngine.DEFAULT_POS_SOUND_SETTINGS.enabled, true);
+});
+
+test("Push Notification Native 2.0.47: builder payload FCM HTTP v1", () => {
+  const pushPayload = pushNotificationPayload;
+  assert.deepStrictEqual(
+    [...pushPayload.PUSH_NOTIFICATION_EVENTS],
+    [
+      "stock_request_created",
+      "stock_request_updated",
+      "maintenance_ticket_created",
+      "maintenance_ticket_updated",
+      "maintenance_chat_message",
+      "wa_order_created",
+    ],
+    "Edge Function dan frontend harus mengenal event operasional yang sama",
+  );
+
+  const payload = pushPayload.buildFcmMessage("fcm-token-abc123456789", {
+    event: "stock_request_created",
+    title: "Permintaan stok baru",
+    body: "Cabang A meminta 5 kg beras",
+    route: "/stock-transfer",
+    targetPortal: "hq",
+    outletId: "11111111-1111-4111-8111-111111111111",
+    entityId: "req-1",
+  });
+
+  assert.equal(payload.message.token, "fcm-token-abc123456789");
+  assert.equal(payload.message.notification.title, "Permintaan stok baru");
+  assert.equal(payload.message.notification.body, "Cabang A meminta 5 kg beras");
+  assert.equal(payload.message.android.priority, "HIGH", "prioritas HIGH agar heads-up di layar kunci");
+  assert.equal(payload.message.android.notification.channel_id, "kebabschoice_alerts");
+  assert.equal(payload.message.android.notification.sound, "default", "wajib memakai nada notifikasi sistem");
+  assert.equal(payload.message.android.notification.default_vibrate_timings, true);
+  assert.equal(payload.message.android.notification.visibility, "PUBLIC");
+  assert.equal(payload.message.data.route, "/stock-transfer");
+  assert.equal(payload.message.data.portal, "hq");
+  assert.equal(payload.message.data.outlet_id, "11111111-1111-4111-8111-111111111111");
+  assert.equal(payload.message.data.event, "stock_request_created");
+
+  // Judul kosong tetap punya fallback; semua value data FCM HTTP v1 harus string.
+  const fallbackPayload = pushPayload.buildFcmMessage("tok", {
+    event: "wa_order_created",
+    title: "   ",
+    body: "",
+    route: "/pos",
+  });
+  assert.equal(fallbackPayload.message.notification.title, "KebabsChoice");
+  for (const value of Object.values(fallbackPayload.message.data)) {
+    assert.equal(typeof value, "string", "data FCM wajib string");
+  }
+
+  // Satu message per token + dedupe + token kosong dibuang.
+  const batch = pushPayload.buildFcmMessages(
+    ["token-a", "token-a", " ", "token-b"],
+    { event: "wa_order_created", title: "Pesanan WA", body: "x", route: "/pos" },
+  );
+  assert.equal(batch.length, 2);
+  assert.deepStrictEqual(batch.map((item) => item.message.token), ["token-a", "token-b"]);
+});
+
+test("Push Notification Native 2.0.47: mapping rute saat notifikasi diketuk", () => {
+  const pushPayload = pushNotificationPayload;
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "/outlet-maintenance" }, "hq"),
+    "/outlet-maintenance",
+  );
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "/stock-transfer" }, "hq"),
+    "/stock-transfer",
+  );
+  assert.equal(pushPayload.resolvePushNotificationRoute({ route: "/pos" }, "pos"), "/pos");
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "/pos/orders?tab=wa" }, "pos"),
+    "/pos/orders",
+    "query string dibuang agar navigasi TanStack tetap valid",
+  );
+
+  // Rute tak dikenal / berbahaya jatuh ke beranda portal terkait.
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "https://jahat.example" }, "pos"),
+    "/pos",
+  );
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "//evil.example" }, "hq"),
+    "/dashboard",
+  );
+  assert.equal(pushPayload.resolvePushNotificationRoute({ route: "/tidak-ada" }, "hq"), "/dashboard");
+  assert.equal(pushPayload.resolvePushNotificationRoute(null, "pos"), "/pos");
+  assert.equal(pushPayload.resolvePushNotificationRoute({}, "hq"), "/dashboard");
+  // `data.portal` dari FCM menentukan fallback bila pemanggil tidak memberinya.
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "/tidak-ada", portal: "hq" }, "pos"),
+    "/dashboard",
+  );
+
+  // Tujuan per event: HQ (semua perangkat HQ) vs POS satu cabang.
+  assert.deepStrictEqual(pushPayload.describePushTarget("stock_request_created", "pos", "out-1"), {
+    portal: "hq",
+    outletId: null,
+  });
+  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_ticket_created", "pos", "out-1"), {
+    portal: "hq",
+    outletId: null,
+  });
+  assert.deepStrictEqual(pushPayload.describePushTarget("stock_request_updated", "hq", "out-1"), {
+    portal: "pos",
+    outletId: "out-1",
+  });
+  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_chat_message", "hq", "out-1"), {
+    portal: "hq",
+    outletId: null,
+  });
+  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_chat_message", "pos", "out-1"), {
+    portal: "pos",
+    outletId: "out-1",
+  });
+  assert.deepStrictEqual(pushPayload.describePushTarget("wa_order_created", "pos", "out-1"), {
+    portal: "pos",
+    outletId: "out-1",
+  });
+
+  // Token usang/placeholder tidak boleh dikirimi.
+  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "pos" }), true);
+  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "short", portal: "pos" }), false);
+  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "placeholder-token-123456", portal: "pos" }), false);
+  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "web" }), false);
+  assert.equal(pushPayload.isDeliverableDeviceToken(null), false);
+
+  assert.equal(pushPayload.isStaleFcmTokenError("UNREGISTERED"), true);
+  assert.equal(pushPayload.isStaleFcmTokenError("INVALID_ARGUMENT"), true);
+  assert.equal(pushPayload.isStaleFcmTokenError("INTERNAL"), false);
+  assert.equal(pushPayload.maskPushToken("abcdefghijklmnop").includes("..."), true);
+});
+
+test("Push Notification Native 2.0.47: no-op aman di browser web", async () => {
+  const service = readSrc("src/services/push-notifications.service.ts");
+  // Guard platform native: di web seluruh API plugin tidak pernah dipanggil.
+  assert.ok(
+    service.includes("export function isPushNotificationSupported()"),
+    "service wajib mendeteksi platform native",
+  );
+  assert.ok(
+    service.includes("isNativePlatform?.()") && service.includes("typeof window === \"undefined\""),
+    "deteksi native harus aman di SSR/browser tanpa Capacitor",
+  );
+  assert.ok(
+    /if \(!isPushNotificationSupported\(\)\) return false;/.test(service),
+    "registerPushNotifications harus no-op (return false) di browser web",
+  );
+  assert.ok(
+    service.includes("try {") && service.includes("await PushNotifications.register()"),
+    "register() hanya dipanggil setelah pemeriksaan izin di dalam try/catch",
+  );
+  assert.ok(
+    service.includes("requestPermissions()") && service.includes('receive !== "granted"'),
+    "Android 13+ harus meminta izin POST_NOTIFICATIONS",
+  );
+
+  // Plugin Capacitor dipanggil dengan lazy import agar web bundle tidak pernah
+  // menyentuh API native saat runtime.
+  const rootRoute = readSrc("src/routes/__root.tsx");
+  assert.ok(rootRoute.includes("attachPushNotificationRouter(router)"), "router disuntikkan agar tap notifikasi bisa navigasi");
+  assert.ok(rootRoute.includes("isPushNotificationSupported()"), "portal HQ hanya mendaftar perangkat di native");
+
+  // Channel high-priority dibuat di startup native.
+  const mainActivity = readSrc("android/app/src/main/java/com/kebabschoice/pos/MainActivity.java");
+  assert.ok(mainActivity.includes('"kebabschoice_alerts"'), "channel id wajib sama dengan payload FCM");
+  assert.ok(mainActivity.includes("IMPORTANCE_HIGH"), "channel wajib IMPORTANCE_HIGH untuk heads-up");
+  assert.ok(mainActivity.includes("createPushNotificationChannel()"), "channel dibuat saat startup");
+  assert.ok(mainActivity.includes("setSound(Settings.System.DEFAULT_NOTIFICATION_URI"), "channel memakai nada notifikasi sistem");
+  assert.ok(mainActivity.includes("enableVibration(true)"), "channel harus getar");
+
+  const manifest = readSrc("android/app/src/main/AndroidManifest.xml");
+  assert.ok(manifest.includes("android.permission.POST_NOTIFICATIONS"), "izin Android 13+ wajib terdaftar");
+  assert.ok(
+    manifest.includes("com.google.firebase.messaging.default_notification_channel_id"),
+    "Manifest wajib menunjuk channel default",
+  );
+  assert.ok(manifest.includes("@string/default_notification_channel_id"));
+  assert.ok(
+    readSrc("android/app/src/main/res/values/strings.xml").includes(
+      '<string name="default_notification_channel_id"',
+    ),
+  );
+});
+
+test("Push Notification Native 2.0.47: token dibersihkan saat logout & build aman tanpa google-services.json", () => {
+  const service = readSrc("src/services/push-notifications.service.ts");
+  assert.ok(
+    service.includes('from(DEVICE_PUSH_TOKENS_TABLE as any)') &&
+      service.includes(".eq(\"user_id\", userId)") &&
+      service.includes(".eq(\"token\", token)"),
+    "logout wajib menghapus baris device_push_tokens milik perangkat ini",
+  );
+  assert.ok(service.includes("await PushNotifications.unregister()"), "plugin di-unregister saat logout");
+  assert.ok(service.includes("export async function unregisterPushNotifications"));
+
+  // Semua jalur logout memanggil pembersihan SEBELUM signOut (RLS butuh sesi).
+  const logoutSources = {
+    "KebabsChoicePOSApp (POS & HQ profile)": readSrc(
+      "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx",
+    ),
+    "AuthExperience (portal login)": readSrc("src/components/kebabschoicepos/AuthExperience.tsx"),
+    "UnifiedProfileTabs (profil)": readSrc("src/components/kebabschoicepos/UnifiedProfileTabs.tsx"),
+    "pos-tenant-access (auto-revoke)": readSrc("src/lib/pos-tenant-access.ts"),
+  };
+  for (const [name, source] of Object.entries(logoutSources)) {
+    assert.ok(source.includes("unregisterPushNotifications("), `${name} wajib membersihkan token perangkat`);
+    assert.ok(
+      source.indexOf("unregisterPushNotifications(") < source.indexOf("supabase.auth.signOut()"),
+      `${name}: pembersihan token harus sebelum signOut`,
+    );
+  }
+
+  // Gradle: plugin google-services hanya di-apply bila file benar-benar ada.
+  const appGradle = readSrc("android/app/build.gradle");
+  assert.ok(
+    appGradle.includes("def googleServicesFile = file('google-services.json')") &&
+      appGradle.includes("if (googleServicesFile.exists())"),
+    "build.gradle wajib cek file exists sebelum apply plugin google-services",
+  );
+  assert.ok(
+    !/try \{\s*def servicesJSON[\s\S]{0,120}servicesJSON\.text/.test(appGradle),
+    "pola lama servicesJSON.text yang rawan gagal build harus dihapus",
+  );
+  assert.ok(
+    readSrc("android/build.gradle").includes("com.google.gms:google-services"),
+    "classpath google-services wajib ada di root gradle",
+  );
+
+  const gitignore = readSrc(".gitignore");
+  assert.ok(gitignore.includes("android/app/google-services.json"), "google-services.json wajib di-gitignore");
+
+  // Workflow APK: decode secret bila ada, tetap jalan bila kosong.
+  const workflow = readSrc(".github/workflows/build-android-apk.yml");
+  assert.ok(workflow.includes("GOOGLE_SERVICES_JSON_BASE64"));
+  assert.ok(workflow.includes("base64 -d > android/app/google-services.json"));
+  assert.ok(
+    workflow.includes("if [ -n \"${GOOGLE_SERVICES_JSON_BASE64:-}\" ]") &&
+      workflow.includes("build tetap dilanjutkan tanpa Firebase"),
+    "workflow wajib tetap sukses saat secret belum diisi",
+  );
+  assert.ok(
+    workflow.indexOf("Restore Firebase google-services.json") <
+      workflow.indexOf("./gradlew assembleRelease"),
+    "google-services.json harus dibuat sebelum gradlew assembleRelease",
+  );
+
+  // Edge Function memakai JWT RS256 (Web Crypto) dan secret service account.
+  const edgeFunction = readSrc("supabase/functions/send-push-notification/index.ts");
+  assert.ok(edgeFunction.includes('"RSASSA-PKCS1-v1_5"'), "JWT FCM ditandatangani RS256 via Web Crypto");
+  assert.ok(edgeFunction.includes("FIREBASE_SERVICE_ACCOUNT_JSON"));
+  assert.ok(edgeFunction.includes("oauth2.googleapis.com/token"));
+  assert.ok(edgeFunction.includes("messages:send"), "endpoint FCM HTTP v1");
+  assert.ok(!/from\s+["'][^"']*firebase-admin/.test(edgeFunction), "tanpa library berat");
+  assert.ok(
+    edgeFunction.includes('.from("device_push_tokens")') ||
+      edgeFunction.includes("const TABLE = \"device_push_tokens\""),
+  );
+  assert.ok(edgeFunction.includes(".in(\"token\", staleTokens)"), "token UNREGISTERED dihapus otomatis");
+  assert.ok(edgeFunction.includes("await authClient.auth.getUser()"), "pemanggil JWT diverifikasi");
+
+  // Migrasi SQL: RLS tenant + REVOKE ALL FROM anon.
+  const migration = readSrc("supabase/migrations/20261212000000_device_push_tokens.sql");
+  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS public.device_push_tokens"));
+  assert.ok(migration.includes("ENABLE ROW LEVEL SECURITY"));
+  assert.ok(migration.includes("REVOKE ALL ON TABLE public.device_push_tokens FROM anon"));
+  assert.ok(migration.includes("user_has_tenant_access(business_id)"));
+  assert.ok(migration.includes("idx_device_push_tokens_user_token"));
+  assert.ok(migration.includes("idx_device_push_tokens_business_portal_outlet"));
+  assert.ok(!migration.includes("DO $$"), "migrasi harus plain DDL");
+
+  // Pemanggilan fire-and-forget tidak boleh gagal diam-diam memblokir operasi.
+  const callSites = [
+    readSrc("src/pages/pos/PosInventoryPage.tsx"),
+    readSrc("src/pages/inventory/StockTransferPage.tsx"),
+    readSrc("src/components/pos/PosMaintenancePage.tsx"),
+    readSrc("src/components/pos/PosMaintenanceReportPanel.tsx"),
+    readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx"),
+    readSrc("src/components/maintenance/MaintenanceTicketChat.tsx"),
+    readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+  ];
+  for (const source of callSites) {
+    assert.ok(source.includes("pushEvents."), "call site wajib mengirim event push");
+  }
+  assert.ok(
+    service.includes("supabase.functions") &&
+      service.includes(".invoke(SEND_PUSH_FUNCTION") &&
+      !/await supabase\.functions\.invoke/.test(service),
+    "Edge Function dipanggil fire-and-forget (tanpa await) agar tidak memblokir kasir",
+  );
+  assert.ok(
+    service.includes("buildPushInvokeBody(") &&
+      service.includes("businessId: input.businessId || sessionContext?.businessId || null"),
+    "body Edge Function wajib menyertakan business_id tenant aktif",
+  );
+
+  // Body invoke: route ternormalisasi + business_id diteruskan apa adanya.
+  const invokeBody = pushNotificationPayload.buildPushInvokeBody({
+    event: "stock_request_created",
+    title: "Permintaan stok baru",
+    body: "Cabang A meminta 5 kg",
+    route: "/stock-transfer?tab=baru",
+    targetPortal: "hq",
+    businessId: "22222222-2222-4222-8222-222222222222",
+    outletId: "33333333-3333-4333-8333-333333333333",
+    entityId: "req-9",
+  });
+  assert.deepStrictEqual(invokeBody, {
+    event: "stock_request_created",
+    title: "Permintaan stok baru",
+    body: "Cabang A meminta 5 kg",
+    route: "/stock-transfer",
+    portal: "hq",
+    business_id: "22222222-2222-4222-8222-222222222222",
+    outlet_id: "33333333-3333-4333-8333-333333333333",
+    entity_id: "req-9",
+  });
 });
 
 await settleAsyncTests();

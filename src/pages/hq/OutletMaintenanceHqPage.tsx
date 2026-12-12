@@ -55,6 +55,7 @@ import { createOwnerTask } from "@/services/owner-tasks.service";
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestOutletMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import { pushEvents } from "@/services/push-notifications.service";
 import {
   createNotificationSeenId,
   isNotificationUnread,
@@ -535,6 +536,14 @@ function TicketDetailDrawer({
         updated_at: updatedAt,
       });
       toast.success(row.request_type === "purchase" ? "Pengajuan diperbarui" : "Tiket diperbarui");
+      // Push Notification Native ke tablet cabang pemilik tiket.
+      pushEvents.maintenanceTicketUpdated({
+        businessId,
+        outletId: row.outlet_id,
+        entityId: row.id,
+        title: row.title,
+        status: patch.status || row.status,
+      });
     } catch {
       toast.error("Gagal memperbarui tiket");
     } finally {

@@ -1,0 +1,398 @@
+import { Capacitor } from "@capacitor/core";
+import {
+  ActionPerformed,
+  Channel,
+  PushNotificationSchema,
+  PushNotifications,
+  type Token,
+} from "@capacitor/push-notifications";
+import { toast } from "sonner";
+
+import { supabase } from "@/integrations/supabase/client";
+import { playSound } from "@/lib/pos-sound-engine";
+import {
+  DEVICE_PUSH_TOKENS_TABLE,
+  PUSH_NOTIFICATION_CHANNEL_ID,
+  PUSH_NOTIFICATION_CHANNEL_NAME,
+  SEND_PUSH_FUNCTION,
+  buildPushInvokeBody,
+  resolvePushNotificationRoute,
+  type PushNotificationEvent,
+  type PushNotificationPayloadInput,
+  type PushNotificationPortal,
+} from "@/lib/push-notification-payload";
+
+/** Dialek channel Android: wajib high-importance agar heads-up + getar. */
+const ALERTS_CHANNEL: Channel = {
+  id: PUSH_NOTIFICATION_CHANNEL_ID,
+  name: PUSH_NOTIFICATION_CHANNEL_NAME,
+  description: "Permintaan stok, laporan kerusakan, pengajuan barang, dan pesanan WA",
+  importance: 5, // IMPORTANCE_HIGH — heads-up banner + bunyi nada sistem
+  visibility: 1, // VISIBILITY_PUBLIC — tampil di layar kunci
+  // `sound` sengaja tidak diisi: Android memakai nada notifikasi bawaan sistem
+  // (plugin hanya menerima nama file di res/raw, bukan "default").
+  vibration: true,
+  lights: true,
+  lightColor: "#15803D",
+};
+
+export interface PushSessionContext {
+  businessId: string;
+  outletId?: string | null;
+  userId: string;
+  portal: PushNotificationPortal;
+}
+
+type RouterLike = { navigate: (options: { to: string; replace?: boolean }) => unknown };
+
+let routerRef: RouterLike | null = null;
+let sessionContext: PushSessionContext | null = null;
+let lastRegisteredToken: string | null = null;
+let listenersAttached = false;
+let registrationInFlight = false;
+
+/** Router TanStack disuntikkan sekali dari root route agar notifikasi bisa navigasi. */
+export function attachPushNotificationRouter(router: RouterLike): void {
+  routerRef = router;
+}
+
+/** Capacitor juga menyuntik dirinya ke `window` saat bridge siap. */
+type CapacitorWindow = Window & {
+  Capacitor?: { isNativePlatform?: () => boolean };
+};
+
+export function isPushNotificationSupported(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    const injected = (window as CapacitorWindow).Capacitor;
+    return Boolean(Capacitor.isNativePlatform?.() || injected?.isNativePlatform?.());
+  } catch {
+    return false;
+  }
+}
+
+/** Token perangkat terakhir — dipakai saat logout untuk membersihkan baris miliknya. */
+export function getLastRegisteredPushToken(): string | null {
+  return lastRegisteredToken;
+}
+
+async function ensureChannel(): Promise<void> {
+  try {
+    await PushNotifications.createChannel(ALERTS_CHANNEL);
+  } catch {
+    // Android < 8 tidak punya channel; FCM tetap memakai channel bawaan.
+  }
+}
+
+async function persistToken(token: string): Promise<void> {
+  if (!sessionContext) return;
+  const trimmed = String(token ?? "").trim();
+  if (!trimmed) return;
+  lastRegisteredToken = trimmed;
+  try {
+    await supabase.from(DEVICE_PUSH_TOKENS_TABLE as any).upsert(
+      {
+        business_id: sessionContext.businessId,
+        outlet_id: sessionContext.outletId || null,
+        user_id: sessionContext.userId,
+        portal: sessionContext.portal,
+        token: trimmed,
+        platform: "android",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,token" },
+    );
+  } catch (err) {
+    // Tabel belum dimigrasi / offline tidak boleh mengganggu sesi kasir.
+    console.warn("[push] gagal menyimpan token perangkat:", err);
+  }
+}
+
+function attachListeners(): void {
+  if (listenersAttached || !isPushNotificationSupported()) return;
+  listenersAttached = true;
+
+  void PushNotifications.addListener("registration", (token: Token) => {
+    void persistToken(token?.value || "");
+  });
+
+  void PushNotifications.addListener("registrationError", (error) => {
+    console.warn("[push] registrasi perangkat gagal:", error?.error || error);
+  });
+
+  void PushNotifications.addListener(
+    "pushNotificationReceived",
+    (notification: PushNotificationSchema) => {
+      // Aplikasi sedang terbuka: FCM tidak menampilkan banner, jadi tampilkan
+      // toast ringan + chime WAV dari pos-sound-engine.
+      const title = String(notification?.title || "").trim();
+      const body = String(notification?.body || "").trim();
+      try {
+        toast(title || "Notifikasi baru", { description: body || undefined });
+      } catch {
+        // Toast tidak tersedia di lingkungan tanpa sonner — abaikan.
+      }
+      try {
+        playSound("hq_update");
+      } catch {
+        // Audio tidak boleh mengganggu penerimaan notifikasi.
+      }
+    },
+  );
+
+  void PushNotifications.addListener(
+    "pushNotificationActionPerformed",
+    (action: ActionPerformed) => {
+      const route = resolvePushNotificationRoute(
+        (action?.notification?.data || {}) as Record<string, unknown>,
+        sessionContext?.portal || "pos",
+      );
+      navigateToRoute(route);
+    },
+  );
+}
+
+function navigateToRoute(route: string): void {
+  try {
+    if (routerRef) {
+      void routerRef.navigate({ to: route });
+      return;
+    }
+  } catch (err) {
+    console.warn("[push] navigasi router gagal, fallback ke location:", err);
+  }
+  if (typeof window !== "undefined") window.location.assign(route);
+}
+
+/**
+ * Panggil setelah user login (POS maupun HQ): buat channel high priority,
+ * minta izin Android 13+, lalu register untuk mendapatkan token FCM.
+ * Aman dipanggil berulang; di browser web fungsi ini no-op.
+ */
+export async function registerPushNotifications(context: PushSessionContext): Promise<boolean> {
+  if (!isPushNotificationSupported()) return false;
+  sessionContext = context;
+  if (registrationInFlight) return true;
+  registrationInFlight = true;
+
+  try {
+    attachListeners();
+    await ensureChannel();
+
+    try {
+      const current = await PushNotifications.checkPermissions();
+      if (current?.receive !== "granted") {
+        const requested = await PushNotifications.requestPermissions();
+        if (requested?.receive !== "granted") {
+          console.info("[push] izin notifikasi ditolak pengguna");
+          return false;
+        }
+      }
+    } catch (err) {
+      console.warn("[push] gagal memeriksa izin notifikasi:", err);
+    }
+
+    await PushNotifications.register();
+    return true;
+  } catch (err) {
+    console.warn("[push] registrasi push notification gagal:", err);
+    return false;
+  } finally {
+    registrationInFlight = false;
+  }
+}
+
+/**
+ * Hapus token perangkat ini dari `device_push_tokens` saat logout / auto-revoke.
+ * Dipanggil sebelum `supabase.auth.signOut()` karena RLS memakai sesi aktif.
+ */
+export async function unregisterPushNotifications(options?: {
+  userId?: string | null;
+  deleteRow?: boolean;
+}): Promise<void> {
+  const token = lastRegisteredToken;
+  const userId = options?.userId || sessionContext?.userId || null;
+
+  if (options?.deleteRow !== false && token && userId) {
+    try {
+      await supabase
+        .from(DEVICE_PUSH_TOKENS_TABLE as any)
+        .delete()
+        .eq("user_id", userId)
+        .eq("token", token);
+    } catch (err) {
+      console.warn("[push] gagal menghapus token perangkat:", err);
+    }
+  }
+
+  if (isPushNotificationSupported()) {
+    try {
+      await PushNotifications.unregister();
+    } catch {
+      // Plugin hanya ada di APK; di web tidak terjadi apa-apa.
+    }
+  }
+
+  lastRegisteredToken = null;
+  sessionContext = null;
+}
+
+/**
+ * Kirim event operasional ke Edge Function (fire-and-forget). Tidak pernah
+ * melempar error dan tidak menahan operasi utama bila function belum di-deploy.
+ */
+export function notifyPushEvent(input: PushNotificationPayloadInput): void {
+  try {
+    // `businessId` wajib: Edge Function memakainya untuk memilih tenant token.
+    const body = buildPushInvokeBody({
+      ...input,
+      businessId: input.businessId || sessionContext?.businessId || null,
+    });
+    void supabase.functions
+      .invoke(SEND_PUSH_FUNCTION, { body })
+      .then(({ error }) => {
+        if (error) console.info("[push] Edge Function belum aktif:", error.message);
+      })
+      .catch((err) => {
+        console.info("[push] Edge Function tidak tersedia:", err?.message || err);
+      });
+  } catch (err) {
+    console.info("[push] gagal memanggil Edge Function:", err);
+  }
+}
+
+/** Helper ringkas untuk pemanggilan per event dari service POS/HQ. */
+export const pushEvents = {
+  stockRequestCreated(data: {
+    businessId: string;
+    outletId?: string | null;
+    entityId?: string;
+    outletName?: string;
+    itemName?: string;
+    qty?: number | string;
+    unit?: string;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "stock_request_created",
+      title: "Permintaan stok baru",
+      body: `${data.outletName || "Cabang"} meminta ${data.itemName || "bahan baku"}${
+        data.qty ? ` ${data.qty} ${data.unit || "pcs"}` : ""
+      }`,
+      route: "/stock-transfer",
+      targetPortal: "hq",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  stockRequestUpdated(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    itemName?: string;
+    status?: string;
+    reason?: string | null;
+  }): void {
+    const status = String(data.status || "").toLowerCase();
+    const rejected = status === "rejected";
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "stock_request_updated",
+      title: rejected ? "Permintaan stok ditolak" : "Permintaan stok diperbarui",
+      body: `${data.itemName || "Permintaan stok"} — ${
+        rejected ? data.reason?.trim() || "Ditolak HQ" : "Disetujui HQ"
+      }`,
+      route: "/pos/inventory",
+      targetPortal: "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  maintenanceTicketCreated(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    title?: string;
+    requestType?: "maintenance" | "purchase";
+    outletName?: string;
+  }): void {
+    const purchase = data.requestType === "purchase";
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "maintenance_ticket_created",
+      title: purchase ? "Pengajuan barang baru" : "Laporan kerusakan baru",
+      body: `${data.outletName || "Cabang"}: ${data.title || (purchase ? "Pengajuan barang" : "Laporan kerusakan")}`,
+      route: "/outlet-maintenance",
+      targetPortal: "hq",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  maintenanceTicketUpdated(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    title?: string;
+    status?: string;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "maintenance_ticket_updated",
+      title: "Status laporan diperbarui",
+      body: `${data.title || "Tiket perbaikan"} — ${data.status || "diperbarui HQ"}`,
+      route: "/pos/maintenance",
+      targetPortal: "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  maintenanceChatMessage(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    senderRole: "outlet" | "hq";
+    senderName?: string;
+    title?: string;
+  }): void {
+    const fromOutlet = data.senderRole === "outlet";
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "maintenance_chat_message",
+      title: fromOutlet ? "Pesan baru dari cabang" : "Pesan baru dari HQ",
+      body: `${data.senderName || (fromOutlet ? "Cabang" : "HQ")}: ${data.title || "Chat tiket perbaikan"}`,
+      route: fromOutlet ? "/outlet-maintenance" : "/pos/maintenance",
+      targetPortal: fromOutlet ? "hq" : "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  waOrderCreated(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    orderNumber?: string;
+    customerName?: string;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "wa_order_created",
+      title: "Pesanan WA baru",
+      body: `${data.orderNumber ? `${data.orderNumber} — ` : ""}${data.customerName || "Pelanggan"} menunggu pembayaran QRIS`,
+      route: "/pos/orders",
+      targetPortal: "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+} as const;
+
+/** Dipakai test: reset state modul antar skenario. */
+export function __resetPushNotificationStateForTests(): void {
+  sessionContext = null;
+  lastRegisteredToken = null;
+  listenersAttached = false;
+  registrationInFlight = false;
+  routerRef = null;
+}
+
+export type { PushNotificationEvent };

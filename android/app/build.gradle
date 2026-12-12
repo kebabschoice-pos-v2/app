@@ -62,11 +62,14 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+// Firebase Cloud Messaging (Push Notification Native POS & HQ).
+// Plugin google-services HANYA di-apply bila android/app/google-services.json
+// benar-benar ada, sehingga build APK tidak pernah gagal saat file rahasia itu
+// belum diisi (file ini juga masuk .gitignore dan tidak pernah ter-commit).
+def googleServicesFile = file('google-services.json')
+if (googleServicesFile.exists()) {
+    apply plugin: 'com.google.gms.google-services'
+    logger.lifecycle("google-services.json ditemukan — Firebase Messaging aktif untuk build ini.")
+} else {
+    logger.lifecycle("google-services.json tidak ditemukan — plugin google-services dilewati; build tetap berjalan.")
 }

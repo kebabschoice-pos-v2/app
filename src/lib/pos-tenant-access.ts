@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { clearAuthSessionCache } from "@/integrations/supabase/auth-guard";
 import { outletSettingsGrantDeviceAccess, normalizeOutletLoginEmail } from "@/lib/outlet-device-access";
+import { unregisterPushNotifications } from "@/services/push-notifications.service";
 
 export const POS_DEVICE_REVOKED_MESSAGE =
   "Akun perangkat POS ini sudah diganti atau dinonaktifkan oleh Owner. Silakan hubungi Owner untuk akun baru.";
@@ -75,6 +76,8 @@ export async function forcePosSignOutDeviceRevoked(): Promise<void> {
       localStorage.removeItem("kebabschoicepos_user_role");
     } catch {}
   }
+  // Cabut juga token push perangkat yang di-revoke agar tidak dikirimi notifikasi.
+  await unregisterPushNotifications().catch(() => {});
   await supabase.auth.signOut();
 }
 

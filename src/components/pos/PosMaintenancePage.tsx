@@ -33,6 +33,7 @@ import {
   type MaintenanceStatus,
   type MaintenanceTicketWithOutlet,
 } from "@/services/outlet-maintenance.service";
+import { pushEvents } from "@/services/push-notifications.service";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
 import type { MaintenanceFilterStatus } from "@/lib/maintenance-agenda";
 import { filterMaintenanceRequests } from "@/lib/maintenance-agenda";
@@ -261,6 +262,12 @@ export function PosMaintenancePage({
         photoDataUrl: photo,
       });
       toast.success(tab === "purchase" ? "Pengajuan pembelian terkirim ke HQ" : "Laporan kerusakan terkirim ke HQ");
+      pushEvents.maintenanceTicketCreated({
+        businessId,
+        outletId: outletId || null,
+        title: title.trim(),
+        requestType: tab,
+      });
       setView("list");
       setListStatus("reported");
       setTitle("");

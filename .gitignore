@@ -18,6 +18,11 @@ build/
 .env.*.local
 *.env
 
+# Firebase secrets — JANGAN pernah ter-commit ke repo.
+# Di CI, file ini dibuat dari GitHub Secret GOOGLE_SERVICES_JSON_BASE64.
+android/app/google-services.json
+google-services.json
+
 # Archives & Large Files
 *.rar
 *.zip

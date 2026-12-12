@@ -33,6 +33,13 @@ import {
   getTopmostOpenOverlay,
   resolveAndroidBackAction,
 } from "@/lib/android-back-handler";
+import { getUserRole, isHQRole as isHQRoleCheck } from "@/integrations/supabase/role-resolver";
+import { resolveTenantScope } from "@/lib/tenant-scope";
+import {
+  attachPushNotificationRouter,
+  isPushNotificationSupported,
+  registerPushNotifications,
+} from "@/services/push-notifications.service";
 
 function NotFoundComponent() {
   return (
@@ -196,6 +203,46 @@ ${UI_SCALE_BOOTSTRAP_INLINE}
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+
+  // Push Notification Native: router disuntikkan agar notifikasi yang diketuk
+  // langsung membuka rute terkait (data.route) di POS maupun HQ.
+  useEffect(() => {
+    attachPushNotificationRouter(router);
+  }, [router]);
+
+  // Portal HQ memakai aplikasi ini dari browser/tablet: daftarkan perangkat
+  // begitu sesi bisnis HQ aktif (POS mendaftar di KebabsChoicePOSApp).
+  useEffect(() => {
+    let cancelled = false;
+    const sync = async () => {
+      if (!isPushNotificationSupported()) return;
+      try {
+        const { data } = await supabase.auth.getSession();
+        const user = data?.session?.user;
+        if (!user?.id || cancelled) return;
+        const role = await getUserRole(user.id);
+        if (!isHQRoleCheck(role)) return;
+        const scope = await resolveTenantScope({});
+        if (!scope.businessId || cancelled) return;
+        await registerPushNotifications({
+          businessId: scope.businessId,
+          outletId: scope.outletId || null,
+          userId: user.id,
+          portal: "hq",
+        });
+      } catch (err) {
+        console.info("[push] registrasi portal HQ dilewati:", err);
+      }
+    };
+    void sync();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED") void sync();
+    });
+    return () => {
+      cancelled = true;
+      data.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;

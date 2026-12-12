@@ -222,6 +222,11 @@ import {
 } from "@/services/held-orders.service";
 import { persistMidShiftCashierChange } from "@/services/pos-shift-remote.service";
 import {
+  pushEvents,
+  registerPushNotifications,
+  unregisterPushNotifications,
+} from "@/services/push-notifications.service";
+import {
   generateDynamicQris,
   buildAutoAmountQrisPayload,
   checkQrisPaymentStatus,
@@ -9033,6 +9038,13 @@ function PosPage({
           qrisPayload,
         };
         waPendingLayerRef.current?.showNewBill(row, bill);
+        pushEvents.waOrderCreated({
+          businessId: orderBusinessId,
+          outletId: chosenOutletId,
+          entityId: row.id,
+          orderNumber,
+          customerName: effectiveCustomerName,
+        });
         setCart([]);
         setDiscountValue(0);
         setAppliedVoucher(null);
@@ -16444,6 +16456,33 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     setThemeModalOpen(true);
   };
 
+  // Push Notification Native: daftarkan perangkat setelah sesi bisnis siap
+  // (POS maupun HQ). Service sendiri no-op di browser web.
+  useEffect(() => {
+    const businessId = snapshot.businessId;
+    if (!businessId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const userId = data?.session?.user?.id;
+        if (!userId || cancelled) return;
+        const portal = isHQRoleCheck(snapshot.role || "") ? "hq" : "pos";
+        await registerPushNotifications({
+          businessId,
+          outletId: snapshot.assignedOutletId || null,
+          userId,
+          portal,
+        });
+      } catch (err) {
+        console.info("[push] registrasi perangkat dilewati:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.businessId, snapshot.assignedOutletId, snapshot.role]);
+
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const openSearchModal = () => {
     setSearchModalOpen(true);
@@ -17614,6 +17653,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         localStorage.removeItem("kebabschoicepos_active_outlet");
       } catch {}
     }
+    // Hapus token perangkat sebelum signOut karena RLS butuh sesi aktif.
+    await unregisterPushNotifications().catch(() => {});
     await supabase.auth.signOut();
     const targetAfterLogout = isNativeApkEnvironment() ? "/login/pos" : "/";
     await navigate({ to: targetAfterLogout as any, replace: true });

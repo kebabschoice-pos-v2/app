@@ -39,6 +39,7 @@ import {
 import { MaintenanceStatusTracker } from "@/components/maintenance/MaintenanceStatusTracker";
 import { MaintenanceTicketChat } from "@/components/maintenance/MaintenanceTicketChat";
 import { listLatestHqMessageTimes } from "@/services/outlet-maintenance-messages.service";
+import { pushEvents } from "@/services/push-notifications.service";
 import {
   createNotificationSeenId,
   isNotificationUnread,
@@ -234,6 +235,12 @@ export function PosMaintenanceReportPanel({
         photoDataUrl: photo,
       });
       toast.success("Laporan terkirim ke HQ");
+      pushEvents.maintenanceTicketCreated({
+        businessId,
+        outletId: resolvedOutletId,
+        title: title.trim(),
+        requestType: "maintenance",
+      });
       setTitle("");
       setDescription("");
       setPhoto(null);

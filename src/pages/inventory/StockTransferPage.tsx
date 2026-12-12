@@ -46,6 +46,7 @@ import {
 } from "@/services/stock-requests.service";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-request-stock";
+import { pushEvents } from "@/services/push-notifications.service";
 
 export function StockTransferPage() {
   const [transfers, setTransfers] = useState<StockTransferRecord[]>([]);
@@ -458,6 +459,14 @@ export function StockTransferPage() {
       toast.success("Permintaan disetujui & transfer dibuat", {
         description: `${request.item_name} ${Number(request.qty)} ${request.unit} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
       });
+      // Push Notification Native ke tablet cabang peminta.
+      pushEvents.stockRequestUpdated({
+        businessId,
+        outletId: request.outlet_id,
+        entityId: request.id,
+        itemName: request.item_name,
+        status: "approved",
+      });
 
       await Promise.all([loadData(), loadStockRequests()]);
       if (typeof window !== "undefined") {
@@ -488,6 +497,14 @@ export function StockTransferPage() {
         reviewedByName: "HQ / Owner",
       });
       toast.success("Permintaan ditolak", { description: rejectTarget.item_name });
+      pushEvents.stockRequestUpdated({
+        businessId,
+        outletId: rejectTarget.outlet_id,
+        entityId: rejectTarget.id,
+        itemName: rejectTarget.item_name,
+        status: "rejected",
+        reason: rejectNotes,
+      });
       setRejectTarget(null);
       setRejectNotes("");
       await loadStockRequests();

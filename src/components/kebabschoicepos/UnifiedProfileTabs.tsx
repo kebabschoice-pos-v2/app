@@ -97,6 +97,7 @@ import {
 } from "@/lib/app-updater";
 import { getChangelogSummary } from "@/lib/app-changelog";
 import { parseReleaseNotes } from "@/lib/release-notes";
+import { unregisterPushNotifications } from "@/services/push-notifications.service";
 
 export type ProfileMenuSection =
   | "display"
@@ -618,6 +619,7 @@ export function UnifiedProfileTabs({
         localStorage.removeItem("kebabschoicepos_active_outlet_id");
         localStorage.removeItem("kebabschoicepos_active_outlet");
       }
+      await unregisterPushNotifications().catch(() => {});
       await supabase.auth.signOut();
       if (typeof window !== "undefined") {
         const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());

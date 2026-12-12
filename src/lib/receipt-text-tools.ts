@@ -64,31 +64,38 @@ export function wrapWordBoundaryText(text: string, maxChars: number): string[] {
 
 /**
  * Two-column aligned row: left label left-aligned, right value right-aligned.
- * Guarantees output line length is EXACTLY `width` chars, truncating right side
- * with ellipsis if combined length exceeds `width`.
+ * Guarantees output line length is EXACTLY `width` chars, prioritizing the right
+ * value and shortening the left label when the combined text exceeds `width`.
  */
 export function formatTwoColumn(left: string, right: string, width: number): string {
   const cleanLeft = String(left || "").trim();
   const cleanRight = String(right || "").trim();
+  const maxWidth = Math.max(0, Math.floor(width));
+  if (maxWidth === 0) return "";
 
-  const minGap = 1;
-  const availableForRight = width - cleanLeft.length - minGap;
-
-  let finalRight = cleanRight;
-  if (availableForRight < 1) {
-    // Left alone fills the line
-    const truncatedLeft = cleanLeft.slice(0, width - 4) + "...";
-    return formatTwoColumn(truncatedLeft, cleanRight, width);
+  if (!cleanRight) {
+    const finalLeft = cleanLeft.slice(0, maxWidth);
+    return finalLeft + " ".repeat(maxWidth - finalLeft.length);
   }
 
-  if (finalRight.length > availableForRight) {
-    if (availableForRight > 3) {
-      finalRight = finalRight.slice(0, availableForRight - 3) + "...";
+  const rightWidth = maxWidth - 1;
+  let finalRight = cleanRight;
+  if (finalRight.length > rightWidth) {
+    if (rightWidth === 0) {
+      finalRight = "";
+    } else if (rightWidth <= 3) {
+      finalRight = cleanRight.slice(-rightWidth);
     } else {
-      finalRight = finalRight.slice(0, availableForRight);
+      finalRight = `...${cleanRight.slice(-(rightWidth - 3))}`;
     }
   }
-
-  const spacesNeeded = Math.max(1, width - cleanLeft.length - finalRight.length);
-  return cleanLeft + " ".repeat(spacesNeeded) + finalRight;
+  const leftWidth = Math.max(0, maxWidth - finalRight.length - 1);
+  let finalLeft = cleanLeft;
+  if (finalLeft.length > leftWidth) {
+    finalLeft = leftWidth <= 3
+      ? cleanLeft.slice(0, leftWidth)
+      : `${cleanLeft.slice(0, leftWidth - 3)}...`;
+  }
+  const spacesNeeded = Math.max(1, maxWidth - finalLeft.length - finalRight.length);
+  return finalLeft + " ".repeat(spacesNeeded) + finalRight;
 }

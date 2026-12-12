@@ -723,7 +723,7 @@ function padLine(left: string, right: string, maxLen: number): string {
 
 function formatCurrency(num: number | undefined | null): string {
   const n = Number(num);
-  return "Rp " + (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("id-ID");
+  return "Rp" + (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("id-ID");
 }
 
 /**
@@ -1649,8 +1649,15 @@ export function encodeEscPosReceipt(
     }
   };
 
+  let maxLineChars = 32;
   const appendLine = (text = "") => {
-    appendText(sanitizeEscPosText(text) + "\n");
+    const sanitizedText = sanitizeEscPosText(text);
+    for (const sourceLine of sanitizedText.split("\n")) {
+      const wrappedLines = sourceLine.length > maxLineChars
+        ? wrapWordBoundaryText(sourceLine, maxLineChars)
+        : [sourceLine];
+      for (const line of wrappedLines) appendText(line + "\n");
+    }
   };
 
   const activeSettings = isClient()
@@ -1755,12 +1762,6 @@ export function encodeEscPosReceipt(
     payload.storeNameSize ||
     "lg";
 
-  const headerFontSize =
-    settings.header_font_size ||
-    payload.header_font_size ||
-    payload.headerFontSize ||
-    "sm";
-
   const bodyFontSize =
     settings.font_size ||
     payload.font_size ||
@@ -1770,18 +1771,12 @@ export function encodeEscPosReceipt(
     payload.bodyFontSize ||
     "md";
 
-  const maxChars = bodyFontSize === "sm"
-    ? (effectivePaperSize === "80mm" ? 64 : 42)
-    : (effectivePaperSize === "80mm" ? 48 : 32);
+  const maxChars = effectivePaperSize === "80mm" ? 48 : 32;
+  maxLineChars = maxChars;
   const divider = "-".repeat(maxChars);
-  const bodyFontCommand = bodyFontSize === "sm" ? ESC_POS.FONT_B : ESC_POS.FONT_A;
+  const bodyFontCommand = ESC_POS.FONT_A;
   const bodyTextSizeCommand = bodyFontSize === "lg" ? ESC_POS.TEXT_DOUBLE_HEIGHT : ESC_POS.TEXT_NORMAL;
 
-  const footerFontSize =
-    settings.footer_font_size ||
-    payload.footer_font_size ||
-    payload.footerFontSize ||
-    "sm";
 
   // 1. Initialize
   appendBytes(ESC_POS.INIT);
@@ -1821,25 +1816,10 @@ export function encodeEscPosReceipt(
     appendBytes(ESC_POS.BOLD_OFF);
   }
 
-  // Alamat / Telp / Ucapan Awal: FONT_B (ESC M 1) saat header_info_px <= 12 atau FONT_A (ESC M 0)
-  const rawHeaderInfoPx =
-    (settings as any).header_info_px ??
-    (payload as any).header_info_px ??
-    (payload as any).headerInfoPx;
-  const headerInfoPx = Number.isFinite(Number(rawHeaderInfoPx))
-    ? Number(rawHeaderInfoPx)
-    : (headerFontSize === "sm" ? 12 : 14);
+  // Header selalu mengikuti lebar kolom font standar printer.
+  const headerWrapChars = maxChars;
 
-  const useFontBHeader = headerInfoPx <= 12 || headerFontSize === "sm";
-  const headerWrapChars = useFontBHeader
-    ? (effectivePaperSize === "80mm" ? 64 : 42)
-    : maxChars;
-
-  if (useFontBHeader) {
-    appendBytes(ESC_POS.FONT_B); // 0x1B 0x4D 0x01
-  } else {
-    appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
-  }
+  appendBytes(ESC_POS.FONT_A);
   appendBytes(ESC_POS.TEXT_NORMAL);
 
   const effectiveOutletName = resolveActivePosOutletName(
@@ -1901,7 +1881,7 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 4. Items List: FONT_B (sm), FONT_A (md), atau TEXT_DOUBLE_HEIGHT (lg)
+  // 4. Items List: standard font, or TEXT_DOUBLE_HEIGHT (lg)
   appendBytes(bodyFontCommand);
   appendBytes(bodyTextSizeCommand);
 
@@ -1962,37 +1942,23 @@ export function encodeEscPosReceipt(
   appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));
   appendBytes(ESC_POS.BOLD_OFF);
 
-  appendLine(formatReceiptPaymentMethod(payload.paymentMethod));
-
-  if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
-    appendLine(formatTwoColumn("Tunai Diterima", formatCurrency(payload.cashTendered), maxChars));
+  const isCashPayment = /^(cash|tunai)$/i.test(payload.paymentMethod || "");
+  if (isCashPayment && payload.cashTendered && payload.cashTendered > 0) {
+    appendLine(formatTwoColumn("TUNAI", formatCurrency(payload.cashTendered), maxChars));
     const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
     appendLine(formatTwoColumn("KEMBALI", formatCurrency(change), maxChars));
+  } else {
+    appendLine(formatReceiptPaymentMethod(payload.paymentMethod));
   }
 
   // Divider
   appendLine(divider);
 
-  // 6. Footer (Center): Font B (ESC M 1 = 0x1B 0x4D 0x01) jika footer_text_px <= 11
+  // 6. Footer (Center): standard font at the selected paper width
   if (showFooter !== false) {
-    const rawFooterTextPx =
-      (settings as any).footer_text_px ??
-      (payload as any).footer_text_px ??
-      (payload as any).footerTextPx;
-    const footerTextPx = Number.isFinite(Number(rawFooterTextPx))
-      ? Number(rawFooterTextPx)
-      : (footerFontSize === "sm" ? 11 : 13);
+    const footerWrapChars = maxChars;
 
-    const useFontBFooter = footerTextPx <= 11 || footerFontSize === "sm";
-    const footerWrapChars = useFontBFooter
-      ? (effectivePaperSize === "80mm" ? 64 : 42)
-      : maxChars;
-
-    if (useFontBFooter) {
-      appendBytes(ESC_POS.FONT_B); // 0x1B 0x4D 0x01
-    } else {
-      appendBytes(ESC_POS.FONT_A); // 0x1B 0x4D 0x00
-    }
+    appendBytes(ESC_POS.FONT_A);
     appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.ALIGN_CENTER);
     const msg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
@@ -2018,7 +1984,7 @@ export function encodeEscPosReceipt(
       endedWithQrSymbol = true;
       if (qrLabel) {
         appendLine();
-        appendBytes(ESC_POS.FONT_B);
+        appendBytes(ESC_POS.FONT_A);
         appendBytes(ESC_POS.TEXT_NORMAL);
         appendBytes(ESC_POS.ALIGN_CENTER);
         appendLine(qrLabel.trim());

@@ -6809,11 +6809,11 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
   }
 })();
 
-// --- TEST 127: Thermal Printer 3 Fixes: Logo 1:1, QR Spacing, Font B Header/Footer & WYSIWYG Routing ---
-console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, FONT B IN FAST_TEXT & WYSIWYG ROUTING");
+// --- TEST 127: Thermal Printer 3 Fixes: Logo 1:1, QR Spacing, Standard Font & WYSIWYG Routing ---
+console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, STANDARD FONT IN FAST_TEXT & WYSIWYG ROUTING");
 
 (() => {
-  const name = "Verifies logo 1:1 aspect ratio, QR breathing space, Font B fast_text header/footer, and WYSIWYG print routing";
+  const name = "Verifies logo 1:1 aspect ratio, QR breathing space, standard-font fast_text output, and WYSIWYG print routing";
   totalTests++;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6882,30 +6882,32 @@ console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, FONT B IN F
       "Must send 1 blank line (0x0A) right before QR code in fast_text",
     );
 
-    // 4. Font B (ESC M 1) for Header Info (<=12px) and Footer (<=11px) in fast_text
-    const escPosFontBTest = thermalPrinterMod.encodeEscPosReceipt(payloadWithQr, {
+    // 4. All text in fast_text uses the standard font and fixed paper width.
+    const escPosStandardFontTest = thermalPrinterMod.encodeEscPosReceipt(payloadWithQr, {
       header_info_px: 12,
       footer_text_px: 11,
       paper_size: "58mm",
+      font_size: "sm",
+      body_font_size: "sm",
     });
-    const fontBBuffer = Buffer.from(escPosFontBTest);
+    const standardFontBuffer = Buffer.from(escPosStandardFontTest);
     const fontBSeq = Buffer.from([0x1b, 0x4d, 0x01]);
     const fontASeq = Buffer.from([0x1b, 0x4d, 0x00]);
 
-    assert.ok(fontBBuffer.includes(fontBSeq), "ESC/POS must emit Font B (ESC M 1) when header_info_px <= 12");
-    assert.ok(fontBBuffer.includes(fontASeq), "ESC/POS must restore Font A (ESC M 0) before metadata / divider");
+    assert.ok(standardFontBuffer.includes(fontASeq), "ESC/POS must emit standard Font A (ESC M 0)");
+    assert.ok(!standardFontBuffer.includes(fontBSeq), "ESC/POS must never use Font B for receipt text");
+    assert.ok(
+      standardFontBuffer.includes(Buffer.from([0x1b, 0x4d, 0x00, 0x1d, 0x21, 0x00])),
+      "small receipt text must use ESC M 0 and GS ! 0x00",
+    );
 
     // Check wrap characters logic in source
     assert.ok(
-      thermal.includes("useFontBHeader") &&
-      thermal.includes("effectivePaperSize === \"80mm\" ? 64 : 42") &&
-      thermal.includes("appendBytes(ESC_POS.FONT_A);"),
-      "encodeEscPosReceipt must wrap Font B header info with 42/64 chars and restore Font A",
-    );
-    assert.ok(
-      thermal.includes("useFontBFooter") &&
-      thermal.includes("footerTextPx <= 11"),
-      "encodeEscPosReceipt must use Font B for footer when footer_text_px <= 11",
+      thermal.includes('const maxChars = effectivePaperSize === "80mm" ? 48 : 32;') &&
+        thermal.includes("const headerWrapChars = maxChars;") &&
+        thermal.includes("const footerWrapChars = maxChars;") &&
+        !thermal.includes("? 64 : 42"),
+      "encodeEscPosReceipt must restrict all text to 32/48 standard-font columns",
     );
 
     // 5. WYSIWYG Print Routing in POS
@@ -7805,6 +7807,29 @@ await (async () => {
     // ------------------------------------------------------------------
     // 1b. ESC/POS FONT SIZE COMMANDS, COLUMN WIDTH & HEADER FONT PERSISTENCE
     // ------------------------------------------------------------------
+    const extractEscPosTextLines = (receiptBytes) => {
+      const lines = [];
+      let line = "";
+      for (let i = 0; i < receiptBytes.length; i++) {
+        const byte = receiptBytes[i];
+        if (byte === 0x1b) {
+          const command = receiptBytes[++i];
+          if (command === undefined) break;
+          i += command === 0x40 ? 0 : command === 0x70 ? 4 : 1;
+        } else if (byte === 0x1d) {
+          const command = receiptBytes[++i];
+          if (command === undefined) break;
+          i += command === 0x56 && receiptBytes[i + 1] === 0x42 ? 2 : 1;
+        } else if (byte === 0x0a) {
+          lines.push(line);
+          line = "";
+        } else if (byte >= 0x20 && byte <= 0x7e) {
+          line += String.fromCharCode(byte);
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    };
     const buildFontReceipt = (fontSize, paperSize) =>
       Buffer.from(
         tpMod.encodeEscPosReceipt(
@@ -7849,11 +7874,69 @@ await (async () => {
       const lastFontIndex = bytes.lastIndexOf(Buffer.from([0x1b, 0x4d]), orderIndex);
       assert.ok(orderIndex >= 0 && lastFontIndex >= 0, "receipt metadata must be preceded by an explicit selected font");
       assert.strictEqual(bytes[lastFontIndex + 2], expectedFont[2], "header processing must not reset the selected body font");
+      const textLines = extractEscPosTextLines(bytes);
+      assert.ok(textLines.every((line) => line.length <= columns), `${fontSize} ${paperSize} receipt lines must not exceed ${columns} columns`);
+      assert.ok(
+        textLines.filter((line) => /^-+$/.test(line)).every((line) => line.length === columns),
+        `${fontSize} ${paperSize} dividers must use exactly ${columns} dashes`,
+      );
     };
-    assertBodyFont("sm", "58mm", [0x1b, 0x4d, 0x01], [0x1d, 0x21, 0x00], 42);
+    assertBodyFont("sm", "58mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x00], 32);
     assertBodyFont("md", "58mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x00], 32);
     assertBodyFont("lg", "58mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x01], 32);
-    assertBodyFont("sm", "80mm", [0x1b, 0x4d, 0x01], [0x1d, 0x21, 0x00], 64);
+    assertBodyFont("sm", "80mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x00], 48);
+    assertBodyFont("md", "80mm", [0x1b, 0x4d, 0x00], [0x1d, 0x21, 0x00], 48);
+
+    const edgeReceipt = Buffer.from(
+      tpMod.encodeEscPosReceipt(
+        {
+          orderNumber: "TEST-001",
+          createdAt: new Date(2026, 11, 12, 12, 6),
+          customerName: "Pelanggan dengan nama yang sangat panjang sekali",
+          items: [
+            {
+              name: "Kebab original dengan tambahan topping yang sangat panjang",
+              quantity: 1,
+              price: 15000,
+              subtotal: 15000,
+            },
+          ],
+          total: 15000,
+          paymentMethod: "cash",
+          cashTendered: 20000,
+          change: 5000,
+        },
+        {
+          paper_size: "58mm",
+          font_size: "sm",
+          body_font_size: "sm",
+          updated_at: "2999-01-01T00:00:00.000Z",
+          header_font_size: "md",
+          footer_font_size: "md",
+          header_info_px: 14,
+          footer_text_px: 13,
+          show_business_name: false,
+          show_logo: false,
+          show_address: false,
+          show_phone: false,
+          show_footer: false,
+          show_queue: false,
+          show_tax: false,
+          show_discount: false,
+          feed_lines: 0,
+        },
+      ),
+    );
+    const edgeLines = extractEscPosTextLines(edgeReceipt);
+    assert.ok(edgeLines.every((line) => line.length <= 32), "58mm edge-case receipt lines must never exceed 32 characters");
+    assert.ok(edgeLines.some((line) => line.includes("#TEST-001") && line.includes("12/12 12:06")), "order and compact date must share one line");
+    assert.ok(edgeLines.some((line) => line.startsWith("TOTAL") && line.includes("Rp15.000")), "total and compact price must share one line");
+    assert.ok(edgeLines.some((line) => line.startsWith("TUNAI") && line.includes("Rp20.000")), "cash and amount must share one line");
+    assert.ok(edgeLines.some((line) => line.startsWith("KEMBALI") && line.includes("Rp5.000")), "change and amount must share one line");
+    assert.ok(
+      edgeLines.filter((line) => /^-+$/.test(line)).every((line) => line === "-".repeat(32)),
+      "58mm edge-case receipt dividers must be exactly 32 dashes",
+    );
 
     // ------------------------------------------------------------------
     // 2. ZERO "CABANG: FLAGSHIP" FALLBACK — ALWAYS USE ACTIVE OUTLET
@@ -13550,7 +13633,7 @@ test("Regression: header ringkas dua baris dan menyembunyikan Pelanggan Umum", (
   });
   assert.deepStrictEqual(header, {
     orderLineLeft: "#ORD-42",
-    orderLineRight: "03/02/26 14:05",
+    orderLineRight: "03/02 14:05",
     cashierLine: "Kasir: Budi | Takeaway",
     orderTypeLine: "Takeaway",
     customerLine: undefined,

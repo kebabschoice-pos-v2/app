@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.51";
+export const APP_RELEASE_VERSION = "2.0.52";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.52",
+    badge: "Perbaikan",
+    title: "Struk thermal 58mm kembali lurus satu baris",
+    summary:
+      "Lebar cetak dikunci 32 kolom untuk 58mm dan 48 kolom untuk 80mm; font standar, tanggal ringkas, harga rata kanan, dan garis pemisah mencegah baris struk terpotong.",
+    location: "Pengaturan Printer & POS -> Struk Thermal",
+    targetRoute: "/printer-settings",
+  },
   {
     version: "2.0.51",
     badge: "Perbaikan",

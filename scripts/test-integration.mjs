@@ -13115,6 +13115,76 @@ test("Regression 3a: unread status tiket dan chat terpisah di POS serta HQ", () 
   assert.ok(!hqPage.includes("markNotificationsSeen(tabRows.map"), "memilih tab HQ tidak menandai seluruh tiket sebagai dibaca");
 });
 
+test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik, dan terima event baru", () => {
+  assert.equal(
+    typeof notificationState.hasUnreadNotificationInGroup,
+    "function",
+    "state notifikasi bersama menyediakan agregasi unread untuk menu induk",
+  );
+
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const serverTimestamp = 1_700_000_060_000;
+  const notices = [
+    { id: "maintenance:business:ticket", feature: "maintenance", updatedAt: serverTimestamp },
+    { id: "maintenance-chat:business:ticket", feature: "maintenance-chat", updatedAt: serverTimestamp },
+    { id: "stock-transfer:business:request", feature: "stock-transfer", updatedAt: serverTimestamp },
+    { id: "owner-tasks:business:task", feature: "owner-tasks", updatedAt: serverTimestamp },
+    { id: "wa-order:business:order", feature: "wa-order", updatedAt: serverTimestamp },
+  ];
+  const isUnread = (notice, state) =>
+    notificationState.isNotificationUnread(notice.id, notice.updatedAt, state);
+  const initialUnread = notices.filter((notice) => isUnread(notice, { version: 1, last_seen_at: {} }));
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(initialUnread, ["maintenance", "maintenance-chat"]),
+    true,
+    "event pada sub-menu Perbaikan harus menyalakan induk Cabang & Tim",
+  );
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(initialUnread, ["stock-transfer"]),
+    true,
+    "event permintaan stok harus menyalakan induk Produk & Stok",
+  );
+
+  const seen = notificationState.markNotificationsSeen(
+    notices.map(({ id, updatedAt }) => ({ id, latestServerTimestampMs: updatedAt })),
+    { storage, now: serverTimestamp - 60_000, dispatch: () => {} },
+  );
+  const persisted = notificationState.readNotificationSeenState(storage);
+  const afterReadAndPoll = notices.filter((notice) => isUnread(notice, persisted));
+  assert.equal(afterReadAndPoll.length, 0, "semua kartu dan notifikasi harus tetap dibaca setelah reload/poll");
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(afterReadAndPoll, ["maintenance", "maintenance-chat"]),
+    false,
+    "titik merah induk ikut padam ketika seluruh anak sudah dibaca",
+  );
+  assert.equal(seen.last_seen_at[notices[0].id], serverTimestamp, "cap seen memakai timestamp server saat perangkat tertinggal 60 detik");
+
+  const newEvent = { id: notices[1].id, feature: "maintenance-chat", updatedAt: serverTimestamp + 1 };
+  const unreadAfterNewEvent = [newEvent].filter((notice) => isUnread(notice, persisted));
+  assert.equal(unreadAfterNewEvent.length, 1, "event baru setelah dibaca harus muncul lagi pada polling berikutnya");
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(unreadAfterNewEvent, ["maintenance", "maintenance-chat"]),
+    true,
+    "event chat baru kembali menyalakan induk dan sub-menu",
+  );
+
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const posWa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(app.includes("Tandai Semua Dibaca"), "popover HQ menyediakan aksi tandai semua dibaca");
+  assert.ok(app.includes("markNoticeSeen(notice)") && app.includes("markAllSeen"), "klik notice dan aksi tandai semua menulis seen state segera");
+  assert.ok(
+    app.includes('hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])') &&
+      app.includes('hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])'),
+    "grup Produk & Stok dan Cabang & Tim mewarisi unread dari fitur anak",
+  );
+  assert.ok(app.includes("hasUnreadNotificationInGroup") && app.includes("Notifikasi HQ belum dibaca"), "sidebar dan bottom nav HQ memakai agregasi unread bersama");
+  assert.ok(posWa.includes('await load("self", [row.id])') && posWa.includes("dispatchUnreadState(rows)"), "aksi sendiri dan buka pesanan WA menyinkronkan unread langsung");
+});
+
 test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => {
   const merchant = "TOKO QRIS JAKARTA";
   const payload = [

@@ -278,7 +278,7 @@ export function PosMaintenancePage({
 
     setSubmitting(true);
     try {
-      await createMaintenanceTicket({
+      const createdTicket = await createMaintenanceTicket({
         businessId,
         outletId: outletId || "",
         requestType: tab,
@@ -291,6 +291,11 @@ export function PosMaintenancePage({
         description: description.trim(),
         photoDataUrl: photo,
       });
+      markNotificationsSeen([{
+        id: createNotificationSeenId("maintenance", businessId, createdTicket.id),
+        latestServerTimestampMs: createdTicket.updated_at || createdTicket.created_at,
+      }]);
+      setSeenVersion((value) => value + 1);
       toast.success(tab === "purchase" ? "Pengajuan pembelian terkirim ke HQ" : "Laporan kerusakan terkirim ke HQ");
       pushEvents.maintenanceTicketCreated({
         businessId,

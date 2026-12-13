@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.59";
+export const APP_RELEASE_VERSION = "2.0.60";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.60",
+    badge: "Perbaikan",
+    title: "Notifikasi terpusat dan titik merah mengalir ke menu induk",
+    summary:
+      "Bel HQ langsung menghapus notifikasi saat dibuka dan menyediakan Tandai Semua Dibaca; titik merah grup Produk & Stok serta Cabang & Tim mewarisi unread sub-menu, termasuk navigasi mobile. Status dibaca tetap memakai timestamp server/client tertinggi agar item lama tidak muncul kembali setelah refresh atau polling.",
+    location: "POS & HQ -> Notifikasi dan Navigasi",
+    targetRoute: "/outlet-maintenance",
+  },
   {
     version: "2.0.59",
     badge: "Perbaikan",

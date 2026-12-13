@@ -69,6 +69,14 @@ export function isNotificationUnread(
   return latest > getNotificationLastSeenAt(id, state);
 }
 
+export function hasUnreadNotificationInGroup<T extends { feature: string }>(
+  notices: readonly T[],
+  features: readonly string[],
+): boolean {
+  const groupedFeatures = new Set(features);
+  return notices.some((notice) => groupedFeatures.has(notice.feature));
+}
+
 export function markNotificationsSeen(
   entries: NotificationSeenEntry[],
   options: {

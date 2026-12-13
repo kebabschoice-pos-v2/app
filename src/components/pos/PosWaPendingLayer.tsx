@@ -183,22 +183,37 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const previousNotificationSnapshot = useRef<Record<string, number> | null>(null);
     const [, setSeenVersion] = useState(0);
 
+    const hasUnreadOrder = useCallback((orderRows: WaPendingOrderRow[]) => orderRows.some((order) =>
+      isWaOrderStage(order.status) && order.status !== "completed" && isNotificationUnread(
+        createNotificationSeenId("wa-order", businessId, order.id),
+        order.updated_at || order.created_at,
+      ),
+    ), [businessId]);
+
+    const dispatchUnreadState = useCallback((orderRows: WaPendingOrderRow[]) => {
+      window.dispatchEvent(new CustomEvent(POS_WA_UNREAD_UPDATED_EVENT, {
+        detail: hasUnreadOrder(orderRows),
+      }));
+    }, [hasUnreadOrder]);
+
     const markOrderSeen = useCallback((row: WaPendingOrderRow) => {
       markNotificationsSeen([{
         id: createNotificationSeenId("wa-order", businessId, row.id),
         latestServerTimestampMs: row.updated_at || row.created_at,
       }]);
       setSeenVersion((version) => version + 1);
-    }, [businessId]);
+      dispatchUnreadState(rows);
+    }, [businessId, dispatchUnreadState, rows]);
 
     const openPendingList = useCallback(() => {
       setActiveStage("awaiting_payment");
       setListOpen(true);
     }, []);
 
-    const load = useCallback(async (source: NotificationAlertSource = "poller") => {
+    const load = useCallback(async (source: NotificationAlertSource = "poller", markSeenOrderIds: readonly string[] = []) => {
       if (!businessId || !outletId) {
         setRows([]);
+        dispatchUnreadState([]);
         return;
       }
       try {
@@ -238,11 +253,20 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           nextRows.filter((row) => row.status === "awaiting_payment").map((row) => row.id),
         );
 
+        const rowsMarkedSeen = nextRows.filter((row) => markSeenOrderIds.includes(row.id));
+        if (rowsMarkedSeen.length > 0) {
+          markNotificationsSeen(rowsMarkedSeen.map((row) => ({
+            id: createNotificationSeenId("wa-order", businessId, row.id),
+            latestServerTimestampMs: row.updated_at || row.created_at,
+          })));
+          setSeenVersion((version) => version + 1);
+        }
         setRows(nextRows);
+        dispatchUnreadState(nextRows);
       } catch (err) {
         console.warn("[WA Pending] load:", err);
       }
-    }, [businessId, outletId, openPendingList]);
+    }, [businessId, dispatchUnreadState, outletId, openPendingList]);
 
     useImperativeHandle(ref, () => ({
       refresh: () => load("poller"),
@@ -252,15 +276,20 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         // dan snapshot langsung diperbarui supaya poller berikutnya tidak
         // menganggapnya sebagai pesanan baru.
         const notificationId = createNotificationSeenId("wa-order", businessId, row.id);
+        markNotificationsSeen([{
+          id: notificationId,
+          latestServerTimestampMs: row.updated_at || row.created_at,
+        }]);
         previousNotificationSnapshot.current = {
           ...(previousNotificationSnapshot.current || {}),
           [notificationId]: new Date(row.updated_at || row.created_at).getTime() || 0,
         };
         previousPendingIds.current?.add(row.id);
         setNewBill({ row, bill });
+        dispatchUnreadState(rows);
         void load("self");
       },
-    }), [businessId, load, openPendingList]);
+    }), [businessId, load, openPendingList, rows]);
 
     useEffect(() => {
       // Muatan pertama = baseline: tidak pernah berbunyi.
@@ -348,7 +377,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         // tidak perlu nada tambahan (2.0.56: bunyi selalu punya keterangan,
         // dan aksi sendiri tidak berbunyi).
         setActiveStage("paid");
-        await load("self");
+        await load("self", [row.id]);
       } catch (err) {
         toast.error("Gagal konfirmasi Order WA", {
           description: err instanceof Error ? err.message : undefined,
@@ -372,7 +401,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           toast.success("Pesanan selesai — sudah diambil pelanggan");
         }
         // Aksi perangkat ini sendiri: toast menjadi konfirmasi, tanpa nada.
-        await load("self");
+        await load("self", [row.id]);
       } catch (err) {
         toast.error("Gagal memperbarui pesanan WA", {
           description: err instanceof Error ? err.message : undefined,
@@ -400,7 +429,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
             ? "WhatsApp pelanggan dibuka dengan pesan siap diambil"
             : "WhatsApp dibuka — pilih chat pelanggan lalu kirim pesannya",
         );
-        await load("self");
+        await load("self", [row.id]);
       } catch {
         toast.error("Gagal membuka WhatsApp");
       }

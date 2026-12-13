@@ -480,6 +480,7 @@ import {
 } from "@/lib/notification-alert";
 import {
   createNotificationSeenId,
+  hasUnreadNotificationInGroup,
   hasNewNotificationDelta,
   isNotificationUnread,
   markNotificationsSeen,
@@ -2156,7 +2157,7 @@ function Header({
             </Button>
           )}
 
-          {!isPosPage && isHQ && <HqUpdatesBell status={hqOperationalStatus} />}
+          {!isPosPage && isHQ && <HqUpdatesBell status={hqOperationalStatus} businessId={snapshot.businessId || ""} />}
 
           {/* Chat AI Asisten Bisnis */}
           {!isPosPage && isHQ && onOpenAiChat && (
@@ -2299,6 +2300,7 @@ function AccordionGroup({
   isOpen,
   isActive,
   onToggle,
+  hasUnread = false,
   children,
 }: {
   title: string;
@@ -2306,6 +2308,7 @@ function AccordionGroup({
   isOpen: boolean;
   isActive: boolean;
   onToggle: () => void;
+  hasUnread?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -2325,6 +2328,7 @@ function AccordionGroup({
           <span className="text-xs font-black uppercase tracking-wider whitespace-nowrap inline-block">
             {title}
           </span>
+          {hasUnread && <span aria-label={`${title} memiliki update belum dibaca`} className="size-2 shrink-0 rounded-full bg-red-500" />}
         </div>
         <ChevronDown
           className={cn(
@@ -2427,9 +2431,17 @@ function buildHqNotificationAlert(
   });
 }
 
-function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
+function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; businessId: string }) {
   const [open, setOpen] = useState(false);
-  const unreadCount = status.maintenanceUnread + status.stockUnread + status.ownerUnread;
+  const unreadCount = status.notices.length;
+  const markNoticeSeen = (notice: HqOperationalNotice) => markNotificationsSeen([{
+    id: createNotificationSeenId(notice.feature, businessId, notice.id),
+    latestServerTimestampMs: notice.updatedAt,
+  }]);
+  const markAllSeen = () => markNotificationsSeen(status.notices.map((notice) => ({
+    id: createNotificationSeenId(notice.feature, businessId, notice.id),
+    latestServerTimestampMs: notice.updatedAt,
+  })));
 
   return (
     <div className="relative shrink-0">
@@ -2449,7 +2461,18 @@ function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
         <div className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-float">
           <div className="flex items-center justify-between border-b border-border px-3.5 py-3">
             <p className="text-xs font-black text-foreground">Update Penting</p>
-            <span className="text-[10px] font-semibold text-muted-foreground">{unreadCount} belum dilihat</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-semibold text-muted-foreground">{unreadCount} belum dilihat</span>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllSeen}
+                  className="text-[10px] font-bold text-primary hover:underline"
+                >
+                  Tandai Semua Dibaca
+                </button>
+              )}
+            </div>
           </div>
           <NotificationSoundControls />
           <div className="max-h-80 overflow-y-auto p-2">
@@ -2459,7 +2482,10 @@ function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
               <Link
                 key={`${notice.feature}:${notice.id}`}
                 to={notice.to as any}
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  markNoticeSeen(notice);
+                  setOpen(false);
+                }}
                 className="block rounded-xl px-2.5 py-2 hover:bg-muted/70"
               >
                 <p className="text-xs font-bold text-foreground">{notice.title}</p>
@@ -3015,6 +3041,7 @@ function Sidebar({
             icon={Boxes}
             isOpen={productStockOpen}
             isActive={isProductStockActive}
+            hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])}
             onToggle={() => setProductStockOpen((prev) => !prev)}
           >
             {canSeeMenu && (
@@ -3097,6 +3124,7 @@ function Sidebar({
             icon={Building2}
             isOpen={branchTeamOpen}
             isActive={isBranchTeamActive}
+            hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])}
             onToggle={() => setBranchTeamOpen((prev) => !prev)}
           >
             {canSeeOutlets && (
@@ -3261,7 +3289,7 @@ function Sidebar({
   );
 }
 
-function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false, hasPosWaUnread = false }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean; hasPosWaUnread?: boolean }) {
+function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false, hasPosWaUnread = false, hqOperationalStatus = EMPTY_HQ_OPERATIONAL_STATUS }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean; hasPosWaUnread?: boolean; hqOperationalStatus?: HqOperationalStatus }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
   const isHQ = ["owner", "admin"].includes(normalizedRole);
@@ -3304,6 +3332,11 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
         const Icon = item.icon;
         const selected =
           item.key === active || (item.key === "insight-analytics" && active === "analytics");
+        const hasHqUnreadForItem = !isPosMode && (
+          item.key === "dashboard"
+            ? hqOperationalStatus.notices.length > 0
+            : item.key === "inventory" && hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])
+        );
         return (
           <Link
             key={item.key}
@@ -3318,6 +3351,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
               {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
               {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
               {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
+              {hasHqUnreadForItem && <span aria-label="Notifikasi HQ belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
             </span>
             {getNavLabel(item.key, item.label, t)}
           </Link>
@@ -3555,6 +3589,7 @@ function MobileHqDrawer({
                 icon={Boxes}
                 isOpen={productStockOpen}
                 isActive={isProductStockActive}
+                hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])}
                 onToggle={() => setProductStockOpen((prev) => !prev)}
               >
                 {canSeeMenu && (
@@ -3631,6 +3666,7 @@ function MobileHqDrawer({
                 icon={Building2}
                 isOpen={branchTeamOpen}
                 isActive={isBranchTeamActive}
+                hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])}
                 onToggle={() => setBranchTeamOpen((prev) => !prev)}
               >
                 {canSeeOutlets && (
@@ -16981,7 +17017,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         if (task.status === "done" || !task.due_at) return;
         const dueAt = new Date(task.due_at).getTime();
         if (!Number.isFinite(dueAt) || dueAt >= wibDayEnd) return;
-        const updatedAt = task.due_at;
+        const updatedAt = task.updated_at || task.due_at;
         if (isUnread("owner-tasks", `task:${task.id}`, updatedAt)) {
           notices.push({
             id: `task:${task.id}`,
@@ -17005,7 +17041,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           activeShiftCount += 1;
           if (Number.isFinite(startAt) && startAt < wibDayStart) {
             const id = `shift:${shift.id}`;
-            const updatedAt = new Date(startAt).toISOString();
+            const updatedAt = String(shift.updated_at || shift.start_time || shift.opened_at || new Date(startAt).toISOString());
             if (isUnread("owner-tasks", id, updatedAt)) {
               notices.push({
                 id,
@@ -17022,7 +17058,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           const closedTime = new Date(closedAt).getTime();
           if (Number.isFinite(closedTime) && closedTime >= now - 7 * 24 * 60 * 60 * 1000) {
             const id = `variance:${shift.id}`;
-            const updatedAt = new Date(closedTime).toISOString();
+            const updatedAt = String(shift.updated_at || closedAt);
             if (isUnread("owner-tasks", id, updatedAt)) {
               notices.push({
                 id,
@@ -18610,6 +18646,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       <MobileNav
         active={page}
         role={snapshot.role}
+        hqOperationalStatus={hqOperationalStatus}
         hasPosStockUnread={posStockUnread}
         hasPosMaintenanceUnread={posMaintenanceUnread}
         hasPosWaUnread={posWaUnread}

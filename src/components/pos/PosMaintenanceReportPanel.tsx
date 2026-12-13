@@ -258,7 +258,7 @@ export function PosMaintenanceReportPanel({
         });
         return;
       }
-      await createMaintenanceTicket({
+      const createdTicket = await createMaintenanceTicket({
         businessId,
         outletId: resolvedOutletId,
         requestType: "maintenance",
@@ -269,6 +269,10 @@ export function PosMaintenanceReportPanel({
         description,
         photoDataUrl: photo,
       });
+      markNotificationsSeen([{
+        id: createNotificationSeenId("maintenance", businessId, createdTicket.id),
+        latestServerTimestampMs: createdTicket.updated_at || createdTicket.created_at,
+      }]);
       toast.success("Laporan terkirim ke HQ");
       pushEvents.maintenanceTicketCreated({
         businessId,

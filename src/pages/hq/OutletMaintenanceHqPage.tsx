@@ -105,7 +105,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const [loading, setLoading] = useState(true);
   const [seenVersion, setSeenVersion] = useState(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (markSeenTicketId?: string) => {
     if (!businessId) {
       setLoading(false);
       return;
@@ -117,6 +117,14 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
         businessId,
         ticketIds: next.map((row) => row.id),
       }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
+      const seenTicket = markSeenTicketId ? next.find((row) => row.id === markSeenTicketId) : undefined;
+      if (seenTicket) {
+        markNotificationsSeen([{
+          id: createNotificationSeenId("maintenance", businessId, seenTicket.id),
+          latestServerTimestampMs: seenTicket.updated_at || seenTicket.created_at,
+        }]);
+        setSeenVersion((value) => value + 1);
+      }
       setRows(next);
       setLatestOutletMessageAt(messages.latestByTicket);
       setActiveTicket((prev) => (prev ? (next.find((row) => row.id === prev.id) ?? prev) : prev));
@@ -405,7 +413,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
             markTicketSeen(updated);
             setRows((current) => current.map((row) => row.id === updated.id ? updated : row));
             setActiveTicket(updated);
-            void reload();
+            void reload(updated.id);
           }}
           onZoomPhoto={setZoomPhoto}
         />

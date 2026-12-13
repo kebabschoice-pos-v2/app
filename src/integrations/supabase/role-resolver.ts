@@ -306,6 +306,8 @@ export function resolveAccessLevel(role: string | null | undefined, loginType: L
 const STORAGE_SWR_ROLE_KEY = "kebabschoicepos_swr_user_role_v1";
 let memoryRoleCache: { userId: string; businessId: string; role: AppRole; ts: number } | null = null;
 let roleListenerAttached = false;
+const ROLE_REVALIDATION_TTL_MS = 60_000;
+let roleRevalidation: { key: string; promise: Promise<void> } | null = null;
 
 function ensureRoleCacheListener() {
   if (roleListenerAttached || typeof window === "undefined") return;
@@ -360,6 +362,43 @@ function writeSwrRole(userId: string, activeBusinessId: string, role: AppRole) {
   }
 }
 
+function revalidateCachedRoleInBackground(
+  userId: string,
+  activeBusinessId: string,
+  cachedRole: AppRole,
+): void {
+  if (!cachedRole || !isHQRole(cachedRole)) return;
+  const key = `${userId}:${activeBusinessId}`;
+  if (
+    memoryRoleCache?.userId === userId &&
+    memoryRoleCache.businessId === activeBusinessId &&
+    Date.now() - memoryRoleCache.ts < ROLE_REVALIDATION_TTL_MS
+  ) {
+    return;
+  }
+  if (roleRevalidation?.key === key) return;
+
+  const promise = getUserRole(userId)
+    .then((serverRole) => {
+      if (!serverRole) return;
+      writeSwrRole(userId, activeBusinessId, serverRole);
+      if (serverRole !== cachedRole) {
+        window.dispatchEvent(
+          new CustomEvent("auth:role-changed", {
+            detail: { role: serverRole, businessId: activeBusinessId },
+          }),
+        );
+      }
+    })
+    .catch((error) => {
+      console.warn("[role-resolver] Background role revalidation warning:", error);
+    })
+    .finally(() => {
+      if (roleRevalidation?.key === key) roleRevalidation = null;
+    });
+  roleRevalidation = { key, promise };
+}
+
 /**
  * Unified async route guard for TanStack Router HQ `beforeLoad` hooks.
  * Uses stale-while-revalidate caching so route transitions execute in 0ms
@@ -399,8 +438,37 @@ export async function checkHQRouteAccess(routeKey: HQRouteKey): Promise<{
     };
   }
 
-  // 2. If role from cache is owner/manager/admin, do NOT trust it blindly:
-  // Always verify real role against Supabase server
+  // Cached Owner/Admin access is rendered immediately; Supabase still revalidates in
+  // the background, and RLS remains authoritative for every protected data operation.
+  if (cachedRole && isOwnerOrAdminRole(cachedRole)) {
+    if (!simulatedDevRole) {
+      revalidateCachedRoleInBackground(user.id, activeBusinessId, cachedRole);
+    }
+    return { allowed: true, role: cachedRole, redirectTo: "/dashboard" };
+  }
+
+  // Managers with cached permissions can navigate immediately; permission and role
+  // refreshes run without holding the route transition open.
+  if (cachedRole === "manager") {
+    const activeOutletId =
+      localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+      localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+      undefined;
+    const cachedPerms = getCachedManagerPermissions();
+    if (cachedPerms) {
+      revalidateCachedRoleInBackground(user.id, activeBusinessId, cachedRole);
+      void getManagerPermissions(activeBusinessId || undefined, activeOutletId).catch(() => {});
+      return canManagerAccessHQRoute(routeKey, cachedPerms)
+        ? { allowed: true, role: cachedRole, redirectTo: "/dashboard" }
+        : {
+            allowed: false,
+            role: cachedRole,
+            redirectTo: getDefaultManagerHQRoute(cachedPerms),
+          };
+    }
+  }
+
+  // Cache miss: resolve current permissions before allowing the route.
   const serverRole = await getUserRole(user.id);
 
   // If real server role is cashier/staff/pos, purge cache and force redirect to /pos

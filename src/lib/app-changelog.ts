@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.56";
+export const APP_RELEASE_VERSION = "2.0.57";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.57",
+    badge: "Peningkatan",
+    title: "Pindah fitur lebih sigap, laporan pesanan lebih fleksibel",
+    summary:
+      "Menu HQ memakai akses role cache-first dengan validasi latar belakang; halaman fitur utama dimuat dalam chunk terpisah dengan fallback ringan dan prefetch modul saat idle. Laporan pesanan kini menyediakan filter Kemarin, 7/30 hari terakhir, serta tanggal atau rentang custom berdasarkan WIB.",
+    location: "POS & HQ -> Navigasi dan Laporan Pesanan",
+    targetRoute: "/orders",
+  },
   {
     version: "2.0.56",
     badge: "Perbaikan",

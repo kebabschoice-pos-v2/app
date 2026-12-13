@@ -102,6 +102,7 @@ export interface AiRecommendation {
 
 export type DateRangePreset =
   | "today"
+  | "yesterday"
   | "last_7_days"
   | "last_30_days"
   | "this_month"

@@ -166,6 +166,7 @@ export interface SalesOrderQueryFilter {
   dateRange?: string;
   startDate?: string;
   endDate?: string;
+  serverLookbackDays?: number;
 }
 
 export interface FetchSalesOrdersOptions {
@@ -190,7 +191,7 @@ function resolveSalesOrderQueryBounds(filter?: SalesOrderQueryFilter) {
   const exactBounds = resolveWibRangeBounds(dateRange, bounds);
   const prefetchBounds = resolveWibRangeBounds(dateRange, {
     ...bounds,
-    serverLookbackDays: exactBounds.startIso ? 3 : 0,
+    serverLookbackDays: exactBounds.startIso ? filter.serverLookbackDays ?? 3 : 0,
   });
 
   return {

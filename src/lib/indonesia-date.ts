@@ -95,6 +95,14 @@ export function parseWibDateString(
   const month = Number(match[2]);
   const day = Number(match[3]);
   if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
   return { year, month, day };
 }
 
@@ -137,6 +145,7 @@ export function wibMonthStart(input?: Date | string | number | null): Date {
 
 export type WibRangePreset =
   | "today"
+  | "yesterday"
   | "last_7_days"
   | "last_30_days"
   | "this_month"
@@ -188,6 +197,9 @@ export function resolveWibRangeBounds(
   if (range === "today") {
     start = wibDayStart(now);
     end = wibDayEnd(now);
+  } else if (range === "yesterday") {
+    start = wibDayStart(addWibDays(wibDayStart(now), -1));
+    end = wibDayEnd(start);
   } else if (range === "last_7_days") {
     // Rolling 7 WIB days, today included.
     start = wibDayStart(addWibDays(wibDayStart(now), -6));
@@ -270,9 +282,10 @@ export function isInstantWithinWibRange(
 export function listWibDays(preset: WibRangePreset, now?: Date | string | number): string[] {
   const dayCount = preset === "last_7_days" ? 7 : preset === "last_30_days" ? 30 : 1;
   const todayStart = wibDayStart(now);
+  const lastDay = preset === "yesterday" ? addWibDays(todayStart, -1) : todayStart;
   const days: string[] = [];
   for (let i = dayCount - 1; i >= 0; i--) {
-    days.push(toWibDateString(addWibDays(todayStart, -i)));
+    days.push(toWibDateString(addWibDays(lastDay, -i)));
   }
   return days;
 }

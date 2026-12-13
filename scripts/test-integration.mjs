@@ -2454,14 +2454,14 @@ test("Zero hardcoded addons in variant modal (Bug #4), Cash Tendered & Change br
     "KebabsChoicePOSApp must dispatch order:created custom event on checkout"
   );
 
-  // 7. BUG #6: OrdersPage synchronizes recent orders and supports local today date filtering
+  // 7. BUG #6: OrdersPage synchronizes recent orders and filters dates using WIB
   assert.ok(
     posApp.includes("window.addEventListener(\"order:created\", handleOrderCreated)"),
     "OrdersPage must listen to order:created event for immediate list update"
   );
   assert.ok(
-    posApp.includes("isTodayLocal"),
-    "OrdersPage must provide isTodayLocal date filter helper using client timezone"
+    posApp.includes("isInstantWithinWibRange"),
+    "OrdersPage must use the shared WIB date-range helper"
   );
   assert.ok(
     posApp.includes("setDateFilter(\"today\")"),
@@ -8765,6 +8765,72 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     );
   });
 
+  test("Preset dan rentang custom laporan memakai batas WIB inklusif", () => {
+    const { resolveWibRangeBounds, isInstantWithinWibRange, listWibDays, parseWibDateString } =
+      indonesiaDateLogic;
+    const now = new Date("2026-12-05T16:59:59.999Z");
+
+    assert.deepStrictEqual(resolveWibRangeBounds("today", { now }), {
+      startIso: "2026-12-04T17:00:00.000Z",
+      endIso: "2026-12-05T16:59:59.999Z",
+    });
+    assert.deepStrictEqual(resolveWibRangeBounds("yesterday", { now }), {
+      startIso: "2026-12-03T17:00:00.000Z",
+      endIso: "2026-12-04T16:59:59.999Z",
+    });
+    assert.deepStrictEqual(resolveWibRangeBounds("last_7_days", { now }), {
+      startIso: "2026-11-28T17:00:00.000Z",
+      endIso: "2026-12-05T16:59:59.999Z",
+    });
+    assert.deepStrictEqual(resolveWibRangeBounds("last_30_days", { now }), {
+      startIso: "2026-11-05T17:00:00.000Z",
+      endIso: "2026-12-05T16:59:59.999Z",
+    });
+    assert.deepStrictEqual(resolveWibRangeBounds("custom", {
+      startDate: "2026-12-05",
+      endDate: "2026-12-06",
+    }), {
+      startIso: "2026-12-04T17:00:00.000Z",
+      endIso: "2026-12-06T16:59:59.999Z",
+    });
+    assert.deepStrictEqual(resolveWibRangeBounds("custom", {
+      startDate: "2026-12-05",
+      endDate: "2026-12-05",
+    }), {
+      startIso: "2026-12-04T17:00:00.000Z",
+      endIso: "2026-12-05T16:59:59.999Z",
+    });
+
+    assert.strictEqual(isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "yesterday", { now }), true);
+    assert.strictEqual(isInstantWithinWibRange("2026-12-04T17:00:00.000Z", "yesterday", { now }), false);
+    assert.strictEqual(isInstantWithinWibRange("2026-12-04T17:00:00.000Z", "today", { now }), true);
+    assert.strictEqual(isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "today", { now }), false);
+    assert.deepStrictEqual(listWibDays("yesterday", now), ["2026-12-04"]);
+    assert.strictEqual(parseWibDateString("2026-02-31"), null);
+  });
+
+  test("Filter laporan pesanan memakai query rentang dan prefetch modul tanpa query data", () => {
+    const appSource = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+      "utf8",
+    );
+    const serviceSource = fs.readFileSync(
+      path.join(process.cwd(), "src/services/sales-orders.service.ts"),
+      "utf8",
+    );
+    const prefetchStart = appSource.indexOf("const prefetchMainPageChunks = () => {");
+    const prefetchEnd = appSource.indexOf(" ]).catch(() => {});", prefetchStart);
+    assert.ok(prefetchStart >= 0 && prefetchEnd > prefetchStart, "Idle prefetch block must exist");
+    const prefetchSource = appSource.slice(prefetchStart, prefetchEnd);
+    assert.ok(prefetchSource.includes('import("@/pages/inventory/InventoryManagement")'));
+    assert.ok(!prefetchSource.includes(".from("), "Chunk prefetch must not trigger Supabase queries");
+    assert.ok(appSource.includes("<Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>"));
+    assert.ok(appSource.includes('"yesterday" | "7days" | "30days" | "custom"'));
+    assert.ok(serviceSource.includes('query.gte("created_at", startIso)'));
+    assert.ok(serviceSource.includes('query.lte("created_at", endIso)'));
+    assert.ok(appSource.includes("serverLookbackDays: 0"));
+  });
+
   await (async () => {
     totalTests++;
     try {
@@ -9051,7 +9117,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const dashboardStart = appSource.indexOf("function DashboardPage(");
   const ordersStart = appSource.indexOf("function OrdersPage(");
   const dashboardSource = appSource.slice(dashboardStart, ordersStart);
-  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = async");
+  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = useCallback(");
   const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
   const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
@@ -9060,7 +9126,7 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(dashboardSource.includes('useState<AnalyticsFilter["dateRange"]>("all")'));
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
   assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
-  assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId"));
+  assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId, {"));
   assert.ok(reportSource.includes("fetchSalesOrdersForBusiness(businessId"));
   assert.ok(moneySource.includes("fetchSalesOrdersForBusiness(bId"));
   assert.ok(salesOrdersServiceSource.includes('"id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id"'));
@@ -9558,7 +9624,7 @@ test("Dashboard & Alokasi memakai resolver businessId bersama (sales-orders.serv
     "DashboardPage tidak boleh lagi punya resolver businessId duplikat",
   );
 
-  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = async");
+  const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = useCallback(");
   const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
   assert.ok(

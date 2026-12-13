@@ -147,9 +147,14 @@ import {
   updateBusinessProfile,
   uploadBusinessLogo,
 } from "@/services/business.service";
-import { StaffManagement } from "@/components/kebabschoicepos/StaffManagement";
-import { BusinessProfilePage } from "@/components/kebabschoicepos/BusinessProfilePage";
+const StaffManagement = lazy(() =>
+  import("@/components/kebabschoicepos/StaffManagement").then((m) => ({ default: m.StaffManagement })),
+);
+const BusinessProfilePage = lazy(() =>
+  import("@/components/kebabschoicepos/BusinessProfilePage").then((m) => ({ default: m.BusinessProfilePage })),
+);
 import { getStaffList, type StaffItem } from "@/services/staff.service";
+import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 import {
   autoPrintReceiptForOrder,
   getAutoPrintReceipt,
@@ -187,7 +192,6 @@ import {
   RECEIPT_SETTINGS_UPDATED_EVENT,
   type ReceiptSettings,
 } from "@/services/receipt.service";
-import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 import { cn } from "@/lib/utils";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import {
@@ -250,7 +254,11 @@ import {
   getOrderReportTimestamp,
   isRevenueOrderStatus,
 } from "@/lib/order-reporting";
-import { fetchSalesOrdersForBusiness, resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
+import {
+  fetchSalesOrdersForBusiness,
+  resolveSalesOrderBusinessId,
+  type SalesOrderQueryFilter,
+} from "@/services/sales-orders.service";
 import {
   RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
   settleWithTimeout,
@@ -285,9 +293,15 @@ import {
   type Snapshot,
 } from "./data";
 
-import { OutletManagement } from "@/pages/OutletManagement";
-import { MenuManagement } from "@/pages/MenuManagement";
-import { ReceiptSettingsPage } from "@/components/kebabschoicepos/ReceiptSettingsPage";
+const OutletManagement = lazy(() =>
+  import("@/pages/OutletManagement").then((m) => ({ default: m.OutletManagement })),
+);
+const MenuManagement = lazy(() =>
+  import("@/pages/MenuManagement").then((m) => ({ default: m.MenuManagement })),
+);
+const ReceiptSettingsPage = lazy(() =>
+  import("@/components/kebabschoicepos/ReceiptSettingsPage").then((m) => ({ default: m.ReceiptSettingsPage })),
+);
 import { convertRecipeToInventoryQuantity } from "@/services/menu.service";
 import {
   recordOrderOutletMetadata,
@@ -297,6 +311,7 @@ import {
   type AnalyticsFilter,
 } from "@/services/reports.service";
 import {
+  isInstantWithinWibRange,
   resolveWibRangeBounds,
   toWibDateString,
   getWibParts,
@@ -366,32 +381,80 @@ import {
   validateVoucherForOrder,
   type VoucherRecord,
 } from "@/lib/loyalty-voucher";
-import { VoucherManagementPage } from "@/pages/VoucherManagementPage";
+const VoucherManagementPage = lazy(() =>
+  import("@/pages/VoucherManagementPage").then((m) => ({ default: m.VoucherManagementPage })),
+);
 import { verifySupervisorPin } from "@/services/supervisor.service";
-import { InventoryManagement } from "@/pages/inventory/InventoryManagement";
-import { StockOpnamePage } from "@/pages/inventory/StockOpnamePage";
-import { WastePage } from "@/pages/inventory/WastePage";
-import { SupplierManagementPage } from "@/pages/inventory/SupplierManagementPage";
-import { PurchaseOrderPage } from "@/pages/inventory/PurchaseOrderPage";
-import { StockTransferPage } from "@/pages/inventory/StockTransferPage";
-import { PrinterSettingsPage } from "@/pages/settings/PrinterSettingsPage";
-import { TaxSettingsPage } from "@/pages/settings/TaxSettingsPage";
-import { PaymentSettingsPage } from "@/pages/settings/PaymentSettingsPage";
-import { IntegrationSettingsPage } from "@/pages/settings/IntegrationSettingsPage";
-import { SecuritySettingsPage } from "@/pages/account/SecuritySettingsPage";
-import { ChangePasswordPage } from "@/pages/account/ChangePasswordPage";
-import { LoginActivityPage } from "@/pages/account/LoginActivityPage";
-import { PerformanceMenuPage } from "@/pages/reports/PerformanceMenuPage";
-import { InsightAnalyticsPage } from "@/pages/reports/InsightAnalyticsPage";
-import { PerformanceOutletPage } from "@/pages/reports/PerformanceOutletPage";
-import { LanguageSettingsPage } from "@/pages/account/LanguageSettingsPage";
-import { PosShiftCashPage } from "@/pages/pos/PosShiftCashPage";
-import { PosInventoryPage } from "@/pages/pos/PosInventoryPage";
-import { PosProfilePage } from "@/pages/pos/PosProfilePage";
-import { UnifiedProfileTabs } from "@/components/kebabschoicepos/UnifiedProfileTabs";
-import { PosReceiptPage } from "@/pages/pos/PosReceiptPage";
-import { AttendancePage } from "@/components/kebabschoicepos/AttendancePage";
-import { MoneyAllocationPage } from "@/pages/money/MoneyAllocationPage";
+const InventoryManagement = lazy(() =>
+  import("@/pages/inventory/InventoryManagement").then((m) => ({ default: m.InventoryManagement })),
+);
+const StockOpnamePage = lazy(() =>
+  import("@/pages/inventory/StockOpnamePage").then((m) => ({ default: m.StockOpnamePage })),
+);
+const WastePage = lazy(() => import("@/pages/inventory/WastePage").then((m) => ({ default: m.WastePage })));
+const SupplierManagementPage = lazy(() =>
+  import("@/pages/inventory/SupplierManagementPage").then((m) => ({ default: m.SupplierManagementPage })),
+);
+const PurchaseOrderPage = lazy(() =>
+  import("@/pages/inventory/PurchaseOrderPage").then((m) => ({ default: m.PurchaseOrderPage })),
+);
+const StockTransferPage = lazy(() =>
+  import("@/pages/inventory/StockTransferPage").then((m) => ({ default: m.StockTransferPage })),
+);
+const PrinterSettingsPage = lazy(() =>
+  import("@/pages/settings/PrinterSettingsPage").then((m) => ({ default: m.PrinterSettingsPage })),
+);
+const TaxSettingsPage = lazy(() =>
+  import("@/pages/settings/TaxSettingsPage").then((m) => ({ default: m.TaxSettingsPage })),
+);
+const PaymentSettingsPage = lazy(() =>
+  import("@/pages/settings/PaymentSettingsPage").then((m) => ({ default: m.PaymentSettingsPage })),
+);
+const IntegrationSettingsPage = lazy(() =>
+  import("@/pages/settings/IntegrationSettingsPage").then((m) => ({ default: m.IntegrationSettingsPage })),
+);
+const SecuritySettingsPage = lazy(() =>
+  import("@/pages/account/SecuritySettingsPage").then((m) => ({ default: m.SecuritySettingsPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import("@/pages/account/ChangePasswordPage").then((m) => ({ default: m.ChangePasswordPage })),
+);
+const LoginActivityPage = lazy(() =>
+  import("@/pages/account/LoginActivityPage").then((m) => ({ default: m.LoginActivityPage })),
+);
+const PerformanceMenuPage = lazy(() =>
+  import("@/pages/reports/PerformanceMenuPage").then((m) => ({ default: m.PerformanceMenuPage })),
+);
+const InsightAnalyticsPage = lazy(() =>
+  import("@/pages/reports/InsightAnalyticsPage").then((m) => ({ default: m.InsightAnalyticsPage })),
+);
+const PerformanceOutletPage = lazy(() =>
+  import("@/pages/reports/PerformanceOutletPage").then((m) => ({ default: m.PerformanceOutletPage })),
+);
+const LanguageSettingsPage = lazy(() =>
+  import("@/pages/account/LanguageSettingsPage").then((m) => ({ default: m.LanguageSettingsPage })),
+);
+const PosShiftCashPage = lazy(() =>
+  import("@/pages/pos/PosShiftCashPage").then((m) => ({ default: m.PosShiftCashPage })),
+);
+const PosInventoryPage = lazy(() =>
+  import("@/pages/pos/PosInventoryPage").then((m) => ({ default: m.PosInventoryPage })),
+);
+const PosProfilePage = lazy(() =>
+  import("@/pages/pos/PosProfilePage").then((m) => ({ default: m.PosProfilePage })),
+);
+const UnifiedProfileTabs = lazy(() =>
+  import("@/components/kebabschoicepos/UnifiedProfileTabs").then((m) => ({ default: m.UnifiedProfileTabs })),
+);
+const PosReceiptPage = lazy(() =>
+  import("@/pages/pos/PosReceiptPage").then((m) => ({ default: m.PosReceiptPage })),
+);
+const AttendancePage = lazy(() =>
+  import("@/components/kebabschoicepos/AttendancePage").then((m) => ({ default: m.AttendancePage })),
+);
+const MoneyAllocationPage = lazy(() =>
+  import("@/pages/money/MoneyAllocationPage").then((m) => ({ default: m.MoneyAllocationPage })),
+);
 import { ThemeModal } from "@/components/theme/ThemeModal";
 import { GlobalSearchModal } from "@/components/search/GlobalSearchModal";
 import {
@@ -441,9 +504,15 @@ import {
   getSelectedMenuOptionPrice,
   normalizeSelectedMenuOptions,
 } from "@/lib/menu-selection-options";
-import { OwnerTasksPage } from "@/pages/hq/OwnerTasksPage";
-import { OutletMaintenanceHqPage } from "@/pages/hq/OutletMaintenanceHqPage";
-import { PosMaintenancePage } from "@/components/pos/PosMaintenancePage";
+const OwnerTasksPage = lazy(() =>
+  import("@/pages/hq/OwnerTasksPage").then((m) => ({ default: m.OwnerTasksPage })),
+);
+const OutletMaintenanceHqPage = lazy(() =>
+  import("@/pages/hq/OutletMaintenanceHqPage").then((m) => ({ default: m.OutletMaintenanceHqPage })),
+);
+const PosMaintenancePage = lazy(() =>
+  import("@/components/pos/PosMaintenancePage").then((m) => ({ default: m.PosMaintenancePage })),
+);
 import {
   formatWaitingDuration,
   getQuickCashShortcuts,
@@ -618,6 +687,26 @@ function AiAssistantPanelFallback() {
         <p className="text-xs font-semibold">Memuat Chat AI Asisten Bisnis...</p>
       </div>
     </section>
+  );
+}
+
+function FeaturePageFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Memuat halaman"
+      className="min-h-[55vh] rounded-2xl border border-border bg-card p-5 animate-pulse"
+    >
+      <div className="mb-6 h-7 w-48 rounded-lg bg-muted" />
+      <div className="mb-3 h-4 w-2/3 rounded bg-muted" />
+      <div className="mb-8 h-4 w-1/2 rounded bg-muted" />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="h-28 rounded-xl bg-muted" />
+        <div className="h-28 rounded-xl bg-muted" />
+        <div className="h-28 rounded-xl bg-muted" />
+      </div>
+      <Loader2 className="mt-6 size-5 animate-spin text-primary" />
+    </div>
   );
 }
 
@@ -13528,7 +13617,7 @@ function OrdersPage({
   const [receiptModalData, setReceiptModalData] = useState<ReceiptData | null>(null);
 
   // Local state for immediate update on Refund/Void & new order creation
-  const getMergedOrders = (baseOrders: SalesOrder[]) => {
+  const getMergedOrders = useCallback((baseOrders: SalesOrder[]) => {
     try {
       const raw = localStorage.getItem("kebabschoicepos_recent_orders");
       const cached: SalesOrder[] = raw ? JSON.parse(raw) : [];
@@ -13550,7 +13639,7 @@ function OrdersPage({
     } catch {
       return baseOrders;
     }
-  };
+  }, []);
 
   const [localOrders, setLocalOrders] = useState<SalesOrder[]>(() => getMergedOrders(snapshot.orders));
   useEffect(() => {
@@ -13560,8 +13649,40 @@ function OrdersPage({
   const [ordersLimit, setOrdersLimit] = useState<number>(200);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMoreOrders, setHasMoreOrders] = useState<boolean>(true);
+  const [dateFilter, setDateFilter] = useState<
+    "all" | "today" | "yesterday" | "7days" | "30days" | "custom"
+  >("all");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
+  const ordersFetchRequestId = useRef(0);
 
-  const fetchOrdersFromDb = async (limitToFetch = ordersLimit) => {
+  const orderDateQueryFilter = useMemo<SalesOrderQueryFilter | undefined>(() => {
+    if (dateFilter === "all") return undefined;
+    const dateRange =
+      dateFilter === "today"
+        ? "today"
+        : dateFilter === "yesterday"
+          ? "yesterday"
+          : dateFilter === "7days"
+            ? "last_7_days"
+            : dateFilter === "30days"
+              ? "last_30_days"
+              : "custom";
+    if (dateFilter === "custom" && !customStartDate && !customEndDate) return undefined;
+    const singleDate = customStartDate || customEndDate;
+    return {
+      dateRange,
+      startDate: dateFilter === "custom" ? customStartDate || singleDate : undefined,
+      endDate: dateFilter === "custom" ? customEndDate || singleDate : undefined,
+      serverLookbackDays: 0,
+    };
+  }, [dateFilter, customStartDate, customEndDate]);
+
+  const fetchOrdersFromDb = useCallback(async (
+    limitToFetch: number | undefined = ordersLimit,
+    filter?: SalesOrderQueryFilter,
+  ) => {
+    const requestId = ++ordersFetchRequestId.current;
     try {
       setIsRefreshingOrders(true);
       // Shared resolver keeps Orders aligned with Dashboard / Insight / Money Allocation
@@ -13570,7 +13691,8 @@ function OrdersPage({
       if (!bizId) return;
 
       const { data, error } = await fetchSalesOrdersForBusiness(bizId, {
-        limit: limitToFetch,
+        filter,
+        ...(limitToFetch !== undefined ? { limit: limitToFetch } : {}),
       });
 
       if (error) {
@@ -13578,25 +13700,33 @@ function OrdersPage({
         return;
       }
 
-      if (data) {
-        if (data.length < limitToFetch) {
-          setHasMoreOrders(false);
-        } else {
-          setHasMoreOrders(true);
-        }
+      if (data && requestId === ordersFetchRequestId.current) {
+        setHasMoreOrders(limitToFetch !== undefined && data.length >= limitToFetch);
         setLocalOrders(getMergedOrders((data || []) as unknown as SalesOrder[]));
       }
     } catch (err) {
       console.warn("[OrdersPage] fetchOrdersFromDb error:", err);
     } finally {
-      setIsRefreshingOrders(false);
-      setIsLoadingMore(false);
+      if (requestId === ordersFetchRequestId.current) {
+        setIsRefreshingOrders(false);
+        setIsLoadingMore(false);
+      }
     }
-  };
+  }, [ordersLimit, snapshot.businessId, getMergedOrders]);
 
   useEffect(() => {
-    void fetchOrdersFromDb(ordersLimit);
-  }, [snapshot.businessId]);
+    if (dateFilter === "custom" && !customStartDate && !customEndDate) return;
+    const limit = dateFilter === "all" ? ordersLimit : undefined;
+    void fetchOrdersFromDb(limit, orderDateQueryFilter);
+  }, [
+    snapshot.businessId,
+    dateFilter,
+    customStartDate,
+    customEndDate,
+    ordersLimit,
+    orderDateQueryFilter,
+    fetchOrdersFromDb,
+  ]);
 
   const handleLoadMore = () => {
     const nextLimit = ordersLimit + 100;
@@ -13626,16 +13756,6 @@ function OrdersPage({
     };
   }, []);
 
-  const [dateFilter, setDateFilter] = useState<"all" | "today" | "7days" | "month">("all");
-
-  const isTodayLocal = (dateString?: string) =>
-    isDateWithinFilter(dateString, { dateRange: "today" });
-
-  const isWithinDaysLocal = (dateString?: string) =>
-    isDateWithinFilter(dateString, { dateRange: "last_7_days" });
-
-  const isThisMonthLocal = (dateString?: string) =>
-    isDateWithinFilter(dateString, { dateRange: "this_month" });
 
   // Detail Transaksi Modal State
   const [selectedDetailOrder, setSelectedDetailOrder] = useState<SalesOrder | null>(null);
@@ -13888,9 +14008,16 @@ function OrdersPage({
       }
 
       const ordDateValue = getOrderReportTimestamp(ord);
-      if (dateFilter === "today" && !isTodayLocal(ordDateValue)) return false;
-      if (dateFilter === "7days" && !isWithinDaysLocal(ordDateValue)) return false;
-      if (dateFilter === "month" && !isThisMonthLocal(ordDateValue)) return false;
+      if (
+        orderDateQueryFilter &&
+        !isInstantWithinWibRange(
+          ordDateValue,
+          orderDateQueryFilter.dateRange as WibRangePreset,
+          orderDateQueryFilter,
+        )
+      ) {
+        return false;
+      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -13914,6 +14041,7 @@ function OrdersPage({
     outletNameById,
     snapshot.assignedOutletId,
     activeOutlets,
+    orderDateQueryFilter,
   ]);
 
   const validFilteredOrders = useMemo(
@@ -13955,7 +14083,7 @@ function OrdersPage({
     try {
       await Promise.all([
         syncActiveOutletsFromDb(),
-        fetchOrdersFromDb(ordersLimit),
+        fetchOrdersFromDb(dateFilter === "all" ? ordersLimit : undefined, orderDateQueryFilter),
         onRefresh ? onRefresh() : Promise.resolve(),
       ]);
       toast.success("Data transaksi & cabang berhasil diperbarui");
@@ -14962,7 +15090,7 @@ function OrdersPage({
           <div
             role="group"
             aria-label="Filter Periode Transaksi"
-            className="flex items-center rounded-2xl border border-border bg-background p-1 shadow-xs"
+            className="flex flex-wrap items-center gap-1 rounded-2xl border border-border bg-background p-1 shadow-xs"
           >
             <button
               type="button"
@@ -14994,6 +15122,20 @@ function OrdersPage({
             </button>
             <button
               type="button"
+              aria-pressed={dateFilter === "yesterday"}
+              data-active={dateFilter === "yesterday" ? "true" : "false"}
+              onClick={() => setDateFilter("yesterday")}
+              className={cn(
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                dateFilter === "yesterday"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Kemarin
+            </button>
+            <button
+              type="button"
               aria-pressed={dateFilter === "7days"}
               data-active={dateFilter === "7days" ? "true" : "false"}
               onClick={() => setDateFilter("7days")}
@@ -15004,23 +15146,68 @@ function OrdersPage({
                   : "bg-transparent text-muted-foreground hover:text-foreground",
               )}
             >
-              {t("orders.period_7days", "7 Hari")}
+              {t("orders.period_7days", "7 Hari Terakhir")}
             </button>
             <button
               type="button"
-              aria-pressed={dateFilter === "month"}
-              data-active={dateFilter === "month" ? "true" : "false"}
-              onClick={() => setDateFilter("month")}
+              aria-pressed={dateFilter === "30days"}
+              data-active={dateFilter === "30days" ? "true" : "false"}
+              onClick={() => setDateFilter("30days")}
               className={cn(
                 "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
-                dateFilter === "month"
+                dateFilter === "30days"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
               )}
             >
-              {t("orders.period_month", "Bulan Ini")}
+              30 Hari Terakhir
+            </button>
+            <button
+              type="button"
+              aria-pressed={dateFilter === "custom"}
+              data-active={dateFilter === "custom" ? "true" : "false"}
+              onClick={() => setDateFilter("custom")}
+              className={cn(
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                dateFilter === "custom"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Pilih Tanggal
             </button>
           </div>
+          {dateFilter === "custom" && (
+            <div className="flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-background p-2.5">
+              <label className="grid gap-1 text-[0.6875rem] font-semibold text-muted-foreground">
+                Dari
+                <Input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(event) => {
+                    const nextDate = event.target.value;
+                    setCustomStartDate(nextDate);
+                    if (nextDate && customEndDate && customEndDate < nextDate) {
+                      setCustomEndDate(nextDate);
+                    }
+                  }}
+                  className="h-9 min-w-36 rounded-xl text-xs text-foreground"
+                  aria-label="Tanggal mulai laporan pesanan"
+                />
+              </label>
+              <label className="grid gap-1 text-[0.6875rem] font-semibold text-muted-foreground">
+                Sampai
+                <Input
+                  type="date"
+                  value={customEndDate}
+                  min={customStartDate || undefined}
+                  onChange={(event) => setCustomEndDate(event.target.value)}
+                  className="h-9 min-w-36 rounded-xl text-xs text-foreground"
+                  aria-label="Tanggal akhir laporan pesanan"
+                />
+              </label>
+            </div>
+          )}
 
           {/* Search */}
           <div className="relative min-w-[14rem]">
@@ -17584,6 +17771,49 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     applyUiScale();
   }, []);
 
+  useEffect(() => {
+    let idleTask: number | undefined;
+    let timeoutTask: number | undefined;
+    const idleWindow = window as any;
+    const prefetchMainPageChunks = () => {
+      void Promise.all([
+        import("@/pages/inventory/InventoryManagement"),
+        import("@/pages/pos/PosInventoryPage"),
+        import("@/components/kebabschoicepos/AttendancePage"),
+        import("@/pages/reports/PerformanceMenuPage"),
+        import("@/pages/reports/PerformanceOutletPage"),
+        import("@/pages/reports/InsightAnalyticsPage"),
+        import("@/pages/money/MoneyAllocationPage"),
+        import("@/pages/hq/OwnerTasksPage"),
+        import("@/components/pos/PosMaintenancePage"),
+      ]).catch(() => {});
+    };
+
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      idleTask = idleWindow.requestIdleCallback(prefetchMainPageChunks, { timeout: 2500 });
+    } else {
+      timeoutTask = window.setTimeout(prefetchMainPageChunks, 1200);
+    }
+
+    return () => {
+      if (idleTask !== undefined) idleWindow.cancelIdleCallback?.(idleTask);
+      if (timeoutTask !== undefined) window.clearTimeout(timeoutTask);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleRoleChange = (event: Event) => {
+      const role = (event as CustomEvent<{ role?: string }>).detail?.role;
+      if (!role) return;
+      setSnapshot((previous) => (previous.role === role ? previous : { ...previous, role }));
+      if (isStrictPOSOnlyRole(role) && !isPosPageKey(page)) {
+        void navigate({ to: "/pos", replace: true });
+      }
+    };
+    window.addEventListener("auth:role-changed", handleRoleChange);
+    return () => window.removeEventListener("auth:role-changed", handleRoleChange);
+  }, [navigate, page]);
+
   async function refresh() {
     try {
       const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
@@ -18345,7 +18575,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >
-          {content}
+          <Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>
         </section>
       </div>
       <MobileNav

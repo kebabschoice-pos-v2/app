@@ -58,6 +58,8 @@ import {
   type OwnerTaskRow,
 } from "@/services/owner-tasks.service";
 import {
+  filterCompletedRoutineRollovers,
+  nextRoutineDueAtForCompletedTask,
   routineLockState,
   type OwnerTaskRecurrence,
   type RoutineLockState,
@@ -158,13 +160,24 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     );
   }, [tasks, pendingDoneIds]);
 
-  const groups = useMemo(() => groupOwnerAgenda(optimisticTasks), [optimisticTasks]);
-  const dayCounts = useMemo(() => agendaDayCounts(optimisticTasks), [optimisticTasks]);
+  const activeTasks = useMemo(
+    () => filterCompletedRoutineRollovers(optimisticTasks),
+    [optimisticTasks],
+  );
+  const dayCounts = useMemo(() => agendaDayCounts(activeTasks), [activeTasks]);
   const grid = useMemo(() => buildMonthGrid(monthCursor.year, monthCursor.month), [monthCursor]);
   const dayAgenda = useMemo(
-    () => optimisticTasks.filter((task) => task.due_at && toWibDayKey(task.due_at) === selectedDay),
-    [optimisticTasks, selectedDay],
+    () => activeTasks.filter((task) => task.due_at && toWibDayKey(task.due_at) === selectedDay),
+    [activeTasks, selectedDay],
   );
+  const nextRoutineDueById = useMemo(() => {
+    const nextDueById: Record<string, string> = {};
+    for (const task of optimisticTasks) {
+      const nextDue = nextRoutineDueAtForCompletedTask(task, optimisticTasks);
+      if (nextDue) nextDueById[task.id] = nextDue;
+    }
+    return nextDueById;
+  }, [optimisticTasks]);
 
   /**
    * Status kunci per tugas rutin. Dihitung dari seluruh baris (termasuk yang
@@ -183,7 +196,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
   // Filter ringkas: teks bebas + cabang. Berlaku ke setiap tab.
   const filteredTasks = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return optimisticTasks.filter((task) => {
+    return activeTasks.filter((task) => {
       if (outletFilter && (task.outlet_id || "") !== outletFilter) return false;
       if (!needle) return true;
       const haystack = [task.title, task.location, task.description, task.category]
@@ -192,7 +205,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
         .toLowerCase();
       return haystack.includes(needle);
     });
-  }, [optimisticTasks, query, outletFilter]);
+  }, [activeTasks, query, outletFilter]);
 
   const filteredGroups = useMemo(() => groupOwnerAgenda(filteredTasks), [filteredTasks]);
   const filteredDayAgenda = useMemo(
@@ -555,6 +568,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
                   task={task}
                   outletNames={outletNames}
                   lockState={lockStates[task.id] ?? "actionable"}
+                  nextRoutineDueAt={nextRoutineDueById[task.id] ?? null}
                   onDone={markDone}
                   onDelete={setDeleteTarget}
                   deleting={pendingDeleteIds.has(task.id)}
@@ -1030,6 +1044,7 @@ function AgendaCard({
   task,
   outletNames,
   lockState,
+  nextRoutineDueAt = null,
   onDone,
   onDelete,
   deleting = false,
@@ -1037,6 +1052,7 @@ function AgendaCard({
   task: OwnerTaskRow;
   outletNames: Record<string, string>;
   lockState: RoutineLockState;
+  nextRoutineDueAt?: string | null;
   onDone: (task: OwnerTaskRow) => void;
   onDelete?: (task: OwnerTaskRow) => void;
   deleting?: boolean;
@@ -1139,6 +1155,12 @@ function AgendaCard({
           </span>
         )}
       </div>
+
+      {done && nextRoutineDueAt && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D]">
+          Muncul lagi {toWibDateLabel(nextRoutineDueAt)}
+        </p>
+      )}
 
       {locked && (
         <p className="rounded-lg bg-[#15803D]/8 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D] dark:text-[#A7F3D0]">

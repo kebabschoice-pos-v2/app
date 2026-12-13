@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.58";
+export const APP_RELEASE_VERSION = "2.0.59";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.59",
+    badge: "Perbaikan",
+    title: "Siklus tugas rutin Owner akurat menurut WIB",
+    summary:
+      "Tugas rutin yang selesai kini tidak muncul kembali atau menambah badge sebelum siklus harian, mingguan, atau bulanan berikutnya; tab Selesai menampilkan tanggal kemunculan berikutnya dan jadwal akhir bulan tidak melompat bulan.",
+    location: "HQ -> Tugas Owner",
+    targetRoute: "/owner-tasks",
+  },
   {
     version: "2.0.58",
     badge: "Peningkatan",

@@ -10293,6 +10293,86 @@ test("buildRolloverOwnerTask creates next daily schedule", () => {
   assert.ok(next.due_at && next.due_at > "2026-12-09T08:00:00.000Z");
 });
 
+test("routine rollover stays out of active counts until the next WIB cycle", () => {
+  const { buildRolloverOwnerTask, filterCompletedRoutineRollovers } = ownerRec;
+  const business_id = "00000000-0000-4000-8000-000000000001";
+  const base = {
+    business_id,
+    outlet_id: null,
+    title: "Tugas rutin",
+    description: null,
+    priority: "medium",
+    category: null,
+    created_by: null,
+    status: "done",
+  };
+  const verifyCycle = ({ recurrence, due_at, completed_at, current, nextCycle }) => {
+    const completed = { ...base, recurrence, due_at, completed_at };
+    const rollover = buildRolloverOwnerTask(completed, new Date(current));
+    assert.ok(rollover?.due_at, `${recurrence} rollover must have a due date`);
+    const scheduled = { ...rollover, ...base, recurrence, status: "todo", id: `${recurrence}-next` };
+    const rows = [{ ...completed, id: `${recurrence}-done` }, scheduled];
+    assert.deepStrictEqual(
+      filterCompletedRoutineRollovers(rows, new Date(current)).map((row) => row.id),
+      [`${recurrence}-done`],
+      `${recurrence} rollover must be hidden in its completed period after reload`,
+    );
+    const activeGroups = ownerAgenda.groupOwnerAgenda(
+      filterCompletedRoutineRollovers(rows, new Date(current)),
+      new Date(current),
+    );
+    assert.strictEqual(
+      activeGroups.overdue.length +
+        activeGroups.today.length +
+        activeGroups.upcoming.length +
+        activeGroups.routine.length,
+      0,
+      `${recurrence} rollover must not increase an active tab badge during the completed period`,
+    );
+    assert.deepStrictEqual(
+      filterCompletedRoutineRollovers(
+        rows,
+        new Date(new Date(nextCycle).getTime() - 1),
+      ).map((row) => row.id),
+      [`${recurrence}-done`],
+      `${recurrence} rollover must remain hidden just before the WIB cycle boundary`,
+    );
+    assert.deepStrictEqual(
+      filterCompletedRoutineRollovers(rows, new Date(nextCycle)).map((row) => row.id),
+      [`${recurrence}-done`, `${recurrence}-next`],
+      `${recurrence} rollover must become active when the next WIB cycle starts`,
+    );
+    return rollover;
+  };
+
+  verifyCycle({
+    recurrence: "weekly",
+    due_at: "2026-12-07T02:00:00.000Z", // Senin 09:00 WIB
+    completed_at: "2026-12-07T02:15:00.000Z",
+    current: "2026-12-10T02:00:00.000Z",
+    nextCycle: "2026-12-13T17:00:00.000Z", // Senin 00:00 WIB
+  });
+  verifyCycle({
+    recurrence: "daily",
+    due_at: "2026-12-10T02:00:00.000Z",
+    completed_at: "2026-12-10T02:15:00.000Z",
+    current: "2026-12-10T03:00:00.000Z",
+    nextCycle: "2026-12-10T17:00:00.000Z", // 11 Des 00:00 WIB
+  });
+  const monthly = verifyCycle({
+    recurrence: "monthly",
+    due_at: "2026-01-31T02:00:00.000Z",
+    completed_at: "2026-01-31T02:15:00.000Z",
+    current: "2026-01-31T03:00:00.000Z",
+    nextCycle: "2026-01-31T17:00:00.000Z", // 1 Feb 00:00 WIB
+  });
+  assert.strictEqual(
+    monthly.due_at,
+    "2026-02-28T02:00:00.000Z",
+    "month-end rollover must clamp to February instead of skipping the month",
+  );
+});
+
 test("MAINTENANCE_STATUS_LABEL covers reported → resolved cycle labels", () => {
   const maintCode = fs.readFileSync(path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"), "utf8");
   assert.ok(maintCode.includes('reported: "Dilaporkan"'));

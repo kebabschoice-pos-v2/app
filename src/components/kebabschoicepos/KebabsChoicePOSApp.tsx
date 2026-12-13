@@ -16980,7 +16980,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         currentNotificationSnapshot[`owner-tasks:task:${task.id}`] = notificationTimestampMs(task.updated_at || task.due_at);
         if (task.status === "done" || !task.due_at) return;
         const dueAt = new Date(task.due_at).getTime();
-        if (!Number.isFinite(dueAt) || dueAt > wibDayEnd) return;
+        if (!Number.isFinite(dueAt) || dueAt >= wibDayEnd) return;
         const updatedAt = task.due_at;
         if (isUnread("owner-tasks", `task:${task.id}`, updatedAt)) {
           notices.push({

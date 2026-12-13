@@ -28,7 +28,15 @@ function addWibPeriod(base: Date, recurrence: OwnerTaskRecurrence): Date | null 
   const shifted = toWibShifted(base);
   if (recurrence === "daily") shifted.setUTCDate(shifted.getUTCDate() + 1);
   else if (recurrence === "weekly") shifted.setUTCDate(shifted.getUTCDate() + 7);
-  else if (recurrence === "monthly") shifted.setUTCMonth(shifted.getUTCMonth() + 1);
+  else if (recurrence === "monthly") {
+    const dayOfMonth = shifted.getUTCDate();
+    shifted.setUTCDate(1);
+    shifted.setUTCMonth(shifted.getUTCMonth() + 1);
+    const lastDayOfMonth = new Date(
+      Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    shifted.setUTCDate(Math.min(dayOfMonth, lastDayOfMonth));
+  }
   return fromWibShifted(shifted);
 }
 
@@ -270,6 +278,62 @@ export function routineLockState(
       routinePeriodKey(other.completed_at ?? other.due_at, other.recurrence) === parentPeriod,
   );
   return completedParent ? "completed-this-period" : "scheduled";
+}
+
+/**
+ * Hilangkan dari daftar aktif jadwal hasil rollover yang menunggu siklusnya.
+ * Tugas selesai tetap dipertahankan agar masuk tab Selesai; ketika periode
+ * berikutnya dimulai, `routineLockState` mengembalikannya sebagai aktif.
+ */
+export function filterCompletedRoutineRollovers<
+  T extends {
+    id?: string;
+    title: string;
+    business_id?: string | null;
+    outlet_id?: string | null;
+    recurrence: OwnerTaskRecurrence;
+    status?: string | null;
+    due_at?: string | null;
+    completed_at?: string | null;
+  },
+>(rows: T[], now: Date = new Date()): T[] {
+  return rows.filter(
+    (row) =>
+      row.status === "done" || routineLockState(row, rows, now) !== "completed-this-period",
+  );
+}
+
+/** Tanggal rollover langsung setelah satu tugas rutin selesai (untuk riwayat UI). */
+export function nextRoutineDueAtForCompletedTask<
+  T extends {
+    id?: string;
+    title: string;
+    business_id?: string | null;
+    outlet_id?: string | null;
+    recurrence: OwnerTaskRecurrence;
+    status?: string | null;
+    due_at?: string | null;
+    completed_at?: string | null;
+  },
+>(completed: T, siblings: T[]): string | null {
+  if (completed.status !== "done" || completed.recurrence === "none") return null;
+  const completedPeriod = routinePeriodKey(
+    completed.completed_at ?? completed.due_at,
+    completed.recurrence,
+  );
+  if (!completedPeriod) return null;
+  const series = routineSeriesKey(completed);
+  const next = siblings
+    .filter(
+      (row) =>
+        row.id !== completed.id &&
+        row.recurrence === completed.recurrence &&
+        routineSeriesKey(row) === series &&
+        Boolean(row.due_at) &&
+        previousRoutinePeriodKey(row.due_at!, row.recurrence) === completedPeriod,
+    )
+    .sort((a, b) => new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime())[0];
+  return next?.due_at ?? null;
 }
 
 /**

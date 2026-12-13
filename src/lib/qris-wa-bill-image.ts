@@ -1,5 +1,6 @@
 import { generateQrDataUrl } from "./qr-tools.ts";
 import { sharePngFile } from "./image-share.ts";
+import { getQrisMerchantName } from "./qris-emv.ts";
 import {
   formatReceiptAmount,
   formatReceiptItem,
@@ -10,9 +11,10 @@ import {
 const CARD_W = 580;
 const PAD = 28;
 const BRAND = "#15803D";
-const CREAM = "#F5F0DC";
-const INK = "#1A1A1A";
-const MUTED = "#5C5C5C";
+const SLATE = "#F8FAFC";
+const BORDER = "#E2E8F0";
+const INK = "#0F172A";
+const MUTED = "#475569";
 
 export type QrisWaBillItem = {
   name: string;
@@ -67,10 +69,8 @@ async function loadQrImage(dataUrl: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Tata letak poster QRIS WhatsApp yang sengaja dibuat sesederhana mungkin:
- * nama outlet -> nomor order -> rincian item -> TOTAL -> QRIS -> satu kalimat
- * penutup. Tanpa istilah teknis EMV maupun catatan "gambar terkunci" supaya
- * pelanggan langsung paham apa yang harus dibayar.
+ * Kartu digital QRIS WhatsApp dengan identitas outlet, rincian belanja,
+ * merchant EMVCo, dan ruang putih yang cukup di sekitar kode QR.
  */
 function layoutBill(
   ctx: CanvasRenderingContext2D,
@@ -79,170 +79,179 @@ function layoutBill(
   draw: boolean,
 ): number {
   const contentW = CARD_W - PAD * 2;
-  let y = PAD;
-
   const font = (size: number, weight = 600) =>
     `${weight} ${size}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  const storeName = String(payload.outletName || "Outlet").trim();
+  const merchantName = getQrisMerchantName(payload.qrisPayload);
+  const merchantDiffers = Boolean(merchantName) && merchantName.toLocaleLowerCase() !== storeName.toLocaleLowerCase();
 
-  if (draw) {
-    ctx.fillStyle = CREAM;
-    ctx.fillRect(0, 0, CARD_W, 2400);
-    ctx.fillStyle = BRAND;
-    ctx.fillRect(0, 0, CARD_W, 8);
-  }
-  y += 16;
-
-  // Judul tunggal.
-  ctx.font = font(30, 800);
-  if (draw) {
-    ctx.fillStyle = BRAND;
-    ctx.textAlign = "center";
-    ctx.fillText("PEMBAYARAN QRIS", CARD_W / 2, y + 30);
-  }
-  y += 46;
-
-  // Nama outlet.
-  ctx.font = font(20, 700);
-  for (const line of wrapText(ctx, payload.outletName || "Outlet", contentW)) {
-    if (draw) {
-      ctx.textAlign = "center";
-      ctx.fillStyle = INK;
-      ctx.fillText(line, CARD_W / 2, y + 18);
-    }
-    y += 26;
-  }
-
-  // Nomor order.
-  ctx.font = font(15, 500);
-  if (draw) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = MUTED;
-    ctx.fillText(`No. Order ${payload.orderNumber}`, CARD_W / 2, y + 14);
-  }
-  y += 26;
-
-  y += 6;
-  if (draw) {
-    ctx.strokeStyle = "#D4D4D4";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD, y);
-    ctx.lineTo(CARD_W - PAD, y);
-    ctx.stroke();
-  }
-  y += 18;
-
-  // Rincian item: nama di kiri, subtotal di kanan, satu blok per item.
-  for (const item of payload.items || []) {
-    const qty = Number(item.quantity) || 1;
-    const formattedItem = formatReceiptItem({ ...item, quantity: qty });
-    const priceBreakdown = getReceiptItemPriceBreakdown(item);
-    const addonAmounts = new Map(
-      priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
-    );
-    const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
-    ctx.font = font(16, 800);
-    const nameMaxWidth = Math.max(90, contentW - ctx.measureText(mainAmount).width - 16);
-    const nameLines = wrapText(ctx, formattedItem.label, nameMaxWidth);
-    const startY = y;
-    let nameY = y;
-    for (let lineIndex = 0; lineIndex < nameLines.length; lineIndex++) {
-      const line = nameLines[lineIndex]!;
-      if (draw) {
-        ctx.textAlign = "left";
-        ctx.fillStyle = INK;
-        ctx.fillText(line, PAD, nameY + 15);
-        if (lineIndex === 0) {
-          ctx.textAlign = "right";
-          ctx.fillText(mainAmount, CARD_W - PAD, startY + 15);
-        }
-      }
-      nameY += 21;
-    }
-    for (const modifier of formattedItem.modifiers) {
-      const addonAmount = addonAmounts.get(modifier.toLowerCase());
-      const amountLabel = addonAmount === undefined ? "" : `+${formatReceiptAmount(addonAmount)}`;
-      ctx.font = font(14, 500);
-      const modifierWidth = Math.max(
-        90,
-        contentW - 20 - (amountLabel ? ctx.measureText(amountLabel).width + 12 : 0),
-      );
-      const modifierLines = wrapText(ctx, modifier, modifierWidth);
-      for (let lineIndex = 0; lineIndex < modifierLines.length; lineIndex++) {
-        const line = modifierLines[lineIndex]!;
-        if (draw) {
-          ctx.textAlign = "left";
-          ctx.fillStyle = MUTED;
-          ctx.fillText(`  - ${line}`, PAD + 12, nameY + 14);
-          if (lineIndex === 0 && amountLabel) {
-            ctx.textAlign = "right";
-            ctx.fillText(amountLabel, CARD_W - PAD, nameY + 14);
-          }
-        }
-        nameY += 19;
-      }
-    }
-    y = nameY + 6;
-  }
-
-  y += 6;
-  if (draw) {
-    ctx.strokeStyle = BRAND;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(PAD, y);
-    ctx.lineTo(CARD_W - PAD, y);
-    ctx.stroke();
-  }
-  y += 16;
-
-  // TOTAL: satu baris tebal yang mendominasi kartu.
   ctx.font = font(18, 700);
+  const outletLines = wrapText(ctx, storeName, contentW);
+  let headerCursor = 32;
+  const brandBaseline = headerCursor;
+  headerCursor += 28;
+  const outletStart = headerCursor + 14;
+  headerCursor = outletStart + outletLines.length * 22 + 5;
+  const paymentBaseline = headerCursor + 15;
+  headerCursor += 24;
+  const orderBaseline = headerCursor + 14;
+  headerCursor += 22;
+  const headerHeight = headerCursor + 10;
+
   if (draw) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = MUTED;
-    ctx.fillText("TOTAL", PAD, y + 20);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, CARD_W, ctx.canvas.height);
+    ctx.fillStyle = BRAND;
+    ctx.fillRect(0, 0, CARD_W, headerHeight);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = font(21, 800);
+    ctx.fillText("Kebab's Choice", CARD_W / 2, brandBaseline);
+    ctx.font = font(18, 700);
+    outletLines.forEach((line, index) => ctx.fillText(line, CARD_W / 2, outletStart + index * 22));
+    ctx.font = font(14, 800);
+    ctx.fillText("PEMBAYARAN QRIS", CARD_W / 2, paymentBaseline);
+    ctx.font = font(13, 600);
+    ctx.fillText(`No. Order ${payload.orderNumber}`, CARD_W / 2, orderBaseline);
   }
-  ctx.font = font(26, 800);
+
+  let y = headerHeight + 20;
+  const summaryTop = y;
+  const itemBlocks = (payload.items || []).map((item) => {
+    const quantity = Number(item.quantity) || 1;
+    const formattedItem = formatReceiptItem({ ...item, quantity });
+    const breakdown = getReceiptItemPriceBreakdown(item);
+    const addonAmounts = new Map(
+      breakdown.addons.map((addon) => [addon.name.toLocaleLowerCase(), addon.amount]),
+    );
+    ctx.font = font(15, 700);
+    const nameLines = wrapText(ctx, `${quantity} × ${formattedItem.label}`, contentW - 140);
+    const modifiers = formattedItem.modifiers.map((modifier) => {
+      const amount = addonAmounts.get(modifier.toLocaleLowerCase());
+      const amountLabel = amount === undefined ? "" : `+${formatReceiptAmount(amount)}`;
+      ctx.font = font(13, 500);
+      const maxWidth = contentW - 44 - (amountLabel ? ctx.measureText(amountLabel).width + 16 : 0);
+      return {
+        lines: wrapText(ctx, `+ ${modifier}`, maxWidth),
+        amountLabel,
+      };
+    });
+    return {
+      nameLines,
+      mainAmount: formatReceiptAmount(breakdown.mainAmount),
+      modifiers,
+    };
+  });
+
+  let itemY = summaryTop + 48;
+  const itemPositions = itemBlocks.map((block) => {
+    const top = itemY;
+    itemY += block.nameLines.length * 21;
+    for (const modifier of block.modifiers) itemY += modifier.lines.length * 18;
+    itemY += 10;
+    return top;
+  });
+  const totalTop = itemY + 2;
+  const summaryHeight = totalTop - summaryTop + 60;
+
   if (draw) {
+    ctx.fillStyle = SLATE;
+    ctx.fillRect(PAD, summaryTop, contentW, summaryHeight);
+    ctx.strokeStyle = BORDER;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(PAD, summaryTop, contentW, summaryHeight);
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = font(14, 800);
+    ctx.fillText("RINGKASAN PESANAN", PAD + 16, summaryTop + 27);
+
+    itemBlocks.forEach((block, index) => {
+      let rowY = itemPositions[index]!;
+      ctx.font = font(15, 700);
+      ctx.fillStyle = INK;
+      ctx.textAlign = "left";
+      block.nameLines.forEach((line, lineIndex) => ctx.fillText(line, PAD + 16, rowY + 16 + lineIndex * 21));
+      ctx.textAlign = "right";
+      ctx.fillText(block.mainAmount, CARD_W - PAD - 16, rowY + 16);
+      rowY += block.nameLines.length * 21;
+      for (const modifier of block.modifiers) {
+        ctx.font = font(13, 500);
+        ctx.fillStyle = MUTED;
+        ctx.textAlign = "left";
+        modifier.lines.forEach((line, lineIndex) => ctx.fillText(line, PAD + 28, rowY + 14 + lineIndex * 18));
+        if (modifier.amountLabel) {
+          ctx.textAlign = "right";
+          ctx.fillText(modifier.amountLabel, CARD_W - PAD - 16, rowY + 14);
+        }
+        rowY += modifier.lines.length * 18;
+      }
+    });
+
+    ctx.strokeStyle = BORDER;
+    ctx.beginPath();
+    ctx.moveTo(PAD + 16, totalTop);
+    ctx.lineTo(CARD_W - PAD - 16, totalTop);
+    ctx.stroke();
+    ctx.textAlign = "left";
+    ctx.fillStyle = BRAND;
+    ctx.font = font(16, 800);
+    ctx.fillText("TOTAL", PAD + 16, totalTop + 38);
     ctx.textAlign = "right";
     ctx.fillStyle = INK;
-    ctx.fillText(formatIdr(payload.grandTotal), CARD_W - PAD, y + 22);
+    ctx.font = font(24, 800);
+    ctx.fillText(formatIdr(payload.grandTotal), CARD_W - PAD - 16, totalTop + 40);
   }
-  y += 42;
+  y = summaryTop + summaryHeight + 20;
 
   if (qrImg) {
-    y += 8;
-    const qrSize = 260;
-    const boxSize = qrSize + 28;
+    const qrisTop = y;
+    const merchantLines = merchantDiffers
+      ? [`Nama toko: ${storeName}`, `Merchant QRIS: ${merchantName}`]
+      : [`Merchant QRIS: ${merchantName || storeName}`];
+    ctx.font = font(13, 600);
+    const wrappedMerchantLines = merchantLines.flatMap((line) => wrapText(ctx, line, contentW - 36));
+    const qrSize = 236;
+    const qrTop = qrisTop + 54 + wrappedMerchantLines.length * 19;
+    const cardHeight = qrTop - qrisTop + qrSize + 18;
     if (draw) {
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect((CARD_W - boxSize) / 2, y - 8, boxSize, boxSize);
-      ctx.strokeStyle = "#D4D4D4";
-      ctx.lineWidth = 1;
-      ctx.strokeRect((CARD_W - boxSize) / 2, y - 8, boxSize, boxSize);
-      ctx.drawImage(qrImg, (CARD_W - qrSize) / 2, y + 6, qrSize, qrSize);
+      ctx.fillRect(PAD, qrisTop, contentW, cardHeight);
+      ctx.strokeStyle = "#CBD5E1";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(PAD, qrisTop, contentW, cardHeight);
+      ctx.textAlign = "center";
+      ctx.fillStyle = BRAND;
+      ctx.font = font(20, 800);
+      ctx.fillText("QRIS", CARD_W / 2, qrisTop + 28);
+      ctx.fillStyle = INK;
+      ctx.font = font(13, 600);
+      wrappedMerchantLines.forEach((line, index) => ctx.fillText(line, CARD_W / 2, qrisTop + 50 + index * 19));
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect((CARD_W - qrSize - 20) / 2, qrTop - 8, qrSize + 20, qrSize + 20);
+      ctx.drawImage(qrImg, (CARD_W - qrSize) / 2, qrTop, qrSize, qrSize);
     }
-    y += boxSize + 4;
+    y = qrisTop + cardHeight + 20;
   }
 
-  // Satu kalimat penutup yang bersih.
-  ctx.font = font(15, 500);
-  for (const line of wrapText(ctx, "Setelah pembayaran selesai, pesanan akan diproses.", contentW)) {
+  ctx.font = font(14, 500);
+  const footerLines = [
+    "Scan dengan e-wallet atau Mobile Banking",
+    "Setelah pembayaran selesai, pesanan akan diproses.",
+  ].flatMap((line) => wrapText(ctx, line, contentW));
+  footerLines.forEach((line, index) => {
     if (draw) {
       ctx.textAlign = "center";
       ctx.fillStyle = MUTED;
-      ctx.fillText(line, CARD_W / 2, y + 16);
+      ctx.fillText(line, CARD_W / 2, y + 15 + index * 21);
     }
-    y += 24;
-  }
-  y += 10;
+  });
+  y += footerLines.length * 21 + 10;
   return Math.ceil(y + PAD);
 }
 
 export async function buildQrisWaBillPngFile(payload: QrisWaBillPayload): Promise<File> {
   if (typeof document === "undefined") throw new Error("Canvas hanya tersedia di browser.");
-  const qrDataUrl = await generateQrDataUrl(payload.qrisPayload, { width: 480, margin: 2 });
+  const qrDataUrl = await generateQrDataUrl(payload.qrisPayload, { width: 480, margin: 4 });
   const qrImg = await loadQrImage(qrDataUrl);
 
   const measure = document.createElement("canvas");

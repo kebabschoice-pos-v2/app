@@ -44,6 +44,7 @@ import {
   nextWaOrderStage,
   totalWaOrderActive,
   waOrderAdvanceActionLabel,
+  POS_WA_UNREAD_UPDATED_EVENT,
   type WaOrderStage,
 } from "@/lib/wa-order-stages";
 import {
@@ -82,7 +83,7 @@ const STAGE_ICON: Record<WaOrderStage, typeof HandCoins> = {
 
 const STAGE_TONE: Record<WaOrderStage, { chip: string; tab: string }> = {
   awaiting_payment: {
-    chip: "border-[#15803D]/40 bg-[#15803D]/10 text-[#0B3B22] dark:text-[#A7F3D0]",
+    chip: "border-[#15803D]/30 bg-[#F8FAFC] text-[#15803D]",
     tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
   },
   paid: {
@@ -180,30 +181,20 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const [clockNow, setClockNow] = useState(() => Date.now());
     const previousPendingIds = useRef<Set<string> | null>(null);
     const previousNotificationSnapshot = useRef<Record<string, number> | null>(null);
-    const listSessionOpened = useRef(false);
+    const [, setSeenVersion] = useState(0);
 
-    // Membuka panel = pesanan yang terlihat di tab aktif sudah dibaca. Pesanan
-    // yang belum lunas tetap dihitung belum dibaca sampai kasir benar-benar
-    // membuka tab Menunggu Bayar, supaya titik merah tidak hilang percuma.
-    const markStageSeen = useCallback(
-      (stage: WaOrderStage, source: WaPendingOrderRow[]) => {
-        const entries = source
-          .filter((row) => row.status === stage)
-          .map((row) => ({
-            id: createNotificationSeenId("wa-order", businessId, row.id),
-            latestServerTimestampMs: row.updated_at || row.created_at,
-          }));
-        if (entries.length) markNotificationsSeen(entries);
-      },
-      [businessId],
-    );
+    const markOrderSeen = useCallback((row: WaPendingOrderRow) => {
+      markNotificationsSeen([{
+        id: createNotificationSeenId("wa-order", businessId, row.id),
+        latestServerTimestampMs: row.updated_at || row.created_at,
+      }]);
+      setSeenVersion((version) => version + 1);
+    }, [businessId]);
 
     const openPendingList = useCallback(() => {
-      listSessionOpened.current = true;
       setActiveStage("awaiting_payment");
-      markStageSeen("awaiting_payment", rows);
       setListOpen(true);
-    }, [markStageSeen, rows]);
+    }, []);
 
     const load = useCallback(async (source: NotificationAlertSource = "poller") => {
       if (!businessId || !outletId) {
@@ -434,13 +425,16 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const unreadByStage = (stage: WaOrderStage) =>
       unreadIds.filter((row) => row.status === stage).length;
 
+    useEffect(() => {
+      window.dispatchEvent(new CustomEvent(POS_WA_UNREAD_UPDATED_EVENT, { detail: hasUnread }));
+    }, [hasUnread]);
+
     const stageRows = rows
       .filter((row) => row.status === activeStage)
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     const switchStage = (stage: WaOrderStage) => {
       setActiveStage(stage);
-      markStageSeen(stage, rows);
     };
 
     return (
@@ -548,9 +542,10 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                     return (
                       <div key={row.id} data-testid={`wa-order-card-${row.status}`} className="space-y-2 rounded-xl border border-border p-3">
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-black">
+                          <button type="button" onClick={() => markOrderSeen(row)} className="min-w-0 text-left">
+                            <p className="flex items-center gap-1 truncate text-xs font-black">
                               {row.customer_name || "Pelanggan WA"}
+                              {unreadIds.some((unreadRow) => unreadRow.id === row.id) && <span aria-label="Pesanan belum dibaca" className="size-2 shrink-0 rounded-full bg-red-500" />}
                             </p>
                             <p className="truncate text-[0.6875rem] text-muted-foreground">
                               #{row.order_number} · {rowOutletName(row)} · {formatRupiah(Number(row.grand_total))}
@@ -559,7 +554,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                               {formatWaitingDuration(row.created_at, clockNow)}
                               {row.ready_notified_at ? " · WA pelanggan sudah dikabari" : ""}
                             </p>
-                          </div>
+                          </button>
                           <span className={cn("shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] font-black", STAGE_TONE[row.status as WaOrderStage].chip)}>
                             {WA_ORDER_STAGE_LABEL[row.status as WaOrderStage]}
                           </span>
@@ -689,7 +684,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           <div className="fixed inset-x-0 bottom-4 z-[10030] flex justify-center px-3">
             <div className="flex w-full max-w-lg flex-col gap-3 rounded-2xl border border-[#15803D]/30 bg-card p-4 shadow-2xl sm:flex-row sm:items-center">
               <div className="flex-1">
-                <p className="text-xs font-black text-[#0B3B22] dark:text-[#A7F3D0]">{formatRupiah(uniquePrompt.amount)} masuk</p>
+                <p className="text-xs font-black text-[#15803D]">{formatRupiah(uniquePrompt.amount)} masuk</p>
                 <p className="text-sm font-bold">Konfirmasi Order WA {uniquePrompt.row.customer_name || ""}?</p>
               </div>
               <div className="flex gap-2">

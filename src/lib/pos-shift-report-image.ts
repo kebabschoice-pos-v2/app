@@ -35,7 +35,7 @@ export async function createPosShiftReportImage(data: PosShiftReportData): Promi
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Kartu laporan shift tidak dapat dirender.");
 
-  context.fillStyle = "#F5F0DC";
+  context.fillStyle = "#F8FAFC";
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = "#15803D";
   context.fillRect(0, 0, canvas.width, 138);

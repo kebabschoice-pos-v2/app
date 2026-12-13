@@ -94,6 +94,14 @@ export function parseEmvTlv(payload: string): EmvTlv[] | null {
   return items;
 }
 
+/** Return the QRIS merchant name from EMVCo top-level tag 59. */
+export function getQrisMerchantName(raw: string | null | undefined): string {
+  const tlv = parseEmvTlv(normalizeQrisPayload(raw));
+  return String(tlv?.find((item) => item.tag === "59")?.value || "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** True when the trailing `6304XXXX` CRC matches the rest of the payload. */
 export function verifyQrisCrc(payload: string): boolean {
   const clean = normalizeQrisPayload(payload);

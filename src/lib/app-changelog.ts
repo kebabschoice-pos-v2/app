@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.57";
+export const APP_RELEASE_VERSION = "2.0.58";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.58",
+    badge: "Peningkatan",
+    title: "Notifikasi lebih jelas, chat lebih nyaman, QRIS lebih meyakinkan",
+    summary:
+      "Titik merah POS/HQ kini mengikuti tab, tiket, pesanan, dan chat yang belum dibaca secara terpisah serta padam saat item dibuka. Chat memakai ruang dan warna slate/emerald yang lebih lega tanpa aksen krem; gambar pembayaran QRIS menampilkan rincian add-on, identitas outlet, dan nama merchant QRIS dari payload.",
+    location: "POS & HQ -> Notifikasi, Chat, Pembayaran QRIS",
+    targetRoute: "/outlet-maintenance",
+  },
   {
     version: "2.0.57",
     badge: "Peningkatan",

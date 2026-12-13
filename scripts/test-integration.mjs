@@ -98,6 +98,7 @@ const ownerAgenda = await loadTypeScriptModule("src/lib/owner-agenda.ts");
 const maintenanceAgenda = await loadTypeScriptModule("src/lib/maintenance-agenda.ts");
 const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts");
 const notificationState = await loadTypeScriptModule("src/lib/notification-state.ts");
+const qrisEmvHelpers = await loadTypeScriptModule("src/lib/qris-emv.ts");
 const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
 const pushNotificationPayload = await loadTypeScriptModule(
   "src/lib/push-notification-payload.ts",
@@ -11622,8 +11623,8 @@ test("HQ ringkas: tab Shopee, drawer detail, dan chat 2 arah terpasang", () => {
   );
   assert.ok(trackerSrc.includes("MAINTENANCE_PROGRESS_STEPS"), "tracker must use the 3 shared steps");
   assert.ok(
-    trackerSrc.includes("#15803D") && trackerSrc.includes("#F5F0DC"),
-    "tracker must use the TOMORO palette",
+    trackerSrc.includes("#15803D") && trackerSrc.includes("#F1F5F9") && !trackerSrc.includes("#F5F0DC"),
+    "tracker must use the clean emerald and slate palette",
   );
 });
 
@@ -13002,6 +13003,54 @@ test("Regression 3: seen timestamp memakai max server/client dan event langsung 
   assert.ok(readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx").includes("window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT"));
 });
 
+test("Regression 3a: unread status tiket dan chat terpisah di POS serta HQ", () => {
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const statusId = notificationState.createNotificationSeenId("maintenance", "business", "ticket");
+  const chatId = notificationState.createNotificationSeenId("maintenance-chat", "business", "ticket");
+  const seenStatus = notificationState.markNotificationsSeen(
+    [{ id: statusId, latestServerTimestampMs: 1200 }],
+    { storage, now: 1000, dispatch: () => {} },
+  );
+  assert.equal(notificationState.isNotificationUnread(statusId, 1200, seenStatus), false);
+  assert.equal(notificationState.isNotificationUnread(chatId, 1400, seenStatus), true);
+
+  const posPage = readSrc("src/components/pos/PosMaintenancePage.tsx");
+  const posPanel = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
+  const hqPage = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(posPage.includes('createNotificationSeenId("maintenance-chat"'), "POS memakai penanda chat terpisah");
+  assert.ok(posPanel.includes('createNotificationSeenId("maintenance-chat"'), "panel POS memakai penanda chat terpisah");
+  assert.ok(hqPage.includes('createNotificationSeenId("maintenance-chat"'), "HQ memakai penanda chat terpisah");
+  assert.ok(app.includes('createNotificationSeenId("maintenance-chat"'), "badge navigasi membaca unread chat");
+  assert.ok(posPage.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu tiket POS menampilkan titik merah");
+  assert.ok(posPanel.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu laporan POS menampilkan titik merah");
+  assert.ok(posPage.includes('aria-label="Update dari HQ belum dibaca"'), "tombol Chat HQ menampilkan titik merah");
+  assert.ok(hqPage.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu tiket HQ menampilkan titik merah");
+  assert.ok(hqPage.includes('aria-label="Pesan baru dari outlet belum dibaca"'), "tombol Chat Cabang menampilkan titik merah");
+  assert.ok(app.includes("hasPosMaintenanceUnread") && app.includes("bg-red-500"), "sidebar dan bottom nav POS memakai titik merah");
+  assert.ok(!hqPage.includes("markNotificationsSeen(tabRows.map"), "memilih tab HQ tidak menandai seluruh tiket sebagai dibaca");
+});
+
+test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => {
+  const merchant = "TOKO QRIS JAKARTA";
+  const payload = [
+    qrisEmvHelpers.formatTLV("00", "01"),
+    qrisEmvHelpers.formatTLV("01", "11"),
+    qrisEmvHelpers.formatTLV("59", merchant),
+  ].join("");
+  assert.equal(qrisEmvHelpers.getQrisMerchantName(payload), merchant);
+  const billImage = readSrc("src/lib/qris-wa-bill-image.ts");
+  assert.ok(billImage.includes("getQrisMerchantName"), "PNG mengambil merchant dari payload QRIS");
+  assert.ok(billImage.includes("Merchant QRIS"), "PNG menampilkan label merchant QRIS");
+  assert.ok(billImage.includes("Nama toko:") && billImage.includes("PEMBAYARAN QRIS"), "PNG mencantumkan brand/toko dan label pembayaran");
+  assert.ok(billImage.includes("#F8FAFC") && billImage.includes("#E2E8F0") && !billImage.includes("#F5F0DC"), "PNG memakai palet putih-slate tanpa cream");
+  assert.ok(billImage.includes("margin: 4") && billImage.includes("Scan dengan e-wallet atau Mobile Banking"), "QR memiliki quiet zone dan petunjuk scan");
+});
+
 test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah baseline", () => {
   const wav = posSoundEngine.createNotificationChimeDataUri();
   assert.match(wav, /^data:audio\/wav;base64,/);
@@ -13856,7 +13905,7 @@ test("Regression: grup opsi POS dinamis memisahkan ukuran, saus, packaging, dan 
   assert.ok(posAppSource.includes("options: item.selected_options?.length"));
   assert.ok(posAppSource.includes("selected_options: selectedOptions.options || []"));
   assert.ok(
-    readSrc("src/lib/qris-wa-bill-image.ts").includes("formatReceiptItem({ ...item, quantity: qty })"),
+    readSrc("src/lib/qris-wa-bill-image.ts").includes("formatReceiptItem({ ...item, quantity })"),
     "PNG QRIS/WA harus memakai formatter bersama yang sama",
   );
   assert.ok(

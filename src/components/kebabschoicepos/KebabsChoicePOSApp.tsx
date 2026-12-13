@@ -497,6 +497,7 @@ import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
+import { POS_WA_UNREAD_UPDATED_EVENT } from "@/lib/wa-order-stages";
 import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from "@/services/wa-pending-orders.service";
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
@@ -631,7 +632,7 @@ type AppPage =
   | "language-settings";
 type UserProfile = { email: string; displayName: string };
 
-type HqOperationalFeature = "maintenance" | "stock-transfer" | "owner-tasks";
+type HqOperationalFeature = "maintenance" | "maintenance-chat" | "stock-transfer" | "owner-tasks";
 type HqOperationalNotice = {
   id: string;
   feature: HqOperationalFeature;
@@ -2409,13 +2410,13 @@ function buildHqNotificationAlert(
     kind = "stock_request_created";
   } else if (changedNotice.feature === "owner-tasks") {
     kind = "owner_task";
+  } else if (changedNotice.feature === "maintenance-chat") {
+    kind = "chat_from_outlet";
   } else if (changedNotice.feature === "maintenance") {
-    const isChat = /pesan baru dari cabang/i.test(changedNotice.description);
     const isPurchase =
       /pengajuan/i.test(changedNotice.description) ||
       allNotices.some((notice) => notice === changedNotice && /pengajuan/i.test(notice.description));
-    if (isChat) kind = "chat_from_outlet";
-    else if (isPurchase) kind = "maintenance_purchase_created";
+    if (isPurchase) kind = "maintenance_purchase_created";
     else kind = "maintenance_ticket_created";
   } else {
     kind = "generic";
@@ -2442,7 +2443,7 @@ function HqUpdatesBell({ status }: { status: HqOperationalStatus }) {
         className="relative size-8 sm:size-9 rounded-xl border-border bg-card/80 shadow-xs"
       >
         <Bell className="size-4" />
-        {unreadCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-red-500 px-1 text-[9px] font-black leading-4 text-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+        {unreadCount > 0 && <span aria-label={`${unreadCount} update belum dilihat`} className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-card" />}
       </Button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-float">
@@ -2494,6 +2495,7 @@ function Sidebar({
   hqOperationalStatus = EMPTY_HQ_OPERATIONAL_STATUS,
   hasPosStockUnread = false,
   hasPosMaintenanceUnread = false,
+  hasPosWaUnread = false,
 }: {
   active: NavKey;
   role: string;
@@ -2511,6 +2513,7 @@ function Sidebar({
   hqOperationalStatus?: HqOperationalStatus;
   hasPosStockUnread?: boolean;
   hasPosMaintenanceUnread?: boolean;
+  hasPosWaUnread?: boolean;
 }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
@@ -2783,6 +2786,7 @@ function Sidebar({
                   <IconComp className="size-4 sm:size-5 shrink-0" />
                   {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
                   {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
+                  {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
                 </span>
                 <span className="leading-none">{item.displayLabel}</span>
               </Link>
@@ -2964,7 +2968,7 @@ function Sidebar({
               <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
                 <ListTodo className="size-4 shrink-0" />
                 <span>Tugas Owner</span>
-                {hqOperationalStatus.ownerUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.ownerUnread > 99 ? "99+" : hqOperationalStatus.ownerUnread}</span>}
+                {hqOperationalStatus.ownerUnread > 0 && <span aria-label="Tugas owner belum dibaca" className="ml-auto size-2 rounded-full bg-red-500" />}
               </Link>
             )}
           </div>
@@ -3047,7 +3051,7 @@ function Sidebar({
                     >
                       <ArrowLeftRight className="size-3 shrink-0" />
                       <span>Transfer</span>
-                      {hqOperationalStatus.stockUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[9px] font-black text-white">{hqOperationalStatus.stockUnread > 99 ? "99+" : hqOperationalStatus.stockUnread}</span>}
+                      {hqOperationalStatus.stockUnread > 0 && <span aria-label="Permintaan stok belum dibaca" className="size-2 rounded-full bg-red-500" />}
                     </Link>
                   </div>
                 </div>
@@ -3129,7 +3133,7 @@ function Sidebar({
               >
                 <Wrench className="size-3.5 shrink-0" />
                 <span>Perbaikan &amp; Pengajuan</span>
-                {hqOperationalStatus.maintenanceUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.maintenanceUnread > 99 ? "99+" : hqOperationalStatus.maintenanceUnread}</span>}
+                {hqOperationalStatus.maintenanceUnread > 0 && <span aria-label="Update perbaikan belum dibaca" className="ml-auto size-2 rounded-full bg-red-500" />}
               </Link>
             )}
             {canSeeReports && hqAnyOutletKds(snapshot) && (
@@ -3257,7 +3261,7 @@ function Sidebar({
   );
 }
 
-function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean }) {
+function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false, hasPosWaUnread = false }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean; hasPosWaUnread?: boolean }) {
   const { t } = useTranslation();
   const normalizedRole = (role || "").toLowerCase();
   const isHQ = ["owner", "admin"].includes(normalizedRole);
@@ -3313,6 +3317,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
               <Icon className="size-4" />
               {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
               {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
+              {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
             </span>
             {getNavLabel(item.key, item.label, t)}
           </Link>
@@ -3505,7 +3510,7 @@ function MobileHqDrawer({
                   <Link to="/owner-tasks" className={hqLinkClass(active === "owner-tasks")}>
                     <ListTodo className="size-4 shrink-0" />
                     <span>Tugas Owner</span>
-                    {hqOperationalStatus.ownerUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.ownerUnread > 99 ? "99+" : hqOperationalStatus.ownerUnread}</span>}
+                    {hqOperationalStatus.ownerUnread > 0 && <span aria-label="Tugas owner belum dibaca" className="ml-auto size-2 rounded-full bg-red-500" />}
                   </Link>
                 )}
               </div>
@@ -3584,7 +3589,7 @@ function MobileHqDrawer({
                         >
                           <ArrowLeftRight className="size-3 shrink-0" />
                           <span>Transfer</span>
-                          {hqOperationalStatus.stockUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[9px] font-black text-white">{hqOperationalStatus.stockUnread > 99 ? "99+" : hqOperationalStatus.stockUnread}</span>}
+                          {hqOperationalStatus.stockUnread > 0 && <span aria-label="Permintaan stok belum dibaca" className="size-2 rounded-full bg-red-500" />}
                         </Link>
                       </div>
                     </div>
@@ -3662,7 +3667,7 @@ function MobileHqDrawer({
                   >
                     <Wrench className="size-3.5 shrink-0" />
                     <span>Perbaikan &amp; Pengajuan</span>
-                    {hqOperationalStatus.maintenanceUnread > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-black text-white">{hqOperationalStatus.maintenanceUnread > 99 ? "99+" : hqOperationalStatus.maintenanceUnread}</span>}
+                    {hqOperationalStatus.maintenanceUnread > 0 && <span aria-label="Update perbaikan belum dibaca" className="ml-auto size-2 rounded-full bg-red-500" />}
                   </Link>
                 )}
                 {canSeeReports && hqAnyOutletKds(snapshot) && (
@@ -16815,6 +16820,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const [hqOperationalStatus, setHqOperationalStatus] = useState<HqOperationalStatus>(EMPTY_HQ_OPERATIONAL_STATUS);
   const [posStockUnread, setPosStockUnread] = useState(false);
   const [posMaintenanceUnread, setPosMaintenanceUnread] = useState(false);
+  const [posWaUnread, setPosWaUnread] = useState(false);
   const previousHqNotices = useRef<{ businessId: string; snapshot: Record<string, number> } | null>(null);
   const previousPosStockNotice = useRef<{ scope: string; snapshot: Record<string, number> } | null>(null);
   const previousPosMaintenanceNotice = useRef<{ scope: string; snapshot: Record<string, number> } | null>(null);
@@ -16857,6 +16863,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const openSearchModal = () => {
     setSearchModalOpen(true);
   };
+
+  useEffect(() => {
+    const onWaUnreadUpdated = (event: Event) => {
+      setPosWaUnread(Boolean((event as CustomEvent<boolean>).detail));
+    };
+    window.addEventListener(POS_WA_UNREAD_UPDATED_EVENT, onWaUnreadUpdated);
+    return () => window.removeEventListener(POS_WA_UNREAD_UPDATED_EVENT, onWaUnreadUpdated);
+  }, []);
 
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const toggleAiChat = () => {
@@ -16917,25 +16931,33 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const openMaintenance = maintenanceRows.filter((ticket) => ["reported", "in_progress"].includes(ticket.status));
 
       maintenanceRows.forEach((ticket) => {
-        const latestAt = Math.max(
-          new Date(ticket.updated_at || ticket.created_at).getTime() || 0,
-          new Date(latestOutletMessages[ticket.id] || 0).getTime() || 0,
-        );
-        currentNotificationSnapshot[`maintenance:${ticket.id}`] = latestAt;
-        const updatedAt = new Date(latestAt).toISOString();
-        if (isUnread("maintenance", ticket.id, updatedAt)) {
+        const statusUpdatedAt = ticket.updated_at || ticket.created_at;
+        currentNotificationSnapshot[`maintenance:${ticket.id}`] = notificationTimestampMs(statusUpdatedAt);
+        if (isUnread("maintenance", ticket.id, statusUpdatedAt)) {
           notices.push({
             id: ticket.id,
             feature: "maintenance",
             title: `${ticket.outlet_name}: ${ticket.title}`,
-            description: latestOutletMessages[ticket.id]
-              ? "Pesan baru dari cabang"
-              : ticket.request_type === "purchase"
-                ? `Pengajuan barang: ${maintenanceRequestStatusLabel(ticket)}`
-                : `Status: ${maintenanceRequestStatusLabel(ticket)}`,
-            updatedAt,
+            description: ticket.request_type === "purchase"
+              ? `Pengajuan barang: ${maintenanceRequestStatusLabel(ticket)}`
+              : `Status: ${maintenanceRequestStatusLabel(ticket)}`,
+            updatedAt: statusUpdatedAt,
             to: "/outlet-maintenance",
           });
+        }
+        const latestMessageAt = latestOutletMessages[ticket.id];
+        if (latestMessageAt) {
+          currentNotificationSnapshot[`maintenance-chat:${ticket.id}`] = notificationTimestampMs(latestMessageAt);
+          if (isUnread("maintenance-chat", ticket.id, latestMessageAt)) {
+            notices.push({
+              id: ticket.id,
+              feature: "maintenance-chat",
+              title: `${ticket.outlet_name}: ${ticket.title}`,
+              description: "Pesan baru dari cabang",
+              updatedAt: latestMessageAt,
+              to: "/outlet-maintenance",
+            });
+          }
         }
       });
 
@@ -17018,7 +17040,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       notices.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
       const nextState: HqOperationalStatus = {
         notices,
-        maintenanceUnread: notices.filter((notice) => notice.feature === "maintenance").length,
+        maintenanceUnread: notices.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
         stockUnread: notices.filter((notice) => notice.feature === "stock-transfer").length,
         ownerUnread: notices.filter((notice) => notice.feature === "owner-tasks").length,
         activeShiftCount,
@@ -17035,8 +17057,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         // generik "Update Penting" untuk semua kejadian.
         const changed = notices.filter((notice) => {
           const key =
-            notice.feature === "maintenance"
-              ? `maintenance:${notice.id}`
+            notice.feature === "maintenance" || notice.feature === "maintenance-chat"
+              ? `${notice.feature}:${notice.id}`
               : notice.feature === "stock-transfer"
                 ? `stock-transfer:${notice.id}`
                 : `owner-tasks:task:${notice.id}`;
@@ -17073,7 +17095,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         return {
           ...current,
           notices: remaining,
-          maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance").length,
+          maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
           stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
           ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
         };
@@ -17124,7 +17146,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return {
         ...current,
         notices: remaining,
-        maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance").length,
+        maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
         stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
         ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
       };
@@ -17270,15 +17292,21 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         ticketIds: tickets.map((ticket) => ticket.id),
       }).then((result) => result.latestByTicket).catch(() => ({} as Record<string, string>));
       if (cancelled) return;
-      const currentNotifications = tickets.map((ticket) => {
-        const latestAt = Math.max(
-          new Date(ticket.updated_at || ticket.created_at).getTime() || 0,
-          new Date(latestMessages[ticket.id] || 0).getTime() || 0,
-        );
-        return {
+      const currentNotifications = tickets.flatMap((ticket) => {
+        const statusNotification = {
           id: createNotificationSeenId("maintenance", businessId, ticket.id),
-          timestamp: latestAt,
+          timestamp: notificationTimestampMs(ticket.updated_at || ticket.created_at),
         };
+        const latestMessageAt = latestMessages[ticket.id];
+        return latestMessageAt
+          ? [
+              statusNotification,
+              {
+                id: createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+                timestamp: notificationTimestampMs(latestMessageAt),
+              },
+            ]
+          : [statusNotification];
       });
       const currentSnapshot = Object.fromEntries(currentNotifications.map((notice) => [notice.id, notice.timestamp]));
       const scope = `${businessId}_${outletId}`;
@@ -17288,12 +17316,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           (notice) => notice.timestamp > (previous.snapshot[notice.id] || 0),
         );
         const changedTicket = changed
-          ? tickets.find((ticket) => createNotificationSeenId("maintenance", businessId, ticket.id) === changed.id)
+          ? tickets.find((ticket) =>
+              createNotificationSeenId("maintenance", businessId, ticket.id) === changed.id ||
+              createNotificationSeenId("maintenance-chat", businessId, ticket.id) === changed.id,
+            )
           : undefined;
-        const hasNewMessage =
-          Boolean(changed) &&
-          !previous.snapshot[changed!.id] &&
-          Boolean(latestMessages[changedTicket?.id || ""]);
+        const hasNewMessage = Boolean(changed?.id.startsWith("maintenance-chat:"));
         emitNotificationAlert(
           buildNotificationAlert(hasNewMessage ? "chat_from_hq" : "maintenance_ticket_updated", {
             portal: "pos",
@@ -18542,6 +18570,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           hqOperationalStatus={hqOperationalStatus}
           hasPosStockUnread={posStockUnread}
           hasPosMaintenanceUnread={posMaintenanceUnread}
+          hasPosWaUnread={posWaUnread}
           profile={profile}
           onSignOut={handleSignOut}
           onOpenThemeModal={openThemeModal}
@@ -18583,6 +18612,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         role={snapshot.role}
         hasPosStockUnread={posStockUnread}
         hasPosMaintenanceUnread={posMaintenanceUnread}
+        hasPosWaUnread={posWaUnread}
       />
       <ThemeModal isOpen={themeModalOpen} onClose={() => setThemeModalOpen(false)} />
       <GlobalSearchModal

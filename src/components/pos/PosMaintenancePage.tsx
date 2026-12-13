@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -67,16 +67,6 @@ const CATEGORIES: MaintenanceCategory[] = [
   "lainnya",
 ];
 
-function latestTicketActivity(
-  row: MaintenanceTicketWithOutlet,
-  latestMessageAt: Record<string, string>,
-): number {
-  return Math.max(
-    new Date(row.updated_at || row.created_at).getTime() || 0,
-    new Date(latestMessageAt[row.id] || 0).getTime() || 0,
-  );
-}
-
 function formatPrice(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(Number(value))) return "Belum diisi";
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(value));
@@ -110,7 +100,6 @@ export function PosMaintenancePage({
   const [quantity, setQuantity] = useState("1");
   const [estimatedPrice, setEstimatedPrice] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
-  const lastSeenTab = useRef<MaintenanceTab | null>(null);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -133,26 +122,13 @@ export function PosMaintenancePage({
       }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
       setRows(nextRows);
       setLatestHqMessageAt(messages.latestByTicket);
-      if (view === "list" && lastSeenTab.current !== tab) {
-        markNotificationsSeen(
-          filterMaintenanceRequests(nextRows, tab).map((row) => ({
-            id: createNotificationSeenId("maintenance", businessId, row.id),
-            latestServerTimestampMs: Math.max(
-              new Date(row.updated_at || row.created_at).getTime() || 0,
-              new Date(messages.latestByTicket[row.id] || 0).getTime() || 0,
-            ),
-          })),
-        );
-        lastSeenTab.current = tab;
-        setSeenVersion((version) => version + 1);
-      }
     } catch {
       toast.error("Gagal memuat tiket perbaikan dan pengajuan");
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [businessId, outletId, tab, view]);
+  }, [businessId, outletId]);
 
   useEffect(() => {
     void reload();
@@ -195,13 +171,15 @@ export function PosMaintenancePage({
   const { photo: activeTicketPhoto } = useMaintenanceTicketPhoto(activeTicketId);
 
   const unreadByTab = useMemo(() => {
-    const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
-      const latest = latestTicketActivity(row, latestHqMessageAt);
-      return isNotificationUnread(
+    const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) =>
+      isNotificationUnread(
         createNotificationSeenId("maintenance", businessId, row.id),
-        latest,
-      );
-    });
+        row.updated_at || row.created_at,
+      ) || isNotificationUnread(
+        createNotificationSeenId("maintenance-chat", businessId, row.id),
+        latestHqMessageAt[row.id] || 0,
+      ),
+    );
     return {
       maintenance: hasUnread(maintenanceRows),
       purchase: hasUnread(purchaseRows),
@@ -211,7 +189,15 @@ export function PosMaintenancePage({
   const markTicketSeen = useCallback((ticket: MaintenanceTicketWithOutlet) => {
     markNotificationsSeen([{
       id: createNotificationSeenId("maintenance", businessId, ticket.id),
-      latestServerTimestampMs: latestTicketActivity(ticket, latestHqMessageAt),
+      latestServerTimestampMs: ticket.updated_at || ticket.created_at,
+    }]);
+    setSeenVersion((value) => value + 1);
+  }, [businessId]);
+
+  const markChatSeen = useCallback((ticket: MaintenanceTicketWithOutlet) => {
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      latestServerTimestampMs: latestHqMessageAt[ticket.id] || 0,
     }]);
     setSeenVersion((value) => value + 1);
   }, [businessId, latestHqMessageAt]);
@@ -219,9 +205,27 @@ export function PosMaintenancePage({
   const isTicketUnread = (ticket: MaintenanceTicketWithOutlet) => {
     return isNotificationUnread(
       createNotificationSeenId("maintenance", businessId, ticket.id),
-      latestTicketActivity(ticket, latestHqMessageAt),
+      ticket.updated_at || ticket.created_at,
+    ) || isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      latestHqMessageAt[ticket.id] || 0,
     );
   };
+
+  const isChatUnread = (ticket: MaintenanceTicketWithOutlet) => {
+    return isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      latestHqMessageAt[ticket.id] || 0,
+    );
+  };
+
+  useEffect(() => {
+    if (chatOpen && activeTicket) markChatSeen(activeTicket);
+  }, [chatOpen, activeTicket, latestHqMessageAt, markChatSeen]);
+
+  useEffect(() => {
+    if (view === "detail" && activeTicket) markTicketSeen(activeTicket);
+  }, [view, activeTicket, markTicketSeen]);
 
   const openTab = (nextTab: MaintenanceTab) => {
     setTab(nextTab);
@@ -315,7 +319,7 @@ export function PosMaintenancePage({
   return (
     <div data-testid="pos-maintenance-page" className="mx-auto w-full max-w-5xl space-y-3 pb-4">
       <header className="flex items-center gap-2">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#15803D]/25 bg-[#F5F0DC] text-[#15803D]">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#15803D]">
           <Wrench className="size-4.5" />
         </span>
         <div className="min-w-0 flex-1">
@@ -423,9 +427,10 @@ export function PosMaintenancePage({
                     {Boolean(row.message_count) && <span className="inline-flex items-center gap-0.5"><MessageSquare className="size-2.5" />{row.message_count}</span>}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-md border border-[#15803D]/30 bg-[#F5F0DC] px-1.5 py-0.5 text-[0.5625rem] font-black text-[#0B3B22]">
+                <span className="shrink-0 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-0.5 text-[0.5625rem] font-black text-[#0F172A]">
                   {statusLabel(row)}
                 </span>
+                {isTicketUnread(row) && <span aria-label="Tiket atau chat belum dibaca" className="size-2 shrink-0 rounded-full bg-red-500" />}
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </button>
             ))}
@@ -486,7 +491,7 @@ export function PosMaintenancePage({
               <button type="button" aria-label="Hapus foto" onClick={() => setPhoto(null)} className="absolute right-1 top-1 rounded-full bg-destructive p-1 text-white"><X className="size-3" /></button>
             </div>
           ) : (
-            <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#15803D]/40 bg-[#F5F0DC]/60 px-3 py-3 text-xs font-black text-[#0B3B22]">
+            <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#E2E8F0] bg-[#F8FAFC] px-3 py-3 text-xs font-black text-[#0F172A]">
               <ImagePlus className="size-4" /> Foto opsional
               <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(event) => void onPhoto(event.target.files?.[0] ?? null)} />
             </label>
@@ -526,13 +531,13 @@ export function PosMaintenancePage({
               <img src={activeTicketPhoto} alt="Foto bukti" className="max-h-52 w-full object-contain" />
             </button>
           )}
-          <div className="rounded-lg border border-[#15803D]/25 bg-[#F5F0DC]/60 p-2">
-            <p className="text-[0.625rem] font-black uppercase tracking-wide text-[#0B3B22]">Tindak lanjut HQ</p>
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2">
+            <p className="text-[0.625rem] font-black uppercase tracking-wide text-[#15803D]">Tindak lanjut HQ</p>
             <p className="mt-1 whitespace-pre-wrap text-xs">{activeTicket.hq_notes || (activeTicket.status === "resolved" ? "Tiket selesai." : "Belum ada balasan HQ.")}</p>
           </div>
-          <Button type="button" data-testid="pos-maintenance-chat-button" onClick={() => setChatOpen(true)} className="relative h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]">
+          <Button type="button" data-testid="pos-maintenance-chat-button" onClick={() => { markChatSeen(activeTicket); setChatOpen(true); }} className="relative h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]">
             <MessageSquare className="mr-1.5 size-3.5" /> Chat HQ
-            {isTicketUnread(activeTicket) && <span aria-label="Update dari HQ belum dibaca" className="absolute right-2 size-2 rounded-full bg-red-500" />}
+            {isChatUnread(activeTicket) && <span aria-label="Update dari HQ belum dibaca" className="absolute right-2 size-2 rounded-full bg-red-500" />}
           </Button>
           {activeTicket.request_type !== "purchase" && (
             <Button
@@ -543,7 +548,7 @@ export function PosMaintenancePage({
                 title: activeTicket.title,
                 description: `Pengajuan pengganti dari tiket kerusakan: ${activeTicket.title}${activeTicket.description ? ` — ${activeTicket.description}` : ""}`,
               })}
-              className="h-9 w-full border-[#15803D]/40 text-xs font-black text-[#15803D] hover:bg-[#F5F0DC]"
+              className="h-9 w-full border-[#15803D]/40 text-xs font-black text-[#15803D] hover:bg-[#F8FAFC]"
             >
               Ajukan Beli Baru
             </Button>
@@ -555,10 +560,14 @@ export function PosMaintenancePage({
       {chatOpen && activeTicket && typeof document !== "undefined" && createPortal(
         <div data-testid="pos-maintenance-full-chat" data-backdrop-locked="true" className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/60 p-2 sm:p-4">
           <div className="flex h-[min(92dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
-            <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
-              <div className="min-w-0 flex-1"><h3 className="text-sm font-black">Chat HQ</h3><p className="truncate text-[0.6875rem] text-muted-foreground">{activeTicket.title}</p></div>
+            <header className="flex shrink-0 items-center gap-3 border-b border-[#E2E8F0] bg-white px-5 py-4">
+              <div className="min-w-0 flex-1"><h3 className="text-sm font-black text-[#0F172A]">Chat HQ</h3></div>
               <button type="button" aria-label="Tutup chat HQ" onClick={() => setChatOpen(false)} className="rounded-lg p-1.5 hover:bg-muted"><X className="size-4" /></button>
             </header>
+            <div className="shrink-0 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4 text-xs text-[#0F172A]">
+              <p className="font-bold">{activeTicket.title}</p>
+              <p className="mt-1 text-[0.6875rem] text-muted-foreground">{activeTicket.outlet_name} · {toWibDateTimeLabel(activeTicket.created_at)}</p>
+            </div>
             <MaintenanceTicketChat
               businessId={businessId}
               ticketId={activeTicket.id}

@@ -43,7 +43,7 @@ export function MaintenanceStatusTracker({
                   "flex items-center justify-center rounded-full border-2 font-black tabular-nums",
                   compact ? "size-5 text-[0.5625rem]" : "size-6 text-[0.625rem]",
                   done && "border-[#15803D] bg-[#15803D] text-white",
-                  active && "border-[#15803D] bg-[#F5F0DC] text-[#0B3B22]",
+                  active && "border-[#15803D] bg-[#F1F5F9] text-[#15803D]",
                   !done && !active && "border-border bg-card text-muted-foreground",
                 )}
               >

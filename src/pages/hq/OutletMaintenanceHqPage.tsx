@@ -78,7 +78,7 @@ const STATUS_TABS: Array<{ value: MaintenanceFilterStatus; label: string }> = [
 ];
 
 const STATUS_BADGE_CLASS: Record<MaintenanceStatus, string> = {
-  reported: "border-[#15803D]/40 bg-[#15803D]/10 text-[#0B3B22] dark:text-[#A7F3D0]",
+  reported: "border-[#15803D]/30 bg-[#F8FAFC] text-[#15803D]",
   in_progress: "border-border bg-muted text-foreground",
   resolved: "border-border bg-card text-muted-foreground",
 };
@@ -104,7 +104,6 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const [zoomPhoto, setZoomPhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [seenVersion, setSeenVersion] = useState(0);
-  const [hasLoadedRows, setHasLoadedRows] = useState(false);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -125,7 +124,6 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
       toast.error("Gagal memuat tiket perbaikan");
     } finally {
       setLoading(false);
-      setHasLoadedRows(true);
     }
   }, [businessId]);
 
@@ -157,16 +155,15 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   );
 
   const unreadByTab = useMemo(() => {
-    const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) => {
-      const latestAt = Math.max(
-        new Date(row.updated_at || row.created_at).getTime() || 0,
-        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
-      );
-      return isNotificationUnread(
+    const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) =>
+      isNotificationUnread(
         createNotificationSeenId("maintenance", businessId, row.id),
-        latestAt,
-      );
-    });
+        row.updated_at || row.created_at,
+      ) || isNotificationUnread(
+        createNotificationSeenId("maintenance-chat", businessId, row.id),
+        latestOutletMessageAt[row.id] || 0,
+      ),
+    );
     return {
       maintenance: hasUnread(filterMaintenanceRequests(rows, "maintenance")),
       purchase: hasUnread(filterMaintenanceRequests(rows, "purchase")),
@@ -176,25 +173,37 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   const markTicketSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
     markNotificationsSeen([{
       id: createNotificationSeenId("maintenance", businessId, row.id),
-      latestServerTimestampMs: Math.max(
-        new Date(row.updated_at || row.created_at).getTime() || 0,
-        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
-      ),
+      latestServerTimestampMs: row.updated_at || row.created_at,
+    }]);
+    setSeenVersion((value) => value + 1);
+  }, [businessId]);
+
+  const markChatSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestServerTimestampMs: latestOutletMessageAt[row.id] || 0,
     }]);
     setSeenVersion((value) => value + 1);
   }, [businessId, latestOutletMessageAt]);
 
+  const isTicketUnread = (row: MaintenanceTicketWithOutlet) =>
+    isNotificationUnread(
+      createNotificationSeenId("maintenance", businessId, row.id),
+      row.updated_at || row.created_at,
+    ) || isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestOutletMessageAt[row.id] || 0,
+    );
+
+  const isChatUnread = (row: MaintenanceTicketWithOutlet) =>
+    isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestOutletMessageAt[row.id] || 0,
+    );
+
   useEffect(() => {
-    if (!hasLoadedRows || loading) return;
-    markNotificationsSeen(tabRows.map((row) => ({
-      id: createNotificationSeenId("maintenance", businessId, row.id),
-      latestServerTimestampMs: Math.max(
-        new Date(row.updated_at || row.created_at).getTime() || 0,
-        new Date(latestOutletMessageAt[row.id] || 0).getTime() || 0,
-      ),
-    })));
-    setSeenVersion((value) => value + 1);
-  }, [businessId, hasLoadedRows, loading, tab, tabRows, latestOutletMessageAt]);
+    if (activeTicket) markTicketSeen(activeTicket);
+  }, [activeTicket, markTicketSeen]);
 
   // Opsi filter cabang diambil dari tiket yang benar-benar ada, tetapi selalu
   // memakai nama cabang asli (lookup public.outlets). Tiket lama tanpa cabang
@@ -380,8 +389,8 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
           <p className="p-4 text-xs text-muted-foreground">{tab === "purchase" ? "Tidak ada pengajuan barang pada filter ini." : "Tidak ada tiket pada filter ini."}</p>
         ) : (
           filtered.map((row) => (
-            <TicketRow key={row.id} row={row} onOpen={() => { markTicketSeen(row); setActiveTicket(row); }} />
-          ))
+            <TicketRow key={row.id} row={row} unread={isTicketUnread(row)} onOpen={() => { markTicketSeen(row); setActiveTicket(row); }} />
+            ))
         )}
       </div>
 
@@ -389,7 +398,9 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
         <TicketDetailDrawer
           row={activeTicket}
           businessId={businessId}
+          unreadChat={isChatUnread(activeTicket)}
           onClose={() => setActiveTicket(null)}
+          onChatOpened={() => markChatSeen(activeTicket)}
           onChanged={(updated) => {
             markTicketSeen(updated);
             setRows((current) => current.map((row) => row.id === updated.id ? updated : row));
@@ -441,7 +452,7 @@ function SummaryChip({
     <div
       className={cn(
         "min-w-0 rounded-lg border px-2 py-1.5",
-        tone === "accent" && "border-[#15803D]/35 bg-[#F5F0DC] dark:bg-[#15803D]/10",
+        tone === "accent" && "border-[#E2E8F0] bg-[#F8FAFC]",
         tone === "danger" && "border-destructive/40 bg-destructive/5",
         tone === "muted" && "border-border bg-card",
       )}
@@ -461,7 +472,7 @@ function SummaryChip({
   );
 }
 
-function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: () => void }) {
+function TicketRow({ row, unread, onOpen }: { row: MaintenanceTicketWithOutlet; unread: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
@@ -514,6 +525,7 @@ function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: 
       >
         {maintenanceRequestStatusLabel(row)}
       </span>
+      {unread && <span aria-label="Tiket atau chat belum dibaca" className="size-2 shrink-0 rounded-full bg-red-500" />}
     </button>
   );
 }
@@ -521,13 +533,17 @@ function TicketRow({ row, onOpen }: { row: MaintenanceTicketWithOutlet; onOpen: 
 function TicketDetailDrawer({
   row,
   businessId,
+  unreadChat,
   onClose,
+  onChatOpened,
   onChanged,
   onZoomPhoto,
 }: {
   row: MaintenanceTicketWithOutlet;
   businessId: string;
+  unreadChat: boolean;
   onClose: () => void;
+  onChatOpened: () => void;
   onChanged: (updated: MaintenanceTicketWithOutlet) => void;
   onZoomPhoto: (src: string) => void;
 }) {
@@ -542,6 +558,10 @@ function TicketDetailDrawer({
     setNotes(row.hq_notes ?? "");
     setCost(row.repair_cost ? String(row.repair_cost) : "");
   }, [row.id, row.hq_notes, row.repair_cost]);
+
+  useEffect(() => {
+    if (isFullChatOpen && unreadChat) onChatOpened();
+  }, [isFullChatOpen, unreadChat, onChatOpened]);
 
   const saveUpdate = async (patch: { status?: MaintenanceStatus; hqNotes?: string | null }) => {
     setBusy(true);
@@ -828,10 +848,11 @@ function TicketDetailDrawer({
           <Button
             type="button"
             className="h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
-            onClick={() => setIsFullChatOpen(true)}
+            onClick={() => { onChatOpened(); setIsFullChatOpen(true); }}
           >
             <MessageSquare className="mr-1.5 size-3.5" />
             Chat Cabang
+            {unreadChat && <span aria-label="Pesan baru dari outlet belum dibaca" className="ml-auto size-2 rounded-full bg-red-500 ring-2 ring-white" />}
           </Button>
         </div>
       </aside>
@@ -842,10 +863,9 @@ function TicketDetailDrawer({
           className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/60 p-2 sm:p-4"
         >
           <div className="flex h-[min(92dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
-            <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+            <header className="flex shrink-0 items-center gap-3 border-b border-[#E2E8F0] bg-white px-5 py-4">
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-black">Chat Cabang</h3>
-                <p className="truncate text-[0.6875rem] text-muted-foreground">{row.outlet_name} · {row.title}</p>
+                <h3 className="text-sm font-black text-[#0F172A]">Chat Cabang</h3>
               </div>
               <button
                 type="button"
@@ -865,6 +885,10 @@ function TicketDetailDrawer({
                 <X className="size-4" />
               </button>
             </header>
+            <div className="shrink-0 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4 text-xs text-[#0F172A]">
+              <p className="font-bold">{row.title}</p>
+              <p className="mt-1 text-[0.6875rem] text-muted-foreground">{row.outlet_name} · {toWibDateTimeLabel(row.created_at)}</p>
+            </div>
             <MaintenanceTicketChat
               businessId={businessId}
               ticketId={row.id}
@@ -872,7 +896,7 @@ function TicketDetailDrawer({
               senderName="HQ / Owner"
               onActivity={() => onChanged(row)}
               expanded
-              className="p-3"
+              className="min-h-0 flex-1"
             />
           </div>
         </div>,

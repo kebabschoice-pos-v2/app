@@ -25,7 +25,7 @@ type ChatMessage = MaintenanceMessageRow | MaintenanceMessageInput;
  * Sesi chat 2 arah Outlet <-> HQ/Owner untuk satu tiket kerusakan.
  *
  * - Bubble kiriman sendiri rata kanan (hijau #15803D), lawan bicara rata kiri
- *   dengan latar krem #F5F0DC.
+ *   dengan latar slate lembut.
  * - Optimistic UI: pesan langsung tampil dengan tanda "mengirim…" lalu diganti
  *   baris server setelah tersimpan.
  * - Foto dilampirkan terkompresi (maks 800px JPEG 0.7) agar tetap ramah kuota
@@ -174,24 +174,24 @@ export function MaintenanceTicketChat({
   };
 
   return (
-    <section className={cn("space-y-2", expanded && "flex min-h-0 flex-1 flex-col", className)}>
-      <div className="flex items-center justify-between gap-2">
+    <section className={cn("flex min-h-0 flex-col bg-white text-[#0F172A]", !expanded && "gap-2", className)}>
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-4">
         <h4 className="inline-flex items-center gap-1.5 text-xs font-black">
           <Wrench className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
           Chat Outlet &amp; HQ
         </h4>
-        <span className="text-[0.625rem] font-bold tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-[0.625rem] font-bold tabular-nums text-muted-foreground">
           {messageCount} pesan
         </span>
       </div>
 
       {!available && (
-        <p className="rounded-lg border border-dashed border-border bg-muted/40 p-2 text-[0.6875rem] font-bold text-muted-foreground">
+        <p className="mx-5 mt-4 rounded-lg border border-dashed border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[0.6875rem] font-bold text-muted-foreground">
           {MAINTENANCE_CHAT_UNAVAILABLE_TEXT}
         </p>
       )}
 
-      <div className={cn("min-h-[72px] space-y-2 overflow-y-auto rounded-xl border border-border bg-card p-2", expanded ? "min-h-0 flex-1" : "max-h-64")}>
+      <div className={cn("mx-5 my-4 min-h-[72px] space-y-3 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-4", expanded ? "min-h-0 flex-1" : "max-h-64")}>
         {loading && messages.length === 0 ? (
           <p className="py-3 text-center text-[0.6875rem] text-muted-foreground">Memuat chat…</p>
         ) : messages.length === 0 ? (
@@ -202,21 +202,25 @@ export function MaintenanceTicketChat({
           messages.map((row) => {
             const mine = row.sender_role === senderRole;
             const isPending = Boolean((row as MaintenanceMessageInput).pending);
+            const roleLabel = row.sender_role === "hq" ? "HQ / Owner" : "Kasir Outlet";
+            const senderNameLabel = row.sender_name?.trim();
+            const senderLabel = senderNameLabel && senderNameLabel.toLocaleLowerCase() !== roleLabel.toLocaleLowerCase()
+              ? `${roleLabel} · ${senderNameLabel}`
+              : roleLabel;
             return (
               <div
                 key={row.id || `${row.created_at}-${row.sender_name}`}
                 className={cn("flex flex-col gap-0.5", mine ? "items-end" : "items-start")}
               >
-                <span className="px-1 text-[0.5625rem] font-black uppercase tracking-wide text-muted-foreground">
-                  {row.sender_role === "hq" ? "HQ / Owner" : "Outlet"}
-                  {row.sender_name ? ` · ${row.sender_name}` : ""}
+                <span className="px-1 text-[0.5625rem] font-black tracking-wide text-muted-foreground">
+                  {senderLabel}
                 </span>
                 <div
                   className={cn(
-                    "max-w-[85%] space-y-1 rounded-2xl border px-2.5 py-1.5",
+                    "max-w-[85%] space-y-1 rounded-2xl border px-3.5 py-2.5",
                     mine
-                      ? "border-[#15803D] bg-[#15803D] text-white"
-                      : "border-[#15803D]/25 bg-[#F5F0DC] text-[#0B3B22] dark:bg-muted dark:text-foreground",
+                      ? "rounded-br-sm border-[#15803D] bg-[#15803D] text-white"
+                      : "rounded-bl-sm border-[#E2E8F0] bg-[#F1F5F9] text-[#0F172A]",
                   )}
                 >
                   {row.message && (
@@ -257,7 +261,7 @@ export function MaintenanceTicketChat({
       </div>
 
       {photo && (
-        <div className="relative inline-block">
+        <div className="relative mx-5 mb-3 inline-block">
           <img
             src={photo}
             alt="Pratinjau lampiran"
@@ -274,16 +278,16 @@ export function MaintenanceTicketChat({
         </div>
       )}
 
-      <div className="space-y-1">
-        <p className="text-[0.625rem] font-black text-muted-foreground">Balas Cepat</p>
-        <div className="flex flex-wrap gap-1.5">
+      <div className="shrink-0 space-y-2 border-t border-[#E2E8F0] px-5 py-4">
+        <p className="text-[0.6875rem] font-black text-[#0F172A]">Balas Cepat</p>
+        <div className="flex flex-wrap gap-2">
           {quickReplies.map((reply) => (
             <button
               key={reply}
               type="button"
               disabled={sending || loading || !available}
               onClick={() => void submit(reply)}
-              className="rounded-full border border-[#15803D]/30 bg-[#F5F0DC] px-2.5 py-1 text-[0.625rem] font-bold text-[#0B3B22] hover:bg-[#15803D]/10 disabled:opacity-50 dark:bg-muted dark:text-foreground"
+              className="rounded-full border border-[#E2E8F0] bg-white px-3 py-1.5 text-[0.625rem] font-bold text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50"
             >
               {reply}
             </button>
@@ -291,8 +295,8 @@ export function MaintenanceTicketChat({
         </div>
       </div>
 
-      <div className="flex items-end gap-1.5">
-        <label className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-card px-2 text-muted-foreground hover:text-foreground">
+      <div className="flex shrink-0 items-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4">
+        <label aria-label="Lampirkan foto" title="Lampirkan foto" className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#E2E8F0] bg-white px-3 text-muted-foreground hover:text-foreground">
           <ImagePlus className="size-4" />
           <input
             type="file"
@@ -312,13 +316,13 @@ export function MaintenanceTicketChat({
           }}
           rows={1}
           placeholder="Tulis pesan…"
-          className="max-h-24 min-h-9 flex-1 resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-xs"
+          className="max-h-24 min-h-10 min-w-0 flex-1 resize-none rounded-lg border border-[#E2E8F0] bg-white px-3 py-2.5 text-xs text-[#0F172A]"
         />
         <button
           type="button"
           disabled={sending || loading}
           onClick={() => void submit()}
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#15803D] px-2.5 text-xs font-black text-white hover:bg-[#166534] disabled:opacity-60"
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#15803D] px-3 text-xs font-black text-white hover:bg-[#166534] disabled:opacity-60"
         >
           {sending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
           Kirim

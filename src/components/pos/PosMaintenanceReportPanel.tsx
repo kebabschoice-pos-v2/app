@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -171,7 +171,7 @@ export function PosMaintenanceReportPanel({
       const latestHqAt = latestHqMessageAt[ticketId];
       if (!latestHqAt) return 0;
       return isNotificationUnread(
-        createNotificationSeenId("maintenance", businessId, ticketId),
+        createNotificationSeenId("maintenance-chat", businessId, ticketId),
         latestHqAt,
       ) ? 1 : 0;
     },
@@ -181,29 +181,41 @@ export function PosMaintenanceReportPanel({
   const hasUnreadUpdates = useMemo(() => {
     return rows.some((row) => isNotificationUnread(
       createNotificationSeenId("maintenance", businessId, row.id),
-      Math.max(
-        new Date(row.updated_at || row.created_at).getTime() || 0,
-        new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
-      ),
+      row.updated_at || row.created_at,
+    ) || isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestHqMessageAt[row.id] || 0,
     ));
   }, [rows, latestHqMessageAt, businessId, seenVersion]);
 
-  // Tandai "sudah dilihat" HANYA setelah kasir membuka Detail Tiket — bukan
-  // saat panel masih di form/daftar. Kalau ditandai saat panel dibuka, titik
-  // merah di tombol "Lapor Kerusakan" hilang sebelum sempat terlihat.
-  useEffect(() => {
-    if (!activeTicketId) return;
-    const row = rows.find((candidate) => candidate.id === activeTicketId);
-    if (!row) return;
+  const markTicketSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
     markNotificationsSeen([{
       id: createNotificationSeenId("maintenance", businessId, row.id),
-      latestServerTimestampMs: Math.max(
-        new Date(row.updated_at || row.created_at).getTime() || 0,
-        new Date(latestHqMessageAt[row.id] || 0).getTime() || 0,
-      ),
+      latestServerTimestampMs: row.updated_at || row.created_at,
     }]);
     setSeenVersion((version) => version + 1);
-  }, [activeTicketId, rows, latestHqMessageAt, businessId]);
+  }, [businessId]);
+
+  useEffect(() => {
+    if (view === "detail" && activeTicket) markTicketSeen(activeTicket);
+  }, [view, activeTicket, markTicketSeen]);
+
+  const markChatSeen = useCallback((row: MaintenanceTicketWithOutlet) => {
+    markNotificationsSeen([{
+      id: createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestServerTimestampMs: latestHqMessageAt[row.id] || 0,
+    }]);
+    setSeenVersion((version) => version + 1);
+  }, [businessId, latestHqMessageAt]);
+
+  const isTicketUnread = (row: MaintenanceTicketWithOutlet) =>
+    isNotificationUnread(
+      createNotificationSeenId("maintenance", businessId, row.id),
+      row.updated_at || row.created_at,
+    ) || isNotificationUnread(
+      createNotificationSeenId("maintenance-chat", businessId, row.id),
+      latestHqMessageAt[row.id] || 0,
+    );
 
   const closePanel = () => {
     setOpen(false);
@@ -371,7 +383,10 @@ export function PosMaintenanceReportPanel({
                     onChangeStatus={openStatusList}
                     rows={statusRows}
                     loading={loading}
+                    isTicketUnread={isTicketUnread}
                     onOpenTicket={(id) => {
+                      const row = rows.find((candidate) => candidate.id === id);
+                      if (row) markTicketSeen(row);
                       setActiveTicketId(id);
                       setView("detail");
                     }}
@@ -387,6 +402,7 @@ export function PosMaintenanceReportPanel({
                     unreadChatCount={unreadChatCountFor(activeTicket.id)}
                     onZoomPhoto={setZoomPhoto}
                     onChatActivity={() => void reload()}
+                    onChatOpened={() => markChatSeen(activeTicket)}
                   />
                 )}
 
@@ -568,7 +584,7 @@ function ReportForm({
           </button>
         </div>
       ) : (
-        <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#15803D]/40 bg-[#F5F0DC]/60 px-3 py-3 text-xs font-black text-[#0B3B22] dark:bg-[#15803D]/10 dark:text-[#A7F3D0]">
+        <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#E2E8F0] bg-[#F8FAFC] px-3 py-3 text-xs font-black text-[#0F172A]">
           <ImagePlus className="size-4" />
           Ambil Foto / Pilih Foto Bukti
           <input
@@ -599,6 +615,7 @@ function StatusTicketList({
   onChangeStatus,
   rows,
   loading,
+  isTicketUnread,
   onOpenTicket,
   onBackToForm,
 }: {
@@ -606,6 +623,7 @@ function StatusTicketList({
   onChangeStatus: (status: Exclude<MaintenanceFilterStatus, "all">) => void;
   rows: MaintenanceTicketWithOutlet[];
   loading: boolean;
+  isTicketUnread: (row: MaintenanceTicketWithOutlet) => boolean;
   onOpenTicket: (id: string) => void;
   onBackToForm: () => void;
 }) {
@@ -667,6 +685,7 @@ function StatusTicketList({
                     )}
                   </span>
                 </span>
+                {isTicketUnread(row) && <span aria-label="Tiket atau chat belum dibaca" className="size-2 shrink-0 rounded-full bg-red-500" />}
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </button>
             </li>
@@ -693,6 +712,7 @@ function TicketDetail({
   reporterName,
   onZoomPhoto,
   onChatActivity,
+  onChatOpened,
   unreadChatCount = 0,
 }: {
   row: MaintenanceTicketWithOutlet;
@@ -700,6 +720,7 @@ function TicketDetail({
   reporterName: string;
   onZoomPhoto: (src: string) => void;
   onChatActivity: () => void;
+  onChatOpened: () => void;
   unreadChatCount?: number;
 }) {
   const activeIndex = maintenanceProgressIndex(row.status);
@@ -707,6 +728,10 @@ function TicketDetail({
   const [isFullChatOpen, setIsFullChatOpen] = useState(false);
   // Foto bukti dimuat sekali saat detail dibuka (tidak ikut query daftar).
   const { photo, loading: photoLoading } = useMaintenanceTicketPhoto(row.id);
+
+  useEffect(() => {
+    if (isFullChatOpen && unreadChatCount > 0) onChatOpened();
+  }, [isFullChatOpen, unreadChatCount, onChatOpened]);
 
   return (
     <div className="space-y-3">
@@ -757,8 +782,8 @@ function TicketDetail({
         </p>
       )}
 
-      <div className="space-y-1 rounded-lg border border-[#15803D]/25 bg-[#F5F0DC]/60 p-2 dark:bg-[#15803D]/10">
-        <p className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-[#0B3B22] dark:text-[#A7F3D0]">
+      <div className="space-y-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+        <p className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-[#15803D]">
           <Wrench className="size-3" />
           Tindak lanjut HQ
         </p>
@@ -783,18 +808,16 @@ function TicketDetail({
           tombol "Chat HQ" supaya tidak ada dua kotak chat bertumpuk. */}
       <button
         type="button"
-        onClick={() => setIsFullChatOpen(true)}
-        className="relative inline-flex h-10 w-full items-center justify-center rounded-lg border border-[#15803D]/40 bg-[#15803D]/5 text-xs font-black text-[#0B3B22] hover:bg-[#15803D]/10 dark:text-[#A7F3D0]"
+        onClick={() => { onChatOpened(); setIsFullChatOpen(true); }}
+        className="relative inline-flex h-10 w-full items-center justify-center rounded-lg border border-[#15803D]/40 bg-white text-xs font-black text-[#15803D] hover:bg-[#F8FAFC]"
       >
         <MessageSquare className="mr-1.5 size-3.5" />
         Chat HQ
         {unreadChatCount > 0 && (
           <span
             aria-label={`${unreadChatCount} pesan HQ belum dibaca`}
-            className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[0.5625rem] font-black tabular-nums text-white ring-2 ring-background"
-          >
-            {unreadChatCount > 99 ? "99+" : unreadChatCount}
-          </span>
+            className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-white"
+          />
         )}
       </button>
 
@@ -807,10 +830,9 @@ function TicketDetail({
             className="fixed inset-0 z-[10040] flex items-center justify-center bg-black/60 p-2 sm:p-4"
           >
             <div className="flex h-[min(92dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
-              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
+              <header className="flex shrink-0 items-center gap-3 border-b border-[#E2E8F0] bg-white px-5 py-4">
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-black">Chat HQ</h3>
-                  <p className="truncate text-[0.6875rem] text-muted-foreground">{row.title}</p>
+                  <h3 className="text-sm font-black text-[#0F172A]">Chat HQ</h3>
                 </div>
                   <button
                     type="button"
@@ -830,6 +852,10 @@ function TicketDetail({
                     <X className="size-4" />
                   </button>
               </header>
+              <div className="shrink-0 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4 text-xs text-[#0F172A]">
+                <p className="font-bold">{row.title}</p>
+                <p className="mt-1 text-[0.6875rem] text-muted-foreground">{row.outlet_name} · {toWibDateTimeLabel(row.created_at)}</p>
+              </div>
               <MaintenanceTicketChat
                 businessId={businessId}
                 ticketId={row.id}
@@ -837,7 +863,7 @@ function TicketDetail({
                 senderName={reporterName}
                 onActivity={onChatActivity}
                 expanded
-                className="p-3"
+                className="min-h-0 flex-1"
               />
             </div>
           </div>,

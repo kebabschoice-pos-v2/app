@@ -12,6 +12,7 @@
  */
 
 export const WA_ORDER_STAGES = ["awaiting_payment", "paid", "ready", "completed"] as const;
+export const POS_WA_UNREAD_UPDATED_EVENT = "pos-wa-orders:unread-updated";
 
 export type WaOrderStage = (typeof WA_ORDER_STAGES)[number];
 

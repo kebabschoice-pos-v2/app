@@ -575,7 +575,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
       )}
 
       {/* Pantauan Otomatis: strip 1 baris, klik untuk membuka detail. */}
-      <section className="rounded-2xl border border-border bg-[#F5F0DC]/50 dark:bg-muted/30">
+      <section className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]">
         <button
           type="button"
           onClick={() => setMonitorOpen((prev) => !prev)}
@@ -583,7 +583,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
         >
           <TriangleAlert className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
-          <span className="text-xs font-black text-[#0B3B22] dark:text-[#A7F3D0]">
+          <span className="text-xs font-black text-[#15803D]">
             Pantauan Otomatis
           </span>
           <span

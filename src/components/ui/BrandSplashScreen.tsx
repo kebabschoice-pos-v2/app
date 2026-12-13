@@ -8,6 +8,62 @@ import {
   markBrandSplashComplete,
 } from "@/lib/brand-splash";
 
+function playBrandSplashSound(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+
+  const AudioContextConstructor =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+
+  try {
+    const context = new AudioContextConstructor();
+    const playTone = (
+      frequency: number,
+      startAt: number,
+      duration: number,
+      volume: number,
+      type: OscillatorType,
+      endFrequency = frequency,
+    ) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, startAt);
+      if (endFrequency !== frequency) {
+        oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startAt + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(volume, startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + duration + 0.01);
+    };
+    const scheduleSounds = () => {
+      if (context.state !== "running") return;
+      const start = context.currentTime + 0.04;
+      playTone(420, start + 0.17, 0.13, 0.055, "sine", 115);
+      playTone(330, start + 0.48, 0.12, 0.045, "sine", 105);
+      playTone(523.25, start + 1.52, 0.3, 0.045, "triangle");
+      playTone(659.25, start + 1.71, 0.34, 0.04, "triangle");
+    };
+
+    if (context.state === "running") {
+      scheduleSounds();
+    } else {
+      void context
+        .resume()
+        .then(scheduleSounds)
+        .catch(() => {});
+    }
+    return context;
+  } catch {
+    return null;
+  }
+}
+
 function getReducedMotionQuery(): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
   return window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -20,9 +76,8 @@ function prefersReducedMotion(): boolean {
 /**
  * Pembuka murni motion logo — tepat SATU kali per cold-launch.
  *
- * Tampilan sengaja 100% bersih: latar hijau brand penuh (#15803D) dan HANYA
- * logo di tengah. Tidak ada nama brand, tagline, maupun garis loading, sehingga
- * yang terlihat semata animasi logo (spring pop-in → pulse → fade keluar).
+ * Tampilan sengaja 100% bersih: latar hijau brand penuh (#15803D), logo,
+ * dan wordmark di tengah. Animasi terdiri dari spring, kilau, lalu hold.
  *
  * Latar native Android (`windowBackground` di styles.xml) memakai hijau yang
  * sama, jadi transisi native → web tidak pernah berkedip.
@@ -36,11 +91,16 @@ export function BrandSplashScreen() {
   const [visible, setVisible] = useState(false);
   const [animationKey, setAnimationKey] = useState(0);
   const timeoutRef = useRef<number | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
 
   const clearTimer = () => {
     if (timeoutRef.current !== null) {
       window.clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+      void audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
     }
   };
 
@@ -58,6 +118,7 @@ export function BrandSplashScreen() {
       clearTimer();
       setAnimationKey((key) => key + 1);
       setVisible(true);
+      audioContextRef.current = playBrandSplashSound();
       timeoutRef.current = window.setTimeout(finishSplash, BRAND_SPLASH_DURATION_MS);
     },
     [finishSplash],
@@ -106,7 +167,10 @@ export function BrandSplashScreen() {
         if (event.key === "Enter" || event.key === " ") finishSplash();
       }}
     >
-      <img className="brand-splash-logo" src={BRAND_SPLASH_LOGO_SRC} alt="Kebab's Choice" />
+      <div className="brand-splash-lockup" aria-label="Kebab's Choice">
+        <img className="brand-splash-logo" src={BRAND_SPLASH_LOGO_SRC} alt="" />
+        <span className="brand-splash-wordmark">Kebab's Choice</span>
+      </div>
     </div>
   );
 }

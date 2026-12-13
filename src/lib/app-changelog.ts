@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.60";
+export const APP_RELEASE_VERSION = "2.0.85";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,14 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.85",
+    badge: "Peningkatan",
+    title: "Splash screen cold-launch dengan animasi logo baru",
+    summary:
+      "Saat aplikasi tablet dibuka, logo dan wordmark Kebab's Choice tampil dengan animasi spring dan kilau di atas latar hijau brand; splash hanya muncul sekali per sesi dan menghormati pengaturan reduced motion.",
+    location: "Aplikasi Tablet POS -> Layar Pembuka",
+  },
   {
     version: "2.0.60",
     badge: "Perbaikan",

@@ -11783,9 +11783,8 @@ test("Splash guard tetap sekali-tampil walau sessionStorage diblokir", () => {
   assert.strictEqual(second, false, "splash tidak boleh tampil dua kali tanpa storage");
 });
 
-test("Durasi splash berada di rentang nyaman 1.6-1.8 detik", () => {
-  assert.ok(brandSplash.BRAND_SPLASH_DURATION_MS >= 1600);
-  assert.ok(brandSplash.BRAND_SPLASH_DURATION_MS <= 1800);
+test("Durasi splash mencakup animasi dan hold logo 1.5 detik", () => {
+  assert.strictEqual(brandSplash.BRAND_SPLASH_DURATION_MS, 4300);
   const component = fs.readFileSync(
     path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
     "utf8",
@@ -11794,16 +11793,15 @@ test("Durasi splash berada di rentang nyaman 1.6-1.8 detik", () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(component), "splash tanpa emoji");
 });
 
-test("Motion logo murni: tanpa nama brand, tagline, atau garis loading", () => {
+test("Motion splash menampilkan logo, wordmark, kilau, dan suara tanpa dekorasi", () => {
   const component = fs.readFileSync(
     path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
     "utf8",
   );
-  // Satu-satunya isi layar adalah <img> logo.
-  assert.ok(component.includes("brand-splash-logo"), "isi splash hanya elemen logo");
-  assert.ok(!component.includes("brand-splash-badge"), "bingkai kotak logo harus hilang");
-  assert.ok(!component.includes("brand-splash-content"), "wadah teks harus hilang");
-  assert.ok(!component.includes("brand-splash-wordmark"), "nama brand tidak boleh dirender");
+  assert.ok(component.includes("brand-splash-logo"), "logo splash harus dirender");
+  assert.ok(component.includes("brand-splash-wordmark"), "wordmark harus dirender");
+  assert.ok(component.includes("Kebab's Choice"), "wordmark harus memakai nama brand");
+  assert.ok(component.includes("playBrandSplashSound"), "suara splash harus dimainkan bila diizinkan");
   assert.ok(!component.includes("brand-splash-tagline"), "tagline tidak boleh dirender");
   assert.ok(!component.includes("brand-splash-progress"), "garis loading tidak boleh dirender");
   assert.ok(!component.includes("<p"), "splash tidak boleh memuat paragraf teks");
@@ -11816,19 +11814,22 @@ test("Motion logo murni: tanpa nama brand, tagline, atau garis loading", () => {
   const css = fs.readFileSync(path.join(process.cwd(), "src/styles/pos-motion.css"), "utf8");
   assert.ok(/\.brand-splash-screen\s*\{[^}]*background:\s*#15803d/i.test(css), "latar splash hijau penuh");
   assert.ok(/\.brand-splash-logo\s*\{/.test(css), "kelas logo splash wajib ada");
+  assert.ok(/\.brand-splash-wordmark\s*\{/.test(css), "kelas wordmark splash wajib ada");
   const popStart = css.indexOf("@keyframes brand-splash-pop");
-  assert.ok(popStart >= 0, "keyframe spring pop-in wajib ada");
-  const popEnd = css.indexOf("@keyframes brand-splash-pulse", popStart);
+  assert.ok(popStart >= 0, "keyframe spring logo wajib ada");
+  const popEnd = css.indexOf("@keyframes brand-splash-wordmark-pop", popStart);
   const popBody = css.slice(popStart, popEnd > popStart ? popEnd : popStart + 600);
   for (const token of ["scale(0.65)", "scale(1.08)", "-6deg", "scale(0.96)", "3deg"]) {
     assert.ok(popBody.includes(token), `motion logo harus memuat ${token}`);
   }
-  assert.ok(/@keyframes brand-splash-pulse/.test(css), "pulse halus sebelum keluar wajib ada");
+  assert.ok(/@keyframes brand-splash-wordmark-pop/.test(css), "wordmark harus masuk dengan spring");
+  assert.ok(/@keyframes brand-splash-shine/.test(css), "kilau logo wajib ada");
+  assert.ok(/brand-splash-exit\s+300ms[^;]*4000ms/.test(css), "logo harus diam 1.5 detik sebelum fade");
   assert.ok(
     /@keyframes brand-splash-exit\s*\{[\s\S]*?scale\(1\.06\)/.test(css),
     "keluar dengan scale-up tipis + fade-out",
   );
-  assert.ok(!/brand-splash-(wordmark|tagline|progress|badge|content|dot|sheen)/.test(css), "CSS splash lama harus dibuang");
+  assert.ok(!/brand-splash-(tagline|progress|badge|content|dot)/.test(css), "dekorasi splash harus tetap minimal");
 });
 
 test("Logo splash transparan tersedia sebagai aset publik", () => {
@@ -12741,6 +12742,26 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     readSrc("src/lib/app-changelog.ts").includes(`APP_RELEASE_VERSION = "${appChangelog.APP_RELEASE_VERSION}"`),
     "versi rilis aplikasi cocok dengan changelog aktif",
   );
+});
+
+test("Versi APK, changelog, dan workflow rilis konsisten", () => {
+  const releaseVersion = appChangelog.APP_RELEASE_VERSION;
+  const packageMetadata = JSON.parse(readSrc("package.json"));
+  const [, major, minor, patch] = releaseVersion.match(/^(\d+)\.(\d+)\.(\d+)$/) || [];
+  assert.ok(major && minor && patch, "versi rilis harus berupa MAJOR.MINOR.PATCH numerik");
+  const expectedVersionCode = Number(major) * 10000 + Number(minor) * 1000 + Number(patch);
+  const gradle = readSrc("android/app/build.gradle");
+  const workflow = readSrc(".github/workflows/build-android-apk.yml");
+  const updater = readSrc("src/lib/app-updater.ts");
+  const nativePlugin = readSrc("android/app/src/main/java/com/kebabschoice/pos/PaymentAutoConfirmPlugin.java");
+
+  assert.strictEqual(packageMetadata.version, releaseVersion, "versi package harus sama dengan changelog");
+  assert.ok(gradle.includes(`: ${expectedVersionCode}`), "versionCode Gradle harus dapat memasang update di atas APK lama");
+  assert.ok(gradle.includes(`: "${releaseVersion}"`), "versionName default Gradle harus sama dengan rilis");
+  assert.ok(workflow.includes("require('./package.json').version"), "workflow memakai versi package, bukan nomor run");
+  assert.ok(workflow.includes("releases/latest/download/KebabsChoicePOS.apk"), "manifest rilis memakai tautan APK latest");
+  assert.ok(updater.includes("releases/latest/download/KebabsChoicePOS.apk"), "updater memakai tautan rilis terbaru");
+  assert.ok(nativePlugin.includes("new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))"), "fallback membuka URL lewat aplikasi/browser sistem");
 });
 
 test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {

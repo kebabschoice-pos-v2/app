@@ -156,8 +156,21 @@ jobs:
       - name: Compute APK version & build signed APK (fixed keystore)
         id: apk_meta
         run: |
-          APP_VERSION_NAME="2.0.${{ github.run_number }}"
-          APP_VERSION_CODE=$((20000 + ${{ github.run_number }}))
+          APP_VERSION_NAME="$(node -p "require('./package.json').version")"
+          APP_VERSION_CODE="$(node -e '
+            const match = require("./package.json").version.match(/^(\d+)\.(\d+)\.(\d+)$/);
+            if (!match) {
+              console.error("package.json version must be numeric MAJOR.MINOR.PATCH");
+              process.exit(1);
+            }
+            const [, major, minor, patch] = match.map(Number);
+            const versionCode = major * 10000 + minor * 1000 + patch;
+            if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) {
+              console.error("package.json version is outside Android versionCode limits");
+              process.exit(1);
+            }
+            console.log(versionCode);
+          ')"
           RELEASE_TAG="apk-v${APP_VERSION_NAME}"
           echo "version_name=${APP_VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${APP_VERSION_CODE}" >> "$GITHUB_OUTPUT"

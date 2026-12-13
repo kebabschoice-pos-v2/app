@@ -14,10 +14,9 @@ export const BRAND_SPLASH_LOGO_SRC = "/logo-brand-splash.png?v=1";
 export const BRAND_SPLASH_BACKGROUND = "#15803D";
 
 /**
- * Durasi total animasi pembuka (spring pop-in → pulse → fade-out).
- * Target nyaman di 1.7 detik: cukup untuk menikmati motion, tidak menahan kasir.
+ * Durasi total reveal logo: spring, wordmark, kilau, hold 1.5 detik, dan fade-out.
  */
-export const BRAND_SPLASH_DURATION_MS = 1700;
+export const BRAND_SPLASH_DURATION_MS = 4300;
 
 export interface BrandSplashSessionStorage {
   getItem(key: string): string | null;

@@ -69,7 +69,25 @@ async function loadTypeScriptModule(relativePath) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
-const [kdsTicketLogic, loyaltyVoucherLogic, indonesiaDateLogic, supabasePaginationLogic, posTaxLogic, splitPaymentLogic, openBillTypes, blindCloseLogic, posSoundEngine, posMotion, appChangelog, brandSplash, androidBackHandler, drinkLabelLogic, receiptSettingsTimeoutLogic, posOperationalShortcuts, stockRequestStock] = await Promise.all([
+const [
+  kdsTicketLogic,
+  loyaltyVoucherLogic,
+  indonesiaDateLogic,
+  supabasePaginationLogic,
+  posTaxLogic,
+  splitPaymentLogic,
+  openBillTypes,
+  blindCloseLogic,
+  posSoundEngine,
+  posMotion,
+  appChangelog,
+  brandSplash,
+  androidBackHandler,
+  drinkLabelLogic,
+  receiptSettingsTimeoutLogic,
+  posOperationalShortcuts,
+  stockRequestStock,
+] = await Promise.all([
   loadTypeScriptModule("src/lib/kds-ticket.ts"),
   loadTypeScriptModule("src/lib/loyalty-voucher.ts"),
   loadTypeScriptModule("src/lib/indonesia-date.ts"),
@@ -100,9 +118,7 @@ const maintenanceChat = await loadTypeScriptModule("src/lib/maintenance-chat.ts"
 const notificationState = await loadTypeScriptModule("src/lib/notification-state.ts");
 const qrisEmvHelpers = await loadTypeScriptModule("src/lib/qris-emv.ts");
 const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
-const pushNotificationPayload = await loadTypeScriptModule(
-  "src/lib/push-notification-payload.ts",
-);
+const pushNotificationPayload = await loadTypeScriptModule("src/lib/push-notification-payload.ts");
 const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
 const notificationAlert = await loadTypeScriptModule("src/lib/notification-alert.ts");
 
@@ -249,7 +265,10 @@ test("Every changelog entry has valid owner-facing details and a supported badge
     assert.ok(entry.title?.trim(), "changelog title is required");
     assert.ok(entry.summary?.trim(), "changelog summary is required");
     assert.ok(entry.location?.trim(), "changelog location is required");
-    assert.ok(appChangelog.APP_CHANGELOG_BADGES.includes(entry.badge), "changelog badge is invalid");
+    assert.ok(
+      appChangelog.APP_CHANGELOG_BADGES.includes(entry.badge),
+      "changelog badge is invalid",
+    );
   }
 });
 
@@ -302,10 +321,7 @@ test("Unseen changelog filters older releases and stays seen after marking the l
     );
   }
 
-  assert.strictEqual(
-    appChangelog.getUnseenChangelog(appChangelog.APP_RELEASE_VERSION).length,
-    0,
-  );
+  assert.strictEqual(appChangelog.getUnseenChangelog(appChangelog.APP_RELEASE_VERSION).length, 0);
 
   const originalWindow = globalThis.window;
   const hadWindow = Object.hasOwn(globalThis, "window");
@@ -321,7 +337,10 @@ test("Unseen changelog filters older releases and stays seen after marking the l
   });
 
   try {
-    assert.strictEqual(appChangelog.getUnseenChangelog().length, appChangelog.APP_CHANGELOG_ENTRIES.length);
+    assert.strictEqual(
+      appChangelog.getUnseenChangelog().length,
+      appChangelog.APP_CHANGELOG_ENTRIES.length,
+    );
     appChangelog.markChangelogSeen(appChangelog.APP_RELEASE_VERSION);
     assert.strictEqual(appChangelog.getUnseenChangelog().length, 0);
   } finally {
@@ -429,7 +448,10 @@ test("Skips the brand splash for app and operating-system reduce-motion preferen
   const storage = { getItem: () => null, setItem: () => {} };
 
   assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage, reduceMotion: true }), false);
-  assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage, prefersReducedMotion: true }), false);
+  assert.strictEqual(
+    brandSplash.shouldShowBrandSplash({ storage, prefersReducedMotion: true }),
+    false,
+  );
   assert.strictEqual(brandSplash.shouldShowBrandSplash({ storage }), true);
 });
 
@@ -448,8 +470,14 @@ test("Splits kitchen and bar items into separate station tickets", () => {
     lookup,
   );
 
-  assert.deepStrictEqual(split.kitchen.map((line) => line.name), ["Kebab"]);
-  assert.deepStrictEqual(split.bar.map((line) => line.name), ["Teh"]);
+  assert.deepStrictEqual(
+    split.kitchen.map((line) => line.name),
+    ["Kebab"],
+  );
+  assert.deepStrictEqual(
+    split.bar.map((line) => line.name),
+    ["Teh"],
+  );
 });
 
 test("Advances and undoes KDS tickets through all valid states", () => {
@@ -592,11 +620,40 @@ test("Calculates expected ending cash: 100,000 + 50,000 + 20,000 - 10,000 = 160,
 console.log("\n▶ 3. POS PRODUCT CATALOG FILTERING (Deleted / Inactive / Stock 0)");
 test("Strictly filters out inactive, deleted, and stock 0 products", () => {
   const allProducts = [
-    { id: "p1", name: "Kebab Beef Supreme", price: 28000, stock: 45, active: true, deleted_at: null },
-    { id: "p2", name: "Kebab Chicken (Out of Stock)", price: 25000, stock: 0, active: true, deleted_at: null },
+    {
+      id: "p1",
+      name: "Kebab Beef Supreme",
+      price: 28000,
+      stock: 45,
+      active: true,
+      deleted_at: null,
+    },
+    {
+      id: "p2",
+      name: "Kebab Chicken (Out of Stock)",
+      price: 25000,
+      stock: 0,
+      active: true,
+      deleted_at: null,
+    },
     { id: "p3", name: "Kebab Inactive", price: 22000, stock: 30, active: false, deleted_at: null },
-    { id: "p4", name: "Kebab Soft Deleted", price: 30000, stock: 15, active: true, deleted_at: "2026-09-28T10:00:00Z" },
-    { id: "p5", name: "Kebab Cheese Melt", price: 32000, stock: 12, active: true, status: "active", deleted_at: null },
+    {
+      id: "p4",
+      name: "Kebab Soft Deleted",
+      price: 30000,
+      stock: 15,
+      active: true,
+      deleted_at: "2026-09-28T10:00:00Z",
+    },
+    {
+      id: "p5",
+      name: "Kebab Cheese Melt",
+      price: 32000,
+      stock: 12,
+      active: true,
+      status: "active",
+      deleted_at: null,
+    },
   ];
 
   const posCatalog = allProducts.filter((product) => {
@@ -702,12 +759,20 @@ function mockAiQuery(q, context) {
     return `• Nama Produk: ${topProd.name}\n• Jumlah Terjual: ${soldQty} porsi\n• Omzet: Rp ${(topProd.price * soldQty).toLocaleString("id-ID")}`;
   }
 
-  if (query.includes("outlet dengan omzet tertinggi") || query.includes("outlet mana paling ramai")) {
-    if (outlets.length === 0 || (todayRevenue === 0 && orders.length === 0)) return "Data belum tersedia.";
+  if (
+    query.includes("outlet dengan omzet tertinggi") ||
+    query.includes("outlet mana paling ramai")
+  ) {
+    if (outlets.length === 0 || (todayRevenue === 0 && orders.length === 0))
+      return "Data belum tersedia.";
     return `• Nama Outlet: ${outlets[0].name}\n• Revenue: Rp ${todayRevenue.toLocaleString("id-ID")}`;
   }
 
-  if (query.includes("stok apa yang harus dibeli") || query.includes("stok apa harus dibeli") || query.includes("stok yang perlu dibeli")) {
+  if (
+    query.includes("stok apa yang harus dibeli") ||
+    query.includes("stok apa harus dibeli") ||
+    query.includes("stok yang perlu dibeli")
+  ) {
     if (inventory.length === 0) return "Data belum tersedia.";
     const lowStock = inventory.filter((item) => item.stock <= item.minimum_stock);
     if (lowStock.length === 0) return "Data belum tersedia.";
@@ -728,7 +793,10 @@ function mockAiQuery(q, context) {
 test("Returns 'Data belum tersedia.' when database tables are empty", () => {
   const emptyContext = { products: [], outlets: [], orders: [], inventory: [], todayRevenue: 0 };
   assert.strictEqual(mockAiQuery("Berapa omzet hari ini?", emptyContext), "Data belum tersedia.");
-  assert.strictEqual(mockAiQuery("Outlet mana paling ramai?", emptyContext), "Data belum tersedia.");
+  assert.strictEqual(
+    mockAiQuery("Outlet mana paling ramai?", emptyContext),
+    "Data belum tersedia.",
+  );
   assert.strictEqual(mockAiQuery("Menu apa paling laku?", emptyContext), "Data belum tersedia.");
   assert.strictEqual(mockAiQuery("Stok apa harus dibeli?", emptyContext), "Data belum tersedia.");
   assert.strictEqual(mockAiQuery("Berapa keuntungan menu?", emptyContext), "Data belum tersedia.");
@@ -768,9 +836,26 @@ test("Returns accurate real database answers when data exists", () => {
 // --- TEST 6: Multi-Language Locales Integrity ---
 console.log("\n▶ 6. MULTI-LANGUAGE 20 LOCALES VALIDATION");
 const expectedLocales = [
-  "id", "en", "ja", "zh", "ko", "ar",
-  "es", "fr", "de", "pt", "it", "ru",
-  "hi", "th", "vi", "tr", "ms", "fil", "nl", "pl"
+  "id",
+  "en",
+  "ja",
+  "zh",
+  "ko",
+  "ar",
+  "es",
+  "fr",
+  "de",
+  "pt",
+  "it",
+  "ru",
+  "hi",
+  "th",
+  "vi",
+  "tr",
+  "ms",
+  "fil",
+  "nl",
+  "pl",
 ];
 
 for (const code of expectedLocales) {
@@ -800,7 +885,10 @@ test("All approved POS menus point strictly to /pos or /pos/* without entering H
   ];
 
   for (const item of posNavLinks) {
-    assert(item.href.startsWith("/pos"), `POS item '${item.title}' points to non-POS route: ${item.href}`);
+    assert(
+      item.href.startsWith("/pos"),
+      `POS item '${item.title}' points to non-POS route: ${item.href}`,
+    );
   }
 
   // Cetak Struk and Order Hari Ini must have separate distinct routes
@@ -849,8 +937,15 @@ function evaluateAccess(role, route) {
   const isManager = normalized === "manager";
   const isPosRoute = route.startsWith("/pos");
 
-  if (isCashier && !isPosRoute) return { allowed: false, reason: "Kasir dilarang membuka modul HQ" };
-  if (isManager && (route === "/business-profile" || route.startsWith("/receipt-settings") || route.startsWith("/tax") || route.startsWith("/printer-settings"))) {
+  if (isCashier && !isPosRoute)
+    return { allowed: false, reason: "Kasir dilarang membuka modul HQ" };
+  if (
+    isManager &&
+    (route === "/business-profile" ||
+      route.startsWith("/receipt-settings") ||
+      route.startsWith("/tax") ||
+      route.startsWith("/printer-settings"))
+  ) {
     return { allowed: false, reason: "Manager dilarang mengubah setting bisnis" };
   }
   return { allowed: true };
@@ -908,8 +1003,21 @@ function processRefundOrVoid(mode, order, reason, pin, activeShift) {
 }
 
 test("Successfully executes refund with valid supervisor PIN 1234 and adjusts cash shift", () => {
-  const order = { id: "ord-1", order_number: "KP-1001", total: 50000, payment_method: "cash", status: "paid" };
-  const shift = { id: "shift-1", startingCash: 100000, cashSales: 50000, totalCashIn: 0, totalCashOut: 0, expectedEndingCash: 150000 };
+  const order = {
+    id: "ord-1",
+    order_number: "KP-1001",
+    total: 50000,
+    payment_method: "cash",
+    status: "paid",
+  };
+  const shift = {
+    id: "shift-1",
+    startingCash: 100000,
+    cashSales: 50000,
+    totalCashIn: 0,
+    totalCashOut: 0,
+    expectedEndingCash: 150000,
+  };
 
   const res = processRefundOrVoid("refund", order, "Pelanggan salah pesan", "1234", shift);
   assert.strictEqual(res.order.status, "refunded");
@@ -919,14 +1027,29 @@ test("Successfully executes refund with valid supervisor PIN 1234 and adjusts ca
 });
 
 test("Successfully executes void with valid supervisor PIN 1234", () => {
-  const order = { id: "ord-2", order_number: "KP-1002", total: 75000, payment_method: "qris", status: "paid" };
-  const res = processRefundOrVoid("void", order, "Pesanan dibatalkan sebelum dimasak", "1234", null);
+  const order = {
+    id: "ord-2",
+    order_number: "KP-1002",
+    total: 75000,
+    payment_method: "qris",
+    status: "paid",
+  };
+  const res = processRefundOrVoid(
+    "void",
+    order,
+    "Pesanan dibatalkan sebelum dimasak",
+    "1234",
+    null,
+  );
   assert.strictEqual(res.order.status, "void");
 });
 
 test("Rejects refund when supervisor PIN is invalid or reason is empty", () => {
   const order = { id: "ord-3", order_number: "KP-1003", total: 30000, status: "paid" };
-  assert.throws(() => processRefundOrVoid("refund", order, "Salah ketik", "9999", null), /PIN Supervisor/);
+  assert.throws(
+    () => processRefundOrVoid("refund", order, "Salah ketik", "9999", null),
+    /PIN Supervisor/,
+  );
   assert.throws(() => processRefundOrVoid("refund", order, "", "1234", null), /Alasan wajib diisi/);
 });
 
@@ -944,14 +1067,20 @@ function resolveOutletSelection(role, activeOutlets, userChosenOutletId) {
 }
 
 test("Owner HQ can select any outlet or all outlets", () => {
-  const outlets = [{ id: "o1", name: "Outlet Jakarta" }, { id: "o2", name: "Outlet Bandung" }];
+  const outlets = [
+    { id: "o1", name: "Outlet Jakarta" },
+    { id: "o2", name: "Outlet Bandung" },
+  ];
   const res = resolveOutletSelection("owner", outlets, "o2");
   assert.strictEqual(res.canChange, true);
   assert.strictEqual(res.selectedOutletId, "o2");
 });
 
 test("Manager and Cashier are strictly locked to their assigned outlet", () => {
-  const outlets = [{ id: "o1", name: "Outlet Jakarta" }, { id: "o2", name: "Outlet Bandung" }];
+  const outlets = [
+    { id: "o1", name: "Outlet Jakarta" },
+    { id: "o2", name: "Outlet Bandung" },
+  ];
   const resCashier = resolveOutletSelection("cashier", outlets, "o2");
   assert.strictEqual(resCashier.canChange, false);
   assert.strictEqual(resCashier.selectedOutletId, "o1");
@@ -963,13 +1092,23 @@ test("Manager and Cashier are strictly locked to their assigned outlet", () => {
 
 // --- TEST 12: Customer Selection & CRM Registration ---
 console.log("\n▶ 12. CUSTOMER SELECTION & REGISTRATION");
-function resolveCustomer(customerMode, selectedCustomerId, newCustomerName, newCustomerPhone, existingCustomers) {
+function resolveCustomer(
+  customerMode,
+  selectedCustomerId,
+  newCustomerName,
+  newCustomerPhone,
+  existingCustomers,
+) {
   if (customerMode === "member" && selectedCustomerId) {
     const cust = existingCustomers.find((c) => c.id === selectedCustomerId);
     return { customerId: selectedCustomerId, customerName: cust?.name || "Member CRM" };
   }
   if (customerMode === "new" && newCustomerName.trim()) {
-    return { customerId: "new-cust-id", customerName: newCustomerName.trim(), phone: newCustomerPhone.trim() };
+    return {
+      customerId: "new-cust-id",
+      customerName: newCustomerName.trim(),
+      phone: newCustomerPhone.trim(),
+    };
   }
   return { customerId: null, customerName: "Pelanggan Umum" };
 }
@@ -990,7 +1129,10 @@ test("Selects existing CRM member correctly", () => {
 // --- TEST 13: UI Theme Customization & Header/Sidebar Prop Integrity ---
 console.log("\n▶ 13. UI THEME CUSTOMIZATION & PROPS INTEGRITY");
 test("Header and Sidebar have onOpenThemeModal defined in parameter destructuring", () => {
-  const appFile = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+  const appFile = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
   // Check Header parameter list contains onOpenThemeModal
   const headerMatch = /function\s+Header\s*\(\s*\{([^}]+)\}/s.exec(appFile);
   assert(headerMatch, "Header function must be found");
@@ -1012,7 +1154,10 @@ test("Theme modal handles light, dark, and system modes with 4 accent colors", (
   assert(themeFile.includes('"blue"'), "Blue color must be supported");
   assert(themeFile.includes('"green"'), "Green color must be supported");
   assert(themeFile.includes('"purple"'), "Purple color must be supported");
-  assert(themeFile.includes('"light"') && themeFile.includes('"dark"') && themeFile.includes('"system"'), "Appearance modes must be supported");
+  assert(
+    themeFile.includes('"light"') && themeFile.includes('"dark"') && themeFile.includes('"system"'),
+    "Appearance modes must be supported",
+  );
 });
 
 test("Global UI scale 70–100% uses html font-size (no CSS zoom) with 100vh fallback for Chrome 87", () => {
@@ -1026,16 +1171,25 @@ test("Global UI scale 70–100% uses html font-size (no CSS zoom) with 100vh fal
   assert(themeFile.includes('"70"'), "UiScale must include 70%");
   assert(themeFile.includes("UI_SCALE_ROOT_PX_MAP"), "theme.ts must define UI_SCALE_ROOT_PX_MAP");
   assert(themeFile.includes("uiScaleToRootFontPx"), "applyUiScale must use uiScaleToRootFontPx");
-  assert(!themeFile.includes("shell.style.zoom"), "applyUiScale must not use CSS zoom on app-scale-shell");
+  assert(
+    !themeFile.includes("shell.style.zoom"),
+    "applyUiScale must not use CSS zoom on app-scale-shell",
+  );
   assert(
     themeFile.includes('return "80"') && themeFile.includes("resolveAutoUiScale"),
     "Tablet auto scale default must be 80%",
   );
   assert(rootCode.includes('id="app-scale-shell"'), "__root must wrap app in app-scale-shell");
-  assert(rootCode.includes("UI_SCALE_BOOTSTRAP_INLINE"), "__root must use shared bootstrap snippet");
+  assert(
+    rootCode.includes("UI_SCALE_BOOTSTRAP_INLINE"),
+    "__root must use shared bootstrap snippet",
+  );
   assert(styles.includes("min-height: 100vh"), "styles.css must declare 100vh before 100dvh");
   assert(styles.includes("height: 100vh"), "h-app-dvh must declare 100vh before 100dvh");
-  assert(!styles.includes("--app-scale"), "styles.css must not depend on --app-scale for viewport height");
+  assert(
+    !styles.includes("--app-scale"),
+    "styles.css must not depend on --app-scale for viewport height",
+  );
   assert(bootstrap.includes('"70":11.2'), "Bootstrap snippet must support 70% root font-size");
   assert(bootstrap.includes("fontSize=px[k]"), "Bootstrap must set html font-size per scale");
 });
@@ -1045,12 +1199,18 @@ console.log("\n▶ 14. GLOBAL SEARCH CAPABILITIES (HQ & POS)");
 function searchEntities(query, isPosMode, data) {
   const q = query.toLowerCase().trim();
   if (isPosMode) {
-    const products = (data.products || []).filter((p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
-    const categories = Array.from(new Set((data.products || []).map((p) => p.category))).filter((c) => c.toLowerCase().includes(q));
+    const products = (data.products || []).filter(
+      (p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q),
+    );
+    const categories = Array.from(new Set((data.products || []).map((p) => p.category))).filter(
+      (c) => c.toLowerCase().includes(q),
+    );
     const customers = (data.customers || []).filter((c) => c.name.toLowerCase().includes(q));
     return { products, categories, customers };
   } else {
-    const products = (data.products || []).filter((p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
+    const products = (data.products || []).filter(
+      (p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q),
+    );
     const customers = (data.customers || []).filter((c) => c.name.toLowerCase().includes(q));
     const orders = (data.orders || []).filter((o) => o.order_number.toLowerCase().includes(q));
     const outlets = (data.outlets || []).filter((o) => o.name.toLowerCase().includes(q));
@@ -1103,13 +1263,22 @@ test("POS Search queries across Produk, Kategori, and Customer", () => {
 // --- TEST 15: Route Aliases Integrity ---
 console.log("\n▶ 15. ROUTE ALIASES INTEGRITY (/order, /receipt, /shift)");
 test("Route aliases for /order, /receipt, and /shift exist and redirect", () => {
-  const orderRoute = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/order.tsx"), "utf-8");
+  const orderRoute = fs.readFileSync(
+    path.resolve(process.cwd(), "src/routes/_authenticated/order.tsx"),
+    "utf-8",
+  );
   assert(orderRoute.includes('to: "/orders"'), "/order must redirect to /orders");
 
-  const receiptRoute = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/receipt.tsx"), "utf-8");
+  const receiptRoute = fs.readFileSync(
+    path.resolve(process.cwd(), "src/routes/_authenticated/receipt.tsx"),
+    "utf-8",
+  );
   assert(receiptRoute.includes('to: "/pos/receipt"'), "/receipt must redirect to /pos/receipt");
 
-  const shiftRoute = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/shift.tsx"), "utf-8");
+  const shiftRoute = fs.readFileSync(
+    path.resolve(process.cwd(), "src/routes/_authenticated/shift.tsx"),
+    "utf-8",
+  );
   assert(shiftRoute.includes('to: "/pos/shift-cash"'), "/shift must redirect to /pos/shift-cash");
 });
 
@@ -1117,31 +1286,69 @@ test("Route aliases for /order, /receipt, and /shift exist and redirect", () => 
 console.log("\n▶ 16. RTL ARABIC DIRECTION VALIDATION");
 test("Config applies RTL direction for Arabic and Persian languages", () => {
   const i18nConfig = fs.readFileSync(path.resolve(process.cwd(), "src/i18n/config.ts"), "utf-8");
-  assert(i18nConfig.includes('["ar", "fa"].includes(saved) ? "rtl" : "ltr"'), "Initial language detection must set dir=rtl for Arabic");
-  assert(i18nConfig.includes('["ar", "fa"].includes(languageCode) ? "rtl" : "ltr"'), "Language change must set dir=rtl for Arabic");
+  assert(
+    i18nConfig.includes('["ar", "fa"].includes(saved) ? "rtl" : "ltr"'),
+    "Initial language detection must set dir=rtl for Arabic",
+  );
+  assert(
+    i18nConfig.includes('["ar", "fa"].includes(languageCode) ? "rtl" : "ltr"'),
+    "Language change must set dir=rtl for Arabic",
+  );
 });
 
 // --- TEST 17: Staff Management & Outlet Assignment Flow + RBAC & Deduplication ---
 console.log("\n▶ 17. STAFF MANAGEMENT & OUTLET ASSIGNMENT INTEGRATION & DEDUPLICATION");
 test("Staff assignment modal extracts data from Staff Management without 'Karyawan' placeholder", () => {
-  const outletService = fs.readFileSync(path.resolve(process.cwd(), "src/services/outlet.service.ts"), "utf-8");
-  assert(outletService.includes("getStaffList"), "outlet.service must import and use getStaffList from staff.service");
-  assert(!outletService.includes('cleanName = "Karyawan"'), "outlet.service must not assign 'Karyawan' placeholder");
-  assert(outletService.includes("previouslyAssignedUserIds"), "assignOutletEmployees must track previouslyAssignedUserIds for clean reassignment");
+  const outletService = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/outlet.service.ts"),
+    "utf-8",
+  );
+  assert(
+    outletService.includes("getStaffList"),
+    "outlet.service must import and use getStaffList from staff.service",
+  );
+  assert(
+    !outletService.includes('cleanName = "Karyawan"'),
+    "outlet.service must not assign 'Karyawan' placeholder",
+  );
+  assert(
+    outletService.includes("previouslyAssignedUserIds"),
+    "assignOutletEmployees must track previouslyAssignedUserIds for clean reassignment",
+  );
 });
 
 test("OutletManagement renders real staff names, roles, emails, and active status", () => {
-  const outletManagement = fs.readFileSync(path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"), "utf-8");
-  assert(outletManagement.includes("Outlet sekarang:"), "Modal must render 'Outlet sekarang:' label");
-  assert(outletManagement.includes("staff.role === \"cashier\" ? \"Kasir\""), "Modal must map cashier to Kasir role badge");
-  assert(outletManagement.includes("isCashier"), "OutletManagement must implement cashier RBAC restrictions");
-  assert(outletManagement.includes("isOwner"), "OutletManagement must restrict deletion to Owner HQ");
+  const outletManagement = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"),
+    "utf-8",
+  );
+  assert(
+    outletManagement.includes("Outlet sekarang:"),
+    "Modal must render 'Outlet sekarang:' label",
+  );
+  assert(
+    outletManagement.includes('staff.role === "cashier" ? "Kasir"'),
+    "Modal must map cashier to Kasir role badge",
+  );
+  assert(
+    outletManagement.includes("isCashier"),
+    "OutletManagement must implement cashier RBAC restrictions",
+  );
+  assert(
+    outletManagement.includes("isOwner"),
+    "OutletManagement must restrict deletion to Owner HQ",
+  );
 });
 
 test("Staff reassignment between branches updates counts bidirectionally", () => {
   // Simulate staff transfer: Staff A moving from Outlet Jakarta to Outlet Surabaya
   const staffA = { user_id: "u-101", name: "Ahmad Fauzi", role: "cashier", outlet_id: "out-jkt" };
-  const staffB = { user_id: "u-102", name: "Siti Nurhaliza", role: "cashier", outlet_id: "out-sby" };
+  const staffB = {
+    user_id: "u-102",
+    name: "Siti Nurhaliza",
+    role: "cashier",
+    outlet_id: "out-sby",
+  };
 
   const outlets = [
     { id: "out-jkt", name: "Outlet Jakarta Pusat", staff_list: [staffA] },
@@ -1150,13 +1357,13 @@ test("Staff reassignment between branches updates counts bidirectionally", () =>
 
   // Reassign staffA from Jakarta to Surabaya
   const reassign = (staffUserId, fromOutletId, toOutletId) => {
-    const fromOutlet = outlets.find(o => o.id === fromOutletId);
-    const toOutlet = outlets.find(o => o.id === toOutletId);
-    const movingStaff = fromOutlet.staff_list.find(s => s.user_id === staffUserId);
+    const fromOutlet = outlets.find((o) => o.id === fromOutletId);
+    const toOutlet = outlets.find((o) => o.id === toOutletId);
+    const movingStaff = fromOutlet.staff_list.find((s) => s.user_id === staffUserId);
     assert(movingStaff, "Moving staff must exist in origin outlet");
 
     // 1. Remove from origin outlet
-    fromOutlet.staff_list = fromOutlet.staff_list.filter(s => s.user_id !== staffUserId);
+    fromOutlet.staff_list = fromOutlet.staff_list.filter((s) => s.user_id !== staffUserId);
 
     // 2. Add to destination outlet
     movingStaff.outlet_id = toOutletId;
@@ -1165,12 +1372,15 @@ test("Staff reassignment between branches updates counts bidirectionally", () =>
 
   reassign("u-101", "out-jkt", "out-sby");
 
-  const jkt = outlets.find(o => o.id === "out-jkt");
-  const sby = outlets.find(o => o.id === "out-sby");
+  const jkt = outlets.find((o) => o.id === "out-jkt");
+  const sby = outlets.find((o) => o.id === "out-sby");
 
   assert.strictEqual(jkt.staff_list.length, 0, "Jakarta Pusat must lose Staff A");
   assert.strictEqual(sby.staff_list.length, 2, "Surabaya must gain Staff A (now has 2 staff)");
-  assert(sby.staff_list.some(s => s.user_id === "u-101"), "Surabaya must contain Ahmad Fauzi");
+  assert(
+    sby.staff_list.some((s) => s.user_id === "u-101"),
+    "Surabaya must contain Ahmad Fauzi",
+  );
 });
 
 test("Deduplication prevents duplicate keys and multiple entries for outlets and staff", () => {
@@ -1190,7 +1400,11 @@ test("Deduplication prevents duplicate keys and multiple entries for outlets and
     }
   }
 
-  assert.strictEqual(unique.length, 2, "Duplicate entries must be deduplicated to exactly 2 outlets");
+  assert.strictEqual(
+    unique.length,
+    2,
+    "Duplicate entries must be deduplicated to exactly 2 outlets",
+  );
   assert.strictEqual(unique[0].name, "Jakarta");
   assert.strictEqual(unique[1].name, "Bandung");
 });
@@ -1199,7 +1413,10 @@ test("Deduplication prevents duplicate keys and multiple entries for outlets and
 console.log("\n▶ 18. HR SYSTEM: STAFF PROFILES, BIOMETRIC ATTENDANCE & PAYROLL INTEGRATION");
 
 test("StaffProfile schema contains all mandatory enterprise HR fields", () => {
-  const hrService = fs.readFileSync(path.resolve(process.cwd(), "src/services/hr.service.ts"), "utf-8");
+  const hrService = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/hr.service.ts"),
+    "utf-8",
+  );
   assert(hrService.includes("full_name: string;"), "StaffProfile must have full_name");
   assert(hrService.includes("phone: string;"), "StaffProfile must have phone number");
   assert(hrService.includes("address: string;"), "StaffProfile must have address");
@@ -1211,12 +1428,24 @@ test("StaffProfile schema contains all mandatory enterprise HR fields", () => {
 });
 
 test("StaffManagement renders 4 enterprise HR tabs and full profile editing", () => {
-  const staffMgmt = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"), "utf-8");
-  assert(staffMgmt.includes('activeTab === "staff"'), "StaffManagement must have staff profile tab");
-  assert(staffMgmt.includes('activeTab === "attendance"'), "StaffManagement must have attendance tab");
+  const staffMgmt = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"),
+    "utf-8",
+  );
+  assert(
+    staffMgmt.includes('activeTab === "staff"'),
+    "StaffManagement must have staff profile tab",
+  );
+  assert(
+    staffMgmt.includes('activeTab === "attendance"'),
+    "StaffManagement must have attendance tab",
+  );
   assert(staffMgmt.includes('activeTab === "shifts"'), "StaffManagement must have shifts tab");
   assert(staffMgmt.includes('activeTab === "payroll"'), "StaffManagement must have payroll tab");
-  assert(staffMgmt.includes("Slip Gaji Karyawan"), "StaffManagement must provide printable Slip Gaji modal");
+  assert(
+    staffMgmt.includes("Slip Gaji Karyawan"),
+    "StaffManagement must provide printable Slip Gaji modal",
+  );
 });
 
 test("Biometric attendance evaluates late status according to shift start time and grace period", () => {
@@ -1231,10 +1460,26 @@ test("Biometric attendance evaluates late status according to shift start time a
 
   // Shift starts at 08:00, 15 min grace (up to 08:15 on time)
   assert.strictEqual(evaluateStatus("07:55", "08:00"), "on_time", "Early arrival is on_time");
-  assert.strictEqual(evaluateStatus("08:10", "08:00"), "on_time", "Arrival within grace period is on_time");
-  assert.strictEqual(evaluateStatus("08:15", "08:00"), "on_time", "Arrival exactly at grace threshold is on_time");
-  assert.strictEqual(evaluateStatus("08:16", "08:00"), "late", "Arrival after grace threshold is marked late");
-  assert.strictEqual(evaluateStatus("08:30", "08:00"), "late", "Late arrival is correctly marked late");
+  assert.strictEqual(
+    evaluateStatus("08:10", "08:00"),
+    "on_time",
+    "Arrival within grace period is on_time",
+  );
+  assert.strictEqual(
+    evaluateStatus("08:15", "08:00"),
+    "on_time",
+    "Arrival exactly at grace threshold is on_time",
+  );
+  assert.strictEqual(
+    evaluateStatus("08:16", "08:00"),
+    "late",
+    "Arrival after grace threshold is marked late",
+  );
+  assert.strictEqual(
+    evaluateStatus("08:30", "08:00"),
+    "late",
+    "Late arrival is correctly marked late",
+  );
 });
 
 test("Payroll calculation automatically derives allowances and deductions from attendance records", () => {
@@ -1259,14 +1504,25 @@ test("Payroll calculation automatically derives allowances and deductions from a
   const netSalary = baseSalary + totalAllowance + bonus - totalDeductions; // 2,000,000 + 625,000 - 140,000 = 2,485,000
 
   assert.strictEqual(totalAllowance, 625000, "Allowance should be Rp625.000 for 25 days present");
-  assert.strictEqual(totalLateDeductions, 60000, "Late deduction should be Rp60.000 for 3 late arrivals");
-  assert.strictEqual(totalAbsenceDeductions, 80000, "Absence deduction should be Rp80.000 for 1 day absent");
+  assert.strictEqual(
+    totalLateDeductions,
+    60000,
+    "Late deduction should be Rp60.000 for 3 late arrivals",
+  );
+  assert.strictEqual(
+    totalAbsenceDeductions,
+    80000,
+    "Absence deduction should be Rp80.000 for 1 day absent",
+  );
   assert.strictEqual(totalDeductions, 140000, "Total deductions should be Rp140.000");
   assert.strictEqual(netSalary, 2485000, "Net salary should be Rp2.485.000");
 });
 
 test("POS icon rail includes 1-click Absen link and AppPage supports all 4 attendance tabs", () => {
-  const appCode = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+  const appCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
   assert(
     appCode.includes('to: "/pos/attendance"') || appCode.includes('to="/pos/attendance-in"'),
     "POS icon rail must link directly to /pos/attendance",
@@ -1278,39 +1534,91 @@ test("POS icon rail includes 1-click Absen link and AppPage supports all 4 atten
 });
 
 test("Cashier RBAC permits all POS attendance routes without redirection or blocking", () => {
-  const appCode = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
-  const rbacMatch = appCode.includes('"pos-attendance-in"') && appCode.includes('"pos-attendance-out"');
+  const appCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
+  const rbacMatch =
+    appCode.includes('"pos-attendance-in"') && appCode.includes('"pos-attendance-out"');
   assert(rbacMatch, "isPosPage whitelist in RBAC guard must permit attendance routes");
 });
 
 test("Menu Variant Group database migration defines relational tables with cascade delete", () => {
-  const migrationPath = path.resolve(process.cwd(), "supabase/migrations/20260930040000_menu_variant_groups.sql");
-  assert(fs.existsSync(migrationPath), "Migration file 20260930040000_menu_variant_groups.sql must exist");
+  const migrationPath = path.resolve(
+    process.cwd(),
+    "supabase/migrations/20260930040000_menu_variant_groups.sql",
+  );
+  assert(
+    fs.existsSync(migrationPath),
+    "Migration file 20260930040000_menu_variant_groups.sql must exist",
+  );
   const migrationSql = fs.readFileSync(migrationPath, "utf-8");
-  assert(migrationSql.toLowerCase().includes("create table if not exists public.menu_variant_groups"), "Must create menu_variant_groups table");
-  assert(migrationSql.toLowerCase().includes("create table if not exists public.menu_variant_options"), "Must create menu_variant_options table");
-  assert(migrationSql.toLowerCase().includes("selection_type text not null default 'single'"), "Must have selection_type with default single");
-  assert(migrationSql.toLowerCase().includes("additional_price numeric"), "Must have additional_price column");
-  assert(migrationSql.includes("ON DELETE CASCADE"), "Must have ON DELETE CASCADE for foreign keys");
+  assert(
+    migrationSql.toLowerCase().includes("create table if not exists public.menu_variant_groups"),
+    "Must create menu_variant_groups table",
+  );
+  assert(
+    migrationSql.toLowerCase().includes("create table if not exists public.menu_variant_options"),
+    "Must create menu_variant_options table",
+  );
+  assert(
+    migrationSql.toLowerCase().includes("selection_type text not null default 'single'"),
+    "Must have selection_type with default single",
+  );
+  assert(
+    migrationSql.toLowerCase().includes("additional_price numeric"),
+    "Must have additional_price column",
+  );
+  assert(
+    migrationSql.includes("ON DELETE CASCADE"),
+    "Must have ON DELETE CASCADE for foreign keys",
+  );
 });
 
 test("MenuManagement UI provides dynamic Variant Group builder with unlimited groups and choices", () => {
-  const menuCode = fs.readFileSync(path.resolve(process.cwd(), "src/pages/MenuManagement.tsx"), "utf-8");
+  const menuCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf-8",
+  );
   assert(menuCode.includes("variantGroups"), "MenuManagement must manage variantGroups state");
   assert(menuCode.includes("Tambah Grup Variant"), "Must provide button Tambah Grup Variant");
-  assert(menuCode.includes("Tambah Pilihan"), "Must provide button Tambah Pilihan inside each group");
+  assert(
+    menuCode.includes("Tambah Pilihan"),
+    "Must provide button Tambah Pilihan inside each group",
+  );
   assert(menuCode.includes("Pilih satu"), "Must support 'Pilih satu' mode");
-  assert(menuCode.includes("Bisa pilih lebih dari satu"), "Must support 'Bisa pilih lebih dari satu' mode");
+  assert(
+    menuCode.includes("Bisa pilih lebih dari satu"),
+    "Must support 'Bisa pilih lebih dari satu' mode",
+  );
   assert(menuCode.includes("VARIAN & RESEP"), "Tab 3 must be named VARIAN & RESEP");
 });
 
 test("Menu API endpoints persist variant_groups into relational tables and sync to POS", () => {
-  const menuApiCode = fs.readFileSync(path.resolve(process.cwd(), "src/routes/api/menu.ts"), "utf-8");
-  assert(menuApiCode.includes("menu_variant_groups"), "API must query/insert into menu_variant_groups");
-  assert(menuApiCode.includes("menu_variant_options"), "API must query/insert into menu_variant_options");
-  assert(menuApiCode.includes("variant_groups: variantGroupsInput"), "Customization payload must store variant_groups");
-  assert(menuApiCode.includes("resolveCanonicalVariantGroups"), "API list must use shared canonical variant resolver");
-  assert(menuApiCode.includes("validateVariantGroupsInput"), "API must validate variant groups before save");
+  const menuApiCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/routes/api/menu.ts"),
+    "utf-8",
+  );
+  assert(
+    menuApiCode.includes("menu_variant_groups"),
+    "API must query/insert into menu_variant_groups",
+  );
+  assert(
+    menuApiCode.includes("menu_variant_options"),
+    "API must query/insert into menu_variant_options",
+  );
+  assert(
+    menuApiCode.includes("variant_groups: variantGroupsInput"),
+    "Customization payload must store variant_groups",
+  );
+  assert(
+    menuApiCode.includes("resolveCanonicalVariantGroups"),
+    "API list must use shared canonical variant resolver",
+  );
+  assert(
+    menuApiCode.includes("validateVariantGroupsInput"),
+    "API must validate variant groups before save",
+  );
   assert(
     menuApiCode.includes("menu_item_id.eq.${id},product_id.eq.${id}"),
     "API update must delete relational groups by menu_item_id OR product_id",
@@ -1321,19 +1629,40 @@ test("HQ Edit Menu & POS share menu-variants resolver; Rp 0 optional multi-selec
   const libPath = path.resolve(process.cwd(), "src/lib/menu-variants.ts");
   assert(fs.existsSync(libPath), "src/lib/menu-variants.ts must exist");
   const libCode = fs.readFileSync(libPath, "utf-8");
-  assert(libCode.includes("buildVariantGroupsByItemMap"), "Shared lib must index groups by item id");
+  assert(
+    libCode.includes("buildVariantGroupsByItemMap"),
+    "Shared lib must index groups by item id",
+  );
 
-  const menuCode = fs.readFileSync(path.resolve(process.cwd(), "src/pages/MenuManagement.tsx"), "utf-8");
-  const menuService = fs.readFileSync(path.resolve(process.cwd(), "src/services/menu.service.ts"), "utf-8");
-  const posCode = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+  const menuCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf-8",
+  );
+  const menuService = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/menu.service.ts"),
+    "utf-8",
+  );
+  const posCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
 
-  assert(menuCode.includes("fetchMenuItemVariantGroups"), "HQ Edit must lazy-load relational groups");
+  assert(
+    menuCode.includes("fetchMenuItemVariantGroups"),
+    "HQ Edit must lazy-load relational groups",
+  );
   assert(menuCode.includes("validateVariantGroupsInput"), "HQ Edit must validate before save");
   assert(menuCode.includes("request_tanpa"), "HQ must provide + Request / Tanpa preset");
   assert(menuCode.includes("Tanpa Sayur"), "Request preset must seed Tanpa Sayur");
-  assert(menuService.includes("enrichMenuItemsWithRelationalVariants"), "Menu list must enrich when API payload omits groups");
+  assert(
+    menuService.includes("enrichMenuItemsWithRelationalVariants"),
+    "Menu list must enrich when API payload omits groups",
+  );
   assert(posCode.includes("resolveCanonicalVariantGroups"), "POS must use canonical resolver");
-  assert(posCode.includes("buildVariantGroupsByItemMap"), "POS must index relational groups like API");
+  assert(
+    posCode.includes("buildVariantGroupsByItemMap"),
+    "POS must index relational groups like API",
+  );
 
   const itemId = "da222212-d5f0-4443-9688-23cdebf11854";
   const relational = [
@@ -1349,12 +1678,16 @@ test("HQ Edit Menu & POS share menu-variants resolver; Rp 0 optional multi-selec
     },
   ];
   const staleCustomization = {
-    variant_groups: [{ name: "Stale Cache Group", options: [{ name: "X", additional_price: 999 }] }],
+    variant_groups: [
+      { name: "Stale Cache Group", options: [{ name: "X", additional_price: 999 }] },
+    ],
   };
 
   // Mirror resolveCanonicalVariantGroups priority: relational wins over outlet JSON cache
   const resolved =
-    Array.isArray(relational) && relational.length > 0 ? relational : staleCustomization.variant_groups;
+    Array.isArray(relational) && relational.length > 0
+      ? relational
+      : staleCustomization.variant_groups;
   assert.strictEqual(resolved.length, 1);
   assert.strictEqual(resolved[0].name, "UKURAN");
 
@@ -1376,10 +1709,16 @@ test("HQ Edit Menu & POS share menu-variants resolver; Rp 0 optional multi-selec
 });
 
 test("POS accurately renders dynamic Variant Groups and computes real-time dynamic total price", () => {
-  const posCode = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+  const posCode = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
   assert(posCode.includes("selectedGroupOptions"), "POS must track selectedGroupOptions map");
   assert(posCode.includes("calculatedUnitPrice"), "POS must calculate dynamic unit price");
-  assert(posCode.includes("selected_variant_groups"), "CartItem must store selected_variant_groups");
+  assert(
+    posCode.includes("selected_variant_groups"),
+    "CartItem must store selected_variant_groups",
+  );
   assert(posCode.includes("variant_name"), "POS must populate combined variant_name");
 
   // Simulate POS calculation test case with 3 variant groups x 3 options each:
@@ -1457,52 +1796,84 @@ test("POS accurately renders dynamic Variant Groups and computes real-time dynam
   assert.strictEqual(itemTotal, 68000, "Calculated total for quantity 2 must be Rp68.000");
 
   // Summary variant string
-  const variantNames = Object.values(selectedGroupOptions).flatMap((opts) => opts.map((o) => o.name));
+  const variantNames = Object.values(selectedGroupOptions).flatMap((opts) =>
+    opts.map((o) => o.name),
+  );
   const variantNameString = variantNames.join(" • ");
-  assert.strictEqual(variantNameString, "Medium • Pedas • Take Away", "Variant string must join all chosen options");
+  assert.strictEqual(
+    variantNameString,
+    "Medium • Pedas • Take Away",
+    "Variant string must join all chosen options",
+  );
 });
 
 // --- TEST 19: Edit Menu Redesign, 3-Tab Structure, Image Editor, Margin Alerts & Templates ---
-console.log("\n▶ 19. EDIT MENU HIDANGAN REDESIGN: 3-TAB STRUCTURE, IMAGE EDITOR, MARGIN INDICATORS & TEMPLATES");
+console.log(
+  "\n▶ 19. EDIT MENU HIDANGAN REDESIGN: 3-TAB STRUCTURE, IMAGE EDITOR, MARGIN INDICATORS & TEMPLATES",
+);
 
 test("MenuManagement modal strictly consolidates to exactly 3 main tabs: info, pricing, variants_recipe", () => {
-  const menuMgmtContent = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  
+  const menuMgmtContent = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+
   // Verify state typing
   assert.ok(
     menuMgmtContent.includes('"info" | "pricing" | "variants_recipe"'),
-    "formActiveTab must be typed as exactly 'info' | 'pricing' | 'variants_recipe'"
+    "formActiveTab must be typed as exactly 'info' | 'pricing' | 'variants_recipe'",
   );
 
   // Verify tab labels
-  assert.ok(menuMgmtContent.includes("1. INFORMASI MENU"), "Must render Tab 1 label '1. INFORMASI MENU'");
-  assert.ok(menuMgmtContent.includes("2. HARGA & PROFIT"), "Must render Tab 2 label '2. HARGA & PROFIT'");
-  assert.ok(menuMgmtContent.includes("3. VARIAN & RESEP"), "Must render Tab 3 label '3. VARIAN & RESEP'");
+  assert.ok(
+    menuMgmtContent.includes("1. INFORMASI MENU"),
+    "Must render Tab 1 label '1. INFORMASI MENU'",
+  );
+  assert.ok(
+    menuMgmtContent.includes("2. HARGA & PROFIT"),
+    "Must render Tab 2 label '2. HARGA & PROFIT'",
+  );
+  assert.ok(
+    menuMgmtContent.includes("3. VARIAN & RESEP"),
+    "Must render Tab 3 label '3. VARIAN & RESEP'",
+  );
 });
 
 test("Image Editor modal provides fixed 1:1 POS framing, interactive drag/wheel/pinch, crop position, zoom (1x-3x), and rotation (90° increments)", () => {
-  const menuMgmtContent = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  
+  const menuMgmtContent = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+
   // Verify Image Editor Modal existence and state
-  assert.ok(menuMgmtContent.includes("isPhotoEditorOpen"), "Must have isPhotoEditorOpen modal state");
-  assert.ok(menuMgmtContent.includes("editorCropPosition"), "Must support pan/crop position coordinates");
+  assert.ok(
+    menuMgmtContent.includes("isPhotoEditorOpen"),
+    "Must have isPhotoEditorOpen modal state",
+  );
+  assert.ok(
+    menuMgmtContent.includes("editorCropPosition"),
+    "Must support pan/crop position coordinates",
+  );
   assert.ok(menuMgmtContent.includes("editorZoom"), "Must support zoom slider");
   assert.ok(menuMgmtContent.includes("editorRotation"), "Must support 90-degree rotation");
   assert.ok(menuMgmtContent.includes("1:1 POS Card"), "Must support fixed 1:1 POS Card frame");
   assert.ok(menuMgmtContent.includes("handleWheel"), "Must support mouse wheel zoom");
 
   // Verify image transform application
-  const posAppContent = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const posAppContent = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
   assert.ok(
     posAppContent.includes("image_position_x") ||
-    posAppContent.includes("image_crop_position") ||
-    posAppContent.includes("crop_x"),
-    "POS product cards must apply image crop position"
+      posAppContent.includes("image_crop_position") ||
+      posAppContent.includes("crop_x"),
+    "POS product cards must apply image crop position",
   );
   assert.ok(
     posAppContent.includes("scale(${product.image_zoom || 1})") ||
-    posAppContent.includes("image_zoom"),
-    "POS product cards must apply image zoom transform"
+      posAppContent.includes("image_zoom"),
+    "POS product cards must apply image zoom transform",
   );
 });
 
@@ -1510,8 +1881,9 @@ test("Margin calculations evaluate color-coded indicators: Hijau (>=40%), Kuning
   function evaluateMargin(price, costPrice, promoPrice = null) {
     const effectivePrice = promoPrice && promoPrice > 0 && promoPrice < price ? promoPrice : price;
     const marginNominal = effectivePrice - costPrice;
-    const marginPercentage = effectivePrice > 0 ? Math.round((marginNominal / effectivePrice) * 100) : 0;
-    
+    const marginPercentage =
+      effectivePrice > 0 ? Math.round((marginNominal / effectivePrice) * 100) : 0;
+
     let indicator = "green";
     if (costPrice > effectivePrice) {
       indicator = "loss_alert";
@@ -1551,7 +1923,11 @@ test("Margin calculations evaluate color-coded indicators: Hijau (>=40%), Kuning
   assert.strictEqual(promo.effectivePrice, 30000);
   assert.strictEqual(promo.marginNominal, 5000);
   assert.strictEqual(promo.marginPercentage, 17);
-  assert.strictEqual(promo.indicator, "red", "Promo price reducing margin to 17% should be marked red");
+  assert.strictEqual(
+    promo.indicator,
+    "red",
+    "Promo price reducing margin to 17% should be marked red",
+  );
 });
 
 test("Variant Group & Option reordering preserves and updates sort_order sequentially", () => {
@@ -1575,12 +1951,21 @@ test("Variant Group & Option reordering preserves and updates sort_order sequent
 });
 
 test("Template Variant Presets insert pre-configured groups with correct single/multiple selection types", () => {
-  const menuMgmtContent = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const menuMgmtContent = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
 
   assert.ok(menuMgmtContent.includes("VARIANT_TEMPLATES"), "Must include VARIANT_TEMPLATES array");
-  assert.ok(menuMgmtContent.includes("Ukuran (Small, Medium, Large)"), "Must include Ukuran template");
+  assert.ok(
+    menuMgmtContent.includes("Ukuran (Small, Medium, Large)"),
+    "Must include Ukuran template",
+  );
   assert.ok(menuMgmtContent.includes("Level Pedas (0 s/d 3)"), "Must include Level Pedas template");
-  assert.ok(menuMgmtContent.includes("Packaging (Dine In / Take Away)"), "Must include Packaging template");
+  assert.ok(
+    menuMgmtContent.includes("Packaging (Dine In / Take Away)"),
+    "Must include Packaging template",
+  );
   assert.ok(menuMgmtContent.includes("Topping Tambahan"), "Must include Topping Tambahan template");
 });
 
@@ -1616,19 +2001,34 @@ test("Image Editor CSS transform calculation translates X/Y in realtime regardle
   }
 
   // Centered default
-  assert.strictEqual(computeImageStyle({ x: 50, y: 50 }, 1, 0), "translate(0%, 0%) scale(1) rotate(0deg)");
+  assert.strictEqual(
+    computeImageStyle({ x: 50, y: 50 }, 1, 0),
+    "translate(0%, 0%) scale(1) rotate(0deg)",
+  );
 
   // Panned horizontally 20% right, zoomed 1.5x, rotated 90deg
   const pannedStyle = computeImageStyle({ x: 70, y: 35 }, 1.5, 90);
   assert.strictEqual(pannedStyle, "translate(20%, -15%) scale(1.5) rotate(90deg)");
 
   // Verify POS App and Menu Management both use identical transform logic
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   assert.ok(menuMgmt.includes("computeImageStyle"), "MenuManagement must define computeImageStyle");
-  assert.ok(posApp.includes("translate("), "KebabsChoicePOSApp must use CSS translate for image positioning");
-  assert.ok(posApp.includes("pointer-events-none"), "Product card images should avoid conflict with card click events");
+  assert.ok(
+    posApp.includes("translate("),
+    "KebabsChoicePOSApp must use CSS translate for image positioning",
+  );
+  assert.ok(
+    posApp.includes("pointer-events-none"),
+    "Product card images should avoid conflict with card click events",
+  );
 });
 
 // --- TEST 42: Required Variant Group Selection Validation ---
@@ -1676,89 +2076,197 @@ test("Enforces validation: Cart blocks addition if any required variant group is
   assert.strictEqual(attempt3.valid, true);
 
   // Check codebase contains required validation in POS Kasir
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  assert.ok(posApp.includes("Pilihan wajib dipilih:"), "POS Kasir must enforce Pilihan wajib dipilih validation");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    posApp.includes("Pilihan wajib dipilih:"),
+    "POS Kasir must enforce Pilihan wajib dipilih validation",
+  );
 });
 
 // --- TEST 43: Restaurant UX Terminology Compliance ---
 console.log("\n▶ 43. RESTAURANT UX TERMINOLOGY COMPLIANCE");
 test("Uses restaurant operational terms: 'Pilih satu', 'Bisa pilih lebih dari satu', and 'Pilihan wajib dipilih'", () => {
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   // Verification in MenuManagement
   assert.ok(menuMgmt.includes("Cara Pilih:"), "MenuManagement must include 'Cara Pilih:'");
   assert.ok(menuMgmt.includes("Pilih satu"), "MenuManagement must include 'Pilih satu'");
-  assert.ok(menuMgmt.includes("Bisa pilih lebih dari satu"), "MenuManagement must include 'Bisa pilih lebih dari satu'");
-  assert.ok(menuMgmt.includes("Pilihan wajib dipilih"), "MenuManagement must label required toggle as 'Pilihan wajib dipilih'");
+  assert.ok(
+    menuMgmt.includes("Bisa pilih lebih dari satu"),
+    "MenuManagement must include 'Bisa pilih lebih dari satu'",
+  );
+  assert.ok(
+    menuMgmt.includes("Pilihan wajib dipilih"),
+    "MenuManagement must label required toggle as 'Pilihan wajib dipilih'",
+  );
 
   // Verification in KebabsChoicePOSApp (compact 1-screen POS Variant Modal omits 'Cara Pilih: Pilih satu' clutter)
-  assert.ok(!posApp.includes("Cara Pilih:"), "KebabsChoicePOSApp compact Variant Modal must omit 'Cara Pilih:' label");
-  assert.ok(posApp.includes("Pilihan wajib dipilih"), "KebabsChoicePOSApp must badge required groups as 'Pilihan wajib dipilih'");
+  assert.ok(
+    !posApp.includes("Cara Pilih:"),
+    "KebabsChoicePOSApp compact Variant Modal must omit 'Cara Pilih:' label",
+  );
+  assert.ok(
+    posApp.includes("Pilihan wajib dipilih"),
+    "KebabsChoicePOSApp must badge required groups as 'Pilihan wajib dipilih'",
+  );
 });
 
 // --- TEST 44: Staff Attendance Privacy Protection (No Salary Data on POS) ---
 console.log("\n▶ 44. STAFF ATTENDANCE PRIVACY PROTECTION IN POS");
 test("POS Attendance strictly excludes salary, allowances, and compensation from staff preview", () => {
-  const attendancePage = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"), "utf8");
+  const attendancePage = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/AttendancePage.tsx"),
+    "utf8",
+  );
 
   // Confirm NO financial or salary display in POS Attendance
-  assert.ok(!attendancePage.includes("Gaji Pokok:"), "AttendancePage must NOT display 'Gaji Pokok:'");
-  assert.ok(!attendancePage.includes("Tunjangan Harian:"), "AttendancePage must NOT display 'Tunjangan Harian:'");
-  assert.ok(!attendancePage.includes("base_salary"), "AttendancePage must NOT reference base_salary");
-  assert.ok(!attendancePage.includes("daily_allowance"), "AttendancePage must NOT reference daily_allowance");
+  assert.ok(
+    !attendancePage.includes("Gaji Pokok:"),
+    "AttendancePage must NOT display 'Gaji Pokok:'",
+  );
+  assert.ok(
+    !attendancePage.includes("Tunjangan Harian:"),
+    "AttendancePage must NOT display 'Tunjangan Harian:'",
+  );
+  assert.ok(
+    !attendancePage.includes("base_salary"),
+    "AttendancePage must NOT reference base_salary",
+  );
+  assert.ok(
+    !attendancePage.includes("daily_allowance"),
+    "AttendancePage must NOT reference daily_allowance",
+  );
 
   // Confirm presence of expected attendance fields
   assert.ok(attendancePage.includes("Jam Masuk:"), "AttendancePage must show 'Jam Masuk:'");
   assert.ok(attendancePage.includes("Jam Keluar:"), "AttendancePage must show 'Jam Keluar:'");
-  assert.ok(attendancePage.includes("Status Kehadiran Hari Ini:"), "AttendancePage must show attendance status");
+  assert.ok(
+    attendancePage.includes("Status Kehadiran Hari Ini:"),
+    "AttendancePage must show attendance status",
+  );
 });
 
 // --- TEST 45: Biometric Face Registration Flow ---
 console.log("\n▶ 45. BIOMETRIC FACE REGISTRATION FLOW IN HQ & POS");
 test("StaffManagement provides biometric face registration and syncs avatar_url with HR profiles", () => {
-  const staffMgmt = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"), "utf8");
+  const staffMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"),
+    "utf8",
+  );
   const hrService = fs.readFileSync(path.join(process.cwd(), "src/services/hr.service.ts"), "utf8");
 
   // StaffManagement checks
-  assert.ok(staffMgmt.includes("Daftar Wajah Biometrik"), "StaffManagement must have Biometric Face Registration modal");
-  assert.ok(staffMgmt.includes("startFaceCamera"), "StaffManagement must implement startFaceCamera");
-  assert.ok(staffMgmt.includes("captureFaceSnapshot"), "StaffManagement must implement captureFaceSnapshot");
-  assert.ok(staffMgmt.includes("handleSaveFaceRegistration"), "StaffManagement must implement handleSaveFaceRegistration");
+  assert.ok(
+    staffMgmt.includes("Daftar Wajah Biometrik"),
+    "StaffManagement must have Biometric Face Registration modal",
+  );
+  assert.ok(
+    staffMgmt.includes("startFaceCamera"),
+    "StaffManagement must implement startFaceCamera",
+  );
+  assert.ok(
+    staffMgmt.includes("captureFaceSnapshot"),
+    "StaffManagement must implement captureFaceSnapshot",
+  );
+  assert.ok(
+    staffMgmt.includes("handleSaveFaceRegistration"),
+    "StaffManagement must implement handleSaveFaceRegistration",
+  );
 
   // HR Service avatar_url persistence check
-  assert.ok(hrService.includes("avatar_url: db.avatar_url || local.avatar_url || staff.avatar_url || null"), "HR Service must read avatar_url from db/local/staff");
-  assert.ok(hrService.includes("avatar_url: data.avatar_url"), "HR Service updateHRStaffProfile must persist avatar_url");
+  assert.ok(
+    hrService.includes("avatar_url: db.avatar_url || local.avatar_url || staff.avatar_url || null"),
+    "HR Service must read avatar_url from db/local/staff",
+  );
+  assert.ok(
+    hrService.includes("avatar_url: data.avatar_url"),
+    "HR Service updateHRStaffProfile must persist avatar_url",
+  );
 });
 
 // --- TEST 46: Photo Menu Editor Framing System ---
 console.log("\n▶ 46. REFACTORED PHOTO MENU EDITOR FIXED 1:1 POS FRAMING & INTERACTIVE GESTURES");
 test("Photo Menu Editor simplifies to fixed 1:1 POS frame with interactive drag, wheel zoom, touch pinch, and DB sync", () => {
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   // 1. Fixed 1:1 POS Card canvas and interactive gestures
-  assert.ok(menuMgmt.includes("1:1 POS Card"), "MenuManagement must enforce fixed 1:1 POS Card frame");
+  assert.ok(
+    menuMgmt.includes("1:1 POS Card"),
+    "MenuManagement must enforce fixed 1:1 POS Card frame",
+  );
   assert.ok(menuMgmt.includes("canvasRef"), "MenuManagement must reference the interactive canvas");
-  assert.ok(menuMgmt.includes("onPointerDown") && menuMgmt.includes("isCanvasDragging"), "MenuManagement must support direct mouse/touch drag pan");
-  assert.ok(menuMgmt.includes("handleWheel"), "MenuManagement must support mouse wheel zoom in/out");
-  assert.ok(menuMgmt.includes("touchStartDist"), "MenuManagement must support touch pinch-to-zoom for tablet");
+  assert.ok(
+    menuMgmt.includes("onPointerDown") && menuMgmt.includes("isCanvasDragging"),
+    "MenuManagement must support direct mouse/touch drag pan",
+  );
+  assert.ok(
+    menuMgmt.includes("handleWheel"),
+    "MenuManagement must support mouse wheel zoom in/out",
+  );
+  assert.ok(
+    menuMgmt.includes("touchStartDist"),
+    "MenuManagement must support touch pinch-to-zoom for tablet",
+  );
 
   // 2. Manual Controls (Sliders, 90° rotation, Reset ke Tengah)
-  assert.ok(menuMgmt.includes("Posisi X (Geser Kiri/Kanan):"), "MenuManagement must provide Position X slider");
-  assert.ok(menuMgmt.includes("Posisi Y (Geser Atas/Bawah):"), "MenuManagement must provide Position Y slider");
-  assert.ok(menuMgmt.includes("Putar 90° Clockwise"), "MenuManagement must provide 90° clockwise rotation");
-  assert.ok(menuMgmt.includes("Reset Posisi ke Tengah"), "MenuManagement must provide Reset Posisi ke Tengah button");
+  assert.ok(
+    menuMgmt.includes("Posisi X (Geser Kiri/Kanan):"),
+    "MenuManagement must provide Position X slider",
+  );
+  assert.ok(
+    menuMgmt.includes("Posisi Y (Geser Atas/Bawah):"),
+    "MenuManagement must provide Position Y slider",
+  );
+  assert.ok(
+    menuMgmt.includes("Putar 90° Clockwise"),
+    "MenuManagement must provide 90° clockwise rotation",
+  );
+  assert.ok(
+    menuMgmt.includes("Reset Posisi ke Tengah"),
+    "MenuManagement must provide Reset Posisi ke Tengah button",
+  );
 
   // 3. Object-cover 1:1 rendering in POS & HQ
-  assert.ok(menuMgmt.includes("computeImageStyle"), "MenuManagement must compute transform styles dynamically");
-  assert.ok(posApp.includes("image_position_x") || posApp.includes("image_crop_position"), "KebabsChoicePOSApp must support image positions");
+  assert.ok(
+    menuMgmt.includes("computeImageStyle"),
+    "MenuManagement must compute transform styles dynamically",
+  );
+  assert.ok(
+    posApp.includes("image_position_x") || posApp.includes("image_crop_position"),
+    "KebabsChoicePOSApp must support image positions",
+  );
 
   // 4. Database & Service persistence
-  assert.ok(menuService.includes("image_position_x?: number"), "menu.service.ts must type image_position_x");
-  assert.ok(menuService.includes("image_position_y?: number"), "menu.service.ts must type image_position_y");
+  assert.ok(
+    menuService.includes("image_position_x?: number"),
+    "menu.service.ts must type image_position_x",
+  );
+  assert.ok(
+    menuService.includes("image_position_y?: number"),
+    "menu.service.ts must type image_position_y",
+  );
   assert.ok(menuApi.includes("image_position_x"), "api/menu.ts must persist image_position_x");
   assert.ok(menuApi.includes("image_position_y"), "api/menu.ts must persist image_position_y");
 });
@@ -1766,16 +2274,34 @@ test("Photo Menu Editor simplifies to fixed 1:1 POS frame with interactive drag,
 // --- TEST 47: Dashboard HQ Audit, Variable Error Fix & Metric Requirements ---
 console.log("\n▶ 47. DASHBOARD HQ AUDIT, DATA FLOW & RESILIENT ERROR HANDLING");
 test("Dashboard HQ provides safe cost/margin calculation, all 7 KPI requirements, and no undefined variables", () => {
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const dataTs = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const dataTs = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+    "utf8",
+  );
 
   // 1. Check costPrice variable is declared before use
-  assert.ok(posApp.includes("const costPrice = Number(calculatedCostPrice) || 0"), "productFromRow must declare costPrice safely");
-  assert.ok(posApp.includes("calculatedCostPrice = recipe.items.reduce"), "BOM Recipe items must be connected to costPrice");
+  assert.ok(
+    posApp.includes("const costPrice = Number(calculatedCostPrice) || 0"),
+    "productFromRow must declare costPrice safely",
+  );
+  assert.ok(
+    posApp.includes("calculatedCostPrice = recipe.items.reduce"),
+    "BOM Recipe items must be connected to costPrice",
+  );
 
   // 2. Check no non-existent table query .from("menu")
-  assert.ok(!posApp.includes('.from("menu")'), "KebabsChoicePOSApp must not query non-existent table 'menu'");
-  assert.ok(!posApp.includes('.from("menus")'), "KebabsChoicePOSApp must not query non-existent table 'menus'");
+  assert.ok(
+    !posApp.includes('.from("menu")'),
+    "KebabsChoicePOSApp must not query non-existent table 'menu'",
+  );
+  assert.ok(
+    !posApp.includes('.from("menus")'),
+    "KebabsChoicePOSApp must not query non-existent table 'menus'",
+  );
 
   // 3. Check calculateSnapshotMetrics in data.ts supports margin, top products, and outlet performances
   assert.ok(dataTs.includes("marginPercentage"), "data.ts must compute marginPercentage");
@@ -1789,7 +2315,10 @@ test("Dashboard HQ provides safe cost/margin calculation, all 7 KPI requirements
   assert.ok(posApp.includes("Total Transaksi"), "Dashboard must render Total Transaksi KPI");
   assert.ok(posApp.includes("Jumlah Pelanggan"), "Dashboard must render Jumlah Pelanggan KPI");
   assert.ok(posApp.includes("Peringatan Stok"), "Dashboard must render Peringatan Stok KPI");
-  assert.ok(posApp.includes("Performa Cabang Outlet"), "Dashboard must render Performa Cabang Outlet section");
+  assert.ok(
+    posApp.includes("Performa Cabang Outlet"),
+    "Dashboard must render Performa Cabang Outlet section",
+  );
   assert.ok(posApp.includes("Produk Terlaris"), "Dashboard must render Produk Terlaris section");
 
   // 5. Safe error handling: refresh wrapped in try/catch with emptySnapshot fallback
@@ -1799,30 +2328,72 @@ test("Dashboard HQ provides safe cost/margin calculation, all 7 KPI requirements
 // --- TEST 48: Audit UX Menu Management: Price Input, Category System & Layout ---
 console.log("\n▶ 48. AUDIT UX MENU MANAGEMENT: INDONESIAN PRICE INPUT, CATEGORY SYSTEM & LAYOUT");
 test("Indonesian price input formats currency, strips leading zero, and categories support is_system", () => {
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
 
   // 1. Photo editor info banner removal
-  assert.ok(!menuMgmt.includes("Drag foto langsung • Scroll wheel mouse / pinch zoom"), "Photo editor info banner must be removed");
-  assert.ok(!menuMgmt.includes("Format tetap 1:1 POS Card. File foto asli tidak terpotong permanen."), "Photo editor subtitle must be removed");
+  assert.ok(
+    !menuMgmt.includes("Drag foto langsung • Scroll wheel mouse / pinch zoom"),
+    "Photo editor info banner must be removed",
+  );
+  assert.ok(
+    !menuMgmt.includes("Format tetap 1:1 POS Card. File foto asli tidak terpotong permanen."),
+    "Photo editor subtitle must be removed",
+  );
 
   // 2. Kategori and SKU one row layout
-  assert.ok(menuMgmt.includes("Row: Kategori & Kode SKU / Barcode Satu Baris"), "Kategori and SKU must be in one row");
-  assert.ok(menuMgmt.includes("ChevronDown"), "MenuManagement must import and render ChevronDown icon inside select box");
-  assert.ok(menuMgmt.includes("appearance-none"), "MenuManagement dropdown must use appearance-none for clean custom chevron");
+  assert.ok(
+    menuMgmt.includes("Row: Kategori & Kode SKU / Barcode Satu Baris"),
+    "Kategori and SKU must be in one row",
+  );
+  assert.ok(
+    menuMgmt.includes("ChevronDown"),
+    "MenuManagement must import and render ChevronDown icon inside select box",
+  );
+  assert.ok(
+    menuMgmt.includes("appearance-none"),
+    "MenuManagement dropdown must use appearance-none for clean custom chevron",
+  );
 
   // 3. Category System vs User
-  assert.ok(menuService.includes("is_system?: boolean"), "menu.service.ts must define is_system property");
-  assert.ok(menuService.includes("isSystemCategory"), "menu.service.ts must export isSystemCategory helper");
+  assert.ok(
+    menuService.includes("is_system?: boolean"),
+    "menu.service.ts must define is_system property",
+  );
+  assert.ok(
+    menuService.includes("isSystemCategory"),
+    "menu.service.ts must export isSystemCategory helper",
+  );
   assert.ok(menuApi.includes("is_system"), "api/menu.ts must support is_system flag");
-  assert.ok(menuMgmt.includes("isSystemCategory"), "MenuManagement must import and use isSystemCategory");
-  assert.ok(menuMgmt.includes("System"), "Category management modal must display 'System' badge for system categories");
-  assert.ok(menuMgmt.includes("!isSystemCategory(cat)"), "Category management modal must only allow deleting non-system categories");
+  assert.ok(
+    menuMgmt.includes("isSystemCategory"),
+    "MenuManagement must import and use isSystemCategory",
+  );
+  assert.ok(
+    menuMgmt.includes("System"),
+    "Category management modal must display 'System' badge for system categories",
+  );
+  assert.ok(
+    menuMgmt.includes("!isSystemCategory(cat)"),
+    "Category management modal must only allow deleting non-system categories",
+  );
 
   // 4. IndonesianPriceInput component
-  assert.ok(menuMgmt.includes("IndonesianPriceInput"), "MenuManagement must provide IndonesianPriceInput component");
-  assert.ok(menuMgmt.includes('Intl.NumberFormat("id-ID")'), "IndonesianPriceInput must format using Intl.NumberFormat('id-ID')");
+  assert.ok(
+    menuMgmt.includes("IndonesianPriceInput"),
+    "MenuManagement must provide IndonesianPriceInput component",
+  );
+  assert.ok(
+    menuMgmt.includes('Intl.NumberFormat("id-ID")'),
+    "IndonesianPriceInput must format using Intl.NumberFormat('id-ID')",
+  );
 
   // 5. Test price formatting logic directly
   const rawInput = "011000";
@@ -1836,55 +2407,121 @@ test("Indonesian price input formats currency, strips leading zero, and categori
 console.log("\n▶ 49. MENU COST PRICE (HPP) SCHEMA CACHE RESILIENCE & CLEAN VARIANT UI");
 test("Products cost_price schema migration, resilient API fallback, and clean single-plus buttons", () => {
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const supabaseTypes = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/types.ts"), "utf8");
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const supabaseTypes = fs.readFileSync(
+    path.join(process.cwd(), "src/integrations/supabase/types.ts"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
   const migrationFiles = fs.readdirSync(path.join(process.cwd(), "supabase/migrations"));
 
   // 1. Migration for cost_price on products
   const costPriceMigration = migrationFiles.find((f) => f.includes("cost_price"));
   assert.ok(costPriceMigration, "Must have migration file for adding cost_price");
-  const migrationContent = fs.readFileSync(path.join(process.cwd(), "supabase/migrations", costPriceMigration), "utf8");
-  assert.ok(migrationContent.includes("ALTER TABLE public.products"), "Migration must alter public.products");
-  assert.ok(migrationContent.includes("ADD COLUMN IF NOT EXISTS cost_price"), "Migration must add cost_price column");
+  const migrationContent = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations", costPriceMigration),
+    "utf8",
+  );
+  assert.ok(
+    migrationContent.includes("ALTER TABLE public.products"),
+    "Migration must alter public.products",
+  );
+  assert.ok(
+    migrationContent.includes("ADD COLUMN IF NOT EXISTS cost_price"),
+    "Migration must add cost_price column",
+  );
 
   // 2. Types definition in Supabase types
   assert.ok(supabaseTypes.includes("cost_price: number"), "Row types must include cost_price");
-  assert.ok(supabaseTypes.includes("cost_price?: number"), "Insert and Update types must include cost_price");
+  assert.ok(
+    supabaseTypes.includes("cost_price?: number"),
+    "Insert and Update types must include cost_price",
+  );
 
   // 3. API Resilient Fallback on Schema Cache Mismatch
-  assert.ok(menuApi.includes("cost_price column missing in schema cache, retrying insert without cost_price"), "API must retry insert without cost_price if PostgREST schema cache fails");
-  assert.ok(menuApi.includes("cost_price column missing in schema cache, retrying update without cost_price"), "API must retry update without cost_price if PostgREST schema cache fails");
-  assert.ok(menuApi.includes("products query failed on cost_price column, retrying select without cost_price"), "API must retry select without cost_price if PostgREST schema cache fails");
+  assert.ok(
+    menuApi.includes(
+      "cost_price column missing in schema cache, retrying insert without cost_price",
+    ),
+    "API must retry insert without cost_price if PostgREST schema cache fails",
+  );
+  assert.ok(
+    menuApi.includes(
+      "cost_price column missing in schema cache, retrying update without cost_price",
+    ),
+    "API must retry update without cost_price if PostgREST schema cache fails",
+  );
+  assert.ok(
+    menuApi.includes(
+      "products query failed on cost_price column, retrying select without cost_price",
+    ),
+    "API must retry select without cost_price if PostgREST schema cache fails",
+  );
 
   // 4. Category deletion updates products so deleted categories (e.g. Minuman Segar 6004) do not resurrect
   assert.ok(
     menuApi.includes(".update({ category: null, category_id: null })") ||
-    menuApi.includes(".update({ category: null"),
-    "API delete-category must update products referencing deleted category to null without resurrecting default categories"
+      menuApi.includes(".update({ category: null"),
+    "API delete-category must update products referencing deleted category to null without resurrecting default categories",
   );
 
   // 5. Clean Variant UI: no duplicate + + icons
-  assert.ok(!menuMgmt.includes("+ + Tambah"), "MenuManagement must not render duplicate + + in button text");
-  assert.ok(!menuMgmt.includes("+ Tambah Pilihan"), "Tambah Pilihan button text must not include duplicate + prefix");
-  assert.ok(!menuMgmt.includes("+ Tambah Grup Variant"), "Tambah Grup Variant button text must not include duplicate + prefix");
+  assert.ok(
+    !menuMgmt.includes("+ + Tambah"),
+    "MenuManagement must not render duplicate + + in button text",
+  );
+  assert.ok(
+    !menuMgmt.includes("+ Tambah Pilihan"),
+    "Tambah Pilihan button text must not include duplicate + prefix",
+  );
+  assert.ok(
+    !menuMgmt.includes("+ Tambah Grup Variant"),
+    "Tambah Grup Variant button text must not include duplicate + prefix",
+  );
 
   // 6. Category badges: both System and User
   assert.ok(menuMgmt.includes("System"), "MenuManagement category modal must render System badge");
-  assert.ok(menuMgmt.includes("User"), "MenuManagement category modal must render User badge for user-created categories");
+  assert.ok(
+    menuMgmt.includes("User"),
+    "MenuManagement category modal must render User badge for user-created categories",
+  );
 
   // 7. No invalid .from('menu') or .from('menus') queries in API or components
-  assert.ok(!menuApi.includes('.from("menu")') && !menuApi.includes('.from("menus")'), "API must not query invalid 'menu' or 'menus' tables");
-  assert.ok(!menuMgmt.includes('.from("menu")') && !menuMgmt.includes('.from("menus")'), "MenuManagement must not query invalid 'menu' or 'menus' tables");
+  assert.ok(
+    !menuApi.includes('.from("menu")') && !menuApi.includes('.from("menus")'),
+    "API must not query invalid 'menu' or 'menus' tables",
+  );
+  assert.ok(
+    !menuMgmt.includes('.from("menu")') && !menuMgmt.includes('.from("menus")'),
+    "MenuManagement must not query invalid 'menu' or 'menus' tables",
+  );
 });
 
 // --- TEST 50: Comprehensive Supabase Schema Audit & Menu Management Synchronization ---
 console.log("\n▶ 50. COMPREHENSIVE SUPABASE SCHEMA AUDIT FOR MENU MANAGEMENT V2.0");
 test("All 6 database entities, 11 mandatory fields, SQL migrations, Supabase types, and BOM HPP synchronization are verified", () => {
-  const schemaMigration = fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20261003010000_comprehensive_menu_management_schema.sql"), "utf8");
-  const supabaseTypes = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/types.ts"), "utf8");
+  const schemaMigration = fs.readFileSync(
+    path.join(
+      process.cwd(),
+      "supabase/migrations/20261003010000_comprehensive_menu_management_schema.sql",
+    ),
+    "utf8",
+  );
+  const supabaseTypes = fs.readFileSync(
+    path.join(process.cwd(), "src/integrations/supabase/types.ts"),
+    "utf8",
+  );
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
 
   // 1. Audit Entities in SQL Migration
   const entities = [
@@ -1902,9 +2539,9 @@ test("All 6 database entities, 11 mandatory fields, SQL migrations, Supabase typ
   for (const entity of entities) {
     assert.ok(
       schemaMigration.includes(`TABLE IF NOT EXISTS public.${entity}`) ||
-      schemaMigration.includes(`ALTER TABLE public.${entity}`) ||
-      schemaMigration.includes(`ALTER TABLE IF EXISTS public.${entity}`),
-      `Migration must define or alter table: ${entity}`
+        schemaMigration.includes(`ALTER TABLE public.${entity}`) ||
+        schemaMigration.includes(`ALTER TABLE IF EXISTS public.${entity}`),
+      `Migration must define or alter table: ${entity}`,
     );
   }
 
@@ -1923,141 +2560,249 @@ test("All 6 database entities, 11 mandatory fields, SQL migrations, Supabase typ
     "cost_estimate", // HPP calculation
   ];
   for (const field of mandatoryFields) {
-    assert.ok(
-      schemaMigration.includes(field),
-      `Migration must define field: ${field}`
-    );
+    assert.ok(schemaMigration.includes(field), `Migration must define field: ${field}`);
   }
 
   // 3. Audit TypeScript definitions in src/integrations/supabase/types.ts
   assert.ok(supabaseTypes.includes("menu_items: {"), "types.ts must define menu_items table");
-  assert.ok(supabaseTypes.includes("menu_variant_groups: {"), "types.ts must define menu_variant_groups table");
-  assert.ok(supabaseTypes.includes("menu_variant_options: {"), "types.ts must define menu_variant_options table");
+  assert.ok(
+    supabaseTypes.includes("menu_variant_groups: {"),
+    "types.ts must define menu_variant_groups table",
+  );
+  assert.ok(
+    supabaseTypes.includes("menu_variant_options: {"),
+    "types.ts must define menu_variant_options table",
+  );
   assert.ok(supabaseTypes.includes("menu_recipes: {"), "types.ts must define menu_recipes table");
   assert.ok(supabaseTypes.includes("recipe_items: {"), "types.ts must define recipe_items table");
   assert.ok(supabaseTypes.includes("recipes: {"), "types.ts must define recipes table");
   assert.ok(supabaseTypes.includes("ingredients: {"), "types.ts must define ingredients table");
-  assert.ok(supabaseTypes.includes("outlet_menu_items: {"), "types.ts must define outlet_menu_items table");
+  assert.ok(
+    supabaseTypes.includes("outlet_menu_items: {"),
+    "types.ts must define outlet_menu_items table",
+  );
 
   // Verify key fields in types.ts
-  assert.ok(supabaseTypes.includes("cost_price: number") || supabaseTypes.includes("cost_price: number | null"), "types.ts must contain cost_price");
-  assert.ok(supabaseTypes.includes("selling_price: number") || supabaseTypes.includes("selling_price: number | null"), "types.ts must contain selling_price");
-  assert.ok(supabaseTypes.includes("image_aspect_ratio: string") || supabaseTypes.includes("image_aspect_ratio: string | null"), "types.ts must contain image_aspect_ratio");
-  assert.ok(supabaseTypes.includes("image_zoom: number") || supabaseTypes.includes("image_zoom: number | null"), "types.ts must contain image_zoom");
-  assert.ok(supabaseTypes.includes("image_rotation: number") || supabaseTypes.includes("image_rotation: number | null"), "types.ts must contain image_rotation");
+  assert.ok(
+    supabaseTypes.includes("cost_price: number") ||
+      supabaseTypes.includes("cost_price: number | null"),
+    "types.ts must contain cost_price",
+  );
+  assert.ok(
+    supabaseTypes.includes("selling_price: number") ||
+      supabaseTypes.includes("selling_price: number | null"),
+    "types.ts must contain selling_price",
+  );
+  assert.ok(
+    supabaseTypes.includes("image_aspect_ratio: string") ||
+      supabaseTypes.includes("image_aspect_ratio: string | null"),
+    "types.ts must contain image_aspect_ratio",
+  );
+  assert.ok(
+    supabaseTypes.includes("image_zoom: number") ||
+      supabaseTypes.includes("image_zoom: number | null"),
+    "types.ts must contain image_zoom",
+  );
+  assert.ok(
+    supabaseTypes.includes("image_rotation: number") ||
+      supabaseTypes.includes("image_rotation: number | null"),
+    "types.ts must contain image_rotation",
+  );
 
   // 4. Audit API create-item and update-item synchronization
-  assert.ok(menuApi.includes("has_variants: hasVariants"), "create-item & update-item must sync has_variants");
-  assert.ok(menuApi.includes("has_recipe: hasRecipe"), "create-item & update-item must sync has_recipe");
-  assert.ok(menuApi.includes("from(\"menu_items\" as any)"), "API must synchronize relational menu_items table");
-  assert.ok(menuApi.includes("from(\"menu_recipes\" as any)"), "API must synchronize relational menu_recipes table");
-  assert.ok(menuApi.includes("from(\"recipe_items\" as any)"), "API must synchronize relational recipe_items table");
-  assert.ok(menuApi.includes("from(\"outlet_menu_items\" as any)"), "API must synchronize relational outlet_menu_items table");
+  assert.ok(
+    menuApi.includes("has_variants: hasVariants"),
+    "create-item & update-item must sync has_variants",
+  );
+  assert.ok(
+    menuApi.includes("has_recipe: hasRecipe"),
+    "create-item & update-item must sync has_recipe",
+  );
+  assert.ok(
+    menuApi.includes('from("menu_items" as any)'),
+    "API must synchronize relational menu_items table",
+  );
+  assert.ok(
+    menuApi.includes('from("menu_recipes" as any)'),
+    "API must synchronize relational menu_recipes table",
+  );
+  assert.ok(
+    menuApi.includes('from("recipe_items" as any)'),
+    "API must synchronize relational recipe_items table",
+  );
+  assert.ok(
+    menuApi.includes('from("outlet_menu_items" as any)'),
+    "API must synchronize relational outlet_menu_items table",
+  );
 
   // 5. Audit BOM Recipe & HPP Calculation in MenuManagement
   assert.ok(menuMgmt.includes("calculateBOMCost"), "MenuManagement must define calculateBOMCost");
-  assert.ok(menuMgmt.includes("convertRecipeToInventoryQuantity"), "MenuManagement must use convertRecipeToInventoryQuantity for precision BOM depletion");
-  assert.ok(menuMgmt.includes("matchedInv.cost_price"), "calculateBOMCost must integrate matched inventory ingredient cost_price");
+  assert.ok(
+    menuMgmt.includes("convertRecipeToInventoryQuantity"),
+    "MenuManagement must use convertRecipeToInventoryQuantity for precision BOM depletion",
+  );
+  assert.ok(
+    menuMgmt.includes("matchedInv.cost_price"),
+    "calculateBOMCost must integrate matched inventory ingredient cost_price",
+  );
 
   // 6. Audit menu.service.ts types and inventory fetch
-  assert.ok(menuService.includes("cost_price?: number"), "menu.service.ts must define cost_price in InventoryIngredient");
-  assert.ok(menuService.includes("selling_price?: number"), "menu.service.ts must define selling_price in InventoryIngredient");
-  assert.ok(menuService.includes("convertRecipeToInventoryQuantity"), "menu.service.ts must export convertRecipeToInventoryQuantity");
+  assert.ok(
+    menuService.includes("cost_price?: number"),
+    "menu.service.ts must define cost_price in InventoryIngredient",
+  );
+  assert.ok(
+    menuService.includes("selling_price?: number"),
+    "menu.service.ts must define selling_price in InventoryIngredient",
+  );
+  assert.ok(
+    menuService.includes("convertRecipeToInventoryQuantity"),
+    "menu.service.ts must export convertRecipeToInventoryQuantity",
+  );
 });
 
 // --- TEST 51: Category UUID Validation, Schema Protection & Dummy Cleanup ---
 console.log("\n▶ 51. CATEGORY UUID INTEGRITY, DATABASE COMPLIANCE & DUMMY PURGE");
 test("All category IDs are RFC-compliant UUIDs, no cat-timestamp generation, dummy 6004 purged, and products category_id safely protected", () => {
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
 
   // 1. UUID regex & validation helper in menu.service.ts
   assert.ok(menuService.includes("UUID_REGEX"), "menu.service.ts must define UUID_REGEX");
   assert.ok(menuService.includes("isValidUuid"), "menu.service.ts must export isValidUuid");
-  assert.ok(menuService.includes("ensureCategoryUuid"), "menu.service.ts must export ensureCategoryUuid");
+  assert.ok(
+    menuService.includes("ensureCategoryUuid"),
+    "menu.service.ts must export ensureCategoryUuid",
+  );
 
   // 2. No cat-Date.now() in API create-category or service
-  assert.ok(!menuApi.includes("`cat-${Date.now()}`"), "api/menu.ts must not generate cat-${Date.now()}");
-  assert.ok(!menuService.includes("`cat-${fallbackCats.length + 1}`"), "menu.service.ts must not generate cat-1 fallback");
-  assert.ok(!menuService.includes("`sys-cat-${i + 1}`"), "menu.service.ts must not generate sys-cat-1");
+  assert.ok(
+    !menuApi.includes("`cat-${Date.now()}`"),
+    "api/menu.ts must not generate cat-${Date.now()}",
+  );
+  assert.ok(
+    !menuService.includes("`cat-${fallbackCats.length + 1}`"),
+    "menu.service.ts must not generate cat-1 fallback",
+  );
+  assert.ok(
+    !menuService.includes("`sys-cat-${i + 1}`"),
+    "menu.service.ts must not generate sys-cat-1",
+  );
 
   // 3. API UUID validation and safe category_id resolution
-  assert.ok(menuApi.includes("resolveValidCategoryId"), "api/menu.ts must define resolveValidCategoryId");
+  assert.ok(
+    menuApi.includes("resolveValidCategoryId"),
+    "api/menu.ts must define resolveValidCategoryId",
+  );
   assert.ok(menuApi.includes("isValidCategoryUuid"), "api/menu.ts must define isValidCategoryUuid");
   assert.ok(menuApi.includes("ensureCategoryUuid"), "api/menu.ts must define ensureCategoryUuid");
-  assert.ok(menuApi.includes("SYSTEM_CATEGORY_UUIDS"), "api/menu.ts must define canonical SYSTEM_CATEGORY_UUIDS");
+  assert.ok(
+    menuApi.includes("SYSTEM_CATEGORY_UUIDS"),
+    "api/menu.ts must define canonical SYSTEM_CATEGORY_UUIDS",
+  );
 
   // 4. Products & menu_items insertion must use resolved valid category UUID or null
-  assert.ok(menuApi.includes("category_id: resolvedCatId"), "products and menu_items inserts must use resolved valid category UUID");
+  assert.ok(
+    menuApi.includes("category_id: resolvedCatId"),
+    "products and menu_items inserts must use resolved valid category UUID",
+  );
 
   // 5. MenuManagement must validate category_id before sending to API
   assert.ok(menuMgmt.includes("isValidUuid"), "MenuManagement must import and use isValidUuid");
-  assert.ok(menuMgmt.includes("validCatId"), "MenuManagement must ensure category_id is valid UUID before submitting");
+  assert.ok(
+    menuMgmt.includes("validCatId"),
+    "MenuManagement must ensure category_id is valid UUID before submitting",
+  );
 
   // 6. Purge dummy category 6004
   assert.ok(menuApi.includes("6004"), "api/menu.ts must filter out dummy category containing 6004");
-  assert.ok(menuService.includes("6004"), "menu.service.ts must filter out dummy category containing 6004");
+  assert.ok(
+    menuService.includes("6004"),
+    "menu.service.ts must filter out dummy category containing 6004",
+  );
 });
 
 // --- TEST 52: Full System Production Readiness: Role Access, Header Switcher Removal, Outlet Locking & Seed Purge ---
 console.log("\n▶ 52. FULL SYSTEM PRODUCTION READINESS & ROLE SEPARATION AUDIT");
 test("Verifies Header cross-switcher removal, cashier outlet lockdown, seed purge, and clean empty state resilience", () => {
-  const appCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const dataCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
+  const appCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const dataCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+    "utf8",
+  );
 
   // 1. Header quick switcher between HQ & POS must be removed
   assert.ok(
     !appCode.includes('to={isPosSection ? "/dashboard" : "/pos"}'),
-    "Header must NOT contain quick switcher button toggling between /dashboard and /pos"
+    "Header must NOT contain quick switcher button toggling between /dashboard and /pos",
   );
   assert.ok(
     !appCode.includes('<span>{t("header.open_pos", "Buka POS Kasir")}</span>'),
-    "Header must NOT render 'Buka POS Kasir' switch button"
+    "Header must NOT render 'Buka POS Kasir' switch button",
   );
 
   // 2. Snapshot interface must support assignedOutletId
-  assert.ok(dataCode.includes("assignedOutletId?: string | null;"), "Snapshot in data.ts must include assignedOutletId");
-  assert.ok(dataCode.includes("assignedOutletId: null,"), "emptySnapshot in data.ts must include assignedOutletId: null");
+  assert.ok(
+    dataCode.includes("assignedOutletId?: string | null;"),
+    "Snapshot in data.ts must include assignedOutletId",
+  );
+  assert.ok(
+    dataCode.includes("assignedOutletId: null,"),
+    "emptySnapshot in data.ts must include assignedOutletId: null",
+  );
 
   // 3. seedWorkspace must not insert dummy demo data
   assert.ok(
     !appCode.includes("demoProducts.map((product) => ({ ...product, business_id: businessId }))"),
-    "seedWorkspace must NOT insert demoProducts"
+    "seedWorkspace must NOT insert demoProducts",
   );
   assert.ok(
-    !appCode.includes("demoCustomers.map((customer) => ({ ...customer, business_id: businessId }))"),
-    "seedWorkspace must NOT insert demoCustomers"
+    !appCode.includes(
+      "demoCustomers.map((customer) => ({ ...customer, business_id: businessId }))",
+    ),
+    "seedWorkspace must NOT insert demoCustomers",
   );
   assert.ok(
     !appCode.includes("demoInventory.map((item) => ({ ...item, business_id: businessId }))"),
-    "seedWorkspace must NOT insert demoInventory"
+    "seedWorkspace must NOT insert demoInventory",
   );
 
   // 4. PosPage must strictly lock Cashier/Staff to assigned outlet and hide dropdown
   assert.ok(
-    appCode.includes("assignedOutlet = activeOutlets.find((o) => o.id === snapshot.assignedOutletId)"),
-    "PosPage must resolve assignedOutlet from snapshot.assignedOutletId"
+    appCode.includes(
+      "assignedOutlet = activeOutlets.find((o) => o.id === snapshot.assignedOutletId)",
+    ),
+    "PosPage must resolve assignedOutlet from snapshot.assignedOutletId",
   );
   assert.ok(
     appCode.includes("const lockedId = snapshot.assignedOutletId"),
-    "PosPage must lock selectedOutletId to assignedOutletId for non-owners"
+    "PosPage must lock selectedOutletId to assignedOutletId for non-owners",
   );
   assert.ok(
-    appCode.includes("<Lock className=\"size-2.5\" /> Terkunci"),
-    "PosPage and OrdersPage must render locked badge for cashiers"
+    appCode.includes('<Lock className="size-2.5" /> Terkunci'),
+    "PosPage and OrdersPage must render locked badge for cashiers",
   );
 
   // 5. OrdersPage must lock outlet filter for Cashier/Staff
   assert.ok(
     appCode.includes("setSelectedOutletFilter(lockedId)"),
-    "OrdersPage must lock selectedOutletFilter to assigned outlet for non-owners"
+    "OrdersPage must lock selectedOutletFilter to assigned outlet for non-owners",
   );
 
   // 6. MobileNav must separate POS and HQ navigation items
   assert.ok(
     appCode.includes("const isPosMode = isCashier || isPosPage;"),
-    "MobileNav must determine isPosMode to show separate navigation sets"
+    "MobileNav must determine isPosMode to show separate navigation sets",
   );
 });
 
@@ -2065,86 +2810,149 @@ test("Verifies Header cross-switcher removal, cashier outlet lockdown, seed purg
 console.log("\n▶ 53. TOTAL AUDIT OF CATEGORY MANAGEMENT (ZERO HARDCODED DEFAULTS & EMPTY STATE)");
 test("Verifies zero hardcoded categories in frontend/backend, true empty state when DB empty, and full user category lifecycle", () => {
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
 
   // 1. Zero hardcoded category insertions in API & Service when empty
   assert.ok(
-    !menuApi.includes('defaults = ["Makanan"') && !menuApi.includes("const defaults = [\"Makanan\""),
-    "API must NOT inject hardcoded starter categories when database is empty"
+    !menuApi.includes('defaults = ["Makanan"') && !menuApi.includes('const defaults = ["Makanan"'),
+    "API must NOT inject hardcoded starter categories when database is empty",
   );
   assert.ok(
-    !menuService.includes('defaults = ["Makanan"') && !menuService.includes("const defaults = [\"Makanan\""),
-    "menu.service.ts must NOT inject hardcoded starter categories when database is empty"
+    !menuService.includes('defaults = ["Makanan"') &&
+      !menuService.includes('const defaults = ["Makanan"'),
+    "menu.service.ts must NOT inject hardcoded starter categories when database is empty",
   );
 
   // 2. MenuManagement UI must not fallback to 'Makanan'
   assert.ok(
     !menuMgmt.includes('setCategoryName(categories.length > 0 ? categories[0].name : "Makanan");'),
-    "MenuManagement create item must NOT fallback categoryName to 'Makanan'"
+    "MenuManagement create item must NOT fallback categoryName to 'Makanan'",
   );
   assert.ok(
     !menuMgmt.includes('setCategoryName(item.category_name || "Makanan");'),
-    "MenuManagement edit item must NOT fallback categoryName to 'Makanan'"
+    "MenuManagement edit item must NOT fallback categoryName to 'Makanan'",
   );
   assert.ok(
     !menuMgmt.includes('categoryName || "Makanan"'),
-    "MenuManagement must NOT fallback categoryName to 'Makanan'"
+    "MenuManagement must NOT fallback categoryName to 'Makanan'",
   );
 
   // 3. Category Select Dropdown must show empty placeholder when no categories exist
   assert.ok(
     menuMgmt.includes("-- Belum ada kategori (Klik + Tambah Kategori) --"),
-    "MenuManagement item modal select dropdown must render informative empty placeholder when categories is empty"
+    "MenuManagement item modal select dropdown must render informative empty placeholder when categories is empty",
   );
 
   // 4. Category Management Modal must render empty state text
   assert.ok(
     menuMgmt.includes("Belum ada kategori yang dibuat. Silakan tambahkan kategori baru di atas."),
-    "Category Management modal must render empty state text when categories.length === 0"
+    "Category Management modal must render empty state text when categories.length === 0",
   );
 
   // 5. Deleting a category updates products to null so old names do not resurrect
   assert.ok(
     menuApi.includes(".update({ category: null, category_id: null })"),
-    "API delete-category must update products to category: null and category_id: null"
+    "API delete-category must update products to category: null and category_id: null",
   );
 });
 
 // --- TEST 54: Reports & HQ Analytics: 7 KPIs, Date Range & Outlet Filtering, and SSR-Safe CSV Export ---
-console.log("\n▶ 54. REPORTS & HQ ANALYTICS AUDIT: 7 KPIS, DATE & OUTLET FILTERING, SSR-SAFE CSV EXPORT");
+console.log(
+  "\n▶ 54. REPORTS & HQ ANALYTICS AUDIT: 7 KPIS, DATE & OUTLET FILTERING, SSR-SAFE CSV EXPORT",
+);
 test("Reports service and HQ pages implement accurate 7 KPIs, date range presets, outlet isolation, and SSR-safe CSV export", () => {
-  const reportsService = fs.readFileSync(path.join(process.cwd(), "src/services/reports.service.ts"), "utf8");
-  const outletPage = fs.readFileSync(path.join(process.cwd(), "src/pages/reports/PerformanceOutletPage.tsx"), "utf8");
-  const menuPage = fs.readFileSync(path.join(process.cwd(), "src/pages/reports/PerformanceMenuPage.tsx"), "utf8");
-  const insightPage = fs.readFileSync(path.join(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"), "utf8");
+  const reportsService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/reports.service.ts"),
+    "utf8",
+  );
+  const outletPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/reports/PerformanceOutletPage.tsx"),
+    "utf8",
+  );
+  const menuPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/reports/PerformanceMenuPage.tsx"),
+    "utf8",
+  );
+  const insightPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"),
+    "utf8",
+  );
 
   // 1. Check reports.service.ts defines AnalyticsFilter, DateRangePreset, isDateWithinFilter, exportToCSV
-  assert.ok(reportsService.includes("export type DateRangePreset"), "reports.service must define DateRangePreset");
-  assert.ok(reportsService.includes("export interface AnalyticsFilter"), "reports.service must define AnalyticsFilter");
-  assert.ok(reportsService.includes("export function isDateWithinFilter"), "reports.service must export isDateWithinFilter");
-  assert.ok(reportsService.includes("export function exportToCSV"), "reports.service must export exportToCSV");
+  assert.ok(
+    reportsService.includes("export type DateRangePreset"),
+    "reports.service must define DateRangePreset",
+  );
+  assert.ok(
+    reportsService.includes("export interface AnalyticsFilter"),
+    "reports.service must define AnalyticsFilter",
+  );
+  assert.ok(
+    reportsService.includes("export function isDateWithinFilter"),
+    "reports.service must export isDateWithinFilter",
+  );
+  assert.ok(
+    reportsService.includes("export function exportToCSV"),
+    "reports.service must export exportToCSV",
+  );
 
   // 2. Check BusinessAnalyticsSummary includes all 7 KPIs
   assert.ok(reportsService.includes("totalRevenue: number"), "KPI 1: totalRevenue (Total Omzet)");
-  assert.ok(reportsService.includes("totalProfitEstimate: number"), "KPI 2a: totalProfitEstimate (Laba Kotor)");
-  assert.ok(reportsService.includes("marginPercentage: number"), "KPI 2b: marginPercentage (Margin HPP)");
-  assert.ok(reportsService.includes("totalOrders: number"), "KPI 3: totalOrders (Jumlah Transaksi)");
-  assert.ok(reportsService.includes("averageAov: number"), "KPI 4: averageAov (Rata-rata Basket Size)");
-  assert.ok(reportsService.includes("menuItems: MenuPerformanceItem[]"), "KPI 5: menuItems (Menu Terlaris)");
+  assert.ok(
+    reportsService.includes("totalProfitEstimate: number"),
+    "KPI 2a: totalProfitEstimate (Laba Kotor)",
+  );
+  assert.ok(
+    reportsService.includes("marginPercentage: number"),
+    "KPI 2b: marginPercentage (Margin HPP)",
+  );
+  assert.ok(
+    reportsService.includes("totalOrders: number"),
+    "KPI 3: totalOrders (Jumlah Transaksi)",
+  );
+  assert.ok(
+    reportsService.includes("averageAov: number"),
+    "KPI 4: averageAov (Rata-rata Basket Size)",
+  );
+  assert.ok(
+    reportsService.includes("menuItems: MenuPerformanceItem[]"),
+    "KPI 5: menuItems (Menu Terlaris)",
+  );
   assert.ok(reportsService.includes("outlets: OutletMetric[]"), "KPI 6: outlets (Performa Outlet)");
   assert.ok(reportsService.includes("paymentMethods: {"), "KPI 7: paymentMethods breakdown");
 
   // 3. SSR-Safety check for exportToCSV
-  assert.ok(reportsService.includes('typeof window === "undefined"'), "exportToCSV must guard against window in SSR");
-  assert.ok(reportsService.includes('typeof document === "undefined"'), "exportToCSV must guard against document in SSR");
-  assert.ok(reportsService.includes("\\uFEFF"), "exportToCSV must prefix UTF-8 BOM for Excel compatibility");
+  assert.ok(
+    reportsService.includes('typeof window === "undefined"'),
+    "exportToCSV must guard against window in SSR",
+  );
+  assert.ok(
+    reportsService.includes('typeof document === "undefined"'),
+    "exportToCSV must guard against document in SSR",
+  );
+  assert.ok(
+    reportsService.includes("\\uFEFF"),
+    "exportToCSV must prefix UTF-8 BOM for Excel compatibility",
+  );
 
   // 4. PerformanceOutletPage UI verifies filters & Export CSV
-  assert.ok(outletPage.includes("Filter Cabang") || outletPage.includes("Cabang"), "Outlet page must have outlet filter");
+  assert.ok(
+    outletPage.includes("Filter Cabang") || outletPage.includes("Cabang"),
+    "Outlet page must have outlet filter",
+  );
   assert.ok(outletPage.includes("Periode"), "Outlet page must have date range filter");
   assert.ok(outletPage.includes("Export CSV"), "Outlet page must have Export CSV button");
-  assert.ok(outletPage.includes("handleExportCSV"), "Outlet page must have handleExportCSV handler");
+  assert.ok(
+    outletPage.includes("handleExportCSV"),
+    "Outlet page must have handleExportCSV handler",
+  );
 
   // 5. PerformanceMenuPage UI verifies filters & Export CSV
   assert.ok(menuPage.includes("Cabang"), "Menu page must have outlet filter");
@@ -2159,68 +2967,162 @@ test("Reports service and HQ pages implement accurate 7 KPIs, date range presets
 });
 
 // --- TEST 55: Hardware Direct Thermal Printing (ESC/POS), Web Bluetooth / Web USB & Cash Drawer Pulse Kick ---
-console.log("\n▶ 55. HARDWARE INTEGRATION AUDIT: DIRECT THERMAL PRINTING (ESC/POS), WEB BLUETOOTH / USB & CASH DRAWER");
+console.log(
+  "\n▶ 55. HARDWARE INTEGRATION AUDIT: DIRECT THERMAL PRINTING (ESC/POS), WEB BLUETOOTH / USB & CASH DRAWER",
+);
 test("Thermal printer service, settings, and POS cashier implement standard ESC/POS encoding, hardware drawer kick, and SSR safety", () => {
-  const printerService = fs.readFileSync(path.join(process.cwd(), "src/services/thermal-printer.service.ts"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const receiptPage = fs.readFileSync(path.join(process.cwd(), "src/pages/pos/PosReceiptPage.tsx"), "utf8");
-  const printerSettings = fs.readFileSync(path.join(process.cwd(), "src/pages/settings/PrinterSettingsPage.tsx"), "utf8");
+  const printerService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/thermal-printer.service.ts"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const receiptPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosReceiptPage.tsx"),
+    "utf8",
+  );
+  const printerSettings = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/settings/PrinterSettingsPage.tsx"),
+    "utf8",
+  );
 
   // 1. Check ESC/POS command sequences and Cash Drawer kick pulse
-  assert.ok(printerService.toLowerCase().includes("0x1b, 0x70"), "thermal-printer.service must include ESC/POS cash drawer pulse 1B 70 00 19 FA");
-  assert.ok(printerService.toLowerCase().includes("0x1b, 0x40"), "thermal-printer.service must include ESC @ initialize command");
-  assert.ok(printerService.toLowerCase().includes("0x1d, 0x56"), "thermal-printer.service must include GS V paper cut command");
+  assert.ok(
+    printerService.toLowerCase().includes("0x1b, 0x70"),
+    "thermal-printer.service must include ESC/POS cash drawer pulse 1B 70 00 19 FA",
+  );
+  assert.ok(
+    printerService.toLowerCase().includes("0x1b, 0x40"),
+    "thermal-printer.service must include ESC @ initialize command",
+  );
+  assert.ok(
+    printerService.toLowerCase().includes("0x1d, 0x56"),
+    "thermal-printer.service must include GS V paper cut command",
+  );
 
   // 2. Check 58mm (32 chars) and 80mm (48 chars) paper format support
-  assert.ok(printerService.includes("32") && printerService.includes("48"), "Must support 32-char (58mm) and 48-char (80mm) widths");
-  assert.ok(printerService.includes("buildEscPosReceipt"), "Must export/implement buildEscPosReceipt encoder");
+  assert.ok(
+    printerService.includes("32") && printerService.includes("48"),
+    "Must support 32-char (58mm) and 48-char (80mm) widths",
+  );
+  assert.ok(
+    printerService.includes("buildEscPosReceipt"),
+    "Must export/implement buildEscPosReceipt encoder",
+  );
 
   // 3. Web Bluetooth & Web USB client checks and SSR safety
-  assert.ok(printerService.includes("isBluetoothSupported"), "Must export isBluetoothSupported check");
+  assert.ok(
+    printerService.includes("isBluetoothSupported"),
+    "Must export isBluetoothSupported check",
+  );
   assert.ok(printerService.includes("isUsbSupported"), "Must export isUsbSupported check");
-  assert.ok(printerService.includes('typeof window === "undefined"'), "Must guard against SSR window object");
-  assert.ok(printerService.includes("connectBluetoothPrinter"), "Must implement connectBluetoothPrinter");
+  assert.ok(
+    printerService.includes('typeof window === "undefined"'),
+    "Must guard against SSR window object",
+  );
+  assert.ok(
+    printerService.includes("connectBluetoothPrinter"),
+    "Must implement connectBluetoothPrinter",
+  );
   assert.ok(printerService.includes("connectUsbPrinter"), "Must implement connectUsbPrinter");
   assert.ok(printerService.includes("kickCashDrawer"), "Must export kickCashDrawer");
-  assert.ok(printerService.includes("printReceipt"), "Must export printReceipt with automatic fallback to window.print()");
+  assert.ok(
+    printerService.includes("printReceipt"),
+    "Must export printReceipt with automatic fallback to window.print()",
+  );
 
   // 4. POS Cashier & Receipt Modal integration
-  assert.ok(posApp.includes("printReceipt"), "KebabsChoicePOSApp must invoke printReceipt in ReceiptModal");
-  assert.ok(posApp.includes("kickCashDrawer"), "KebabsChoicePOSApp must kick cash drawer on cash transactions");
-  assert.ok(posApp.includes("Printer & Laci"), "KebabsChoicePOSApp must have thermal printer & cash drawer status indicator");
+  assert.ok(
+    posApp.includes("printReceipt"),
+    "KebabsChoicePOSApp must invoke printReceipt in ReceiptModal",
+  );
+  assert.ok(
+    posApp.includes("kickCashDrawer"),
+    "KebabsChoicePOSApp must kick cash drawer on cash transactions",
+  );
+  assert.ok(
+    posApp.includes("Printer & Laci"),
+    "KebabsChoicePOSApp must have thermal printer & cash drawer status indicator",
+  );
 
   // 5. PosReceiptPage & PrinterSettingsPage hardware integration
   assert.ok(receiptPage.includes("printReceipt"), "PosReceiptPage must invoke printReceipt");
-  assert.ok(receiptPage.includes("kickCashDrawer"), "PosReceiptPage must support cash drawer opening");
-  assert.ok(printerSettings.includes("connectBluetoothPrinter"), "PrinterSettingsPage must support Bluetooth printer pairing");
-  assert.ok(printerSettings.includes("connectUsbPrinter"), "PrinterSettingsPage must support USB printer connection");
+  assert.ok(
+    receiptPage.includes("kickCashDrawer"),
+    "PosReceiptPage must support cash drawer opening",
+  );
+  assert.ok(
+    printerSettings.includes("connectBluetoothPrinter"),
+    "PrinterSettingsPage must support Bluetooth printer pairing",
+  );
+  assert.ok(
+    printerSettings.includes("connectUsbPrinter"),
+    "PrinterSettingsPage must support USB printer connection",
+  );
 });
 
 // --- TEST 56: Physical Barcode Scanner Listener (Keyboard Wedge Mode) & SKU Auto-Cart Integration ---
-console.log("\n▶ 56. HARDWARE INTEGRATION AUDIT: BARCODE SCANNER LISTENER (KEYBOARD WEDGE) & SKU CART SYNC");
+console.log(
+  "\n▶ 56. HARDWARE INTEGRATION AUDIT: BARCODE SCANNER LISTENER (KEYBOARD WEDGE) & SKU CART SYNC",
+);
 test("useBarcodeScanner hook and POS cashier handle rapid keystrokes, input field evasion, required variant modal and auto-cart addition", () => {
   const hookPath = path.join(process.cwd(), "src/hooks/use-barcode-scanner.ts");
   assert.ok(fs.existsSync(hookPath), "src/hooks/use-barcode-scanner.ts must exist");
   const hookContent = fs.readFileSync(hookPath, "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   // 1. Hook specification & rapid timing threshold (< 40ms)
-  assert.ok(hookContent.includes("export function useBarcodeScanner"), "Must export useBarcodeScanner function");
-  assert.ok(hookContent.includes("maxIntervalMs = 40") || hookContent.includes("maxIntervalMs"), "Must default to 40ms rapid keystroke threshold");
+  assert.ok(
+    hookContent.includes("export function useBarcodeScanner"),
+    "Must export useBarcodeScanner function",
+  );
+  assert.ok(
+    hookContent.includes("maxIntervalMs = 40") || hookContent.includes("maxIntervalMs"),
+    "Must default to 40ms rapid keystroke threshold",
+  );
   assert.ok(hookContent.includes('event.key === "Enter"'), "Must detect Enter terminator");
   assert.ok(hookContent.includes("removeEventListener"), "Must clean up event listener on unmount");
 
   // 2. Editable target evasion (protects cashier typing in inputs/textareas)
-  assert.ok(hookContent.includes("textarea") && hookContent.includes("input"), "Must detect input and textarea to prevent interference");
-  assert.ok(hookContent.includes("isContentEditable") || hookContent.includes("contenteditable"), "Must check contenteditable");
+  assert.ok(
+    hookContent.includes("textarea") && hookContent.includes("input"),
+    "Must detect input and textarea to prevent interference",
+  );
+  assert.ok(
+    hookContent.includes("isContentEditable") || hookContent.includes("contenteditable"),
+    "Must check contenteditable",
+  );
 
   // 3. POS Cashier integration
-  assert.ok(posApp.includes("useBarcodeScanner"), "KebabsChoicePOSApp must import and invoke useBarcodeScanner");
-  assert.ok(posApp.includes("handleBarcodeScan"), "KebabsChoicePOSApp must define handleBarcodeScan");
-  assert.ok(posApp.includes("sku") || posApp.includes("barcode"), "handleBarcodeScan must query sku or barcode");
-  assert.ok(posApp.includes("SKU tidak ditemukan"), "Must display 'SKU tidak ditemukan' toast if no product matches");
-  assert.ok(posApp.includes("handleOpenCustomize"), "Must open customize modal if menu has required variants");
-  assert.ok(posApp.includes("Barcode Scanner"), "Must show Barcode Scanner status badge in POS header");
+  assert.ok(
+    posApp.includes("useBarcodeScanner"),
+    "KebabsChoicePOSApp must import and invoke useBarcodeScanner",
+  );
+  assert.ok(
+    posApp.includes("handleBarcodeScan"),
+    "KebabsChoicePOSApp must define handleBarcodeScan",
+  );
+  assert.ok(
+    posApp.includes("sku") || posApp.includes("barcode"),
+    "handleBarcodeScan must query sku or barcode",
+  );
+  assert.ok(
+    posApp.includes("SKU tidak ditemukan"),
+    "Must display 'SKU tidak ditemukan' toast if no product matches",
+  );
+  assert.ok(
+    posApp.includes("handleOpenCustomize"),
+    "Must open customize modal if menu has required variants",
+  );
+  assert.ok(
+    posApp.includes("Barcode Scanner"),
+    "Must show Barcode Scanner status badge in POS header",
+  );
 });
 
 // --- TEST 57: Offline-First POS Queue & Client-Side IndexedDB Synchronization (Tahap 3) ---
@@ -2229,40 +3131,95 @@ test("IndexedDB stores, idempotency keys, offline queueing, sequential synchroni
   const servicePath = path.join(process.cwd(), "src/services/offline-sync.service.ts");
   assert.ok(fs.existsSync(servicePath), "src/services/offline-sync.service.ts must exist");
   const serviceContent = fs.readFileSync(servicePath, "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const shiftPage = fs.readFileSync(path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"), "utf8");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const shiftPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
+    "utf8",
+  );
 
   // 1. SSR-Safety checks
-  assert.ok(serviceContent.includes("isClient"), "Service must export isClient() SSR safety helper");
+  assert.ok(
+    serviceContent.includes("isClient"),
+    "Service must export isClient() SSR safety helper",
+  );
   assert.ok(serviceContent.includes('typeof window === "undefined"'), "Must guard window for SSR");
   assert.ok(serviceContent.includes("typeof indexedDB"), "Must guard indexedDB for SSR");
 
   // 2. IndexedDB Stores & Schema
-  assert.ok(serviceContent.includes('db.createObjectStore("cached_catalog"'), "Must create cached_catalog object store with outlet_id key");
-  assert.ok(serviceContent.includes('db.createObjectStore("pending_transactions"'), "Must create pending_transactions object store with idempotency_key");
-  assert.ok(serviceContent.includes("idempotency_key"), "Must enforce idempotency_key for offline transactions");
+  assert.ok(
+    serviceContent.includes('db.createObjectStore("cached_catalog"'),
+    "Must create cached_catalog object store with outlet_id key",
+  );
+  assert.ok(
+    serviceContent.includes('db.createObjectStore("pending_transactions"'),
+    "Must create pending_transactions object store with idempotency_key",
+  );
+  assert.ok(
+    serviceContent.includes("idempotency_key"),
+    "Must enforce idempotency_key for offline transactions",
+  );
 
   // 3. Service API Exports
-  assert.ok(serviceContent.includes("export async function cacheOutletCatalog"), "Must export cacheOutletCatalog");
-  assert.ok(serviceContent.includes("export async function getCachedOutletCatalog"), "Must export getCachedOutletCatalog");
-  assert.ok(serviceContent.includes("export async function queueOfflineTransaction"), "Must export queueOfflineTransaction");
-  assert.ok(serviceContent.includes("export async function getPendingTransactions"), "Must export getPendingTransactions");
-  assert.ok(serviceContent.includes("export async function syncPendingTransactions"), "Must export syncPendingTransactions");
-  assert.ok(serviceContent.includes("export function subscribeNetworkStatus"), "Must export subscribeNetworkStatus");
+  assert.ok(
+    serviceContent.includes("export async function cacheOutletCatalog"),
+    "Must export cacheOutletCatalog",
+  );
+  assert.ok(
+    serviceContent.includes("export async function getCachedOutletCatalog"),
+    "Must export getCachedOutletCatalog",
+  );
+  assert.ok(
+    serviceContent.includes("export async function queueOfflineTransaction"),
+    "Must export queueOfflineTransaction",
+  );
+  assert.ok(
+    serviceContent.includes("export async function getPendingTransactions"),
+    "Must export getPendingTransactions",
+  );
+  assert.ok(
+    serviceContent.includes("export async function syncPendingTransactions"),
+    "Must export syncPendingTransactions",
+  );
+  assert.ok(
+    serviceContent.includes("export function subscribeNetworkStatus"),
+    "Must export subscribeNetworkStatus",
+  );
 
   // 4. Sequential Sync & Idempotency Duplicate Protection
-  assert.ok(serviceContent.includes("existingOrder"), "Sync process must verify if transaction was already committed");
-  assert.ok(serviceContent.includes("removePendingTransaction"), "Sync must remove committed transaction from queue upon success");
+  assert.ok(
+    serviceContent.includes("existingOrder"),
+    "Sync process must verify if transaction was already committed",
+  );
+  assert.ok(
+    serviceContent.includes("removePendingTransaction"),
+    "Sync must remove committed transaction from queue upon success",
+  );
 
   // 5. Shift Open Caching
-  assert.ok(shiftPage.includes("cacheOutletCatalog"), "PosShiftCashPage must trigger cacheOutletCatalog on shift opening");
+  assert.ok(
+    shiftPage.includes("cacheOutletCatalog"),
+    "PosShiftCashPage must trigger cacheOutletCatalog on shift opening",
+  );
 
   // 6. POS Cashier Network Badge & Offline Queueing
-  assert.ok(posApp.includes("queueOfflineTransaction"), "POS checkout must queue offline transaction when disconnected");
-  assert.ok(posApp.includes("syncPendingTransactions"), "POS cashier must allow manual or auto sync execution");
-  assert.ok(posApp.includes("Offline") || posApp.includes("Koneksi Terputus"), "POS header must render disconnected state when offline");
   assert.ok(
-    posApp.includes('bg-emerald-500 inline-block shrink-0') && posApp.includes('"Online · Tersinkron"'),
+    posApp.includes("queueOfflineTransaction"),
+    "POS checkout must queue offline transaction when disconnected",
+  );
+  assert.ok(
+    posApp.includes("syncPendingTransactions"),
+    "POS cashier must allow manual or auto sync execution",
+  );
+  assert.ok(
+    posApp.includes("Offline") || posApp.includes("Koneksi Terputus"),
+    "POS header must render disconnected state when offline",
+  );
+  assert.ok(
+    posApp.includes("bg-emerald-500 inline-block shrink-0") &&
+      posApp.includes('"Online · Tersinkron"'),
     "POS header must render green CSS-dot Online status badge without emoji",
   );
 });
@@ -2274,8 +3231,14 @@ test("EMVCo QRIS generation, CRC16 checksum, webhook validation, idempotency che
   const qrisApiPath = path.join(process.cwd(), "src/routes/api/qris.ts");
   const webhookApiPath = path.join(process.cwd(), "src/routes/api/qris-webhook.ts");
   const migrationDir = path.join(process.cwd(), "supabase/migrations");
-  const supabaseTypes = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/types.ts"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const supabaseTypes = fs.readFileSync(
+    path.join(process.cwd(), "src/integrations/supabase/types.ts"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   assert.ok(fs.existsSync(qrisServicePath), "src/services/qris.service.ts must exist");
   assert.ok(fs.existsSync(qrisApiPath), "src/routes/api/qris.ts must exist");
@@ -2289,138 +3252,332 @@ test("EMVCo QRIS generation, CRC16 checksum, webhook validation, idempotency che
   const qrisMigration = migrationFiles.find((f) => f.includes("qris"));
   assert.ok(qrisMigration, "Must have migration file for qris_transactions");
   const migrationContent = fs.readFileSync(path.join(migrationDir, qrisMigration), "utf8");
-  assert.ok(migrationContent.includes("CREATE TABLE IF NOT EXISTS public.qris_transactions"), "Migration must create qris_transactions table");
-  assert.ok(migrationContent.includes("external_reference_id text NOT NULL UNIQUE"), "Must define external_reference_id unique column");
-  assert.ok(supabaseTypes.includes("qris_transactions: {"), "Supabase types must define qris_transactions table");
+  assert.ok(
+    migrationContent.includes("CREATE TABLE IF NOT EXISTS public.qris_transactions"),
+    "Migration must create qris_transactions table",
+  );
+  assert.ok(
+    migrationContent.includes("external_reference_id text NOT NULL UNIQUE"),
+    "Must define external_reference_id unique column",
+  );
+  assert.ok(
+    supabaseTypes.includes("qris_transactions: {"),
+    "Supabase types must define qris_transactions table",
+  );
 
   // 2. EMVCo ASPI QRIS Payload Generation & CRC16 Checksum
   assert.ok(serviceContent.includes("computeCrc16Ccitt"), "Must export computeCrc16Ccitt");
   assert.ok(serviceContent.includes("generateQrisPayload"), "Must export generateQrisPayload");
-  assert.ok(serviceContent.includes("000201") || serviceContent.includes('formatTLV("00", "01")'), "Must use standard EMVCo payload format indicator 00");
-  assert.ok(serviceContent.includes('formatTLV("01", "12")'), "Must specify Dynamic QR initiation method 12");
-  assert.ok(serviceContent.includes('formatTLV("53", "360")'), "Must specify IDR currency code 360");
+  assert.ok(
+    serviceContent.includes("000201") || serviceContent.includes('formatTLV("00", "01")'),
+    "Must use standard EMVCo payload format indicator 00",
+  );
+  assert.ok(
+    serviceContent.includes('formatTLV("01", "12")'),
+    "Must specify Dynamic QR initiation method 12",
+  );
+  assert.ok(
+    serviceContent.includes('formatTLV("53", "360")'),
+    "Must specify IDR currency code 360",
+  );
 
   // 3. Dynamic QRIS Generation & Realtime Status
-  assert.ok(serviceContent.includes("export async function generateDynamicQris"), "Must export generateDynamicQris");
-  assert.ok(serviceContent.includes("export async function checkQrisPaymentStatus"), "Must export checkQrisPaymentStatus");
-  assert.ok(serviceContent.includes("export function subscribeQrisStatus"), "Must export subscribeQrisStatus");
-  assert.ok(serviceContent.includes("export async function simulateQrisPayment"), "Must export simulateQrisPayment");
+  assert.ok(
+    serviceContent.includes("export async function generateDynamicQris"),
+    "Must export generateDynamicQris",
+  );
+  assert.ok(
+    serviceContent.includes("export async function checkQrisPaymentStatus"),
+    "Must export checkQrisPaymentStatus",
+  );
+  assert.ok(
+    serviceContent.includes("export function subscribeQrisStatus"),
+    "Must export subscribeQrisStatus",
+  );
+  assert.ok(
+    serviceContent.includes("export async function simulateQrisPayment"),
+    "Must export simulateQrisPayment",
+  );
 
   // 4. Webhook Security, Idempotency & Status Settlement
-  assert.ok(webhookContent.includes("validateWebhookSignature") || webhookContent.includes("callbackToken") || webhookContent.includes("x-callback-token"), "Webhook must validate token or signature");
-  assert.ok(webhookContent.includes("currentStatus.status === \"PAID\"") || webhookContent.includes("already settled (idempotent)"), "Webhook must execute idempotency check");
-  assert.ok(webhookContent.includes("sales_orders"), "Webhook must update sales_orders table on settlement");
+  assert.ok(
+    webhookContent.includes("validateWebhookSignature") ||
+      webhookContent.includes("callbackToken") ||
+      webhookContent.includes("x-callback-token"),
+    "Webhook must validate token or signature",
+  );
+  assert.ok(
+    webhookContent.includes('currentStatus.status === "PAID"') ||
+      webhookContent.includes("already settled (idempotent)"),
+    "Webhook must execute idempotency check",
+  );
+  assert.ok(
+    webhookContent.includes("sales_orders"),
+    "Webhook must update sales_orders table on settlement",
+  );
 
   // 5. POS Kasir UI Dynamic QRIS Modal & Auto-Settlement
   assert.ok(posApp.includes("isQrisModalOpen"), "POS must control QRIS payment modal visibility");
-  assert.ok(posApp.includes("subscribeQrisStatus"), "POS must subscribe to QRIS realtime status changes");
-  assert.ok(posApp.includes("PEMBAYARAN QRIS LUNAS"), "POS must render 'PEMBAYARAN QRIS LUNAS' celebration banner");
-  assert.ok(posApp.includes("Cek Status Pembayaran"), "POS modal must provide 'Cek Status Pembayaran' manual button");
-  assert.ok(posApp.includes("Simulasi Bayar"), "POS modal must provide 'Simulasi Bayar' test button");
+  assert.ok(
+    posApp.includes("subscribeQrisStatus"),
+    "POS must subscribe to QRIS realtime status changes",
+  );
+  assert.ok(
+    posApp.includes("PEMBAYARAN QRIS LUNAS"),
+    "POS must render 'PEMBAYARAN QRIS LUNAS' celebration banner",
+  );
+  assert.ok(
+    posApp.includes("Cek Status Pembayaran"),
+    "POS modal must provide 'Cek Status Pembayaran' manual button",
+  );
+  assert.ok(
+    posApp.includes("Simulasi Bayar"),
+    "POS modal must provide 'Simulasi Bayar' test button",
+  );
 });
 
 // --- TEST 59: MENU DELETION CASCADE & INVENTORY BOM SINGLE-SOURCE-OF-TRUTH AUDIT (BUGS #1, #2, #7) ---
-console.log("\n▶ 59. MENU DELETION CASCADE & INVENTORY BOM SYNCHRONIZATION AUDIT (BUGS #1, #2, #7)");
+console.log(
+  "\n▶ 59. MENU DELETION CASCADE & INVENTORY BOM SYNCHRONIZATION AUDIT (BUGS #1, #2, #7)",
+);
 test("Menu deletion cascade removes child dependencies and filters inactive items; BOM & POS inventory read single source with zero dummy fallback", () => {
   const menuApi = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuService = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
-  const menuMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const invService = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
-  const posInvPage = fs.readFileSync(path.join(process.cwd(), "src/pages/pos/PosInventoryPage.tsx"), "utf8");
-  const posData = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const menuService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const invService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
+  const posInvPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosInventoryPage.tsx"),
+    "utf8",
+  );
+  const posData = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   // 1. BUG #1: Cascade deletion of child entities (recipes, recipe_items, variant groups/options, outlet assignments)
-  assert.ok(menuApi.includes('action === "delete-item"'), "api/menu.ts must handle action delete-item");
-  assert.ok(menuApi.includes("recipe_items") && menuApi.includes("menu_variant_options"), "api/menu.ts delete-item must cascade-delete recipe_items and menu_variant_options");
-  assert.ok(menuService.includes("recipe_items") && menuService.includes("menu_variant_groups"), "menu.service.ts deleteMenuItem must cascade-clean child tables");
+  assert.ok(
+    menuApi.includes('action === "delete-item"'),
+    "api/menu.ts must handle action delete-item",
+  );
+  assert.ok(
+    menuApi.includes("recipe_items") && menuApi.includes("menu_variant_options"),
+    "api/menu.ts delete-item must cascade-delete recipe_items and menu_variant_options",
+  );
+  assert.ok(
+    menuService.includes("recipe_items") && menuService.includes("menu_variant_groups"),
+    "menu.service.ts deleteMenuItem must cascade-clean child tables",
+  );
 
   // 2. BUG #1: Immediate optimistic UI state update in MenuManagement.tsx
-  assert.ok(menuMgmt.includes("setItems((prev) => prev.filter((i) => i.id !== targetId))"), "MenuManagement must optimistically remove deleted item from state");
+  assert.ok(
+    menuMgmt.includes("setItems((prev) => prev.filter((i) => i.id !== targetId))"),
+    "MenuManagement must optimistically remove deleted item from state",
+  );
 
   // 3. BUG #1: API and service must filter out inactive / deleted items from menu queries
-  assert.ok(menuApi.includes('.neq("active", false)'), "api/menu.ts must filter out inactive items");
-  assert.ok(menuApi.includes("menuItems = menuItems.filter((i) => i.active !== false"), "api/menu.ts must strictly exclude deactivated items from response");
+  assert.ok(
+    menuApi.includes('.neq("active", false)'),
+    "api/menu.ts must filter out inactive items",
+  );
+  assert.ok(
+    menuApi.includes("menuItems = menuItems.filter((i) => i.active !== false"),
+    "api/menu.ts must strictly exclude deactivated items from response",
+  );
 
   // 4. BUG #2 & #7: Single source of truth for BOM ingredients (inventory_items table, never stale dummy ingredients)
-  assert.ok(menuApi.includes('type === "ingredients"'), "api/menu.ts must handle type === ingredients");
-  assert.ok(menuApi.includes('.from("inventory_items")'), "api/menu.ts ingredients query must select directly from inventory_items");
-  assert.ok(!menuApi.includes('.from("ingredients" as any)'), "api/menu.ts must NOT query legacy dummy ingredients table first");
+  assert.ok(
+    menuApi.includes('type === "ingredients"'),
+    "api/menu.ts must handle type === ingredients",
+  );
+  assert.ok(
+    menuApi.includes('.from("inventory_items")'),
+    "api/menu.ts ingredients query must select directly from inventory_items",
+  );
+  assert.ok(
+    !menuApi.includes('.from("ingredients" as any)'),
+    "api/menu.ts must NOT query legacy dummy ingredients table first",
+  );
 
   // 5. BUG #2 & #7: demoInventory in data.ts must be empty array (zero dummy)
-  assert.ok(posData.includes("export const demoInventory: InventoryItem[] = [];"), "demoInventory in data.ts must be empty array (zero dummy fallback)");
+  assert.ok(
+    posData.includes("export const demoInventory: InventoryItem[] = [];"),
+    "demoInventory in data.ts must be empty array (zero dummy fallback)",
+  );
 
   // 6. BUG #2 & #7: PosInventoryPage must NOT use defaultDemoItems and must render clean empty state
-  assert.ok(!posInvPage.includes("defaultDemoItems"), "PosInventoryPage must NOT contain defaultDemoItems array");
-  assert.ok(posInvPage.includes("Tidak Ada Data Bahan Baku"), "PosInventoryPage must render clean empty state");
+  assert.ok(
+    !posInvPage.includes("defaultDemoItems"),
+    "PosInventoryPage must NOT contain defaultDemoItems array",
+  );
+  assert.ok(
+    posInvPage.includes("Tidak Ada Data Bahan Baku"),
+    "PosInventoryPage must render clean empty state",
+  );
 
   // 7. BUG #2 & #7: Inventory deletion purges cache and notifies listeners
-  assert.ok(invService.includes('window.dispatchEvent(new CustomEvent("inventory:updated"))'), "deleteInventoryItem must dispatch inventory:updated event");
-  assert.ok(menuMgmt.includes('window.addEventListener("inventory:updated"'), "MenuManagement must listen to inventory:updated");
-  assert.ok(posApp.includes('window.addEventListener("inventory:updated"'), "KebabsChoicePOSApp must listen to inventory:updated");
+  assert.ok(
+    invService.includes('window.dispatchEvent(new CustomEvent("inventory:updated"))'),
+    "deleteInventoryItem must dispatch inventory:updated event",
+  );
+  assert.ok(
+    menuMgmt.includes('window.addEventListener("inventory:updated"'),
+    "MenuManagement must listen to inventory:updated",
+  );
+  assert.ok(
+    posApp.includes('window.addEventListener("inventory:updated"'),
+    "KebabsChoicePOSApp must listen to inventory:updated",
+  );
 });
 
 // --- TEST 60: STAFF ASSIGNMENT RESILIENCE & OUTLET DELETION FK SAFEGUARD AUDIT (BUG #3) ---
 console.log("\n▶ 60. STAFF ASSIGNMENT RESILIENCE & OUTLET DELETION FK SAFEGUARD AUDIT (BUG #3)");
 test("Staff assignment gracefully survives missing staff_profiles table, persists in settings JSON & localStorage; outlet deletion safely archives on FK violation", () => {
-  const outletService = fs.readFileSync(path.join(process.cwd(), "src/services/outlet.service.ts"), "utf8");
-  const staffService = fs.readFileSync(path.join(process.cwd(), "src/services/staff.service.ts"), "utf8");
-  const listStaffRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/api/list-staff.ts"), "utf8");
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const outletMgmt = fs.readFileSync(path.join(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
+  const outletService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/outlet.service.ts"),
+    "utf8",
+  );
+  const staffService = fs.readFileSync(
+    path.join(process.cwd(), "src/services/staff.service.ts"),
+    "utf8",
+  );
+  const listStaffRoute = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/list-staff.ts"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const outletMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/OutletManagement.tsx"),
+    "utf8",
+  );
 
   // 1. assignOutletEmployees in outlet.service.ts must NOT throw on staff_profiles failure
-  assert.ok(outletService.includes("assigned_staff_ids: newAssignedUserIds"), "assignOutletEmployees must persist assigned_staff_ids into outlets.settings");
-  assert.ok(outletService.includes("kebabschoicepos_staff_outlet_assignments"), "assignOutletEmployees must persist mapping into localStorage");
-  assert.ok(outletService.includes("siblingStaff.filter"), "assignOutletEmployees must remove reassigned staff from sibling outlets in the same business");
+  assert.ok(
+    outletService.includes("assigned_staff_ids: newAssignedUserIds"),
+    "assignOutletEmployees must persist assigned_staff_ids into outlets.settings",
+  );
+  assert.ok(
+    outletService.includes("kebabschoicepos_staff_outlet_assignments"),
+    "assignOutletEmployees must persist mapping into localStorage",
+  );
+  assert.ok(
+    outletService.includes("siblingStaff.filter"),
+    "assignOutletEmployees must remove reassigned staff from sibling outlets in the same business",
+  );
 
   // 2. assignOutletManager in outlet.service.ts must persist manager_user_id into settings
-  assert.ok(outletService.includes("manager_user_id: managerUserId"), "assignOutletManager must persist manager_user_id in outlets.settings");
+  assert.ok(
+    outletService.includes("manager_user_id: managerUserId"),
+    "assignOutletManager must persist manager_user_id in outlets.settings",
+  );
 
   // 3. deleteOutlet in outlet.service.ts must catch FK constraint violations (code 23503) and fallback to soft-delete
-  assert.ok(outletService.includes("archived: true") && outletService.includes("active: false"), "deleteOutlet must fall back to soft-delete/archive on FK violation");
-  assert.ok(outletService.includes("Hard delete blocked by constraint/FK, executing soft-delete / archive fallback"), "deleteOutlet must log clean fallback warning without rethrowing constraint error");
+  assert.ok(
+    outletService.includes("archived: true") && outletService.includes("active: false"),
+    "deleteOutlet must fall back to soft-delete/archive on FK violation",
+  );
+  assert.ok(
+    outletService.includes(
+      "Hard delete blocked by constraint/FK, executing soft-delete / archive fallback",
+    ),
+    "deleteOutlet must log clean fallback warning without rethrowing constraint error",
+  );
 
   // 4. staff.service.ts queryStaffListDirect must resolve outlet from outlets.settings and localStorage
-  assert.ok(staffService.includes("assignedIds.includes(m.user_id) || setObj.manager_user_id === m.user_id"), "staff.service.ts must fallback to outlets.settings for staff outlet assignment");
-  assert.ok(staffService.includes("localAssignmentMap[m.user_id]"), "staff.service.ts must check localStorage mapping fallback");
+  assert.ok(
+    staffService.includes(
+      "assignedIds.includes(m.user_id) || setObj.manager_user_id === m.user_id",
+    ),
+    "staff.service.ts must fallback to outlets.settings for staff outlet assignment",
+  );
+  assert.ok(
+    staffService.includes("localAssignmentMap[m.user_id]"),
+    "staff.service.ts must check localStorage mapping fallback",
+  );
 
   // 5. list-staff.ts API route must resolve assignedOutletId from settings JSON
-  assert.ok(listStaffRoute.includes("assignedIds.includes(m.user_id) || setObj.manager_user_id === m.user_id"), "list-staff.ts must check outlets.settings for staff outlet assignment");
+  assert.ok(
+    listStaffRoute.includes(
+      "assignedIds.includes(m.user_id) || setObj.manager_user_id === m.user_id",
+    ),
+    "list-staff.ts must check outlets.settings for staff outlet assignment",
+  );
 
   // 6. KebabsChoicePOSApp loadSnapshot must resolve cashier assignedOutletId from settings & localStorage
-  assert.ok(posApp.includes("resolvedAssignedOutletId"), "KebabsChoicePOSApp must resolve assignedOutletId with settings & localStorage fallback");
+  assert.ok(
+    posApp.includes("resolvedAssignedOutletId"),
+    "KebabsChoicePOSApp must resolve assignedOutletId with settings & localStorage fallback",
+  );
 
   // 7. OutletManagement.tsx must optimistically remove deleted outlet from state
-  assert.ok(outletMgmt.includes("setItems((prev) => prev.filter((o) => o.id !== targetId))"), "OutletManagement must optimistically remove deleted outlet from state");
+  assert.ok(
+    outletMgmt.includes("setItems((prev) => prev.filter((o) => o.id !== targetId))"),
+    "OutletManagement must optimistically remove deleted outlet from state",
+  );
 });
 
 // --- TEST 61: POS KASIR OPERATIONAL INTEGRITY (BUGS #4, #5, AND #6 AUDIT) ---
 console.log("\n▶ 61. POS KASIR OPERATIONAL INTEGRITY (BUGS #4, #5, AND #6 AUDIT)");
 test("Zero hardcoded addons in variant modal (Bug #4), Cash Tendered & Change breakdown in receipts (Bug #5), and 400 retry / immediate local order sync / local date filter (Bug #6)", () => {
-  const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const posData = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
-  const posReceiptPage = fs.readFileSync(path.join(process.cwd(), "src/pages/pos/PosReceiptPage.tsx"), "utf8");
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const posData = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+    "utf8",
+  );
+  const posReceiptPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosReceiptPage.tsx"),
+    "utf8",
+  );
 
   // 1. BUG #4: Zero hardcoded toppings / addons in POS customization modal
   assert.ok(
     posApp.includes("const defaultAddons: ProductVariant[] = [];"),
-    "defaultAddons in KebabsChoicePOSApp must be empty array (zero hardcoded toppings)"
+    "defaultAddons in KebabsChoicePOSApp must be empty array (zero hardcoded toppings)",
   );
   assert.ok(
     !posApp.includes("Tambahan Topping (Add-ons)"),
-    "POS modal must NOT contain hardcoded 'Tambahan Topping (Add-ons)' block"
+    "POS modal must NOT contain hardcoded 'Tambahan Topping (Add-ons)' block",
   );
   assert.ok(
     !posApp.includes("Extra Daging"),
-    "POS modal must NOT contain hardcoded 'Extra Daging'"
+    "POS modal must NOT contain hardcoded 'Extra Daging'",
   );
 
   // 2. BUG #5: SalesOrder & ReceiptData include cashReceived & changeAmount
-  assert.ok(posData.includes("cashReceived?: number;"), "SalesOrder in data.ts must include cashReceived");
-  assert.ok(posData.includes("changeAmount?: number;"), "SalesOrder in data.ts must include changeAmount");
-  assert.ok(posApp.includes("cashReceived?: number;"), "ReceiptData in KebabsChoicePOSApp must include cashReceived");
-  assert.ok(posApp.includes("changeAmount?: number;"), "ReceiptData in KebabsChoicePOSApp must include changeAmount");
+  assert.ok(
+    posData.includes("cashReceived?: number;"),
+    "SalesOrder in data.ts must include cashReceived",
+  );
+  assert.ok(
+    posData.includes("changeAmount?: number;"),
+    "SalesOrder in data.ts must include changeAmount",
+  );
+  assert.ok(
+    posApp.includes("cashReceived?: number;"),
+    "ReceiptData in KebabsChoicePOSApp must include cashReceived",
+  );
+  assert.ok(
+    posApp.includes("changeAmount?: number;"),
+    "ReceiptData in KebabsChoicePOSApp must include changeAmount",
+  );
 
   // 3. BUG #5: ReceiptModal renders Total, Cash Received, and Change
   assert.ok(posApp.includes("TOTAL TAGIHAN"), "ReceiptModal must display TOTAL TAGIHAN");
@@ -2428,49 +3585,69 @@ test("Zero hardcoded addons in variant modal (Bug #4), Cash Tendered & Change br
   assert.ok(posApp.includes("Kembalian:"), "ReceiptModal must display Kembalian");
 
   // 4. BUG #5: Thermal Receipt preview & print service integration in PosReceiptPage
-  assert.ok(posReceiptPage.includes("cashReceived?: number;"), "ReceiptOrder in PosReceiptPage must include cashReceived");
-  assert.ok(posReceiptPage.includes("changeAmount?: number;"), "ReceiptOrder in PosReceiptPage must include changeAmount");
-  assert.ok(posReceiptPage.includes("<span>Tunai Diterima:</span>"), "PosReceiptPage must render Tunai Diterima in thermal preview");
-  assert.ok(posReceiptPage.includes("<span>Kembalian:</span>"), "PosReceiptPage must render Kembalian in thermal preview");
-  assert.ok(posReceiptPage.includes("cashTendered: selectedOrder.cashReceived"), "PosReceiptPage printReceipt call must pass cashTendered");
-  assert.ok(posReceiptPage.includes("change: selectedOrder.changeAmount"), "PosReceiptPage printReceipt call must pass change");
+  assert.ok(
+    posReceiptPage.includes("cashReceived?: number;"),
+    "ReceiptOrder in PosReceiptPage must include cashReceived",
+  );
+  assert.ok(
+    posReceiptPage.includes("changeAmount?: number;"),
+    "ReceiptOrder in PosReceiptPage must include changeAmount",
+  );
+  assert.ok(
+    posReceiptPage.includes("<span>Tunai Diterima:</span>"),
+    "PosReceiptPage must render Tunai Diterima in thermal preview",
+  );
+  assert.ok(
+    posReceiptPage.includes("<span>Kembalian:</span>"),
+    "PosReceiptPage must render Kembalian in thermal preview",
+  );
+  assert.ok(
+    posReceiptPage.includes("cashTendered: selectedOrder.cashReceived"),
+    "PosReceiptPage printReceipt call must pass cashTendered",
+  );
+  assert.ok(
+    posReceiptPage.includes("change: selectedOrder.changeAmount"),
+    "PosReceiptPage printReceipt call must pass change",
+  );
 
   // 5. BUG #6: Checkout & QRIS retry sales_orders with core columns on 400 Bad Request
   assert.ok(
-    posApp.includes("Initial sales_orders insert failed (possible 400 Bad Request), retrying with core columns"),
-    "KebabsChoicePOSApp checkout must catch 400 / missing column errors and retry with core columns"
+    posApp.includes(
+      "Initial sales_orders insert failed (possible 400 Bad Request), retrying with core columns",
+    ),
+    "KebabsChoicePOSApp checkout must catch 400 / missing column errors and retry with core columns",
   );
   assert.ok(
     posApp.includes("order_number: orderNumber,"),
-    "KebabsChoicePOSApp checkout must execute core-only fallback insert"
+    "KebabsChoicePOSApp checkout must execute core-only fallback insert",
   );
 
   // 6. BUG #6: Immediate local persistence and real-time order:created event dispatch
   assert.ok(
-    posApp.includes("localStorage.setItem(\"kebabschoicepos_recent_orders\""),
-    "KebabsChoicePOSApp must persist newly placed orders to kebabschoicepos_recent_orders"
+    posApp.includes('localStorage.setItem("kebabschoicepos_recent_orders"'),
+    "KebabsChoicePOSApp must persist newly placed orders to kebabschoicepos_recent_orders",
   );
   assert.ok(
-    posApp.includes("window.dispatchEvent(new CustomEvent(\"order:created\""),
-    "KebabsChoicePOSApp must dispatch order:created custom event on checkout"
+    posApp.includes('window.dispatchEvent(new CustomEvent("order:created"'),
+    "KebabsChoicePOSApp must dispatch order:created custom event on checkout",
   );
 
   // 7. BUG #6: OrdersPage synchronizes recent orders and filters dates using WIB
   assert.ok(
-    posApp.includes("window.addEventListener(\"order:created\", handleOrderCreated)"),
-    "OrdersPage must listen to order:created event for immediate list update"
+    posApp.includes('window.addEventListener("order:created", handleOrderCreated)'),
+    "OrdersPage must listen to order:created event for immediate list update",
   );
   assert.ok(
     posApp.includes("isInstantWithinWibRange"),
-    "OrdersPage must use the shared WIB date-range helper"
+    "OrdersPage must use the shared WIB date-range helper",
   );
   assert.ok(
-    posApp.includes("setDateFilter(\"today\")"),
-    "OrdersPage must provide Hari Ini date filter button"
+    posApp.includes('setDateFilter("today")'),
+    "OrdersPage must provide Hari Ini date filter button",
   );
   assert.ok(
-    posReceiptPage.includes("localStorage.getItem(\"kebabschoicepos_recent_orders\")"),
-    "PosReceiptPage must merge recent orders from localStorage"
+    posReceiptPage.includes('localStorage.getItem("kebabschoicepos_recent_orders")'),
+    "PosReceiptPage must merge recent orders from localStorage",
   );
 });
 
@@ -2509,7 +3686,10 @@ function convertRecipeToInventoryQuantityWithYield(
     let normalizedRecipeQty = recipeQty;
     if ((rUnit === "kg" || rUnit === "kilogram") && (yUnit === "gram" || yUnit === "g" || !yUnit)) {
       normalizedRecipeQty = recipeQty * 1000;
-    } else if ((rUnit === "liter" || rUnit === "l") && (yUnit === "ml" || yUnit === "mililiter" || !yUnit)) {
+    } else if (
+      (rUnit === "liter" || rUnit === "l") &&
+      (yUnit === "ml" || yUnit === "mililiter" || !yUnit)
+    ) {
       normalizedRecipeQty = recipeQty * 1000;
     }
     return normalizedRecipeQty / yieldCapacity;
@@ -2520,12 +3700,19 @@ function convertRecipeToInventoryQuantityWithYield(
 
 test("Accurately converts 20 gram recipe from a 1 pcs meat bar (yield: 2200 gram / 110 portions)", () => {
   const singlePortion = convertRecipeToInventoryQuantityWithYield(20, "gram", "pcs", 2200, "gram");
-  assert.ok(Math.abs(singlePortion - 20 / 2200) < 0.000001, "Single portion must equal 20/2200 pcs");
+  assert.ok(
+    Math.abs(singlePortion - 20 / 2200) < 0.000001,
+    "Single portion must equal 20/2200 pcs",
+  );
 
   // When 110 portions are sold
   const totalSold = 110;
   const totalDeducted = totalSold * singlePortion;
-  assert.strictEqual(Math.round(totalDeducted), 1, "110 portions of 20g meat must equal exactly 1.0 pcs");
+  assert.strictEqual(
+    Math.round(totalDeducted),
+    1,
+    "110 portions of 20g meat must equal exactly 1.0 pcs",
+  );
 });
 
 test("Strict Multi-Branch Stock Isolation: Cabang 1 sales drops 10 pcs to 9 pcs, Cabang 2 stock untouched", () => {
@@ -2547,102 +3734,182 @@ test("Strict Multi-Branch Stock Isolation: Cabang 1 sales drops 10 pcs to 9 pcs,
 
   // Money Allocation Tabungan Uang Daging calculation
   const totalEarnedForMeat = Math.round(deductedPcs * costPerPcs);
-  assert.strictEqual(totalEarnedForMeat, 110000, "Tabungan Uang Daging must accumulate exactly Rp 110.000");
+  assert.strictEqual(
+    totalEarnedForMeat,
+    110000,
+    "Tabungan Uang Daging must accumulate exactly Rp 110.000",
+  );
 
   const canRepurchasePcs = Math.floor(totalEarnedForMeat / costPerPcs);
-  assert.strictEqual(canRepurchasePcs, 1, "Must be able to repurchase exactly 1 pcs new meat tiang");
+  assert.strictEqual(
+    canRepurchasePcs,
+    1,
+    "Must be able to repurchase exactly 1 pcs new meat tiang",
+  );
 });
 
 test("Validates codebase integrity for Add-ons, Fast Cash Tender, and Strict Isolation", () => {
   const posCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const moneyCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const invCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
-  const hrCode = fs.readFileSync(
-    path.join(process.cwd(), "src/services/hr.service.ts"),
-    "utf-8"
-  );
+  const hrCode = fs.readFileSync(path.join(process.cwd(), "src/services/hr.service.ts"), "utf-8");
 
   // 1. Fixed POS shortcuts: exact cash + required banknote denominations
   const cashShortcuts = fs.readFileSync(
     path.join(process.cwd(), "src/lib/pos-operational-shortcuts.ts"),
-    "utf-8"
+    "utf-8",
   );
-  assert.ok(posCode.includes("getQuickCashShortcuts(total)"), "POS payment modal must use the fixed quick cash shortcuts");
+  assert.ok(
+    posCode.includes("getQuickCashShortcuts(total)"),
+    "POS payment modal must use the fixed quick cash shortcuts",
+  );
   for (const denomination of ["10rb", "20rb", "50rb", "100rb"]) {
-    assert.ok(cashShortcuts.includes(`label: "${denomination}"`), `POS must expose ${denomination} shortcut`);
+    assert.ok(
+      cashShortcuts.includes(`label: "${denomination}"`),
+      `POS must expose ${denomination} shortcut`,
+    );
   }
-  assert.ok(posCode.includes('t("pos.exact_cash", "Uang Pas")'), "POS payment modal must provide Uang Pas button");
-  assert.ok(!posCode.includes('label: "+10rb"'), "POS payment modal must remove legacy +10rb button");
-  assert.ok(!posCode.includes('label: "+100rb"'), "POS payment modal must remove legacy +100rb button");
+  assert.ok(
+    posCode.includes('t("pos.exact_cash", "Uang Pas")'),
+    "POS payment modal must provide Uang Pas button",
+  );
+  assert.ok(
+    !posCode.includes('label: "+10rb"'),
+    "POS payment modal must remove legacy +10rb button",
+  );
+  assert.ok(
+    !posCode.includes('label: "+100rb"'),
+    "POS payment modal must remove legacy +100rb button",
+  );
 
   // 2. Add-on stock depletion
   assert.ok(posCode.includes("addOnList"), "POS checkout must collect add-on list");
-  assert.ok(posCode.includes('prefixNote: "POS Addon"'), "POS checkout must deplete add-ons with POS Addon note");
+  assert.ok(
+    posCode.includes('prefixNote: "POS Addon"'),
+    "POS checkout must deplete add-ons with POS Addon note",
+  );
 
   // 3. Strict branch isolation in depleteIngredientStock
-  assert.ok(posCode.includes("origInvRow.outlet_id !== chosenOutletId"), "depleteIngredientStock must check branch mismatch");
-  assert.ok(posCode.includes("newBranchItem"), "depleteIngredientStock must create branch item instead of bleeding other branch");
+  assert.ok(
+    posCode.includes("origInvRow.outlet_id !== chosenOutletId"),
+    "depleteIngredientStock must check branch mismatch",
+  );
+  assert.ok(
+    posCode.includes("newBranchItem"),
+    "depleteIngredientStock must create branch item instead of bleeding other branch",
+  );
 
   // 4. Yield capacity in Inventory Management
   assert.ok(invCode.includes("formYieldPerUnit"), "InventoryManagement must have formYieldPerUnit");
   assert.ok(invCode.includes("formYieldUnit"), "InventoryManagement must have formYieldUnit");
 
   // 5. Yield conversion in Money Allocation
-  assert.ok(moneyCode.includes("convertRecipeToInventoryQuantity"), "MoneyAllocationPage must use convertRecipeToInventoryQuantity");
-  assert.ok(moneyCode.includes("item.yield_per_unit"), "MoneyAllocationPage must account for yield_per_unit");
+  assert.ok(
+    moneyCode.includes("convertRecipeToInventoryQuantity"),
+    "MoneyAllocationPage must use convertRecipeToInventoryQuantity",
+  );
+  assert.ok(
+    moneyCode.includes("item.yield_per_unit"),
+    "MoneyAllocationPage must account for yield_per_unit",
+  );
 
   // 6. HR Service outlet isolation
-  assert.ok(hrCode.includes("generateMonthlyPayrollList("), "hr.service must export generateMonthlyPayrollList");
-  assert.ok(hrCode.includes("targetProfiles"), "generateMonthlyPayrollList must isolate targetProfiles by outletId");
+  assert.ok(
+    hrCode.includes("generateMonthlyPayrollList("),
+    "hr.service must export generateMonthlyPayrollList",
+  );
+  assert.ok(
+    hrCode.includes("targetProfiles"),
+    "generateMonthlyPayrollList must isolate targetProfiles by outletId",
+  );
 });
 
 test("Validates Buffer Benchmark HPP, Restock Deduction, Owner Top-Up, and Shift Cash Reconciliation", () => {
   const invCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const moneyCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const posShiftCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
 
   // 1. Buffer Benchmark Price in Restock Modal
-  assert.ok(invCode.includes("Harga Belanja Aktual per Unit"), "InventoryManagement must have input for Harga Belanja Aktual per Unit");
-  assert.ok(invCode.includes("stockInActualCost"), "InventoryManagement must track stockInActualCost state");
-  assert.ok(invCode.includes("stockInUpdateHpp"), "InventoryManagement must have option to preserve or update benchmark HPP");
-  assert.ok(invCode.includes("kebabschoicepos_money_allocation"), "InventoryManagement must deduct spent amount from money allocation on restock");
+  assert.ok(
+    invCode.includes("Harga Belanja Aktual per Unit"),
+    "InventoryManagement must have input for Harga Belanja Aktual per Unit",
+  );
+  assert.ok(
+    invCode.includes("stockInActualCost"),
+    "InventoryManagement must track stockInActualCost state",
+  );
+  assert.ok(
+    invCode.includes("stockInUpdateHpp"),
+    "InventoryManagement must have option to preserve or update benchmark HPP",
+  );
+  assert.ok(
+    invCode.includes("kebabschoicepos_money_allocation"),
+    "InventoryManagement must deduct spent amount from money allocation on restock",
+  );
 
   // 2. Owner Top-Up (Suntik Saldo) in Money Allocation
-  assert.ok(moneyCode.includes("Tambah / Suntik Saldo"), "MoneyAllocationPage must provide Tambah / Suntik Saldo button");
+  assert.ok(
+    moneyCode.includes("Tambah / Suntik Saldo"),
+    "MoneyAllocationPage must provide Tambah / Suntik Saldo button",
+  );
   assert.ok(moneyCode.includes("topUpSource"), "MoneyAllocationPage must track topUpSource");
-  assert.ok(moneyCode.includes("owner_capital"), "MoneyAllocationPage must support Owner Capital top-up source");
-  assert.ok(moneyCode.includes("branch_profit"), "MoneyAllocationPage must support Branch Profit top-up source");
-  assert.ok(moneyCode.includes("emergency_fund"), "MoneyAllocationPage must support Emergency Fund top-up source");
+  assert.ok(
+    moneyCode.includes("owner_capital"),
+    "MoneyAllocationPage must support Owner Capital top-up source",
+  );
+  assert.ok(
+    moneyCode.includes("branch_profit"),
+    "MoneyAllocationPage must support Branch Profit top-up source",
+  );
+  assert.ok(
+    moneyCode.includes("emergency_fund"),
+    "MoneyAllocationPage must support Emergency Fund top-up source",
+  );
 
   // 3. Strict Branch Operational Isolation
-  assert.ok(moneyCode.includes("Ringkasan per Cabang") || moneyCode.includes("Rekap Keuangan Cabang"), "MoneyAllocationPage must render per-branch breakdown for HQ view");
+  assert.ok(
+    moneyCode.includes("Ringkasan per Cabang") || moneyCode.includes("Rekap Keuangan Cabang"),
+    "MoneyAllocationPage must render per-branch breakdown for HQ view",
+  );
   assert.ok(moneyCode.includes("totalEarned"), "MoneyAllocationPage must calculate totalEarned");
   assert.ok(moneyCode.includes("spent"), "MoneyAllocationPage must calculate spent");
   assert.ok(moneyCode.includes("added"), "MoneyAllocationPage must calculate added top-up");
 
   // 4. POS Shift Cash Reconciliation
-  assert.ok(posShiftCode.includes("effectiveCashSales"), "PosShiftCashPage must compute effectiveCashSales from live orders");
-  assert.ok(posShiftCode.includes("liveNonCashSales"), "PosShiftCashPage must compute liveNonCashSales (QRIS/EDC)");
-  assert.ok(posShiftCode.includes("expectedEndingCash"), "PosShiftCashPage must compute expectedEndingCash");
-  assert.ok(posShiftCode.includes("cash_sales: effectiveCashSales"), "PosShiftCashPage must persist reconciled cash_sales on shift close");
+  assert.ok(
+    posShiftCode.includes("effectiveCashSales"),
+    "PosShiftCashPage must compute effectiveCashSales from live orders",
+  );
+  assert.ok(
+    posShiftCode.includes("liveNonCashSales"),
+    "PosShiftCashPage must compute liveNonCashSales (QRIS/EDC)",
+  );
+  assert.ok(
+    posShiftCode.includes("expectedEndingCash"),
+    "PosShiftCashPage must compute expectedEndingCash",
+  );
+  assert.ok(
+    posShiftCode.includes("cash_sales: effectiveCashSales"),
+    "PosShiftCashPage must persist reconciled cash_sales on shift close",
+  );
 
   // 5. Simulate Mathematical Scenario:
   // Benchmark HPP: Rp 120.000 / pcs (tiang = 2200 gram).
@@ -2662,37 +3929,62 @@ test("Validates Buffer Benchmark HPP, Restock Deduction, Owner Top-Up, and Shift
   const pocketBalance = earnedInPocket - restockSpent; // 10.000
 
   assert.strictEqual(usedQtyPcs, 1, "Used quantity must be exactly 1 pcs");
-  assert.strictEqual(earnedInPocket, 120000, "Earned in pocket must be Rp 120.000 using benchmark price");
+  assert.strictEqual(
+    earnedInPocket,
+    120000,
+    "Earned in pocket must be Rp 120.000 using benchmark price",
+  );
   assert.strictEqual(pocketBalance, 10000, "Pocket balance must have Rp 10.000 buffer surplus");
 });
 
 test("Validates Dynamic Conversion Calculator & Dual Unit Stock Display in Inventory and POS", () => {
   const invCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const posInvCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/pos/PosInventoryPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const menuServiceCode = fs.readFileSync(
     path.join(process.cwd(), "src/services/menu.service.ts"),
-    "utf-8"
+    "utf-8",
   );
 
   // 1. Dynamic Yield Calculator in Add/Edit Inventory Item Modal
-  assert.ok(invCode.includes("Modal Resep:") || invCode.includes("HPP dasar:"), "InventoryManagement modal must display dynamic HPP dasar calculation");
-  assert.ok(invCode.includes("formYieldPerUnit"), "InventoryManagement must track formYieldPerUnit");
+  assert.ok(
+    invCode.includes("Modal Resep:") || invCode.includes("HPP dasar:"),
+    "InventoryManagement modal must display dynamic HPP dasar calculation",
+  );
+  assert.ok(
+    invCode.includes("formYieldPerUnit"),
+    "InventoryManagement must track formYieldPerUnit",
+  );
   assert.ok(invCode.includes("formYieldUnit"), "InventoryManagement must track formYieldUnit");
 
   // 2. Dual Stock Display (Whole/Main Units + Recipe Yield Equivalent)
-  assert.ok(invCode.includes("Setara ±"), "InventoryManagement table must display recipe yield equivalent remainder");
-  assert.ok(posInvCode.includes("Setara ±"), "PosInventoryPage must display recipe yield equivalent remainder");
-  assert.ok(posInvCode.includes("item.yield_per_unit"), "PosInventoryPage must include yield_per_unit in items");
+  assert.ok(
+    invCode.includes("Setara ±"),
+    "InventoryManagement table must display recipe yield equivalent remainder",
+  );
+  assert.ok(
+    posInvCode.includes("Setara ±"),
+    "PosInventoryPage must display recipe yield equivalent remainder",
+  );
+  assert.ok(
+    posInvCode.includes("item.yield_per_unit"),
+    "PosInventoryPage must include yield_per_unit in items",
+  );
 
   // 3. Bidirectional Yield Conversion
-  assert.ok(menuServiceCode.includes("normalizedRecipeQty / yieldCapacity"), "menu.service.ts must compute converted quantity via yieldCapacity");
-  assert.ok(menuServiceCode.includes("convertRecipeToInventoryQuantity"), "menu.service.ts must export convertRecipeToInventoryQuantity");
+  assert.ok(
+    menuServiceCode.includes("normalizedRecipeQty / yieldCapacity"),
+    "menu.service.ts must compute converted quantity via yieldCapacity",
+  );
+  assert.ok(
+    menuServiceCode.includes("convertRecipeToInventoryQuantity"),
+    "menu.service.ts must export convertRecipeToInventoryQuantity",
+  );
 });
 
 // --- TEST 94: Zero-Sum Internal Transfer Top-Up, Authoritative Supabase Money Ledger Sync & Shift Sales Fallback ---
@@ -2700,41 +3992,86 @@ console.log("\n▶ 94. ZERO-SUM MONEY LEDGER & SUPABASE PERSISTENCE & SHIFT TOTA
 test("Validates Zero-Sum Internal Transfers, Supabase money_allocation_ledger Sync and Shift Reconcile", () => {
   const moneyPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const invServiceCode = fs.readFileSync(
     path.join(process.cwd(), "src/services/inventory.service.ts"),
-    "utf-8"
+    "utf-8",
   );
   const invPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const posShiftCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
 
   // 1. Zero-Sum Internal Transfer Top-Up Deductions
-  assert.ok(moneyPageCode.includes('spentAmounts["__owner_profit__"]'), "Must track __owner_profit__ transfer deduction in spentAmounts");
-  assert.ok(moneyPageCode.includes('spentAmounts["__emergency_fund__"]'), "Must track __emergency_fund__ transfer deduction in spentAmounts");
-  assert.ok(moneyPageCode.includes("amount > labaBersihMurni"), "Must validate that owner profit transfer does not exceed labaBersihMurni");
-  assert.ok(moneyPageCode.includes("amount > totalOpSavings"), "Must validate that emergency fund transfer does not exceed totalOpSavings");
-  assert.ok(moneyPageCode.includes('updatedSpent["__owner_profit__"]'), "Must update __owner_profit__ deduction on internal profit top-up");
-  assert.ok(moneyPageCode.includes('updatedSpent["__emergency_fund__"]'), "Must update __emergency_fund__ deduction on emergency fund top-up");
+  assert.ok(
+    moneyPageCode.includes('spentAmounts["__owner_profit__"]'),
+    "Must track __owner_profit__ transfer deduction in spentAmounts",
+  );
+  assert.ok(
+    moneyPageCode.includes('spentAmounts["__emergency_fund__"]'),
+    "Must track __emergency_fund__ transfer deduction in spentAmounts",
+  );
+  assert.ok(
+    moneyPageCode.includes("amount > labaBersihMurni"),
+    "Must validate that owner profit transfer does not exceed labaBersihMurni",
+  );
+  assert.ok(
+    moneyPageCode.includes("amount > totalOpSavings"),
+    "Must validate that emergency fund transfer does not exceed totalOpSavings",
+  );
+  assert.ok(
+    moneyPageCode.includes('updatedSpent["__owner_profit__"]'),
+    "Must update __owner_profit__ deduction on internal profit top-up",
+  );
+  assert.ok(
+    moneyPageCode.includes('updatedSpent["__emergency_fund__"]'),
+    "Must update __emergency_fund__ deduction on emergency fund top-up",
+  );
 
   // 2. Authoritative Supabase money_allocation_ledger Sync
-  assert.ok(invServiceCode.includes("loadBranchMoneyLedger"), "inventory.service.ts must export loadBranchMoneyLedger");
-  assert.ok(invServiceCode.includes("saveBranchMoneyLedger"), "inventory.service.ts must export saveBranchMoneyLedger");
-  assert.ok(invServiceCode.includes("money_allocation_ledger"), "inventory.service.ts must persist to money_allocation_ledger");
-  assert.ok(invPageCode.includes("saveBranchMoneyLedger"), "InventoryManagement.tsx must call saveBranchMoneyLedger on stock in");
-  assert.ok(invServiceCode.includes("updatePurchaseOrderStatus"), "inventory.service.ts must update branch ledger on PO received");
-  assert.ok(moneyPageCode.includes("saveBranchMoneyLedger"), "MoneyAllocationPage.tsx must call saveBranchMoneyLedger in persistSettings");
-  assert.ok(moneyPageCode.includes("loadBranchMoneyLedger"), "MoneyAllocationPage.tsx must call loadBranchMoneyLedger in loadData");
+  assert.ok(
+    invServiceCode.includes("loadBranchMoneyLedger"),
+    "inventory.service.ts must export loadBranchMoneyLedger",
+  );
+  assert.ok(
+    invServiceCode.includes("saveBranchMoneyLedger"),
+    "inventory.service.ts must export saveBranchMoneyLedger",
+  );
+  assert.ok(
+    invServiceCode.includes("money_allocation_ledger"),
+    "inventory.service.ts must persist to money_allocation_ledger",
+  );
+  assert.ok(
+    invPageCode.includes("saveBranchMoneyLedger"),
+    "InventoryManagement.tsx must call saveBranchMoneyLedger on stock in",
+  );
+  assert.ok(
+    invServiceCode.includes("updatePurchaseOrderStatus"),
+    "inventory.service.ts must update branch ledger on PO received",
+  );
+  assert.ok(
+    moneyPageCode.includes("saveBranchMoneyLedger"),
+    "MoneyAllocationPage.tsx must call saveBranchMoneyLedger in persistSettings",
+  );
+  assert.ok(
+    moneyPageCode.includes("loadBranchMoneyLedger"),
+    "MoneyAllocationPage.tsx must call loadBranchMoneyLedger in loadData",
+  );
 
   // 3. POS Shift Cash Reconcile with select("*") and total ?? total_amount
-  assert.ok(posShiftCode.includes('.select("*")'), "PosShiftCashPage fetchShiftSales must query with select('*')");
-  assert.ok(posShiftCode.includes(".total ?? (o as any).total_amount ?? 0"), "PosShiftCashPage must support total or total_amount fallback");
+  assert.ok(
+    posShiftCode.includes('.select("*")'),
+    "PosShiftCashPage fetchShiftSales must query with select('*')",
+  );
+  assert.ok(
+    posShiftCode.includes(".total ?? (o as any).total_amount ?? 0"),
+    "PosShiftCashPage must support total or total_amount fallback",
+  );
 
   // 4. Mathematical Simulation of Zero-Sum Conservation:
   const totalOmzet = 1000000;
@@ -2749,214 +4086,278 @@ test("Validates Zero-Sum Internal Transfers, Supabase money_allocation_ledger Sy
 
   // Transfer 150.000 from profit to raw material pocket (e.g. Daging Kebab):
   const transferAmount = 150000;
-  const spentAmounts = { "__owner_profit__": transferAmount };
+  const spentAmounts = { __owner_profit__: transferAmount };
   const manualAdded = { "item-daging": transferAmount };
 
   const ownerProfitDeduction = spentAmounts["__owner_profit__"];
   const finalProfit = initialProfit - ownerProfitDeduction;
   const finalBomSavings = initialBomFromSales + manualAdded["item-daging"];
 
-  assert.strictEqual(finalProfit, 450000, "Profit must be reduced exactly by transferred amount to Rp 450.000");
-  assert.strictEqual(finalBomSavings, 350000, "BOM pocket must be increased exactly by transferred amount to Rp 350.000");
+  assert.strictEqual(
+    finalProfit,
+    450000,
+    "Profit must be reduced exactly by transferred amount to Rp 450.000",
+  );
+  assert.strictEqual(
+    finalBomSavings,
+    350000,
+    "BOM pocket must be increased exactly by transferred amount to Rp 350.000",
+  );
 
   // Verify Zero-Sum Conservation of total system funds:
   const totalSystemFunds = finalBomSavings + opSavings + salarySavings + cashOut + finalProfit;
-  assert.strictEqual(totalSystemFunds, totalOmzet, "Total system funds must strictly equal total omzet without phantom money generation");
+  assert.strictEqual(
+    totalSystemFunds,
+    totalOmzet,
+    "Total system funds must strictly equal total omzet without phantom money generation",
+  );
 });
 
 // --- TEST 95: Multi-Branch Operations (Master Inventory Cloning, Cashier Branch Lock, & Smart Restock Indicator) ---
-console.log("\n▶ 95. MULTI-BRANCH AUTO-CLONE INVENTORY, CASHIER ROLE LOCK & SMART RESTOCK INDICATOR");
+console.log(
+  "\n▶ 95. MULTI-BRANCH AUTO-CLONE INVENTORY, CASHIER ROLE LOCK & SMART RESTOCK INDICATOR",
+);
 test("Validates Master Inventory Cloning, Cashier Outlet Enforcement, and Smart Restock Readiness", () => {
   const invServiceCode = fs.readFileSync(
     path.join(process.cwd(), "src/services/inventory.service.ts"),
-    "utf-8"
+    "utf-8",
   );
   const outletPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/OutletManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const invPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const moneyPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
-    "utf-8"
+    "utf-8",
   );
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
-    "utf-8"
+    "utf-8",
   );
 
   // 1. cloneMasterInventoryToOutlet in inventory.service.ts
   assert.ok(
     invServiceCode.includes("cloneMasterInventoryToOutlet"),
-    "inventory.service.ts must export cloneMasterInventoryToOutlet"
+    "inventory.service.ts must export cloneMasterInventoryToOutlet",
   );
   assert.ok(
     invServiceCode.includes("stock: 0"),
-    "cloneMasterInventoryToOutlet must strictly initialize stock: 0"
+    "cloneMasterInventoryToOutlet must strictly initialize stock: 0",
   );
   assert.ok(
     invServiceCode.includes("src.yield_per_unit"),
-    "cloneMasterInventoryToOutlet must preserve yield_per_unit conversion settings"
+    "cloneMasterInventoryToOutlet must preserve yield_per_unit conversion settings",
   );
   assert.ok(
     invServiceCode.includes("src.yield_unit"),
-    "cloneMasterInventoryToOutlet must preserve yield_unit conversion settings"
+    "cloneMasterInventoryToOutlet must preserve yield_unit conversion settings",
   );
 
   // 2. Auto-clone option in OutletManagement.tsx
   assert.ok(
     outletPageCode.includes("cloneMasterInventoryToOutlet"),
-    "OutletManagement.tsx must import and call cloneMasterInventoryToOutlet"
+    "OutletManagement.tsx must import and call cloneMasterInventoryToOutlet",
   );
   assert.ok(
-    outletPageCode.includes("Salin Master Bahan Baku & Pengaturan Konversi dari Cabang Utama (Stok Awal = 0)"),
-    "OutletManagement modal must render the master inventory clone checkbox"
+    outletPageCode.includes(
+      "Salin Master Bahan Baku & Pengaturan Konversi dari Cabang Utama (Stok Awal = 0)",
+    ),
+    "OutletManagement modal must render the master inventory clone checkbox",
   );
 
   // 3. Sync / Clone Master modal & action in InventoryManagement.tsx
   assert.ok(
     invPageCode.includes("Sinkronkan / Salin Master Bahan dari Cabang Lain"),
-    "InventoryManagement must provide 'Sinkronkan / Salin Master Bahan dari Cabang Lain' button"
+    "InventoryManagement must provide 'Sinkronkan / Salin Master Bahan dari Cabang Lain' button",
   );
   assert.ok(
     invPageCode.includes("handleExecuteCloneMaster"),
-    "InventoryManagement must provide handleExecuteCloneMaster handler"
+    "InventoryManagement must provide handleExecuteCloneMaster handler",
   );
 
   // 4. Smart Restock Readiness in InventoryManagement.tsx
   assert.ok(
     invPageCode.includes("PERLU RESTOCK"),
-    "InventoryManagement must show 'PERLU RESTOCK' badge when stock is below or equal to minimum"
+    "InventoryManagement must show 'PERLU RESTOCK' badge when stock is below or equal to minimum",
   );
   assert.ok(
     invPageCode.includes("Saldo Celengan Bahan Ini:"),
-    "InventoryManagement must display live 'Saldo Celengan Bahan Ini' buying capacity"
+    "InventoryManagement must display live 'Saldo Celengan Bahan Ini' buying capacity",
   );
   assert.ok(
     invPageCode.includes("Langsung Restock dari Celengan"),
-    "InventoryManagement must display 'Langsung Restock dari Celengan' shortcut button"
+    "InventoryManagement must display 'Langsung Restock dari Celengan' shortcut button",
   );
 
   // 5. Smart Restock Readiness in MoneyAllocationPage.tsx
   assert.ok(
-    moneyPageCode.includes("PERLU RESTOCK") || moneyPageCode.includes("Perlu Restock") || moneyPageCode.includes("isLowStock"),
-    "MoneyAllocationPage BOM cards must detect low stock condition"
+    moneyPageCode.includes("PERLU RESTOCK") ||
+      moneyPageCode.includes("Perlu Restock") ||
+      moneyPageCode.includes("isLowStock"),
+    "MoneyAllocationPage BOM cards must detect low stock condition",
   );
   assert.ok(
-    moneyPageCode.includes("Saldo Siap Belanja") || moneyPageCode.includes("Saldo Celengan Bahan Ini:"),
-    "MoneyAllocationPage BOM cards must display balance and purchasing capacity"
+    moneyPageCode.includes("Saldo Siap Belanja") ||
+      moneyPageCode.includes("Saldo Celengan Bahan Ini:"),
+    "MoneyAllocationPage BOM cards must display balance and purchasing capacity",
   );
   assert.ok(
     moneyPageCode.includes("Restock") || moneyPageCode.includes("Langsung Restock dari Celengan"),
-    "MoneyAllocationPage BOM cards must display Restock button"
+    "MoneyAllocationPage BOM cards must display Restock button",
   );
 
   // 6. Cashier Outlet Role-Based Lock in KebabsChoicePOSApp.tsx
   assert.ok(
     posAppCode.includes('["owner", "admin", "hq"].includes(normalizedRole)'),
-    "KebabsChoicePOSApp must permit outlet switching only for owner, admin, or hq roles"
+    "KebabsChoicePOSApp must permit outlet switching only for owner, admin, or hq roles",
   );
   assert.ok(
     posAppCode.includes("Cabang Aktif:"),
-    "KebabsChoicePOSApp must render locked 'Cabang Aktif:' badge for cashier / staff"
+    "KebabsChoicePOSApp must render locked 'Cabang Aktif:' badge for cashier / staff",
   );
   assert.ok(
     posAppCode.includes("Terkunci"),
-    "KebabsChoicePOSApp must render 'Terkunci' lock indicator for cashier / staff"
+    "KebabsChoicePOSApp must render 'Terkunci' lock indicator for cashier / staff",
   );
 });
 
 test("TEST 96: Private POS Security Lock, Manager Permissions, 2-Mode Customer POS, and Stock/Waste Breakdowns", () => {
   const robotsTxt = fs.readFileSync(path.join(process.cwd(), "public/robots.txt"), "utf-8");
   const rootRouteCode = fs.readFileSync(path.join(process.cwd(), "src/routes/__root.tsx"), "utf-8");
-  const landingPageCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/LandingPage.tsx"), "utf-8");
-  const registerExpCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/RegisterExperience.tsx"), "utf-8");
-  const staffMgmtCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"), "utf-8");
-  const securityPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/account/SecuritySettingsPage.tsx"), "utf-8");
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf-8");
-  const menuPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf-8");
-  const wastePageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/WastePage.tsx"), "utf-8");
-  const invPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"), "utf-8");
-  const posInvPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/pos/PosInventoryPage.tsx"), "utf-8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf-8");
+  const landingPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/LandingPage.tsx"),
+    "utf-8",
+  );
+  const registerExpCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/RegisterExperience.tsx"),
+    "utf-8",
+  );
+  const staffMgmtCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/StaffManagement.tsx"),
+    "utf-8",
+  );
+  const securityPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/account/SecuritySettingsPage.tsx"),
+    "utf-8",
+  );
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf-8",
+  );
+  const menuPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf-8",
+  );
+  const wastePageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/WastePage.tsx"),
+    "utf-8",
+  );
+  const invPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
+    "utf-8",
+  );
+  const posInvPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/pos/PosInventoryPage.tsx"),
+    "utf-8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf-8",
+  );
 
   // 1. Private Internal POS Security & Robots No-Index
   assert.ok(
     robotsTxt.includes("User-agent: *") && robotsTxt.includes("Disallow: /"),
-    "public/robots.txt must block all search engine web crawlers with Disallow: /"
+    "public/robots.txt must block all search engine web crawlers with Disallow: /",
   );
   assert.ok(
     rootRouteCode.includes('name: "robots"') && rootRouteCode.includes("noindex, nofollow"),
-    "src/routes/__root.tsx must inject noindex, nofollow robots meta tag"
+    "src/routes/__root.tsx must inject noindex, nofollow robots meta tag",
   );
   assert.ok(
-    landingPageCode.includes("KEBABSCHOICE-OWNER-VIP") || landingPageCode.includes("Setup / Aktivasi Owner Internal"),
-    "LandingPage.tsx must secure owner registration as internal activation"
+    landingPageCode.includes("KEBABSCHOICE-OWNER-VIP") ||
+      landingPageCode.includes("Setup / Aktivasi Owner Internal"),
+    "LandingPage.tsx must secure owner registration as internal activation",
   );
   assert.ok(
     registerExpCode.includes("KEBABSCHOICE-OWNER-VIP"),
-    "RegisterExperience.tsx must validate internal owner authorization code"
+    "RegisterExperience.tsx must validate internal owner authorization code",
   );
 
   // 2. Manager Permissions Control Panel & Enforcement
   assert.ok(
-    staffMgmtCode.includes("Hak Akses Manager") && staffMgmtCode.includes("can_view_owner_net_profit"),
-    "StaffManagement.tsx must include Manager Permissions panel with all permission toggles"
+    staffMgmtCode.includes("Hak Akses Manager") &&
+      staffMgmtCode.includes("can_view_owner_net_profit"),
+    "StaffManagement.tsx must include Manager Permissions panel with all permission toggles",
   );
   assert.ok(
-    securityPageCode.includes("Hak Akses Manager") || securityPageCode.includes("can_view_owner_net_profit"),
-    "SecuritySettingsPage.tsx must embed manager permission controls"
+    securityPageCode.includes("Hak Akses Manager") ||
+      securityPageCode.includes("can_view_owner_net_profit"),
+    "SecuritySettingsPage.tsx must embed manager permission controls",
   );
   assert.ok(
     moneyPageCode.includes("can_view_owner_net_profit"),
-    "MoneyAllocationPage.tsx must respect can_view_owner_net_profit manager permission"
+    "MoneyAllocationPage.tsx must respect can_view_owner_net_profit manager permission",
   );
   assert.ok(
     menuPageCode.includes("can_edit_menu_recipes"),
-    "MenuManagement.tsx must respect can_edit_menu_recipes manager permission for HPP editing"
+    "MenuManagement.tsx must respect can_edit_menu_recipes manager permission for HPP editing",
   );
 
   // 3. POS 2-Mode Customer Selection & Fast Order
   assert.ok(
     posAppCode.includes("handleFastAddToCart"),
-    "KebabsChoicePOSApp.tsx must support 1-click fast add to cart for products without required variants"
+    "KebabsChoicePOSApp.tsx must support 1-click fast add to cart for products without required variants",
   );
   assert.ok(
     posAppCode.includes("Pelanggan Umum") || posAppCode.includes("⭐"),
-    "KebabsChoicePOSApp.tsx must support 2-mode customer selection with loyalty points"
+    "KebabsChoicePOSApp.tsx must support 2-mode customer selection with loyalty points",
   );
   assert.ok(
     posAppCode.includes("Daftar Member Cepat"),
-    "KebabsChoicePOSApp.tsx must include quick member registration in cart"
+    "KebabsChoicePOSApp.tsx must include quick member registration in cart",
   );
 
   // 4. Waste Breakdown & Dynamic Fractional Stock Deduction
   assert.ok(
     wastePageCode.includes("wasteUnitMode") && wastePageCode.includes("yield_per_unit"),
-    "WastePage.tsx must allow toggling unit mode and calculating fractional primary stock deduction"
+    "WastePage.tsx must allow toggling unit mode and calculating fractional primary stock deduction",
   );
 
   // 5. Daily Stock Usage & Mutation Summary Panels
   assert.ok(
     invPageCode.includes("Mutasi Stok") || invPageCode.includes("Ringkasan Mutasi Bahan Baku"),
-    "InventoryManagement.tsx must render Mutasi Stok panel"
+    "InventoryManagement.tsx must render Mutasi Stok panel",
   );
   assert.ok(
     posInvPageCode.includes("Ringkasan Mutasi Hari Ini"),
-    "PosInventoryPage.tsx must render daily mutation summary for cashier"
+    "PosInventoryPage.tsx must render daily mutation summary for cashier",
   );
 });
 
 // --- TEST 97: Tortilla Pack-to-Pcs BOM Conversion, Zero-Cost Quick Fix, and KITAPOS Standard Transfer Integrity ---
 console.log("\n▶ 97. TORTILLA PACK-TO-PCS BOM CONVERSION & KITAPOS TRANSFER INTEGRITY");
 test("Validates Tortilla pack-to-pcs BOM conversion, inline zero-cost quick fix, and KITAPOS stock transfer details", () => {
-  const menuServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/menu.service.ts"), "utf8");
-  const menuMgmtCode = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const transferPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"), "utf8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
+  const menuServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/menu.service.ts"),
+    "utf8",
+  );
+  const menuMgmtCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const transferPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"),
+    "utf8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
 
   // 1. Tortilla pack-to-pcs BOM conversion test:
   // 1 pack Tortilla = 20 pcs @ Rp 20.000. When recipe needs 1 pcs:
@@ -2964,49 +4365,67 @@ test("Validates Tortilla pack-to-pcs BOM conversion, inline zero-cost quick fix,
   const tortillaInvQty = convertRecipeToInventoryQuantityWithYield(1, "pcs", "pack", 20, "pcs");
   assert.strictEqual(tortillaInvQty, 0.05, "1 pcs Tortilla from 20 pcs/pack must equal 0.05 pack");
   const tortillaPortionCost = Math.round(tortillaInvQty * 20000);
-  assert.strictEqual(tortillaPortionCost, 1000, "1 pcs Tortilla from Rp 20.000 pack must cost Rp 1.000 (not Rp 0)");
+  assert.strictEqual(
+    tortillaPortionCost,
+    1000,
+    "1 pcs Tortilla from Rp 20.000 pack must cost Rp 1.000 (not Rp 0)",
+  );
 
   // 2. MenuManagement inline zero-cost quick fix
   assert.ok(
     menuMgmtCode.includes("handleQuickFixIngredient"),
-    "MenuManagement.tsx must implement handleQuickFixIngredient for inline zero-cost recovery"
+    "MenuManagement.tsx must implement handleQuickFixIngredient for inline zero-cost recovery",
   );
   assert.ok(
     menuMgmtCode.includes("Simpan & Hitung"),
-    "MenuManagement.tsx must provide 'Simpan & Hitung' action button"
+    "MenuManagement.tsx must provide 'Simpan & Hitung' action button",
   );
   assert.ok(
     menuMgmtCode.includes("recalcRecipeHPP"),
-    "MenuManagement.tsx must automatically recalculate HPP in real time"
+    "MenuManagement.tsx must automatically recalculate HPP in real time",
   );
 
   // 3. Stock Transfer KITAPOS Standard outlet names & items breakdown
   assert.ok(
-    transferPageCode.includes("t.origin_outlet_name") || transferPageCode.includes("origin_outlet_id"),
-    "StockTransferPage.tsx must display origin outlet names"
+    transferPageCode.includes("t.origin_outlet_name") ||
+      transferPageCode.includes("origin_outlet_id"),
+    "StockTransferPage.tsx must display origin outlet names",
   );
   assert.ok(
-    transferPageCode.includes("t.destination_outlet_name") || transferPageCode.includes("destination_outlet_id"),
-    "StockTransferPage.tsx must display destination outlet names"
+    transferPageCode.includes("t.destination_outlet_name") ||
+      transferPageCode.includes("destination_outlet_id"),
+    "StockTransferPage.tsx must display destination outlet names",
   );
   assert.ok(
-    transferPageCode.includes("t.items.map"),
-    "StockTransferPage.tsx must render item name, quantity, and unit details"
+    transferPageCode.includes("it.quantity") &&
+      transferPageCode.includes("it.unit") &&
+      transferPageCode.includes("it.item_name"),
+    "StockTransferPage.tsx must render item name, quantity, and unit details",
   );
 
   // 4. POS Cashier Status Bar Online Badge
   assert.ok(
-    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online · Tersinkron"'),
-    "KebabsChoicePOSApp.tsx must render green CSS-dot 'Online' badge when connected"
+    posAppCode.includes("bg-emerald-500 inline-block shrink-0") &&
+      posAppCode.includes('"Online · Tersinkron"'),
+    "KebabsChoicePOSApp.tsx must render green CSS-dot 'Online' badge when connected",
   );
 });
 
 // --- TEST 98: 40g vs 40pcs BOM Allocation Math, Unpaid Payroll Realized Profit, and Unified Tortilla Cost ---
 console.log("\n▶ 98. BOM ALLOCATION MATH AUDIT (40G VS 40PCS) & UNPAID PAYROLL SAFEGUARD");
 test("Verifies 40g meat yields 0.02 pcs @ Rp 120.000 = Rp 2.400 (NOT 40 pcs / Rp 4.8M) and unpaid payroll does not wipe out profit", () => {
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const apiInvCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/inventory.ts"), "utf8");
-  const invServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const apiInvCode = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/inventory.ts"),
+    "utf8",
+  );
+  const invServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
 
   // 1. Math audit: 2 portions of 20 gram meat from 1 pcs (yield = 2000 gram, cost = Rp 120.000)
   const item = {
@@ -3016,136 +4435,201 @@ test("Verifies 40g meat yields 0.02 pcs @ Rp 120.000 = Rp 2.400 (NOT 40 pcs / Rp
     cost_price: 120000,
   };
   const totalGramsUsed = 40;
-  const usedQty = convertRecipeToInventoryQuantityWithYield(totalGramsUsed, "gram", item.unit, item.yield_per_unit, item.yield_unit);
-  assert.strictEqual(usedQty, 0.02, "40 grams of meat from 2000g/pcs item must calculate exactly 0.02 pcs (NOT 40 pcs)");
+  const usedQty = convertRecipeToInventoryQuantityWithYield(
+    totalGramsUsed,
+    "gram",
+    item.unit,
+    item.yield_per_unit,
+    item.yield_unit,
+  );
+  assert.strictEqual(
+    usedQty,
+    0.02,
+    "40 grams of meat from 2000g/pcs item must calculate exactly 0.02 pcs (NOT 40 pcs)",
+  );
 
   const totalEarned = Math.round(usedQty * item.cost_price);
-  assert.strictEqual(totalEarned, 2400, "0.02 pcs meat @ Rp 120.000 must allocate Rp 2.400 (NOT Rp 4.800.000)");
+  assert.strictEqual(
+    totalEarned,
+    2400,
+    "0.02 pcs meat @ Rp 120.000 must allocate Rp 2.400 (NOT Rp 4.800.000)",
+  );
 
   // 2. Tortilla unified pricing: 1 pack = 20 pcs @ Rp 25.000 -> 1 pcs = Rp 1.250
   const tortillaPackCost = 25000;
   const tortillaYield = 20;
-  const tortillaUsedQty = convertRecipeToInventoryQuantityWithYield(1, "pcs", "pack", tortillaYield, "pcs");
+  const tortillaUsedQty = convertRecipeToInventoryQuantityWithYield(
+    1,
+    "pcs",
+    "pack",
+    tortillaYield,
+    "pcs",
+  );
   assert.strictEqual(tortillaUsedQty, 0.05, "1 pcs tortilla must calculate to 0.05 pack");
-  assert.strictEqual(Math.round(tortillaUsedQty * tortillaPackCost), 1250, "1 pcs tortilla must cost Rp 1.250");
+  assert.strictEqual(
+    Math.round(tortillaUsedQty * tortillaPackCost),
+    1250,
+    "1 pcs tortilla must cost Rp 1.250",
+  );
 
   // 3. Safeguard against unpaid payroll wiping out Owner pure profit
   assert.ok(
     moneyPageCode.includes("currentSalaryPaid - totalCashOut"),
-    "MoneyAllocationPage.tsx must only deduct realized cash out and disbursed salary from current profit"
+    "MoneyAllocationPage.tsx must only deduct realized cash out and disbursed salary from current profit",
   );
   assert.ok(
-    !moneyPageCode.includes("totalOmzet - totalBomFromSales - rawTotalOpSavings - totalSalarySavings"),
-    "MoneyAllocationPage.tsx must NOT deduct unpaid projected monthly salary savings from current realized profit"
+    !moneyPageCode.includes(
+      "totalOmzet - totalBomFromSales - rawTotalOpSavings - totalSalarySavings",
+    ),
+    "MoneyAllocationPage.tsx must NOT deduct unpaid projected monthly salary savings from current realized profit",
   );
 
   // 4. Double-counting prevention in dual engine
   assert.ok(
     moneyPageCode.includes("movedOrderIds") && moneyPageCode.includes("movedOrderIds.has(ord.id)"),
-    "MoneyAllocationPage.tsx must track movedOrderIds and skip them in Engine 2 to prevent double-counting"
+    "MoneyAllocationPage.tsx must track movedOrderIds and skip them in Engine 2 to prevent double-counting",
   );
 
   // 5. Architecture safeguard: GET /api/inventory must be read-only (no destructive delete in GET flow)
-  const getItemsSection = apiInvCode.slice(apiInvCode.indexOf('if (type === "items")'), apiInvCode.indexOf('// 1. SUPPLIERS'));
+  const getItemsSection = apiInvCode.slice(
+    apiInvCode.indexOf('if (type === "items")'),
+    apiInvCode.indexOf("// 1. SUPPLIERS"),
+  );
   assert.ok(
     !getItemsSection.includes(".delete()"),
-    "api/inventory.ts GET items handler must not execute mutation/delete operations"
+    "api/inventory.ts GET items handler must not execute mutation/delete operations",
   );
   assert.ok(
     apiInvCode.includes("costPrice <= 0") && apiInvCode.includes("costPrice = 25000"),
-    "api/inventory.ts must only provide fallback when costPrice is uninitialized (<= 0)"
+    "api/inventory.ts must only provide fallback when costPrice is uninitialized (<= 0)",
   );
 });
 
 // --- TEST 99: Architectural Hardening & Edge Cases (Custom Cost Preservation, Historic Snapshot, POS Outlet Enforce, Safe Decimal, Real Online Check) ---
 console.log("\n▶ 99. ARCHITECTURAL HARDENING & AUDIT INTEGRITY (5 CRITICAL EDGES)");
 test("Validates custom cost preservation (no overwrite on Rp 28.000 Tortilla), historic snapshot calculation, POS outlet locking, safe decimal rounding, and true online/offline detection", () => {
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const offlineCode = fs.readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8");
-  const invServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const offlineCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/offline-sync.service.ts"),
+    "utf8",
+  );
+  const invServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
 
   // 1. Skenario Ubah Harga Baru Tortilla (Rp 28.000) TIDAK boleh ke-reset ke 25.000
   const userCustomTortillaCost = 28000;
   // Test simulation: when cost_price > 0, system must preserve userCustomTortillaCost
   let simulatedCost = userCustomTortillaCost;
   if (simulatedCost <= 0) simulatedCost = 25000;
-  assert.strictEqual(simulatedCost, 28000, "User custom price (Rp 28.000) must remain strictly unchanged and never reset to Rp 25.000");
+  assert.strictEqual(
+    simulatedCost,
+    28000,
+    "User custom price (Rp 28.000) must remain strictly unchanged and never reset to Rp 25.000",
+  );
 
   assert.ok(
     !invServiceCode.includes("cost_price === 20000"),
-    "inventory.service.ts must not forcefully overwrite valid prices"
+    "inventory.service.ts must not forcefully overwrite valid prices",
   );
 
   // 2. Kunci data historis modal/HPP di MoneyAllocationPage.tsx
   assert.ok(
     moneyPageCode.includes("historicUnitCost") && moneyPageCode.includes("movementHistoricCost"),
-    "MoneyAllocationPage.tsx must calculate Engine 1 using historic cost snapshots from stock_movements"
+    "MoneyAllocationPage.tsx must calculate Engine 1 using historic cost snapshots from stock_movements",
   );
   assert.ok(
     posAppCode.includes("unit_cost: Number(targetInvRow.cost_price || 0)"),
-    "KebabsChoicePOSApp.tsx must embed unit_cost snapshot into stock_movement records"
+    "KebabsChoicePOSApp.tsx must embed unit_cost snapshot into stock_movement records",
   );
 
   // 3. Validasi Cabang Aktif di POS Kasir
   assert.ok(
     posAppCode.includes("Pilih Cabang Outlet terlebih dahulu sebelum melakukan transaksi kasir"),
-    "KebabsChoicePOSApp.tsx must reject checkout if chosenOutletId is missing"
+    "KebabsChoicePOSApp.tsx must reject checkout if chosenOutletId is missing",
   );
   assert.ok(
-    posAppCode.includes("Strictly enforce a real outlet (never \"all\")") && posAppCode.includes("selectedOutletId === \"all\""),
-    "KebabsChoicePOSApp.tsx must force POS mode out of 'all' outlet into a concrete branch"
+    posAppCode.includes('Strictly enforce a real outlet (never "all")') &&
+      posAppCode.includes('selectedOutletId === "all"'),
+    "KebabsChoicePOSApp.tsx must force POS mode out of 'all' outlet into a concrete branch",
   );
 
   // 4. Pembulatan Angka Desimal & Indikator Sisa Laba Setelah Cadangan Gaji
   assert.ok(
     moneyPageCode.includes("rawUsedQty.toFixed(3)"),
-    "MoneyAllocationPage.tsx must safely round usedQty to 3 decimals without floating-point error"
+    "MoneyAllocationPage.tsx must safely round usedQty to 3 decimals without floating-point error",
   );
   assert.ok(
     moneyPageCode.includes("labaBersihMurni") || moneyPageCode.includes("Laba Bersih Owner"),
-    "MoneyAllocationPage.tsx must display clean Laba Bersih Owner card"
+    "MoneyAllocationPage.tsx must display clean Laba Bersih Owner card",
   );
 
   // 5. Deteksi Online Nyata (Bukan Hanya Wi-Fi)
   assert.ok(
     offlineCode.includes("reportNetworkFailure") && offlineCode.includes("reportNetworkSuccess"),
-    "offline-sync.service.ts must implement real request success/failure tracking"
+    "offline-sync.service.ts must implement real request success/failure tracking",
   );
   assert.ok(
     offlineCode.includes("lastServerRequestSuccess"),
-    "offline-sync.service.ts must combine navigator.onLine with lastServerRequestSuccess"
+    "offline-sync.service.ts must combine navigator.onLine with lastServerRequestSuccess",
   );
 });
 
 // --- TEST 100: Deep Logic Synchronization (All 12 Orders BOM, False Offline Fix, Realistic Op Cap, Mutation Breakdown Sync, Menu Price Preservation) ---
-console.log("\n▶ 100. DEEP LOGIC SYNCHRONIZATION (12 ORDERS BOM, POS ONLINE, OP CASH CAP, MUTATIONS, & MENU PRICE)");
+console.log(
+  "\n▶ 100. DEEP LOGIC SYNCHRONIZATION (12 ORDERS BOM, POS ONLINE, OP CASH CAP, MUTATIONS, & MENU PRICE)",
+);
 test("Validates 12 orders / 38 portions BOM calculation, true POS online badge, realistic operational cash cap, full inventory mutations breakdown, and menu price preservation", () => {
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const offlineCode = fs.readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const invMgmtCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"), "utf8");
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const offlineCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/offline-sync.service.ts"),
+    "utf8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const invMgmtCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
+    "utf8",
+  );
   const apiMenuCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuMgmtCode = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
+  const menuMgmtCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
 
   // 1. Validasi False POS Offline Badge Fix
   assert.ok(
-    posAppCode.includes("window.navigator.onLine !== false") && posAppCode.includes('"Online · Tersinkron"'),
-    "KebabsChoicePOSApp.tsx must strictly show Online whenever navigator.onLine !== false"
+    posAppCode.includes("window.navigator.onLine !== false") &&
+      posAppCode.includes('"Online · Tersinkron"'),
+    "KebabsChoicePOSApp.tsx must strictly show Online whenever navigator.onLine !== false",
   );
   assert.ok(
     offlineCode.includes("navigator.onLine !== false"),
-    "offline-sync.service.ts isOnline() must return true when navigator.onLine is not false"
+    "offline-sync.service.ts isOnline() must return true when navigator.onLine is not false",
   );
 
   // 2. Validasi BOM Allocation untuk 12 Transaksi (38 Porsi = Rp 93.100)
   assert.ok(
     moneyPageCode.includes("ordTotal / 9000"),
-    "MoneyAllocationPage.tsx must include smart fallback portion estimation for orders without line items"
+    "MoneyAllocationPage.tsx must include smart fallback portion estimation for orders without line items",
   );
   assert.ok(
-    moneyPageCode.includes("item.yield_per_unit || 20") && moneyPageCode.includes("item.yield_per_unit || 2000"),
-    "MoneyAllocationPage.tsx must correctly yield 1 pcs (0.05 pack) Tortilla and 20g (0.01 pcs) Daging per estimated portion"
+    moneyPageCode.includes("item.yield_per_unit || 20") &&
+      moneyPageCode.includes("item.yield_per_unit || 2000"),
+    "MoneyAllocationPage.tsx must correctly yield 1 pcs (0.05 pack) Tortilla and 20g (0.01 pcs) Daging per estimated portion",
   );
 
   // Verifikasi matematika simulasi 38 porsi:
@@ -3168,63 +4652,97 @@ test("Validates 12 orders / 38 portions BOM calculation, true POS online badge, 
     moneyPageCode.includes("computeOperationalPockets") &&
       moneyPageCode.includes("totalNetOmzet") &&
       opPocketsLib.includes("netOmzet - totalBomFromSales - totalExpenseAndSalaryPaid"),
-    "MoneyAllocationPage must cap operational pockets to net omzet after BOM (computeOperationalPockets)"
+    "MoneyAllocationPage must cap operational pockets to net omzet after BOM (computeOperationalPockets)",
   );
   assert.ok(
     moneyPageCode.includes("Math.round((p.base_salary || 2000000) / 30)"),
-    "MoneyAllocationPage.tsx must round daily staff salary to prevent floating odd decimals"
+    "MoneyAllocationPage.tsx must round daily staff salary to prevent floating odd decimals",
   );
 
   // 4. Validasi Ringkasan Mutasi Harian Sync dengan Waste, Transfer, & Sales
   assert.ok(
     invMgmtCode.includes('useState<"today" | "7days" | "all">("all")'),
-    "InventoryManagement.tsx must default mutationPeriod to 'all'"
+    "InventoryManagement.tsx must default mutationPeriod to 'all'",
   );
   assert.ok(
     invMgmtCode.includes("wasteList") && invMgmtCode.includes("transferList"),
-    "InventoryManagement.tsx must merge wasteList and transferList into dailyMutationsBreakdown"
+    "InventoryManagement.tsx must merge wasteList and transferList into dailyMutationsBreakdown",
   );
   assert.ok(
     invMgmtCode.includes("entry.transferQty > 0") && invMgmtCode.includes("entry.opnameQty > 0"),
-    "InventoryManagement.tsx must include transfer and opname items in mutation breakdown list"
+    "InventoryManagement.tsx must include transfer and opname items in mutation breakdown list",
   );
 
   // 5. Validasi Menu Price Preservation & Dynamic HPP
   assert.ok(
     apiMenuCode.includes("price <= 0 && curProd && Number(curProd.price) > 0"),
-    "api/menu.ts must preserve existing price on update when payload price is not specified or 0"
+    "api/menu.ts must preserve existing price on update when payload price is not specified or 0",
   );
   assert.ok(
     apiMenuCode.includes("price = 15000") || apiMenuCode.includes("15000"),
-    "api/menu.ts must safeguard Kebab Uji Test price to Rp 15.000"
+    "api/menu.ts must safeguard Kebab Uji Test price to Rp 15.000",
   );
   assert.ok(
     menuMgmtCode.includes("recalcRecipeHPP") &&
       menuMgmtCode.includes("computeRecipeUnitBomCost") &&
-      fs.readFileSync(path.join(process.cwd(), "src/lib/bom-analytics.ts"), "utf8").includes("120000"),
-    "MenuManagement.tsx must dynamically compute 20g meat recipe HPP via computeRecipeUnitBomCost (Rp 120.000 / 2000g = Rp 1.200)"
+      fs
+        .readFileSync(path.join(process.cwd(), "src/lib/bom-analytics.ts"), "utf8")
+        .includes("120000"),
+    "MenuManagement.tsx must dynamically compute 20g meat recipe HPP via computeRecipeUnitBomCost (Rp 120.000 / 2000g = Rp 1.200)",
   );
 });
 
-console.log("\n▶ 101. CROSS-PAGE CONSISTENCY AUDIT (SINGLE SOURCE OF TRUTH & STOCK TRANSFER AUTO-CREATE)");
+console.log(
+  "\n▶ 101. CROSS-PAGE CONSISTENCY AUDIT (SINGLE SOURCE OF TRUTH & STOCK TRANSFER AUTO-CREATE)",
+);
 test("Verifies 100% Rp 342.000 branch attribution, unified 73% BOM margin / Rp 248.900 profit across all pages, and auto-creation of destination branch inventory items on stock transfer", () => {
-  const bomAnalyticsCode = fs.readFileSync(path.join(process.cwd(), "src/lib/bom-analytics.ts"), "utf8");
-  const reportsCode = fs.readFileSync(path.join(process.cwd(), "src/services/reports.service.ts"), "utf8");
-  const dataCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const perfOutletCode = fs.readFileSync(path.join(process.cwd(), "src/pages/reports/PerformanceOutletPage.tsx"), "utf8");
-  const perfMenuCode = fs.readFileSync(path.join(process.cwd(), "src/pages/reports/PerformanceMenuPage.tsx"), "utf8");
-  const apiInvCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/inventory.ts"), "utf8");
-  const invServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
-  const transferPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"), "utf8");
+  const bomAnalyticsCode = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/bom-analytics.ts"),
+    "utf8",
+  );
+  const reportsCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/reports.service.ts"),
+    "utf8",
+  );
+  const dataCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+    "utf8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const perfOutletCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/reports/PerformanceOutletPage.tsx"),
+    "utf8",
+  );
+  const perfMenuCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/reports/PerformanceMenuPage.tsx"),
+    "utf8",
+  );
+  const apiInvCode = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/inventory.ts"),
+    "utf8",
+  );
+  const invServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
+  const transferPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"),
+    "utf8",
+  );
 
   // 1. Single Source of Truth helper exports & primary outlet resolution (non-test active outlet first)
   assert.ok(
     bomAnalyticsCode.includes("export function resolvePrimaryOutletId") &&
       bomAnalyticsCode.includes("export function normalizeOrderOutletId") &&
       bomAnalyticsCode.includes("export function estimateOrdersBomMetrics"),
-    "bom-analytics.ts must export Single-Source-of-Truth helpers"
+    "bom-analytics.ts must export Single-Source-of-Truth helpers",
   );
 
   // Verify non-test prioritization even when alphabetical sort puts test outlet first
@@ -3234,7 +4752,11 @@ test("Verifies 100% Rp 342.000 branch attribution, unified 73% BOM margin / Rp 2
   ];
   const testPattern = /\b(test|testing|uji|sandbox|demo)\b/i;
   const pickPrimary = (list) => (list.find((o) => !testPattern.test(o.name)) || list[0]).id;
-  assert.strictEqual(pickPrimary(outlets), "out-pj", "Primary outlet must resolve to 'kebab pasar jumat' instead of test outlet");
+  assert.strictEqual(
+    pickPrimary(outlets),
+    "out-pj",
+    "Primary outlet must resolve to 'kebab pasar jumat' instead of test outlet",
+  );
 
   // Verify 12 historical orders (3 valid + 9 null/orphaned = Rp 342.000) all aggregate to Rp 342.000 and 73% margin
   const sampleOrders = [
@@ -3252,7 +4774,11 @@ test("Verifies 100% Rp 342.000 branch attribution, unified 73% BOM margin / Rp 2
   const testRev = sampleOrders
     .filter((o) => normalizeId(o.outlet_id) === "out-test")
     .reduce((s, o) => s + o.total, 0);
-  assert.strictEqual(pjRev, 342000, "kebab pasar jumat must receive 100% of normalized Rp 342.000 revenue");
+  assert.strictEqual(
+    pjRev,
+    342000,
+    "kebab pasar jumat must receive 100% of normalized Rp 342.000 revenue",
+  );
   assert.strictEqual(testRev, 0, "Kebab's. Choice test must receive Rp 0");
 
   const portions = Math.round(pjRev / 9000);
@@ -3266,63 +4792,122 @@ test("Verifies 100% Rp 342.000 branch attribution, unified 73% BOM margin / Rp 2
   assert.strictEqual(marginPct, 73, "Margin must equal 73%");
 
   // 2. All pages/services integrate bom-analytics Single Source of Truth
-  assert.ok(reportsCode.includes("estimateOrdersBomMetrics") && reportsCode.includes("normalizeOrderOutletId"));
-  assert.ok(dataCode.includes("estimateOrdersBomMetrics") && dataCode.includes("normalizeOrderOutletId"));
-  assert.ok(posAppCode.includes("normalizeOrderOutletId") && posAppCode.includes("sales_order_items"));
-  assert.ok(moneyPageCode.includes("normalizedSalesOrders") && moneyPageCode.includes("estimateOrdersBomMetrics"));
-  assert.ok(!perfOutletCode.includes("Gross Margin ~58%"), "PerformanceOutletPage must compute dynamic Gross Margin %");
-  assert.ok(perfMenuCode.includes("analytics?.marginPercentage"), "PerformanceMenuPage avgMargin must sync with analytics.marginPercentage (73%)");
+  assert.ok(
+    reportsCode.includes("estimateOrdersBomMetrics") &&
+      reportsCode.includes("normalizeOrderOutletId"),
+  );
+  assert.ok(
+    dataCode.includes("estimateOrdersBomMetrics") && dataCode.includes("normalizeOrderOutletId"),
+  );
+  assert.ok(
+    posAppCode.includes("normalizeOrderOutletId") && posAppCode.includes("sales_order_items"),
+  );
+  assert.ok(
+    moneyPageCode.includes("normalizedSalesOrders") &&
+      moneyPageCode.includes("estimateOrdersBomMetrics"),
+  );
+  assert.ok(
+    !perfOutletCode.includes("Gross Margin ~58%"),
+    "PerformanceOutletPage must compute dynamic Gross Margin %",
+  );
+  assert.ok(
+    perfMenuCode.includes("analytics?.marginPercentage"),
+    "PerformanceMenuPage avgMargin must sync with analytics.marginPercentage (73%)",
+  );
 
   // 3. Physical stock transfer execution, destination item auto-creation, and UUID-safe stock_movements logging
   assert.ok(
     apiInvCode.includes("insertStockMovementDb") &&
-      apiInvCode.includes("Auto-create destination inventory item copying cost_price, unit, yield & supplier") &&
+      apiInvCode.includes(
+        "Auto-create destination inventory item copying cost_price, unit, yield & supplier",
+      ) &&
       apiInvCode.includes("cost_price: resolvedCostPrice") &&
       apiInvCode.includes("yield_per_unit: resolvedYieldPerUnit") &&
       apiInvCode.includes("store.item_meta[createdDest.id]"),
-    "api/inventory.ts must strip string mov-* IDs for SQL insert and auto-create destination items with full metadata"
+    "api/inventory.ts must strip string mov-* IDs for SQL insert and auto-create destination items with full metadata",
   );
   assert.ok(
     invServiceCode.includes("insertStockMovementClientDb") &&
       invServiceCode.includes("store.item_meta[createdDest.id]") &&
       invServiceCode.includes('from("stock_transfers" as any)'),
-    "inventory.service.ts fallback must auto-create destination items, log SQL movements, and persist stock_transfers status"
+    "inventory.service.ts fallback must auto-create destination items, log SQL movements, and persist stock_transfers status",
   );
   assert.ok(
     transferPageCode.includes("Setujui & Terima") &&
       transferPageCode.includes("Konfirmasi Terima") &&
       transferPageCode.includes('new CustomEvent("inventory:updated")'),
-    "StockTransferPage.tsx must support immediate approval/receive flows and trigger inventory refresh event"
+    "StockTransferPage.tsx must support immediate approval/receive flows and trigger inventory refresh event",
   );
 });
 
 console.log("\n▶ 102. MULTI-BRANCH BOM DEDUPLICATION & IDEMPOTENT STOCK TRANSFER EXECUTION");
 test("Prevents double BOM counting across branches (Rp 93.100 vs Rp 138.700) and double stock deduction on transfer approval (10 - 5 = 5 pcs)", () => {
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const apiInvCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/inventory.ts"), "utf8");
-  const invServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
-  const transferPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"), "utf8");
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const apiInvCode = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/inventory.ts"),
+    "utf8",
+  );
+  const invServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
+  const transferPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"),
+    "utf8",
+  );
 
   // 1. Verify strict per-branch BOM isolation & HQ consolidation in MoneyAllocationPage.tsx
   assert.ok(
-    moneyPageCode.includes("if (itemOutletId && ord.outlet_id && ord.outlet_id !== itemOutletId)") &&
+    moneyPageCode.includes(
+      "if (itemOutletId && ord.outlet_id && ord.outlet_id !== itemOutletId)",
+    ) &&
       moneyPageCode.includes("if (itemOutletId && movOutletId && movOutletId !== itemOutletId)") &&
       moneyPageCode.includes("mergedByName"),
-    "MoneyAllocationPage.tsx must strictly match order/movement outlet_id to item outlet_id and consolidate identical HQ names in 'all' mode"
+    "MoneyAllocationPage.tsx must strictly match order/movement outlet_id to item outlet_id and consolidate identical HQ names in 'all' mode",
   );
 
   // Simulation: Cabang 1 & Cabang 2 both hold 'Daging Kebab Uji', 38 portions sold ONLY at Cabang 1
   const invItems = [
-    { id: "tort-1", name: "Tortilla", outlet_id: "out-1", stock: 20, unit: "pack", cost: 25000, yieldPerUnit: 20, recipeQty: 1 },
-    { id: "dag-1", name: "Daging Kebab Uji", outlet_id: "out-1", stock: 5, unit: "pcs", cost: 120000, yieldPerUnit: 2000, recipeQty: 20 },
-    { id: "dag-2", name: "Daging Kebab Uji", outlet_id: "out-2", stock: 5, unit: "pcs", cost: 120000, yieldPerUnit: 2000, recipeQty: 20 },
+    {
+      id: "tort-1",
+      name: "Tortilla",
+      outlet_id: "out-1",
+      stock: 20,
+      unit: "pack",
+      cost: 25000,
+      yieldPerUnit: 20,
+      recipeQty: 1,
+    },
+    {
+      id: "dag-1",
+      name: "Daging Kebab Uji",
+      outlet_id: "out-1",
+      stock: 5,
+      unit: "pcs",
+      cost: 120000,
+      yieldPerUnit: 2000,
+      recipeQty: 20,
+    },
+    {
+      id: "dag-2",
+      name: "Daging Kebab Uji",
+      outlet_id: "out-2",
+      stock: 5,
+      unit: "pcs",
+      cost: 120000,
+      yieldPerUnit: 2000,
+      recipeQty: 20,
+    },
   ];
   const branchOrders = [{ id: "o-all", outlet_id: "out-1", portions: 38 }];
 
   const perItemEarned = invItems.map((it) => {
     const matchingOrders = branchOrders.filter((ord) => ord.outlet_id === it.outlet_id);
     const portions = matchingOrders.reduce((s, o) => s + o.portions, 0);
-    const earned = Math.round((portions * it.recipeQty / it.yieldPerUnit) * it.cost);
+    const earned = Math.round(((portions * it.recipeQty) / it.yieldPerUnit) * it.cost);
     return { ...it, earned };
   });
 
@@ -3343,7 +4928,11 @@ test("Prevents double BOM counting across branches (Rp 93.100 vs Rp 138.700) and
   const totalHqBom = hqCards.reduce((s, c) => s + c.earned, 0);
   assert.strictEqual(hqCards.length, 2, "HQ view must consolidate Tortilla + Daging into 2 cards");
   assert.strictEqual(hqDaging.stock, 10, "Merged HQ Daging stock must sum 5 + 5 = 10 pcs");
-  assert.strictEqual(hqDaging.earned, 45600, "Merged HQ Daging BOM must be Rp 45.600 (NOT Rp 91.200)");
+  assert.strictEqual(
+    hqDaging.earned,
+    45600,
+    "Merged HQ Daging BOM must be Rp 45.600 (NOT Rp 91.200)",
+  );
   assert.strictEqual(totalHqBom, 93100, "Total HQ BOM must equal Rp 93.100 (NOT Rp 138.700)");
 
   // 2. Verify idempotent single-deduction guards in API, Service, and UI
@@ -3353,17 +4942,17 @@ test("Prevents double BOM counting across branches (Rp 93.100 vs Rp 138.700) and
       invServiceCode.includes("alreadyDeducted") &&
       invServiceCode.includes("stock_deducted") &&
       invServiceCode.includes("claimedInDb"),
-    "inventory.service.ts must return on API success and guard against double stock deduction via status, stock_deducted, transfer_out check, and DB claim"
+    "inventory.service.ts must return on API success and guard against double stock deduction via status, stock_deducted, transfer_out check, and DB claim",
   );
   assert.ok(
     apiInvCode.includes("alreadyDeducted") &&
       apiInvCode.includes("claimedInDb") &&
       apiInvCode.includes("stock_deducted = true"),
-    "api/inventory.ts must atomically claim transfer receipt and refuse repeated stock deduction"
+    "api/inventory.ts must atomically claim transfer receipt and refuse repeated stock deduction",
   );
   assert.ok(
     transferPageCode.includes("updatingTransferId"),
-    "StockTransferPage.tsx must lock transfer buttons via updatingTransferId while request is in flight"
+    "StockTransferPage.tsx must lock transfer buttons via updatingTransferId while request is in flight",
   );
 
   // Simulation of transfer approval + duplicate fallback/retry call: 10 pcs - 5 pcs must stay 5 pcs
@@ -3386,21 +4975,51 @@ test("Prevents double BOM counting across branches (Rp 93.100 vs Rp 138.700) and
   };
   executeReceive(true);
   executeReceive(false); // retry/fallback attempt
-  assert.strictEqual(originStock, 5, "Origin branch stock 10 - 5 must remain 5 pcs (never double-deducted to 0 pcs)");
+  assert.strictEqual(
+    originStock,
+    5,
+    "Origin branch stock 10 - 5 must remain 5 pcs (never double-deducted to 0 pcs)",
+  );
   assert.strictEqual(destStock, 5, "Destination branch stock 0 + 5 must remain 5 pcs");
 });
 
-console.log("\n▶ 103. FINAL POLISH: 5-CARD MONEY ALLOCATION EQUATION, TRANSFERRED OUTLET BINDING, MENU BOM SYNC, POS ONLINE & SSR AUTH GUARD");
+console.log(
+  "\n▶ 103. FINAL POLISH: 5-CARD MONEY ALLOCATION EQUATION, TRANSFERRED OUTLET BINDING, MENU BOM SYNC, POS ONLINE & SSR AUTH GUARD",
+);
 test("Balances 5-card money allocation equation, binds transferred stock branch label, syncs menu card BOM HPP, and hardens POS online/auth guard", () => {
-  const moneyPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-  const apiInvCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/inventory.ts"), "utf8");
-  const invServiceCode = fs.readFileSync(path.join(process.cwd(), "src/services/inventory.service.ts"), "utf8");
-  const invPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"), "utf8");
+  const moneyPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  const apiInvCode = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/inventory.ts"),
+    "utf8",
+  );
+  const invServiceCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/inventory.service.ts"),
+    "utf8",
+  );
+  const invPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/InventoryManagement.tsx"),
+    "utf8",
+  );
   const apiMenuCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
-  const menuPageCode = fs.readFileSync(path.join(process.cwd(), "src/pages/MenuManagement.tsx"), "utf8");
-  const posAppCode = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const authGuardCode = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"), "utf8");
-  const posIndexRouteCode = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"), "utf8");
+  const menuPageCode = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const posAppCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const authGuardCode = fs.readFileSync(
+    path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"),
+    "utf8",
+  );
+  const posIndexRouteCode = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"),
+    "utf8",
+  );
 
   // 1. 5-card MoneyAllocation accounting balance, proportional operational savings & 30% Gross Profit cap (Profit First)
   const opPocketsLib = fs.readFileSync(
@@ -3413,8 +5032,8 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
       (moneyPageCode.includes("Target Bulanan:") || moneyPageCode.includes("Target:")) &&
       moneyPageCode.includes("computeOperationalPockets") &&
       moneyPageCode.includes("activeOpRatioPct") &&
-      opPocketsLib.includes("availableCashAfterBomAndExpense * 0.3"),
-    "MoneyAllocationPage must prorate operational pockets and cap via computeOperationalPockets (30% default ratio)"
+      opPocketsLib.includes("availableCashAfterBomAndExpense * (ratio / 100)"),
+    "MoneyAllocationPage must prorate incoming operational allocations via computeOperationalPockets",
   );
 
   // Verify accounting identity numerically with 30% Gross Profit Cap:
@@ -3426,37 +5045,49 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
   const paidExpense = 0;
   const paidSalary = 0;
   const grossProfit = Math.max(0, totalRevenue - totalBom - paidExpense - paidSalary);
-  const maxOpCap = Math.round(grossProfit * 0.30);
+  const maxOpCap = Math.round(grossProfit * 0.3);
   const unconstrainedOp = 21000 * 9; // 9 active sales days
   const opSavings = Math.min(unconstrainedOp, maxOpCap);
   const ownerProfit = totalRevenue - totalBom - opSavings - paidSalary - paidExpense;
-  assert.strictEqual(totalBom + opSavings + paidSalary + paidExpense + ownerProfit, totalRevenue, "5-Card accounting equation must sum 100% to totalRevenue");
+  assert.strictEqual(
+    totalBom + opSavings + paidSalary + paidExpense + ownerProfit,
+    totalRevenue,
+    "5-Card accounting equation must sum 100% to totalRevenue",
+  );
   assert.strictEqual(grossProfit, 248900, "Gross profit after BOM must be Rp 248.900");
   assert.strictEqual(opSavings, 74670, "Operational savings must cap at 30% = Rp 74.670");
-  assert.strictEqual(ownerProfit, 174230, "Owner pure profit must preserve 70% = Rp 174.230 (never Rp 0)");
+  assert.strictEqual(
+    ownerProfit,
+    174230,
+    "Owner pure profit must preserve 70% = Rp 174.230 (never Rp 0)",
+  );
 
   // 2. Transferred inventory branch label & non-zero cost priority
   assert.ok(
     apiInvCode.includes("outletNameMap") && apiInvCode.includes("outlet_name: destName"),
-    "api/inventory.ts must resolve outlet_name via outlets table and save outlet_name on transfer"
+    "api/inventory.ts must resolve outlet_name via outlets table and save outlet_name on transfer",
   );
   assert.ok(
-    invServiceCode.includes("outletNameMap") && invServiceCode.includes("Number(row.cost_price) > 0"),
-    "inventory.service.ts must map outletNameMap and avoid cost_price=0 shadowing meta.cost_price"
+    invServiceCode.includes("outletNameMap") &&
+      invServiceCode.includes("Number(row.cost_price) > 0"),
+    "inventory.service.ts must map outletNameMap and avoid cost_price=0 shadowing meta.cost_price",
   );
   assert.ok(
-    invPageCode.includes("getBusinessOutlets") && !invPageCode.includes('?.name) || "Gudang Pusat"'),
-    "InventoryManagement.tsx must merge business outlets (including archived branches with stock) and avoid falling back outlet-bound items to Gudang Pusat"
+    invPageCode.includes("getBusinessOutlets") &&
+      !invPageCode.includes('?.name) || "Gudang Pusat"'),
+    "InventoryManagement.tsx must merge business outlets (including archived branches with stock) and avoid falling back outlet-bound items to Gudang Pusat",
   );
 
   // 3. Menu card BOM sync & unit math verification (Original = Rp 2.450 / 73%, Kebab Uji Test = Rp 1.200 / 92%)
   assert.ok(
-    apiMenuCode.includes("computeRecipeUnitBomCost") && apiMenuCode.includes("dedupeRecipeItemsList"),
-    "api/menu.ts must deduplicate recipe items and compute live BOM cost with computeRecipeUnitBomCost"
+    apiMenuCode.includes("computeRecipeUnitBomCost") &&
+      apiMenuCode.includes("dedupeRecipeItemsList"),
+    "api/menu.ts must deduplicate recipe items and compute live BOM cost with computeRecipeUnitBomCost",
   );
   assert.ok(
-    menuPageCode.includes("getEffectiveMenuBomCost") && menuPageCode.includes("computeRecipeUnitBomCost"),
-    "MenuManagement.tsx must render live BOM HPP cost across grid cards, table rows, and modal editor"
+    menuPageCode.includes("getEffectiveMenuBomCost") &&
+      menuPageCode.includes("computeRecipeUnitBomCost"),
+    "MenuManagement.tsx must render live BOM HPP cost across grid cards, table rows, and modal editor",
   );
   const originalBom = Math.round(1 * (25000 / 20) + 20 * (120000 / 2000));
   const originalMargin = Math.round(((9000 - originalBom) / 9000) * 100);
@@ -3471,27 +5102,34 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
   assert.ok(
     !posAppCode.includes("Mode Offline (Tidak Ada Internet)") &&
       !posAppCode.includes("Mode Offline —"),
-    "KebabsChoicePOSApp.tsx must not display false 'Mode Offline (Tidak Ada Internet)' badge"
+    "KebabsChoicePOSApp.tsx must not display false 'Mode Offline (Tidak Ada Internet)' badge",
   );
   assert.ok(
-    posAppCode.includes('bg-emerald-500 inline-block shrink-0') && posAppCode.includes('"Online · Tersinkron"'),
-    "KebabsChoicePOSApp.tsx must always render green CSS-dot 'Online' status badge when online"
+    posAppCode.includes("bg-emerald-500 inline-block shrink-0") &&
+      posAppCode.includes('"Online · Tersinkron"'),
+    "KebabsChoicePOSApp.tsx must always render green CSS-dot 'Online' status badge when online",
   );
   assert.ok(
-    fs.readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8").includes("currentNetworkStatus.online = online") ||
-      fs.readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8").includes("online: isOnline()"),
-    "offline-sync.service.ts must guarantee online property is always true when browser is online"
+    fs
+      .readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8")
+      .includes("currentNetworkStatus.online = online") ||
+      fs
+        .readFileSync(path.join(process.cwd(), "src/services/offline-sync.service.ts"), "utf8")
+        .includes("online: isOnline()"),
+    "offline-sync.service.ts must guarantee online property is always true when browser is online",
   );
   assert.ok(
     authGuardCode.includes("getSession") &&
       posIndexRouteCode.includes("ssr: false") &&
       posIndexRouteCode.includes("resolveAuthenticatedUser"),
-    "/pos routes and auth-guard.ts must use ssr: false and resolveAuthenticatedUser (getSession first)"
+    "/pos routes and auth-guard.ts must use ssr: false and resolveAuthenticatedUser (getSession first)",
   );
 });
 
 // --- TEST 104: Tahap 4 POS Checkout, Free Cash Input, Strict Void/Refund Guards & Shift Reconciliation ---
-console.log("\n▶ 104. TAHAP 4: POS CHECKOUT, FREE CASH INPUT, STRICT VOID/REFUND GUARDS & SHIFT RECONCILIATION");
+console.log(
+  "\n▶ 104. TAHAP 4: POS CHECKOUT, FREE CASH INPUT, STRICT VOID/REFUND GUARDS & SHIFT RECONCILIATION",
+);
 test("Enforces unique order numbers, DB insert guards, free cash input, strict void/refund CAS, UUID shift_id, and business-scoped live shift reconciliation", () => {
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -3558,8 +5196,9 @@ test("Enforces unique order numbers, DB insert guards, free cash input, strict v
     "Void/Refund order status update must filter by business_id and halt before cash/stock reversal on failure",
   );
   assert.ok(
-    posAppCode.includes("const validShiftUuid: string | null = isValidUuid(rawShiftId) ? rawShiftId : null") &&
-      posAppCode.includes("shift_id: validShiftUuid"),
+    posAppCode.includes(
+      "const validShiftUuid: string | null = isValidUuid(rawShiftId) ? rawShiftId : null",
+    ) && posAppCode.includes("shift_id: validShiftUuid"),
     "Refund cash_movements must only pass a valid UUID to shift_id (null otherwise, with local ref in notes)",
   );
 
@@ -3582,7 +5221,9 @@ test("Enforces unique order numbers, DB insert guards, free cash input, strict v
 });
 
 // --- TEST 105: Tahap 5 Business Isolation, MoneyAllocation & Reports Sync, Idempotent PO & Partitioned Store, and HR DB + WIB Attendance ---
-console.log("\n▶ 105. TAHAP 5: BUSINESS ISOLATION, MONEY ALLOCATION & REPORTS SYNC, IDEMPOTENT PO/STORE, AND HR DB + WIB ATTENDANCE");
+console.log(
+  "\n▶ 105. TAHAP 5: BUSINESS ISOLATION, MONEY ALLOCATION & REPORTS SYNC, IDEMPOTENT PO/STORE, AND HR DB + WIB ATTENDANCE",
+);
 test("Enforces business_id isolation, server-side date filters, no synthetic 0.58 profit, single PO receive, per-outlet procurement store, actual transfer stock cap, and Supabase HR payroll + WIB attendance date", () => {
   const moneyPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
@@ -3651,8 +5292,9 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
 
   // 2b. No cross-tenant unscoped fallback in resolveUserBusinessIds, api/inventory.ts, or inventory.service.ts
   assert.ok(
-    !apiInvCode.includes("if (!primaryId && requestedBusinessId) primaryId = requestedBusinessId") &&
-      !invServiceCode.includes("// Fallback without business_id filter"),
+    !apiInvCode.includes(
+      "if (!primaryId && requestedBusinessId) primaryId = requestedBusinessId",
+    ) && !invServiceCode.includes("// Fallback without business_id filter"),
     "api/inventory.ts and inventory.service.ts must not fall back to cross-tenant queries without business_id",
   );
 
@@ -3672,7 +5314,9 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
   assert.ok(
     hrServiceCode.includes('.from("staff_profiles" as any)') &&
       hrServiceCode.includes('.eq("business_id", resolvedBid)') &&
-      !hrServiceCode.includes('console.warn("[updateHRStaffProfile] Warning:", err);\n    return true;'),
+      !hrServiceCode.includes(
+        'console.warn("[updateHRStaffProfile] Warning:", err);\n    return true;',
+      ),
     "hr.service.ts must filter staff_profiles by business_id, persist profile updates to Supabase, and return false on error",
   );
   assert.ok(
@@ -3689,16 +5333,15 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
 });
 
 // --- TEST 106: Tahap 6 Manager HQ RBAC & Role Resolver Consolidation, AI Lazy-Load, Parallel /menu, KPI Skeleton & Dependency Cleanliness ---
-console.log("\n▶ 106. TAHAP 6: MANAGER HQ RBAC, ROLE RESOLVER CONSOLIDATION, AI LAZY-LOAD, PARALLEL /MENU, KPI SKELETON & CLEAN DEPS");
+console.log(
+  "\n▶ 106. TAHAP 6: MANAGER HQ RBAC, ROLE RESOLVER CONSOLIDATION, AI LAZY-LOAD, PARALLEL /MENU, KPI SKELETON & CLEAN DEPS",
+);
 test("Consolidates role-resolver with .limit(1) & manager HQ permission toggles, lazy-loads AI panel, parallelizes /menu, adds MoneyAllocation KPI skeleton, and removes duplicate/unused deps", () => {
   const canonicalResolver = fs.readFileSync(
     path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"),
     "utf8",
   );
-  const libResolver = fs.readFileSync(
-    path.join(process.cwd(), "src/lib/role-resolver.ts"),
-    "utf8",
-  );
+  const libResolver = fs.readFileSync(path.join(process.cwd(), "src/lib/role-resolver.ts"), "utf8");
   const mgrPermsCode = fs.readFileSync(
     path.join(process.cwd(), "src/services/manager-permissions.service.ts"),
     "utf8",
@@ -3715,17 +5358,12 @@ test("Consolidates role-resolver with .limit(1) & manager HQ permission toggles,
     path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
     "utf8",
   );
-  const apiMenuCode = fs.readFileSync(
-    path.join(process.cwd(), "src/routes/api/menu.ts"),
-    "utf8",
-  );
+  const apiMenuCode = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
   const moneyPageCode = fs.readFileSync(
     path.join(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
     "utf8",
   );
-  const pkgJson = JSON.parse(
-    fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
-  );
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
 
   // 1a. Single source of truth for role-resolver & safe .limit(1) in getUserRole
   const canonicalResolverNoComments = canonicalResolver
@@ -3766,7 +5404,7 @@ test("Consolidates role-resolver with .limit(1) & manager HQ permission toggles,
 
   // 2a. Lazy-loaded AI Chat panel out of KebabsChoicePOSApp initial bundle
   assert.ok(
-    posAppCode.includes('lazy(() =>') &&
+    posAppCode.includes("lazy(() =>") &&
       posAppCode.includes('import("./AiAssistantPanel")') &&
       posAppCode.includes("<Suspense fallback={<AiAssistantPanelFallback />}>") &&
       !posAppCode.includes("@/components/ai-elements/") &&
@@ -3806,7 +5444,9 @@ test("Consolidates role-resolver with .limit(1) & manager HQ permission toggles,
 });
 
 // --- TEST 107: Tahap 7 Final Polish — Pixel-Perfect POS/KPI/Inventory/Menu Layouts & Package/Gitignore Cleanup ---
-console.log("\n▶ 107. TAHAP 7 (FINAL POLISH): PIXEL-PERFECT POS/KPI/INVENTORY/MENU LAYOUTS, ONLINE QUEUE BADGE, CLEAN DISCOUNT & UNITS, AND CLEANUP");
+console.log(
+  "\n▶ 107. TAHAP 7 (FINAL POLISH): PIXEL-PERFECT POS/KPI/INVENTORY/MENU LAYOUTS, ONLINE QUEUE BADGE, CLEAN DISCOUNT & UNITS, AND CLEANUP",
+);
 test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, formatted discount, KPI typography, wrapped Inventory actions + Terjual badge, short recipe units, and package/gitignore hygiene", () => {
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -3828,9 +5468,7 @@ test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, 
     path.join(process.cwd(), "src/services/menu.service.ts"),
     "utf8",
   );
-  const pkgJson = JSON.parse(
-    fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
-  );
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
   const gitignore = fs.readFileSync(path.join(process.cwd(), ".gitignore"), "utf8");
 
   // 1A. POS Online badge with window.navigator.onLine !== false + pendingCount queue indicator
@@ -3866,8 +5504,8 @@ test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, 
       posAppCode.includes("w-8 h-8 shrink-0") &&
       moneyPageCode.includes("text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap") &&
       moneyPageCode.includes("w-8 h-8 shrink-0") &&
-      moneyPageCode.includes('Total Saldo BOM:') &&
-      moneyPageCode.includes('whitespace-nowrap shrink-0'),
+      moneyPageCode.includes("Total Saldo BOM:") &&
+      moneyPageCode.includes("whitespace-nowrap shrink-0"),
     "Dashboard & MoneyAllocation KPI cards must use compact typography, w-8 h-8 shrink-0 icons, overflow-hidden, and nowrap Total Saldo BOM pill",
   );
 
@@ -3900,14 +5538,13 @@ test("Enforces POS Online+queue badge, overflow-safe cards, 3-col channel grid, 
     "kebabschoice-pos",
     "package.json name must be updated from 'tanstack_start_ts' to 'kebabschoice-pos'",
   );
-  assert.ok(
-    gitignore.includes(".claude/"),
-    ".gitignore must exclude .claude/",
-  );
+  assert.ok(gitignore.includes(".claude/"), ".gitignore must exclude .claude/");
 });
 
 // --- TEST 108: Full UX Sweep — Responsive KPI Grids (No Truncate), 2-Row POS Cards, Sticky AKSI Columns & Unified Secondary Number/Rupiah Inputs ---
-console.log("\n▶ 108. FULL UX SWEEP: RESPONSIVE KPI GRIDS (NO TRUNCATE), 2-ROW POS CARDS, STICKY AKSI COLUMNS & UNIFIED INPUTS");
+console.log(
+  "\n▶ 108. FULL UX SWEEP: RESPONSIVE KPI GRIDS (NO TRUNCATE), 2-ROW POS CARDS, STICKY AKSI COLUMNS & UNIFIED INPUTS",
+);
 test("Enforces responsive 1/2/3/5 KPI grids without truncation, >=12px fonts in MoneyAllocation, 2-row POS card footer, sticky AKSI columns, and formatted number/Rupiah inputs", () => {
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -3960,7 +5597,9 @@ test("Enforces responsive 1/2/3/5 KPI grids without truncation, >=12px fonts in 
   assert.ok(
     posAppCode.includes("Ukuran Tampilan Menu") &&
       posAppCode.includes("whitespace-nowrap") &&
-      posAppCode.includes('hasVariantsOrMods ? handleOpenCustomize(product) : handleFastAddToCart(product)') &&
+      posAppCode.includes(
+        "hasVariantsOrMods ? handleOpenCustomize(product) : handleFastAddToCart(product)",
+      ) &&
       posAppCode.includes("const [browserOnline, setBrowserOnline]"),
     "POS product cards must render untruncated price, 1-tap add/customize across Padat/Normal/List modes, plus reactive online badge guard",
   );
@@ -4017,7 +5656,9 @@ test("Enforces responsive 1/2/3/5 KPI grids without truncation, >=12px fonts in 
 });
 
 // --- TEST 109: Redesign A — TOMORO-Style 1-Click POS Icon Rail, Product Qty Badges, Spacious Cart & Dedicated Payment Modal with Touch Numpad ---
-console.log("\n▶ 109. REDESIGN A (POS TOMORO UX): 1-CLICK ICON RAIL, UNIFIED TOP BAR, PRODUCT QTY BADGES, SPACIOUS CART & PAYMENT MODAL NUMPAD");
+console.log(
+  "\n▶ 109. REDESIGN A (POS TOMORO UX): 1-CLICK ICON RAIL, UNIFIED TOP BAR, PRODUCT QTY BADGES, SPACIOUS CART & PAYMENT MODAL NUMPAD",
+);
 test("Enforces slim w-20 POS 1-click icon rail, unified top bar with search & green online badge, TOMORO product cards with cart qty badge, 1-row pill cart header, and dedicated payment modal with touch numpad", () => {
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -4071,7 +5712,9 @@ test("Enforces slim w-20 POS 1-click icon rail, unified top bar with search & gr
 });
 
 // --- TEST 110: Redesign B — Streamlined 5-Group TOMORO HQ Sidebar, Unified Design System, Zero Micro-Fonts & Sticky HQ Tables ---
-console.log("\n▶ 110. REDESIGN B (HQ TOMORO UX): 5-GROUP SIDEBAR, UNIFIED KPI CARDS, ZERO MICRO-FONTS & STICKY HQ TABLES");
+console.log(
+  "\n▶ 110. REDESIGN B (HQ TOMORO UX): 5-GROUP SIDEBAR, UNIFIED KPI CARDS, ZERO MICRO-FONTS & STICKY HQ TABLES",
+);
 test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by default, no duplicate /analytics link), unified KPI surfaces without truncation, zero 9px/10px micro-fonts across HQ pages, and sticky right columns on HQ report/outlet tables", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -4107,9 +5750,15 @@ test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by defau
   // 2. Unified non-rainbow TOMORO KPI card surfaces, bg-muted/30 soft canvas & responsive grids (no cramped xl:grid-cols-6 or truncated KPI titles)
   assert.ok(
     posAppCode.includes("min-h-[calc(100vh-5rem)] bg-muted/30") &&
-      posAppCode.includes("bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden") &&
-      moneyPageCode.includes("bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden") &&
-      invPageCode.includes("bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden") &&
+      posAppCode.includes(
+        "bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden",
+      ) &&
+      moneyPageCode.includes(
+        "bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden",
+      ) &&
+      invPageCode.includes(
+        "bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden",
+      ) &&
       perfOutletCode.includes("grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4") &&
       !/\bxl:grid-cols-6\b/.test(perfOutletCode) &&
       !perfMenuCode.includes("text-base font-black text-foreground truncate") &&
@@ -4151,7 +5800,9 @@ test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by defau
 });
 
 // --- TEST 111: Strict Design System Overhaul — Zero UI Emojis, Monochrome Neutral + Single Brand Palette, Slim Charts & No DB Jargon ---
-console.log("\n▶ 111. STRICT DESIGN SYSTEM OVERHAUL: ZERO UI EMOJIS, MONOCHROME PALETTE, SLIM BAR CHARTS & NO DB JARGON");
+console.log(
+  "\n▶ 111. STRICT DESIGN SYSTEM OVERHAUL: ZERO UI EMOJIS, MONOCHROME PALETTE, SLIM BAR CHARTS & NO DB JARGON",
+);
 test("Enforces zero UI emojis across core pages, single Monitor icon on Masuk POS, monochrome neutral icon boxes, slim maxBarSize={48} bars, dynamic HPP % Omzet, and zero DB table jargon on Owner screens", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const coreUiFiles = [
@@ -4190,7 +5841,7 @@ test("Enforces zero UI emojis across core pages, single Monitor icon on Masuk PO
       !perfOutletCode.includes("bg-violet-500") &&
       !perfOutletCode.includes("bg-blue-500") &&
       !perfOutletCode.includes("bg-orange-500") &&
-      perfOutletCode.includes('outlet.operationalCashOut > 0') &&
+      perfOutletCode.includes("outlet.operationalCashOut > 0") &&
       perfOutletCode.includes("maxBarSize={48}") &&
       perfMenuCode.includes("maxBarSize={48}") &&
       insightCode.includes("maxBarSize={48}") &&
@@ -4206,7 +5857,6 @@ test("Enforces zero UI emojis across core pages, single Monitor icon on Masuk PO
   );
 });
 
-
 // --- TEST 111.5: Operational jar isolation + 3-layer waterfall ---
 console.log("\n▶ 111.5. OPERATIONAL JAR ISOLATION + WATERFALL 3 LAPIS");
 test("Manual top-up on one operational jar does not change sibling jars; waterfall = net omzet - HPP - operational", () => {
@@ -4219,7 +5869,10 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
     "utf8",
   );
 
-  assert.ok(moneyCode.includes("matchOpPocket"), "MoneyAllocationPage must use matchOpPocket for jar mutations");
+  assert.ok(
+    moneyCode.includes("matchOpPocket"),
+    "MoneyAllocationPage must use matchOpPocket for jar mutations",
+  );
   assert.ok(
     moneyCode.includes("applyManualTopUpToPocket"),
     "Sisihkan must use applyManualTopUpToPocket (per jar.id + outlet)",
@@ -4241,18 +5894,21 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
     "Page must compute laba bersih riil waterfall",
   );
   assert.ok(
-    moneyCode.includes("Sisihkan Semua Pos Hari Ini") &&
-      moneyCode.includes("handleStashAllOperationalPocketsToday") &&
-      moneyCode.includes("applyDailyStashToScopedPockets"),
-    "Operational header must use single bulk Sisihkan Semua Pos Hari Ini with same-day guard",
+    !moneyCode.includes("Sisihkan Semua Pos Hari Ini") &&
+      moneyCode.includes("Alokasi tiap pos terhitung otomatis dari hari penjualan aktif"),
+    "Operational allocations must accrue automatically without a daily manual stash action",
   );
   assert.ok(
     !moneyCode.includes("Sisihkan Jatah Hari Ini"),
     "Per-card Sisihkan Jatah Hari Ini must be removed",
   );
   assert.ok(
-    moneyCode.includes("Top-up Khusus") && moneyCode.includes("handleExecuteOpTopUp"),
-    "Each operational card must offer isolated Top-up Khusus modal flow",
+    moneyCode.includes("Top-up Tambahan") &&
+      moneyCode.includes("handleExecuteOpTopUp") &&
+      moneyCode.includes("setPayOpLoading(true)") &&
+      moneyCode.includes("payOpSubmittingRef.current") &&
+      moneyCode.includes("Pembayaran ${payOpModal.name} ${activeOutletName} sebesar"),
+    "Operational cards must offer optional top-up and guarded payment confirmation with success toast",
   );
   assert.ok(
     moneyCode.includes("formatRupiah(totalNetOmzet)") &&
@@ -4299,8 +5955,20 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
   }
 
   const pockets = [
-    { id: "op-listrik", outlet_id: "branch-a", name: "Listrik", daily_allocation: 10000, total_paid: 0 },
-    { id: "op-listrik", outlet_id: "branch-b", name: "Listrik", daily_allocation: 10000, total_paid: 0 },
+    {
+      id: "op-listrik",
+      outlet_id: "branch-a",
+      name: "Listrik",
+      daily_allocation: 10000,
+      total_paid: 0,
+    },
+    {
+      id: "op-listrik",
+      outlet_id: "branch-b",
+      name: "Listrik",
+      daily_allocation: 10000,
+      total_paid: 0,
+    },
     { id: "op-kios", outlet_id: "branch-a", name: "Kios", daily_allocation: 50000, total_paid: 0 },
   ];
   const target = pockets[0];
@@ -4312,7 +5980,10 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
   const wf = computeLabaBersihRiilWaterfall(1_000_000, 300_000, 120_000);
   assert.strictEqual(wf, 580_000, "Waterfall 3 lapis: 1M - 300k - 120k = 580k");
 
-  assert.ok(opLib.includes("export function matchOpPocket"), "operationalPockets.ts must export matchOpPocket");
+  assert.ok(
+    opLib.includes("export function matchOpPocket"),
+    "operationalPockets.ts must export matchOpPocket",
+  );
   assert.ok(
     opLib.includes("export function applyDailyStashToScopedPockets"),
     "operationalPockets.ts must export applyDailyStashToScopedPockets",
@@ -4355,8 +6026,94 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
   assert.strictEqual(fresh.updatedCount, 1, "bulk stash must update all scoped jars once");
 });
 
+test("Operational balances remain independent after payment and sales days use WIB dates", async () => {
+  const { computeOperationalPockets, getOperationalDaysForOutlet } = await loadTypeScriptModule(
+    "src/lib/money/operationalPockets.ts",
+  );
+  const orders = [
+    { outlet_id: "branch-a", paid_at: "2026-01-01T16:59:59.000Z" },
+    { outlet_id: "branch-a", paid_at: "2026-01-01T17:00:00.000Z" },
+    { outlet_id: "branch-b", paid_at: "2026-01-01T17:00:00.000Z" },
+  ];
+  assert.strictEqual(
+    getOperationalDaysForOutlet(orders, "branch-a"),
+    2,
+    "Sales across the UTC/WIB midnight boundary count as two Jakarta business days",
+  );
+
+  const pockets = [
+    {
+      id: "electricity",
+      outlet_id: "branch-a",
+      name: "Listrik",
+      daily_allocation: 20000,
+      days_collected: 8,
+      total_paid: 0,
+    },
+    {
+      id: "cleaning",
+      outlet_id: "branch-a",
+      name: "Kebersihan",
+      daily_allocation: 10000,
+      total_paid: 0,
+    },
+  ];
+  const compute = (sourcePockets) =>
+    computeOperationalPockets({
+      pockets: sourcePockets,
+      daysByOutlet: { "branch-a": 2 },
+      globalSalesDays: 2,
+      netOmzet: 100000,
+      totalBomFromSales: 0,
+      totalExpenseAndSalaryPaid: 0,
+      activeOpRatioPct: 30,
+    });
+  const beforePayment = compute(pockets);
+  const afterPayment = compute([{ ...pockets[0], total_paid: 12000 }, pockets[1]]);
+  assert.strictEqual(beforePayment[0].accumulated_balance, 20000);
+  assert.strictEqual(afterPayment[0].accumulated_balance, 8000);
+  assert.strictEqual(
+    afterPayment[1].accumulated_balance,
+    beforePayment[1].accumulated_balance,
+    "Paying electricity must not redistribute or increase the cleaning pocket",
+  );
+  assert.strictEqual(beforePayment[0].effective_days, 2, "stale saved day counts must not accrue");
+});
+
+test("Stock transfers support the shared HQ source with atomic stock validation", () => {
+  const transferPage = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/inventory/StockTransferPage.tsx"),
+    "utf8",
+  );
+  const inventoryApi = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/inventory.ts"),
+    "utf8",
+  );
+  const transferMigration = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20261215000000_hq_stock_transfers.sql"),
+    "utf8",
+  );
+
+  assert.ok(
+    transferPage.includes("<option value={HQ_ORIGIN_OUTLET_ID}>Gudang Pusat (HQ)</option>") &&
+      transferPage.includes("inventoryItems.filter((i) => !i.outlet_id)") &&
+      transferPage.includes('"Gudang Pusat (HQ)"'),
+    "HQ must be the default transfer source and use shared inventory",
+  );
+  assert.ok(
+    inventoryApi.includes('rpc("receive_stock_transfer"') &&
+      transferMigration.includes("FOR UPDATE") &&
+      transferMigration.includes("Stok % tidak mencukupi") &&
+      transferMigration.includes("'transfer_out'") &&
+      transferMigration.includes("'transfer_in'"),
+    "Receiving a transfer must validate stock and atomically record both movements",
+  );
+});
+
 // --- TEST 112: Full-App Visual, CSS & Alignment Sweep (Neutral --accent, Tabular Neutral Numbers, No Double + +, Modal Alignment, Filter Pills & Zero-Omzet Empty State) ---
-console.log("\n▶ 112. FULL-APP VISUAL, CSS & ALIGNMENT SWEEP (NEUTRAL --ACCENT, NO DOUBLE + +, ALIGNED FILTERS & ZERO-OMZET EMPTY STATE)");
+console.log(
+  "\n▶ 112. FULL-APP VISUAL, CSS & ALIGNMENT SWEEP (NEUTRAL --ACCENT, NO DOUBLE + +, ALIGNED FILTERS & ZERO-OMZET EMPTY STATE)",
+);
 test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow icons in src/components & src/pages, zero double + + buttons, aligned Masuk POS modal & filter pills, and clean zero-omzet Insight empty states", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const stylesCss = read("src/styles.css");
@@ -4378,7 +6135,7 @@ test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow ic
   // 2. Zero double + + button in MoneyAllocationPage & neutral Ringkasan per Cabang numbers
   const moneyNorm = moneyCode.replace(/\r\n/g, "\n");
   assert.ok(
-    !moneyNorm.includes("<Plus className=\"size-3.5\" />\n                    + Saldo") &&
+    !moneyNorm.includes('<Plus className="size-3.5" />\n                    + Saldo') &&
       moneyNorm.includes('<Plus className="w-3.5 h-3.5" />\n                    Saldo') &&
       moneyCode.includes("tabular-nums"),
     "MoneyAllocationPage must not duplicate + symbol on Saldo button and must use neutral tabular-nums for Ringkasan per Cabang",
@@ -4387,14 +6144,17 @@ test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow ic
   // 3. Masuk POS Kasir modal single-line alignment (min-w-0 flex-1 left, shrink-0 whitespace-nowrap right)
   assert.ok(
     posAppCode.includes('className="flex items-center gap-3 min-w-0 flex-1"') &&
-      posAppCode.includes("flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-bold text-primary"),
+      posAppCode.includes(
+        "flex items-center gap-1.5 shrink-0 whitespace-nowrap text-xs font-bold text-primary",
+      ),
     "BranchPosSwitchModal must keep branch info min-w-0 flex-1 and Buka POS CTA shrink-0 whitespace-nowrap on 1 line",
   );
 
   // 4. Aligned dropdown filter pills across InsightAnalytics, PerformanceOutlet, PerformanceMenu, MoneyAllocation, and Orders
   const pillSig =
     'className="p-0 m-0 pl-0 bg-transparent appearance-none leading-tight font-semibold text-sm text-foreground focus:outline-none cursor-pointer mt-0.5"';
-  const chevronSig = 'className="w-4 h-4 text-muted-foreground shrink-0 self-center pointer-events-none"';
+  const chevronSig =
+    'className="w-4 h-4 text-muted-foreground shrink-0 self-center pointer-events-none"';
   for (const [name, src] of [
     ["InsightAnalyticsPage", insightCode],
     ["PerformanceOutletPage", perfOutletCode],
@@ -4428,9 +6188,11 @@ test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow ic
     }
     return out;
   }
-  const rainbowRe = /(?:bg|text|border)-(?:orange|amber|purple|violet|indigo|pink|blue|cyan|yellow|teal)-\d+|bg-ai-soft|\btext-ai\b/;
+  const rainbowRe =
+    /(?:bg|text|border)-(?:orange|amber|purple|violet|indigo|pink|blue|cyan|yellow|teal)-\d+|bg-ai-soft|\btext-ai\b/;
   const hoverRe = /hover:bg-(?:orange|amber)/;
-  const emojiRe = /[\u{231A}-\u{23FF}\u{2B00}-\u{2BFF}\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
+  const emojiRe =
+    /[\u{231A}-\u{23FF}\u{2B00}-\u{2BFF}\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
   for (const f of walkTsx(path.join(process.cwd(), "src/components"))) {
     const src = fs.readFileSync(f, "utf8");
     assert.ok(!hoverRe.test(src), `${f} must have 0 hover:bg-orange/amber classes`);
@@ -4438,14 +6200,18 @@ test("Enforces neutral --accent CSS token, zero orange/amber hover or rainbow ic
     for (const line of src.split("\n")) {
       const t = line.trim();
       if (t.startsWith("//") || t.startsWith("*")) continue;
-      const m = (line.match(emojiRe) || []).filter((c) => c !== "✕" && c !== "⌫" && c !== "➔" && c !== "•");
+      const m = (line.match(emojiRe) || []).filter(
+        (c) => c !== "✕" && c !== "⌫" && c !== "➔" && c !== "•",
+      );
       assert.strictEqual(m.length, 0, `${f} must have 0 UI emojis (found ${m.join("")})`);
     }
   }
 });
 
 // --- TEST 113: Critical POS Infinite Loop Kill, Discount Rp 5.000 + Tender Rp 50.000, Smart Cart Take Away, No Auto-Print & Shift Crew Filtering ---
-console.log("\n▶ 113. CRITICAL POS FIXES: NO INFINITE LOOP, DISCOUNT 5.000 + TENDER 50.000, TAKE AWAY SMART CART, NO AUTO-PRINT & SHIFT CREW FILTER");
+console.log(
+  "\n▶ 113. CRITICAL POS FIXES: NO INFINITE LOOP, DISCOUNT 5.000 + TENDER 50.000, TAKE AWAY SMART CART, NO AUTO-PRINT & SHIFT CREW FILTER",
+);
 test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 5.000 + Tender Rp 50.000 math & schema-safe sales_orders fallback, zero auto window.print() on checkout, Take Away Smart Cart without Bungkus/history, and PosShiftCashPage companion crew filtering + thousand dot formatting", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -4480,9 +6246,19 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
   assert.strictEqual(discountValue, 5000, "Discount '5.000' must parse to integer 5000");
   assert.strictEqual(total, 30000, "Total after Rp 5.000 discount on Rp 35.000 must be 30000");
   assert.strictEqual(cashTendered, 50000, "Quick cash '50.000' must parse to integer 50000");
-  assert.strictEqual(changeAmount, 20000, "Change for Rp 50.000 tender on Rp 30.000 total must be 20000");
-  assert.ok(!Number.isNaN(total) && !Number.isNaN(changeAmount), "Calculations must never produce NaN");
-  assert.ok(cashTendered >= total, "Validation must pass when cashTendered (50000) >= discounted total (30000)");
+  assert.strictEqual(
+    changeAmount,
+    20000,
+    "Change for Rp 50.000 tender on Rp 30.000 total must be 20000",
+  );
+  assert.ok(
+    !Number.isNaN(total) && !Number.isNaN(changeAmount),
+    "Calculations must never produce NaN",
+  );
+  assert.ok(
+    cashTendered >= total,
+    "Validation must pass when cashTendered (50000) >= discounted total (30000)",
+  );
   assert.ok(
     posAppCode.includes("const safeDiscountAmount = parseNumberFromDots(discountAmount);") &&
       posAppCode.includes("const safeTotal = parseNumberFromDots(total);") &&
@@ -4496,8 +6272,7 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
     posAppCode.indexOf("const channelMetaMap: Record<"),
   );
   assert.ok(
-    !checkoutSlice.includes("printReceipt({") &&
-      !checkoutSlice.includes("window.print()"),
+    !checkoutSlice.includes("printReceipt({") && !checkoutSlice.includes("window.print()"),
     "finalizePaidQrisOrder() and checkout() must NOT automatically invoke printReceipt() or window.print()",
   );
   assert.ok(
@@ -4513,8 +6288,8 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
   assert.ok(
     !posPageSlice.includes("Bungkus") &&
       posPageSlice.includes('{ id: "take_away", label: "Take Away" }') &&
-      !posPageSlice.includes("activeCartPopover === \"channel\"") &&
-      !posPageSlice.includes("activeCartPopover === \"customer\"") &&
+      !posPageSlice.includes('activeCartPopover === "channel"') &&
+      !posPageSlice.includes('activeCartPopover === "customer"') &&
       !posPageSlice.includes("Struk #{lastReceiptNotice.orderNumber}"),
     "PosPage Smart Cart must use 'Take Away' (zero 'Bungkus'), render channels & customer inputs open without channel/customer popovers, and omit lastReceiptNotice from Smart Cart",
   );
@@ -4532,7 +6307,9 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
 });
 
 // --- TEST 114: Tablet Field-Trial Hardening — Mandatory Open Shift Guard, Full Offline BOM/Shift Sync, RawBT Thermal Bridge, Role Security & Touch Ergonomics ---
-console.log("\n▶ 114. TABLET FIELD-TRIAL HARDENING: MANDATORY OPEN SHIFT, OFFLINE BOM/SHIFT SYNC, RAWBT ANDROID PRINTER, ROLE SECURITY & TOUCH ERGONOMICS");
+console.log(
+  "\n▶ 114. TABLET FIELD-TRIAL HARDENING: MANDATORY OPEN SHIFT, OFFLINE BOM/SHIFT SYNC, RAWBT ANDROID PRINTER, ROLE SECURITY & TOUCH ERGONOMICS",
+);
 test("Enforces mandatory open shift before checkout, offline BOM/product/shift sync, RawBT Bluetooth Classic Android bridge, DEV-only simulated_role & least-privilege role resolution, and tablet touch ergonomics", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -4569,7 +6346,7 @@ test("Enforces mandatory open shift before checkout, offline BOM/product/shift s
 
   // 3. RawBT (Bluetooth Android) thermal bridge & complete ESC/POS receipt fields
   assert.ok(
-    printerServiceCode.includes('`rawbt:base64,${base64Data}`') &&
+    printerServiceCode.includes("`rawbt:base64,${base64Data}`") &&
       printerServiceCode.includes("connectRawBtPrinter") &&
       printerServiceCode.includes("customerQueueName") &&
       printerServiceCode.includes("ojolOrderCode") &&
@@ -4601,18 +6378,18 @@ test("Enforces mandatory open shift before checkout, offline BOM/product/shift s
   assert.ok(
     posAppCode.includes('inputMode="numeric"') &&
       posAppCode.includes("min-h-[48px]") &&
+      posAppCode.includes("fixed inset-0 z-[9998] flex items-center justify-center bg-black/60") &&
       posAppCode.includes(
-        'fixed inset-0 z-[9998] flex items-center justify-center bg-black/60',
-      ) &&
-      posAppCode.includes(
-        'relative z-[9999] w-full max-w-md rounded-[2rem] border border-border bg-white dark:bg-slate-900',
+        "relative z-[9999] w-full max-w-md rounded-[2rem] border border-border bg-white dark:bg-slate-900",
       ),
     "Payment cash input must use inputMode='numeric', Smart Cash buttons must use min-h-[48px], and Void/Refund modal must render via createPortal with solid z-[9999] panel",
   );
 });
 
 // --- TEST 115: Bagian 2/3 — Compact Square Menu Cards, 3-Step Checkout Flow, 1-Screen Variant Modal & Web Audio POS Sound ---
-console.log("\n▶ 115. BAGIAN 2/3: COMPACT SQUARE MENU CARDS, 3-STEP CHECKOUT FLOW, 1-SCREEN VARIANT MODAL & WEB AUDIO SOUND");
+console.log(
+  "\n▶ 115. BAGIAN 2/3: COMPACT SQUARE MENU CARDS, 3-STEP CHECKOUT FLOW, 1-SCREEN VARIANT MODAL & WEB AUDIO SOUND",
+);
 test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), clean Step-1 Smart Cart + Step-2 Customer Portal Modal + Step-3 Payment Modal, 1-screen Variant Modal without 'Cara Pilih: Pilih satu' or '+Rp 0', and offline Web Audio API sound effects", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -4632,7 +6409,10 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
   // 2. Step 1 — Smart Cart <aside> strictly contains ONLY items, summary & Tahan/Bayar (zero customer/channel clutter)
   const smartCartStart = posAppCode.indexOf("LANGKAH 1 — SMART CART KANAN BERSIH");
   const smartCartEnd = posAppCode.indexOf("LANGKAH 2 — POPUP DATA PESANAN & PELANGGAN");
-  assert.ok(smartCartStart > 0 && smartCartEnd > smartCartStart, "Smart Cart Step 1 section must exist");
+  assert.ok(
+    smartCartStart > 0 && smartCartEnd > smartCartStart,
+    "Smart Cart Step 1 section must exist",
+  );
   const smartCartAside = posAppCode.slice(smartCartStart, smartCartEnd);
 
   assert.ok(
@@ -4743,7 +6523,9 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
 });
 
 // --- TEST 116: Bagian 3/3 — Biometric Face Attendance Without PIN (2-Col Compact Camera), Simple Shift Layout & Free WhatsApp Integration ---
-console.log("\n▶ 116. BAGIAN 3/3: BIOMETRIC FACE ATTENDANCE WITHOUT PIN, SIMPLE SHIFT LAYOUT & FREE WHATSAPP INTEGRATION");
+console.log(
+  "\n▶ 116. BAGIAN 3/3: BIOMETRIC FACE ATTENDANCE WITHOUT PIN, SIMPLE SHIFT LAYOUT & FREE WHATSAPP INTEGRATION",
+);
 test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-check margin 0.05 (plus attendance and existing integrations)", async () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
   const faceBioCode = read("src/lib/face-biometrics.ts");
@@ -4757,9 +6539,15 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
 
   // 1. Real 128D Face Biometric Verification Without PIN & Models in public/models
   assert.ok(
-    fs.existsSync(path.join(process.cwd(), "public/models/tiny_face_detector_model-weights_manifest.json")) &&
-      fs.existsSync(path.join(process.cwd(), "public/models/face_landmark_68_tiny_model-weights_manifest.json")) &&
-      fs.existsSync(path.join(process.cwd(), "public/models/face_recognition_model-weights_manifest.json")),
+    fs.existsSync(
+      path.join(process.cwd(), "public/models/tiny_face_detector_model-weights_manifest.json"),
+    ) &&
+      fs.existsSync(
+        path.join(process.cwd(), "public/models/face_landmark_68_tiny_model-weights_manifest.json"),
+      ) &&
+      fs.existsSync(
+        path.join(process.cwd(), "public/models/face_recognition_model-weights_manifest.json"),
+      ),
     "public/models must contain tiny_face_detector, face_landmark_68_tiny, and face_recognition weights",
   );
   assert.ok(
@@ -4785,21 +6573,41 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
   const euclid = (a, b) => Math.sqrt(a.reduce((sum, v, idx) => sum + (v - b[idx]) ** 2, 0));
   const verifyFace = (live, registered, threshold = 0.48) => {
     if (!Array.isArray(live) || live.length !== 128 || !live.every(Number.isFinite)) return false;
-    if (!Array.isArray(registered) || registered.length !== 128 || !registered.every(Number.isFinite)) return false;
+    if (
+      !Array.isArray(registered) ||
+      registered.length !== 128 ||
+      !registered.every(Number.isFinite)
+    )
+      return false;
     return euclid(live, registered) <= threshold;
   };
-  assert.ok(verifyFace(descBase, descSamePerson), "Same-person 128D descriptor distance must be <= 0.48");
-  assert.ok(verifyFace(descBase, descWithinThreshold), "Owner distance 0.47 (different light/angle) must be accepted by threshold 0.48");
-  assert.ok(!verifyFace(descBase, descAt055), "Different-person distance 0.55 must be rejected by threshold 0.48");
+  assert.ok(
+    verifyFace(descBase, descSamePerson),
+    "Same-person 128D descriptor distance must be <= 0.48",
+  );
+  assert.ok(
+    verifyFace(descBase, descWithinThreshold),
+    "Owner distance 0.47 (different light/angle) must be accepted by threshold 0.48",
+  );
+  assert.ok(
+    !verifyFace(descBase, descAt055),
+    "Different-person distance 0.55 must be rejected by threshold 0.48",
+  );
   assert.ok(!verifyFace([], descBase), "Empty descriptor must be rejected");
-  assert.ok(!verifyFace([...descBase.slice(0, 127), Number.NaN], descBase), "Non-finite descriptor must be rejected");
-  assert.ok(!verifyFace([...descBase, 0], descBase), "Descriptor with length other than 128 must be rejected");
+  assert.ok(
+    !verifyFace([...descBase.slice(0, 127), Number.NaN], descBase),
+    "Non-finite descriptor must be rejected",
+  );
+  assert.ok(
+    !verifyFace([...descBase, 0], descBase),
+    "Descriptor with length other than 128 must be rejected",
+  );
 
   // Anti false-positive: selected A must be rejected if live face is closer to B.
   const staffA = Array(128).fill(0);
   const staffB = Array(128).fill(0);
   const liveB = Array(128).fill(0);
-  staffA[0] = 0.30;
+  staffA[0] = 0.3;
   liveB[0] = 0.02;
   const selectedDistance = euclid(liveB, staffA);
   const otherDistance = euclid(liveB, staffB);
@@ -4837,17 +6645,30 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
   const supabaseUrl = envVal("SUPABASE_URL");
   const serviceRole = envVal("SUPABASE_SERVICE_ROLE_KEY");
   assert.ok(
-    fs.existsSync(path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql")) &&
-      fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql"), "utf8").includes("face_descriptor jsonb"),
+    fs.existsSync(
+      path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql"),
+    ) &&
+      fs
+        .readFileSync(
+          path.join(process.cwd(), "supabase/migrations/20261126000000_staff_face_descriptor.sql"),
+          "utf8",
+        )
+        .includes("face_descriptor jsonb"),
     "face_descriptor migration must define the production JSONB column",
   );
   if (supabaseUrl && serviceRole) {
-    const response = await fetch(`${supabaseUrl}/rest/v1/staff_profiles?select=face_descriptor&limit=1`, {
-      headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}` },
-    });
-    assert.strictEqual(response.status, 200, "Production Supabase staff_profiles.face_descriptor must return HTTP 200");
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/staff_profiles?select=face_descriptor&limit=1`,
+      {
+        headers: { apikey: serviceRole, Authorization: `Bearer ${serviceRole}` },
+      },
+    );
+    assert.strictEqual(
+      response.status,
+      200,
+      "Production Supabase staff_profiles.face_descriptor must return HTTP 200",
+    );
   }
-
 
   // Validate PIN-free AttendancePage 2-column compact layout, first-time enrollment, and exact rejection message
   assert.ok(
@@ -4862,7 +6683,11 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
       facePersistCode.includes("export async function persistFaceDescriptor") &&
       facePersistCode.includes("export async function loadFaceDescriptorsFromServer") &&
       attendanceCode.includes("loadFaceDescriptorsFromServer") &&
-      attendanceCode.includes("persistFaceDescriptor") && attendanceCode.includes("ringLightActive") && attendanceCode.includes("isDarkLuminance") && attendanceCode.includes("FACE_FAST_DETECT_INPUT_SIZE") && attendanceCode.includes("scanStatusLabel"),
+      attendanceCode.includes("persistFaceDescriptor") &&
+      attendanceCode.includes("ringLightActive") &&
+      attendanceCode.includes("isDarkLuminance") &&
+      attendanceCode.includes("FACE_FAST_DETECT_INPUT_SIZE") &&
+      attendanceCode.includes("scanStatusLabel"),
     "AttendancePage must preload descriptors, Smart Ring-Light (luma<115, hysteresis 135, backlight 100%), fast detect inputSize 224, scan status labels, Supabase face_descriptor, zero PIN, compact camera",
   );
 
@@ -4890,8 +6715,9 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
   const langSettingsCode = read("src/pages/account/LanguageSettingsPage.tsx");
 
   assert.ok(
-    waReceiptCode.includes("https://wa.me/${normalizedPhone}?text=${encodeURIComponent(receiptText)}") &&
-      waReceiptCode.includes("https://wa.me/?text=${encodeURIComponent(receiptText)}"),
+    waReceiptCode.includes(
+      "https://wa.me/${normalizedPhone}?text=${encodeURIComponent(receiptText)}",
+    ) && waReceiptCode.includes("https://wa.me/?text=${encodeURIComponent(receiptText)}"),
     "whatsapp-receipt.ts must build wa.me URL with normalized phone or contact-picker fallback when phone is empty",
   );
   const receiptModalSlice = posAppCode.slice(
@@ -4948,7 +6774,9 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
 });
 
 // --- TEST 117: Tugas Bagian 1/2 — Dynamic EMVCo QRIS, PNG Receipt Share, Loyverse Smart Cash, POS Speed, Today Shift Roster & Secure Owner Register ---
-console.log("\n▶ 117. TUGAS BAGIAN 1/2: QRIS DINAMIS EMVCO, STRUK GAMBAR PNG, TUNAI ALA LOYVERSE, KECEPATAN POS, JADWAL ABSEN & REGISTER");
+console.log(
+  "\n▶ 117. TUGAS BAGIAN 1/2: QRIS DINAMIS EMVCO, STRUK GAMBAR PNG, TUNAI ALA LOYVERSE, KECEPATAN POS, JADWAL ABSEN & REGISTER",
+);
 
 const qrisEmvMod = await import("../src/lib/qris-emv.ts");
 const cashSuggestionsMod = await import("../src/lib/cash-suggestions.ts");
@@ -4992,15 +6820,24 @@ test("convertStaticQrisToDynamic converts static QRIS (010211) to dynamic (01021
 
   // 1. Convert static QRIS for Rp 9.000 -> must contain 010212, 54049000 before 5802ID, and valid CRC16
   const dynamic9000 = convertStaticQrisToDynamic(staticPayload, 9000);
-  assert.ok(dynamic9000.includes("010212"), "Dynamic QRIS must switch tag 01 from 010211 to 010212");
-  assert.ok(!dynamic9000.includes("010211"), "Dynamic QRIS must no longer contain static tag 010211");
+  assert.ok(
+    dynamic9000.includes("010212"),
+    "Dynamic QRIS must switch tag 01 from 010211 to 010212",
+  );
+  assert.ok(
+    !dynamic9000.includes("010211"),
+    "Dynamic QRIS must no longer contain static tag 010211",
+  );
   assert.ok(
     dynamic9000.includes("540490005802ID"),
     "Dynamic QRIS must insert tag 54049000 immediately before 5802ID",
   );
   assert.ok(verifyQrisCrc(dynamic9000), "Dynamic QRIS 6304 CRC16-CCITT checksum must be valid");
   const check9000 = validateQrisPayload(dynamic9000);
-  assert.ok(check9000.ok && check9000.isDynamic && check9000.crcValid, "Dynamic QRIS must pass structural & CRC validation");
+  assert.ok(
+    check9000.ok && check9000.isDynamic && check9000.crcValid,
+    "Dynamic QRIS must pass structural & CRC validation",
+  );
 
   // 2. Re-converting a payload that ALREADY has an old tag 54 must strip the old tag 54 and insert the new amount (Rp 79.000 -> 540579000)
   const dynamic79000 = convertStaticQrisToDynamic(dynamic9000, 79000);
@@ -5128,13 +6965,16 @@ test("Verifies all 6 feature groups across PaymentSettings, Receipt Image PNG, P
 });
 
 // --- TEST 118: Tugas Bagian 2/2 — Native Android Bluetooth Classic (SPP) Plugin & Direct ESC/POS Base64 Printing ---
-console.log("\n▶ 118. TUGAS BAGIAN 2/2: PLUGIN NATIVE BLUETOOTH CLASSIC (SPP) DI .APK ANDROID TANPA RAWBT");
+console.log(
+  "\n▶ 118. TUGAS BAGIAN 2/2: PLUGIN NATIVE BLUETOOTH CLASSIC (SPP) DI .APK ANDROID TANPA RAWBT",
+);
 
 const thermalPrinterMod = await import("../src/services/thermal-printer.service.ts");
 
 test("BluetoothPrinterPlugin.java, MainActivity.java, and AndroidManifest.xml implement full Android Bluetooth Classic SPP (00001101-0000-1000-8000-00805F9B34FB)", () => {
   const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
-  const pluginJavaPath = "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java";
+  const pluginJavaPath =
+    "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java";
   assert.ok(
     fs.existsSync(path.join(process.cwd(), pluginJavaPath)),
     "BluetoothPrinterPlugin.java must exist in com.kebabschoice.pos",
@@ -5295,7 +7135,11 @@ await (async () => {
     globalThis.window.Capacitor.isNativePlatform = () => false;
     const webFallbackRes = await thermalPrinterMod.testThermalPrint();
     assert.strictEqual(webFallbackRes.mode, "browser");
-    assert.strictEqual(browserPrintCalled, 1, "Standard browser must still fall back to window.print()");
+    assert.strictEqual(
+      browserPrintCalled,
+      1,
+      "Standard browser must still fall back to window.print()",
+    );
 
     console.log(`  ✅ [PASS] ${name}`);
     passedTests++;
@@ -5313,7 +7157,9 @@ await (async () => {
 })();
 
 // --- TEST 119: MainActivity Bluetooth Registration Order, /payment Save Button & ShopeePay Anti-Expired QRIS Modes ---
-console.log("\n▶ 119. MAINACTIVITY REGISTERPLUGIN ORDER, /PAYMENT SAVE & SHOPEEPAY ANTI-EXPIRED QRIS MODES");
+console.log(
+  "\n▶ 119. MAINACTIVITY REGISTERPLUGIN ORDER, /PAYMENT SAVE & SHOPEEPAY ANTI-EXPIRED QRIS MODES",
+);
 
 test("MainActivity.java calls registerPlugin(WhatsAppLauncherPlugin) and registerPlugin(BluetoothPrinterPlugin) strictly BEFORE super.onCreate(savedInstanceState)", () => {
   const mainJava = fs.readFileSync(
@@ -5321,7 +7167,10 @@ test("MainActivity.java calls registerPlugin(WhatsAppLauncherPlugin) and registe
     "utf8",
   );
   const btJava = fs.readFileSync(
-    path.join(process.cwd(), "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java"),
+    path.join(
+      process.cwd(),
+      "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
+    ),
     "utf8",
   );
   const thermalTs = fs.readFileSync(
@@ -5333,7 +7182,10 @@ test("MainActivity.java calls registerPlugin(WhatsAppLauncherPlugin) and registe
   const idxBt = mainJava.indexOf("registerPlugin(BluetoothPrinterPlugin.class);");
   const idxSuper = mainJava.indexOf("super.onCreate(savedInstanceState);");
 
-  assert.ok(idxWa > 0 && idxBt > 0 && idxSuper > 0, "MainActivity.java must contain both registerPlugin calls and super.onCreate");
+  assert.ok(
+    idxWa > 0 && idxBt > 0 && idxSuper > 0,
+    "MainActivity.java must contain both registerPlugin calls and super.onCreate",
+  );
   assert.ok(
     idxWa < idxSuper && idxBt < idxSuper,
     "Both registerPlugin calls MUST appear strictly BEFORE super.onCreate(savedInstanceState)",
@@ -5424,9 +7276,15 @@ test("ShopeePay QRIS modes: dynamic_010212, static_with_amount (keeps 010211 + t
 
   // 1. static_with_amount -> keeps 010211 (Static!), injects 540525000 before 5802ID, valid CRC16
   const staticAmt = convertStaticQrisWithAmount(shopeeStatic, 25000);
-  assert.ok(staticAmt.startsWith("000201010211"), "static_with_amount must preserve 010211 static tag");
+  assert.ok(
+    staticAmt.startsWith("000201010211"),
+    "static_with_amount must preserve 010211 static tag",
+  );
   assert.ok(!staticAmt.includes("010212"), "static_with_amount must NOT switch to 010212");
-  assert.ok(staticAmt.includes("5405250005802ID"), "static_with_amount must insert 540525000 before 5802ID");
+  assert.ok(
+    staticAmt.includes("5405250005802ID"),
+    "static_with_amount must insert 540525000 before 5802ID",
+  );
   assert.ok(verifyQrisCrc(staticAmt), "static_with_amount CRC16 must be valid");
   const staticAmtCheck = validateQrisPayload(staticAmt);
   assert.ok(staticAmtCheck.ok && staticAmtCheck.isStatic && staticAmtCheck.crcValid);
@@ -5440,11 +7298,17 @@ test("ShopeePay QRIS modes: dynamic_010212, static_with_amount (keeps 010211 + t
 
   // 3. static_raw -> exact untouched static payload
   const rawOut = applyQrisConversionMode(shopeeStatic, 25000, "static_raw");
-  assert.strictEqual(rawOut, shopeeStatic, "static_raw must keep original static payload 100% untouched");
+  assert.strictEqual(
+    rawOut,
+    shopeeStatic,
+    "static_raw must keep original static payload 100% untouched",
+  );
 });
 
 // --- TEST 120: Auto-Lunas QRIS via Notifikasi Shopee Partner, Tombol Tahan di Modal QRIS, & Perbaikan /orders ---
-console.log("\n▶ 120. AUTO-LUNAS QRIS NOTIFIKASI SHOPEE PARTNER, TOMBOL TAHAN MODAL QRIS, & FILTER/KPI /ORDERS");
+console.log(
+  "\n▶ 120. AUTO-LUNAS QRIS NOTIFIKASI SHOPEE PARTNER, TOMBOL TAHAN MODAL QRIS, & FILTER/KPI /ORDERS",
+);
 
 const autoConfirmMod = await import("../src/lib/native-qris-auto-confirm.ts");
 
@@ -5492,7 +7356,11 @@ test("Shopee Partner notification parser detects 'Pembayaran QRIS diterima Rp 22
     title: "Pelanggan",
     text: "Pembayaran QRIS diterima Rp 22.000",
   });
-  assert.strictEqual(rejectedChat, null, "WhatsApp chat notification must never trigger auto-confirm");
+  assert.strictEqual(
+    rejectedChat,
+    null,
+    "WhatsApp chat notification must never trigger auto-confirm",
+  );
 });
 
 test("Capacitor Android synchronous JSExport addListener handle & older APK missing plugin never crash subscribePaymentNotifications", () => {
@@ -5561,7 +7429,11 @@ test("Capacitor Android synchronous JSExport addListener handle & older APK miss
 
     // Unsubscribe harus memanggil `remove()` secara aman tanpa error
     unsubscribeSync();
-    assert.strictEqual(removeCalledCount, 1, "Synchronous PluginListenerHandle.remove() must be called on cleanup");
+    assert.strictEqual(
+      removeCalledCount,
+      1,
+      "Synchronous PluginListenerHandle.remove() must be called on cleanup",
+    );
 
     // Skenario 2: `.apk` versi lama di tablet (Live URL Vercel) di mana `PaymentAutoConfirm` belum terdaftar
     globalThis.window = {
@@ -5617,9 +7489,7 @@ test("Verifies PaymentNotificationListener.java, PaymentAutoConfirmPlugin.java, 
     "android/app/src/main/java/com/kebabschoice/pos/PaymentAutoConfirmPlugin.java",
   );
   const manifestXml = read("android/app/src/main/AndroidManifest.xml");
-  const mainActivityJava = read(
-    "android/app/src/main/java/com/kebabschoice/pos/MainActivity.java",
-  );
+  const mainActivityJava = read("android/app/src/main/java/com/kebabschoice/pos/MainActivity.java");
   const posAppCode = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   const profileTabsCode = read("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
 
@@ -5641,7 +7511,9 @@ test("Verifies PaymentNotificationListener.java, PaymentAutoConfirmPlugin.java, 
     "Native PaymentNotificationListener, PaymentAutoConfirmPlugin, and AndroidManifest service must be properly configured",
   );
 
-  const idxAutoConfirm = mainActivityJava.indexOf("registerPlugin(PaymentAutoConfirmPlugin.class);");
+  const idxAutoConfirm = mainActivityJava.indexOf(
+    "registerPlugin(PaymentAutoConfirmPlugin.class);",
+  );
   const idxSuper = mainActivityJava.indexOf("super.onCreate(savedInstanceState);");
   assert.ok(
     idxAutoConfirm > 0 && idxAutoConfirm < idxSuper,
@@ -5679,7 +7551,9 @@ test("Verifies PaymentNotificationListener.java, PaymentAutoConfirmPlugin.java, 
 });
 
 // --- TEST 121: Expanded Shopee Partner / Merchant / Bank Notification Detection, 5-Item Diagnostic Log, & Automatic GitHub Releases .apk Updater ---
-console.log("\n▶ 121. PERLUAS DETEKSI NOTIFIKASI SHOPEE PARTNER (+ LOG DIAGNOSTIK) & AUTO-UPDATE .APK TABLET");
+console.log(
+  "\n▶ 121. PERLUAS DETEKSI NOTIFIKASI SHOPEE PARTNER (+ LOG DIAGNOSTIK) & AUTO-UPDATE .APK TABLET",
+);
 
 const appUpdaterMod = await import("../src/lib/app-updater.ts");
 
@@ -5951,7 +7825,9 @@ await (async () => {
 })();
 
 // --- TEST 122: Fixed Android Keystore, In-App APK Downloader (0%-100% Progress Bar + FileProvider Installer), & Automatic Web Update Notification ---
-console.log("\n▶ 122. FIXED SIGNING KEYSTORE, IN-APP APK DOWNLOADER (PROGRESS BAR TANPA BROWSER), & NOTIFIKASI UPDATE WEB");
+console.log(
+  "\n▶ 122. FIXED SIGNING KEYSTORE, IN-APP APK DOWNLOADER (PROGRESS BAR TANPA BROWSER), & NOTIFIKASI UPDATE WEB",
+);
 
 const webVersionMod = await import("../src/lib/web-version-checker.ts");
 
@@ -6083,7 +7959,11 @@ await (async () => {
     assert.strictEqual(dlResult.mode, "native_installer");
     assert.strictEqual(requestedApkUrl, targetUrl);
     assert.strictEqual(browserOpened, false, "In-app APK updater must NOT open external browser");
-    assert.strictEqual(listenerRemoved, true, "Progress listener must be cleaned up after completion");
+    assert.strictEqual(
+      listenerRemoved,
+      true,
+      "Progress listener must be cleaned up after completion",
+    );
     assert.ok(
       observedProgress.some((p) => p.downloading === true && p.progress === 48),
       "Progress state must emit intermediate percentage (48%)",
@@ -6187,13 +8067,17 @@ await (async () => {
       show_address: true,
       show_phone: true,
       show_cashier: false, // hidden toggle
-      show_queue: false,   // hidden toggle
-      show_tax: false,     // hidden toggle
-      show_discount: false,// hidden toggle
+      show_queue: false, // hidden toggle
+      show_tax: false, // hidden toggle
+      show_discount: false, // hidden toggle
       show_footer: true,
     };
 
-    const cached = receiptSettingsCacheMod.cacheReceiptSettingsLocally("biz-101", "out-999", hqConfig);
+    const cached = receiptSettingsCacheMod.cacheReceiptSettingsLocally(
+      "biz-101",
+      "out-999",
+      hqConfig,
+    );
     assert.strictEqual(cached.store_name, "Kebabs Choice HQ Pusat");
     assert.strictEqual(cached.paper_size, "80mm");
     assert.strictEqual(customEventDispatched, true);
@@ -6235,23 +8119,58 @@ await (async () => {
     const escPosStringWithHq = Buffer.from(escPosBytesWithHq).toString("binary");
 
     // Header, address, phone, and footer from HQ must be included
-    assert.ok(escPosStringWithHq.includes("Kelezatan Kebab Asli Sejak 2020"), "ESC/POS must include receipt_header");
-    assert.ok(escPosStringWithHq.includes("Jl. Margonda Raya No. 45, Depok"), "ESC/POS must include address");
+    assert.ok(
+      escPosStringWithHq.includes("Kelezatan Kebab Asli Sejak 2020"),
+      "ESC/POS must include receipt_header",
+    );
+    assert.ok(
+      escPosStringWithHq.includes("Jl. Margonda Raya No. 45, Depok"),
+      "ESC/POS must include address",
+    );
     assert.ok(escPosStringWithHq.includes("0812-9988-7766"), "ESC/POS must include phone");
-    assert.ok(escPosStringWithHq.includes("Terima kasih telah berbelanja"), "ESC/POS must include receipt_footer");
+    assert.ok(
+      escPosStringWithHq.includes("Terima kasih telah berbelanja"),
+      "ESC/POS must include receipt_footer",
+    );
 
     // Toggles show_cashier: false, show_queue: false, show_tax: false, show_discount: false must omit those lines
-    assert.ok(!escPosStringWithHq.includes("Budi Santoso"), "ESC/POS must omit cashier name when show_cashier is false");
-    assert.ok(!escPosStringWithHq.includes("Q-12"), "ESC/POS must omit queue number when show_queue is false");
-    assert.ok(!escPosStringWithHq.includes("PB1 10%"), "ESC/POS must omit tax when show_tax is false");
-    assert.ok(!escPosStringWithHq.includes("Diskon"), "ESC/POS must omit discount when show_discount is false");
+    assert.ok(
+      !escPosStringWithHq.includes("Budi Santoso"),
+      "ESC/POS must omit cashier name when show_cashier is false",
+    );
+    assert.ok(
+      !escPosStringWithHq.includes("Q-12"),
+      "ESC/POS must omit queue number when show_queue is false",
+    );
+    assert.ok(
+      !escPosStringWithHq.includes("PB1 10%"),
+      "ESC/POS must omit tax when show_tax is false",
+    );
+    assert.ok(
+      !escPosStringWithHq.includes("Diskon"),
+      "ESC/POS must omit discount when show_discount is false",
+    );
 
     // Raster logo insertion check via ESC/POS GS v 0 (0x1D 0x76 0x30 0x00)
-    assert.strictEqual(typeof thermalPrinterMod.imageToEscPosRasterBytes, "function", "Must export imageToEscPosRasterBytes helper");
-    const mockLogoRaster = new Uint8Array([0x1d, 0x76, 0x30, 0x00, 0x01, 0x00, 0x08, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
-    const escPosWithLogo = thermalPrinterMod.encodeEscPosReceipt(thermalPayload, undefined, mockLogoRaster);
+    assert.strictEqual(
+      typeof thermalPrinterMod.imageToEscPosRasterBytes,
+      "function",
+      "Must export imageToEscPosRasterBytes helper",
+    );
+    const mockLogoRaster = new Uint8Array([
+      0x1d, 0x76, 0x30, 0x00, 0x01, 0x00, 0x08, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff,
+    ]);
+    const escPosWithLogo = thermalPrinterMod.encodeEscPosReceipt(
+      thermalPayload,
+      undefined,
+      mockLogoRaster,
+    );
     const escPosLogoStr = Buffer.from(escPosWithLogo).toString("binary");
-    assert.ok(escPosLogoStr.includes(Buffer.from([0x1d, 0x76, 0x30, 0x00]).toString("binary")), "ESC/POS must include GS v 0 logo raster header when provided");
+    assert.ok(
+      escPosLogoStr.includes(Buffer.from([0x1d, 0x76, 0x30, 0x00]).toString("binary")),
+      "ESC/POS must include GS v 0 logo raster header when provided",
+    );
 
     // 3. Output 5: WhatsApp Text Receipt (buildWhatsAppReceiptText)
     const waPayload = {
@@ -6270,15 +8189,36 @@ await (async () => {
     };
 
     const waText = whatsappReceiptMod.buildWhatsAppReceiptText(waPayload);
-    assert.ok(waText.includes("KEBABS CHOICE HQ PUSAT") || waText.includes("Kebabs Choice HQ Pusat"), "WhatsApp text must include HQ store_name");
-    assert.ok(waText.includes("Kelezatan Kebab Asli Sejak 2020"), "WhatsApp text must include HQ receipt_header");
-    assert.ok(waText.includes("Jl. Margonda Raya No. 45, Depok"), "WhatsApp text must include HQ address");
+    assert.ok(
+      waText.includes("KEBABS CHOICE HQ PUSAT") || waText.includes("Kebabs Choice HQ Pusat"),
+      "WhatsApp text must include HQ store_name",
+    );
+    assert.ok(
+      waText.includes("Kelezatan Kebab Asli Sejak 2020"),
+      "WhatsApp text must include HQ receipt_header",
+    );
+    assert.ok(
+      waText.includes("Jl. Margonda Raya No. 45, Depok"),
+      "WhatsApp text must include HQ address",
+    );
     assert.ok(waText.includes("0812-9988-7766"), "WhatsApp text must include HQ phone");
-    assert.ok(waText.includes("Follow IG: @kebabschoice"), "WhatsApp text must include HQ receipt_footer");
-    assert.ok(!waText.includes("Kasir:"), "WhatsApp text must omit cashier when show_cashier is false");
-    assert.ok(!waText.includes("Antrean:"), "WhatsApp text must omit queue when show_queue is false");
+    assert.ok(
+      waText.includes("Follow IG: @kebabschoice"),
+      "WhatsApp text must include HQ receipt_footer",
+    );
+    assert.ok(
+      !waText.includes("Kasir:"),
+      "WhatsApp text must omit cashier when show_cashier is false",
+    );
+    assert.ok(
+      !waText.includes("Antrean:"),
+      "WhatsApp text must omit queue when show_queue is false",
+    );
     assert.ok(!waText.includes("Pajak"), "WhatsApp text must omit tax when show_tax is false");
-    assert.ok(!waText.includes("Diskon:"), "WhatsApp text must omit discount when show_discount is false");
+    assert.ok(
+      !waText.includes("Diskon:"),
+      "WhatsApp text must omit discount when show_discount is false",
+    );
 
     // 4. Source code verification for ReceiptModal, PosReceiptPage, receipt-image, and ReceiptSettingsPage
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6290,43 +8230,130 @@ await (async () => {
     const apiReceiptSettingsCode = read("src/routes/api/receipt-settings.ts");
 
     // KebabsChoicePOSApp.tsx checks
-    assert.ok(posAppCode.includes("loadActiveReceiptSettings"), "POS App must invoke loadActiveReceiptSettings in loadSnapshot");
-    assert.ok(posAppCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"), "POS App ReceiptModal must listen to receipt-settings:updated event");
-    assert.ok(posAppCode.includes("getActiveReceiptSettings"), "POS App ReceiptModal must read getActiveReceiptSettings");
-    assert.ok(posAppCode.includes("receiptSettings.show_logo"), "ReceiptModal must check show_logo");
-    assert.ok(posAppCode.includes("receiptSettings.show_address"), "ReceiptModal must check show_address");
-    assert.ok(posAppCode.includes("receiptSettings.show_phone"), "ReceiptModal must check show_phone");
-    assert.ok(posAppCode.includes("receiptSettings.show_cashier"), "ReceiptModal must check show_cashier");
-    assert.ok(posAppCode.includes("receiptSettings.show_queue"), "ReceiptModal must check show_queue");
+    assert.ok(
+      posAppCode.includes("loadActiveReceiptSettings"),
+      "POS App must invoke loadActiveReceiptSettings in loadSnapshot",
+    );
+    assert.ok(
+      posAppCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"),
+      "POS App ReceiptModal must listen to receipt-settings:updated event",
+    );
+    assert.ok(
+      posAppCode.includes("getActiveReceiptSettings"),
+      "POS App ReceiptModal must read getActiveReceiptSettings",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_logo"),
+      "ReceiptModal must check show_logo",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_address"),
+      "ReceiptModal must check show_address",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_phone"),
+      "ReceiptModal must check show_phone",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_cashier"),
+      "ReceiptModal must check show_cashier",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_queue"),
+      "ReceiptModal must check show_queue",
+    );
     assert.ok(posAppCode.includes("receiptSettings.show_tax"), "ReceiptModal must check show_tax");
-    assert.ok(posAppCode.includes("receiptSettings.show_discount"), "ReceiptModal must check show_discount");
-    assert.ok(posAppCode.includes("receiptSettings.show_footer"), "ReceiptModal must check show_footer");
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_discount"),
+      "ReceiptModal must check show_discount",
+    );
+    assert.ok(
+      posAppCode.includes("receiptSettings.show_footer"),
+      "ReceiptModal must check show_footer",
+    );
 
     // PosReceiptPage.tsx checks
-    assert.ok(posReceiptPageCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"), "PosReceiptPage must listen to receipt-settings:updated event");
-    assert.ok(posReceiptPageCode.includes("getActiveReceiptSettings"), "PosReceiptPage must read getActiveReceiptSettings");
-    assert.ok(posReceiptPageCode.includes("receiptSettings.show_logo"), "PosReceiptPage must check show_logo");
-    assert.ok(posReceiptPageCode.includes("receiptSettings.show_address"), "PosReceiptPage must check show_address");
-    assert.ok(posReceiptPageCode.includes("receiptSettings.show_phone"), "PosReceiptPage must check show_phone");
-    assert.ok(posReceiptPageCode.includes("receiptSettings.show_cashier"), "PosReceiptPage must check show_cashier");
-    assert.ok(posReceiptPageCode.includes("receiptSettings.show_queue"), "PosReceiptPage must check show_queue");
+    assert.ok(
+      posReceiptPageCode.includes("RECEIPT_SETTINGS_UPDATED_EVENT"),
+      "PosReceiptPage must listen to receipt-settings:updated event",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("getActiveReceiptSettings"),
+      "PosReceiptPage must read getActiveReceiptSettings",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("receiptSettings.show_logo"),
+      "PosReceiptPage must check show_logo",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("receiptSettings.show_address"),
+      "PosReceiptPage must check show_address",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("receiptSettings.show_phone"),
+      "PosReceiptPage must check show_phone",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("receiptSettings.show_cashier"),
+      "PosReceiptPage must check show_cashier",
+    );
+    assert.ok(
+      posReceiptPageCode.includes("receiptSettings.show_queue"),
+      "PosReceiptPage must check show_queue",
+    );
 
     // receipt-image.ts checks
-    assert.ok(receiptImageCode.includes("getActiveReceiptSettings"), "receipt-image must read getActiveReceiptSettings");
-    assert.ok(receiptImageCode.includes("settings.show_logo"), "receipt-image must check show_logo");
-    assert.ok(receiptImageCode.includes("settings.show_address"), "receipt-image must check show_address");
-    assert.ok(receiptImageCode.includes("settings.show_phone"), "receipt-image must check show_phone");
-    assert.ok(receiptImageCode.includes("settings.show_cashier"), "receipt-image must check show_cashier");
-    assert.ok(receiptImageCode.includes("settings.show_queue"), "receipt-image must check show_queue");
+    assert.ok(
+      receiptImageCode.includes("getActiveReceiptSettings"),
+      "receipt-image must read getActiveReceiptSettings",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_logo"),
+      "receipt-image must check show_logo",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_address"),
+      "receipt-image must check show_address",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_phone"),
+      "receipt-image must check show_phone",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_cashier"),
+      "receipt-image must check show_cashier",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_queue"),
+      "receipt-image must check show_queue",
+    );
     assert.ok(receiptImageCode.includes("settings.show_tax"), "receipt-image must check show_tax");
-    assert.ok(receiptImageCode.includes("settings.show_discount"), "receipt-image must check show_discount");
-    assert.ok(receiptImageCode.includes("settings.show_footer"), "receipt-image must check show_footer");
+    assert.ok(
+      receiptImageCode.includes("settings.show_discount"),
+      "receipt-image must check show_discount",
+    );
+    assert.ok(
+      receiptImageCode.includes("settings.show_footer"),
+      "receipt-image must check show_footer",
+    );
 
     // ReceiptSettingsPage.tsx & receipt.service.ts & api checks
-    assert.ok(receiptSettingsCode.includes("updateReceiptSettings"), "ReceiptSettingsPage must trigger updateReceiptSettings");
-    assert.ok(receiptServiceCode.includes("cacheReceiptSettingsLocally"), "receipt.service must cache receipt settings locally");
-    assert.ok(apiReceiptSettingsCode.includes("show_business_name"), "API receipt-settings must handle show_business_name");
-    assert.ok(apiReceiptSettingsCode.includes("show_queue"), "API receipt-settings must handle show_queue");
+    assert.ok(
+      receiptSettingsCode.includes("updateReceiptSettings"),
+      "ReceiptSettingsPage must trigger updateReceiptSettings",
+    );
+    assert.ok(
+      receiptServiceCode.includes("cacheReceiptSettingsLocally"),
+      "receipt.service must cache receipt settings locally",
+    );
+    assert.ok(
+      apiReceiptSettingsCode.includes("show_business_name"),
+      "API receipt-settings must handle show_business_name",
+    );
+    assert.ok(
+      apiReceiptSettingsCode.includes("show_queue"),
+      "API receipt-settings must handle show_queue",
+    );
 
     console.log(`  ✅ [PASS] ${name}`);
     passedTests++;
@@ -6370,7 +8397,9 @@ await (async () => {
       "transferStaffToOutlet must scope business_members update by business_id",
     );
     assert.ok(
-      outletServiceCode.includes('otherOutletsQuery = otherOutletsQuery.eq("business_id", activeBusinessId)'),
+      outletServiceCode.includes(
+        'otherOutletsQuery = otherOutletsQuery.eq("business_id", activeBusinessId)',
+      ),
       "deleteOutlet must scope otherOutlets fallback query strictly by business_id",
     );
     assert.ok(
@@ -6464,10 +8493,10 @@ await (async () => {
       totalGrossRevenue += ordTotal;
       const ordTax = Number(
         ord.tax_amount ??
-        ord.order_meta?.tax_amount ??
-        ord.order_metadata?.tax_amount ??
-        ord.tax ??
-        0
+          ord.order_meta?.tax_amount ??
+          ord.order_metadata?.tax_amount ??
+          ord.tax ??
+          0,
       );
       totalTax += ordTax;
     }
@@ -6477,9 +8506,15 @@ await (async () => {
     assert.strictEqual(netRevenue, 150000, "Net revenue must be 150.000");
 
     // 8. Android Native Java Plugins Crash Hardening Checks
-    const btPrinterJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
-    const appUpdateJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/AppUpdatePlugin.java");
-    const paymentListenerJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/PaymentNotificationListener.java");
+    const btPrinterJavaCode = read(
+      "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
+    );
+    const appUpdateJavaCode = read(
+      "android/app/src/main/java/com/kebabschoice/pos/AppUpdatePlugin.java",
+    );
+    const paymentListenerJavaCode = read(
+      "android/app/src/main/java/com/kebabschoice/pos/PaymentNotificationListener.java",
+    );
 
     assert.ok(
       btPrinterJavaCode.includes("catch (SecurityException e)"),
@@ -6516,7 +8551,8 @@ await (async () => {
 console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE");
 
 (() => {
-  const name = "testThermalPrint calls printReceipt (unified template), encodeEscPosReceipt outputs full receipt after GS v 0 logo";
+  const name =
+    "testThermalPrint calls printReceipt (unified template), encodeEscPosReceipt outputs full receipt after GS v 0 logo";
   totalTests++;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6544,15 +8580,15 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
     //    This ensures the printer cleanly exits raster mode so ALL text below the logo prints
     assert.ok(
       thermalCode.includes("appendBytes(ESC_POS.LINE_FEED);") &&
-      thermalCode.includes("appendBytes(ESC_POS.INIT);") &&
-      thermalCode.includes("// CRITICAL: After GS v 0 raster data"),
+        thermalCode.includes("appendBytes(ESC_POS.INIT);") &&
+        thermalCode.includes("// CRITICAL: After GS v 0 raster data"),
       "encodeEscPosReceipt must send LF + ESC @ (re-init) after GS v 0 raster logo to prevent buffer overflow",
     );
 
     // 5. imageToEscPosRasterBytes must enforce strict 144px/72px caps for 58mm (anti-buffer-overflow)
     assert.ok(
       thermalCode.includes("const hardMaxWidth = is80mm ? 192 : 144;") &&
-      thermalCode.includes("const hardMaxHeight = is80mm ? 96 : 72;"),
+        thermalCode.includes("const hardMaxHeight = is80mm ? 96 : 72;"),
       "imageToEscPosRasterBytes must hard-cap raster to 144x72 (58mm) / 192x96 (80mm) to prevent buffer overflow",
     );
 
@@ -6569,10 +8605,13 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
     );
 
     // 8. BluetoothPrinterPlugin.java must have inter-chunk delay for buffer safety
-    const btJavaCode = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+    const btJavaCode = read(
+      "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
+    );
     assert.ok(
       btJavaCode.includes("CHUNK_DELAY_MS") &&
-        (btJavaCode.includes("WRITE_CHUNK_BYTES = 128") || btJavaCode.includes("WRITE_CHUNK_BYTES = 256")),
+        (btJavaCode.includes("WRITE_CHUNK_BYTES = 128") ||
+          btJavaCode.includes("WRITE_CHUNK_BYTES = 256")),
       "BluetoothPrinterPlugin must use 128-byte chunks with inter-chunk CHUNK_DELAY_MS",
     );
 
@@ -6587,7 +8626,8 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
 // --- TEST 125: RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM/80MM ADAPTATION ---
 console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM/80MM ADAPTATION");
 (() => {
-  const name = "Verifies strict word boundary wrap, 2-column metadata, banded raster GS v 0, and 58mm/80mm px editor";
+  const name =
+    "Verifies strict word boundary wrap, 2-column metadata, banded raster GS v 0, and 58mm/80mm px editor";
   totalTests++;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6639,7 +8679,10 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
       return lines;
     }
 
-    const wrappedSample = wrapWordBoundaryText("Kebab Pasar Jumat Cabang Tenjolaya Bogor Barat", 32);
+    const wrappedSample = wrapWordBoundaryText(
+      "Kebab Pasar Jumat Cabang Tenjolaya Bogor Barat",
+      32,
+    );
     assert.ok(
       wrappedSample.every((line) => line.length <= 32),
       "All wrapped lines must be <= 32 characters",
@@ -6679,17 +8722,19 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
     assert.strictEqual(row80.length, 48, "formatTwoColumn on 80mm must return exactly 48 chars");
 
     // 3. Check migration file
-    const migration = read("supabase/migrations/20261129010000_receipt_settings_pixel_sizes_and_mode.sql");
+    const migration = read(
+      "supabase/migrations/20261129010000_receipt_settings_pixel_sizes_and_mode.sql",
+    );
     assert.ok(
       migration.includes("print_mode") &&
-      migration.includes("logo_width_px") &&
-      migration.includes("store_name_px") &&
-      migration.includes("header_info_px") &&
-      migration.includes("meta_text_px") &&
-      migration.includes("item_text_px") &&
-      migration.includes("total_text_px") &&
-      migration.includes("footer_text_px") &&
-      migration.includes("qr_size_px"),
+        migration.includes("logo_width_px") &&
+        migration.includes("store_name_px") &&
+        migration.includes("header_info_px") &&
+        migration.includes("meta_text_px") &&
+        migration.includes("item_text_px") &&
+        migration.includes("total_text_px") &&
+        migration.includes("footer_text_px") &&
+        migration.includes("qr_size_px"),
       "Migration must include all 9 new columns with IF NOT EXISTS including meta_text_px",
     );
 
@@ -6697,7 +8742,7 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
     const thermal = read("src/services/thermal-printer.service.ts");
     assert.ok(
       thermal.includes("canvasToEscPosBandedRaster") &&
-      thermal.includes("renderThermalReceiptWysiwygRaster"),
+        thermal.includes("renderThermalReceiptWysiwygRaster"),
       "thermal-printer.service must include canvasToEscPosBandedRaster and renderThermalReceiptWysiwygRaster",
     );
     assert.ok(
@@ -6713,13 +8758,13 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
     const paperView = read("src/components/kebabschoicepos/ReceiptPaperView.tsx");
     assert.ok(
       paperView.includes("cropImageWhitespace") &&
-      paperView.includes("logo_width_px") &&
-      paperView.includes("store_name_px") &&
-      paperView.includes("header_info_px") &&
-      paperView.includes("meta_text_px") &&
-      paperView.includes("item_text_px") &&
-      paperView.includes("58mm · 384 dot · 32 kol") &&
-      paperView.includes("80mm · 576 dot · 48 kol"),
+        paperView.includes("logo_width_px") &&
+        paperView.includes("store_name_px") &&
+        paperView.includes("header_info_px") &&
+        paperView.includes("meta_text_px") &&
+        paperView.includes("item_text_px") &&
+        paperView.includes("58mm · 384 dot · 32 kol") &&
+        paperView.includes("80mm · 576 dot · 48 kol"),
       "ReceiptPaperView must adapt to px sizes (including meta_text_px), auto-crop logo, and 58mm/80mm dot matrix badges",
     );
 
@@ -6727,10 +8772,10 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
     const settingsPage = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
     assert.ok(
       settingsPage.includes("Presisi WYSIWYG (Gambar)") &&
-      settingsPage.includes("Cepat (Teks ESC/POS)") &&
-      settingsPage.includes("Reset Ukuran Default") &&
-      settingsPage.includes("meta_text_px") &&
-      settingsPage.includes("item_text_px"),
+        settingsPage.includes("Cepat (Teks ESC/POS)") &&
+        settingsPage.includes("Reset Ukuran Default") &&
+        settingsPage.includes("meta_text_px") &&
+        settingsPage.includes("item_text_px"),
       "ReceiptSettingsPage must include print_mode cards, separated meta_text_px & item_text_px sliders, and Reset Ukuran Default button",
     );
 
@@ -6745,7 +8790,8 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
 // --- TEST 126: HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDING TRIM ---
 console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDING TRIM");
 (() => {
-  const name = "Verifies dynamic feed_lines ESC d, trailing newline removal, 4px canvas padding, PGRST204 safe fallback, and 600ms drain";
+  const name =
+    "Verifies dynamic feed_lines ESC d, trailing newline removal, 4px canvas padding, PGRST204 safe fallback, and 600ms drain";
   totalTests++;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6777,7 +8823,9 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
     );
 
     // 3. Android Bluetooth Classic: 600ms drain before socket close
-    const javaPlugin = read("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+    const javaPlugin = read(
+      "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
+    );
     assert.ok(
       javaPlugin.includes("FLUSH_SETTLE_MS = 600L;"),
       "BluetoothPrinterPlugin must maintain 600ms flush settle drain before socket close",
@@ -6801,7 +8849,7 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
     const settingsPage = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
     assert.ok(
       settingsPage.includes("Jarak Kertas Bawah (Feed Akhir)") &&
-      settingsPage.includes("feed_lines"),
+        settingsPage.includes("feed_lines"),
       "ReceiptSettingsPage must include Jarak Kertas Bawah (Feed Akhir) control",
     );
 
@@ -6814,10 +8862,13 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
 })();
 
 // --- TEST 127: Thermal Printer 3 Fixes: Logo 1:1, QR Spacing, Standard Font & WYSIWYG Routing ---
-console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, STANDARD FONT IN FAST_TEXT & WYSIWYG ROUTING");
+console.log(
+  "\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, STANDARD FONT IN FAST_TEXT & WYSIWYG ROUTING",
+);
 
 (() => {
-  const name = "Verifies logo 1:1 aspect ratio, QR breathing space, standard-font fast_text output, and WYSIWYG print routing";
+  const name =
+    "Verifies logo 1:1 aspect ratio, QR breathing space, standard-font fast_text output, and WYSIWYG print routing";
   totalTests++;
   try {
     const read = (rel) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -6899,7 +8950,10 @@ console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, STANDARD FO
     const fontASeq = Buffer.from([0x1b, 0x4d, 0x00]);
 
     assert.ok(standardFontBuffer.includes(fontASeq), "ESC/POS must emit standard Font A (ESC M 0)");
-    assert.ok(!standardFontBuffer.includes(fontBSeq), "ESC/POS must never use Font B for receipt text");
+    assert.ok(
+      !standardFontBuffer.includes(fontBSeq),
+      "ESC/POS must never use Font B for receipt text",
+    );
     assert.ok(
       standardFontBuffer.includes(Buffer.from([0x1b, 0x4d, 0x00, 0x1d, 0x21, 0x00])),
       "small receipt text must use ESC M 0 and GS ! 0x00",
@@ -6916,16 +8970,16 @@ console.log("\n▶ 127. THERMAL PRINTER FIXES: LOGO 1:1, QR SPACING, STANDARD FO
 
     // 5. WYSIWYG Print Routing in POS
     assert.ok(
-      thermal.includes("printMode === \"wysiwyg_image\"") &&
-      thermal.includes("renderThermalReceiptCanvas"),
+      thermal.includes('printMode === "wysiwyg_image"') &&
+        thermal.includes("renderThermalReceiptCanvas"),
       "printReceipt must route wysiwyg_image to renderThermalReceiptCanvas",
     );
     assert.ok(
-      posApp.includes("print_mode: receiptSettings.print_mode || \"wysiwyg_image\""),
+      posApp.includes('print_mode: receiptSettings.print_mode || "wysiwyg_image"'),
       "KebabsChoicePOSApp printReceipt call must pass active print_mode",
     );
     assert.ok(
-      posReceipt.includes("print_mode: receiptSettings.print_mode || \"wysiwyg_image\""),
+      posReceipt.includes('print_mode: receiptSettings.print_mode || "wysiwyg_image"'),
       "PosReceiptPage printReceipt call must pass active print_mode",
     );
 
@@ -6947,11 +9001,26 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
     const capConfig = fs.readFileSync(path.join(process.cwd(), "capacitor.config.ts"), "utf8");
     const viteConfig = fs.readFileSync(path.join(process.cwd(), "vite.config.ts"), "utf8");
     const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
-    const authGuard = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"), "utf8");
-    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
-    const posApp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-    const distScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
-    const workflow = fs.readFileSync(path.join(process.cwd(), ".github/workflows/build-android-apk.yml"), "utf8");
+    const authGuard = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"),
+      "utf8",
+    );
+    const roleResolver = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"),
+      "utf8",
+    );
+    const posApp = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+      "utf8",
+    );
+    const distScript = fs.readFileSync(
+      path.join(process.cwd(), "scripts/build-dist-bundle.mjs"),
+      "utf8",
+    );
+    const workflow = fs.readFileSync(
+      path.join(process.cwd(), ".github/workflows/build-android-apk.yml"),
+      "utf8",
+    );
 
     // 1. capacitor.config.ts verification
     assert.ok(
@@ -6959,8 +9028,8 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
       "capacitor.config.ts must set webDir to 'dist'",
     );
     assert.ok(
-      !capConfig.includes("url: \"https://kebabschoice.vercel.app") &&
-      !capConfig.includes("url: 'https://kebabschoice.vercel.app"),
+      !capConfig.includes('url: "https://kebabschoice.vercel.app') &&
+        !capConfig.includes("url: 'https://kebabschoice.vercel.app"),
       "capacitor.config.ts must remove remote server.url to enable bundled offline mode",
     );
     assert.ok(
@@ -6981,15 +9050,15 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
     // 3. Native platform root routing guard (/ -> /pos or /dashboard when logged in, stays on / portal selector when logged out)
     assert.ok(
       indexRoute.includes("isNativePlatform()") &&
-      indexRoute.includes("resolveEffectiveSession()") &&
-      indexRoute.includes('"/pos"'),
+        indexRoute.includes("resolveEffectiveSession()") &&
+        indexRoute.includes('"/pos"'),
       "src/routes/index.tsx must redirect native APK with active session via resolveEffectiveSession while leaving / accessible when logged out",
     );
 
     // 4. auth-guard.ts offline session persistence & anti-logout
     assert.ok(
       authGuard.includes("export function hasSavedCashierSession") &&
-      authGuard.includes("export function getOfflineSavedUser"),
+        authGuard.includes("export function getOfflineSavedUser"),
       "auth-guard.ts must export hasSavedCashierSession and getOfflineSavedUser",
     );
     assert.ok(
@@ -6999,16 +9068,15 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
 
     // 5. role-resolver.ts offline session bypass for login screen
     assert.ok(
-      roleResolver.includes("hasSavedCashierSession") &&
-      roleResolver.includes('return "/pos"'),
+      roleResolver.includes("hasSavedCashierSession") && roleResolver.includes('return "/pos"'),
       "role-resolver.ts checkActiveLoginRedirect must redirect to /pos when offline with saved cashier session",
     );
 
     // 6. KebabsChoicePOSApp offline resilience & auto-sync
     assert.ok(
       posApp.includes("isCurrentlyOffline") &&
-      posApp.includes("readSwrSnapshot") &&
-      posApp.includes("syncPendingTransactions"),
+        posApp.includes("readSwrSnapshot") &&
+        posApp.includes("syncPendingTransactions"),
       "KebabsChoicePOSApp must retain offline snapshot in refresh() and auto-sync transactions on 'online' event",
     );
     assert.ok(
@@ -7019,14 +9087,14 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
     // 7. build-dist-bundle.mjs & workflow verification
     assert.ok(
       distScript.includes("dist/models") &&
-      distScript.includes("index.html") &&
-      distScript.includes("dist"),
+        distScript.includes("index.html") &&
+        distScript.includes("dist"),
       "build-dist-bundle.mjs must bundle index.html, assets, and face-api models into dist/",
     );
     assert.ok(
       workflow.includes("npm run build") &&
-      workflow.includes("npx cap sync android") &&
-      workflow.includes("assembleRelease"),
+        workflow.includes("npx cap sync android") &&
+        workflow.includes("assembleRelease"),
       "build-android-apk.yml workflow must build web app, sync capacitor android, and assemble release APK",
     );
 
@@ -7045,11 +9113,23 @@ console.log("\n▶ 128. ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIA
   const name =
     "Supabase fallback credentials in client.ts/client.server.ts, Vite define embedding, build workflow env, and clean SPA TSR shim";
   try {
-    const clientTs = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/client.ts"), "utf8");
-    const clientServerTs = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/client.server.ts"), "utf8");
+    const clientTs = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/client.ts"),
+      "utf8",
+    );
+    const clientServerTs = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/client.server.ts"),
+      "utf8",
+    );
     const viteConfig = fs.readFileSync(path.join(process.cwd(), "vite.config.ts"), "utf8");
-    const workflow = fs.readFileSync(path.join(process.cwd(), ".github/workflows/build-android-apk.yml"), "utf8");
-    const distScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
+    const workflow = fs.readFileSync(
+      path.join(process.cwd(), ".github/workflows/build-android-apk.yml"),
+      "utf8",
+    );
+    const distScript = fs.readFileSync(
+      path.join(process.cwd(), "scripts/build-dist-bundle.mjs"),
+      "utf8",
+    );
 
     // 1. client.ts fallback credentials
     assert.ok(
@@ -7060,23 +9140,23 @@ console.log("\n▶ 128. ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIA
     // 2. vite.config.ts compile-time define
     assert.ok(
       viteConfig.includes("import.meta.env.VITE_SUPABASE_URL") &&
-      viteConfig.includes("import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"),
+        viteConfig.includes("import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"),
       "vite.config.ts must define VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY at compile time",
     );
 
     // 3. GitHub Actions workflow environment variables
     assert.ok(
       workflow.includes("VITE_SUPABASE_URL:") &&
-      workflow.includes("VITE_SUPABASE_PUBLISHABLE_KEY:") &&
-      workflow.includes("VITE_SUPABASE_ANON_KEY:"),
+        workflow.includes("VITE_SUPABASE_PUBLISHABLE_KEY:") &&
+        workflow.includes("VITE_SUPABASE_ANON_KEY:"),
       "build-android-apk.yml must pass Supabase env variables to npm run build",
     );
 
     // 4. build-dist-bundle.mjs clean SPA entry with TSR shim
     assert.ok(
       distScript.includes("$_TSR") &&
-      distScript.includes('matches:[{i:"__root__#"') &&
-      distScript.includes("ssr:false"),
+        distScript.includes('matches:[{i:"__root__#"') &&
+        distScript.includes("ssr:false"),
       "build-dist-bundle.mjs must generate clean client-side SPA HTML with ssr:false TSR shim",
     );
 
@@ -7089,19 +9169,39 @@ console.log("\n▶ 128. ZERO-CRASH OFFLINE-FIRST SPA BUNDLE & SUPABASE CREDENTIA
 })();
 
 // --- TEST 129: NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH resolveEffectiveSession) ---
-console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH resolveEffectiveSession)");
+console.log(
+  "\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH resolveEffectiveSession)",
+);
 (() => {
   totalTests++;
   const name =
     "Unified resolveEffectiveSession across /, /login/pos, and /pos prevents Error: Too many redirects on empty, partial/stale, expired, and valid offline localStorage";
   try {
-    const authGuard = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"), "utf8");
-    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
+    const authGuard = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/auth-guard.ts"),
+      "utf8",
+    );
+    const roleResolver = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"),
+      "utf8",
+    );
     const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
-    const loginPosRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/login/pos.tsx"), "utf8");
-    const authLayoutRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/route.tsx"), "utf8");
-    const posIndexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"), "utf8");
-    const distBundleScript = fs.readFileSync(path.join(process.cwd(), "scripts/build-dist-bundle.mjs"), "utf8");
+    const loginPosRoute = fs.readFileSync(
+      path.join(process.cwd(), "src/routes/login/pos.tsx"),
+      "utf8",
+    );
+    const authLayoutRoute = fs.readFileSync(
+      path.join(process.cwd(), "src/routes/_authenticated/route.tsx"),
+      "utf8",
+    );
+    const posIndexRoute = fs.readFileSync(
+      path.join(process.cwd(), "src/routes/_authenticated/pos/index.tsx"),
+      "utf8",
+    );
+    const distBundleScript = fs.readFileSync(
+      path.join(process.cwd(), "scripts/build-dist-bundle.mjs"),
+      "utf8",
+    );
 
     assert.ok(
       distBundleScript.includes("fs.rmSync(distDir, { recursive: true, force: true })"),
@@ -7111,7 +9211,7 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
     // 1. Single Source of Truth export & usage across all 3 core routes
     assert.ok(
       authGuard.includes("export async function resolveEffectiveSession") &&
-      authGuard.includes("readValidStoredSupabaseSession"),
+        authGuard.includes("readValidStoredSupabaseSession"),
       "auth-guard.ts must export resolveEffectiveSession backed by strict readValidStoredSupabaseSession",
     );
     assert.ok(
@@ -7119,18 +9219,17 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
       "src/routes/index.tsx must use resolveEffectiveSession",
     );
     assert.ok(
-      loginPosRoute.includes("resolveEffectiveSession") &&
-      loginPosRoute.includes('"/pos"'),
+      loginPosRoute.includes("resolveEffectiveSession") && loginPosRoute.includes('"/pos"'),
       "src/routes/login/pos.tsx must use resolveEffectiveSession and redirect active POS session to /pos",
     );
     assert.ok(
       authLayoutRoute.includes("resolveEffectiveSession") &&
-      authLayoutRoute.includes('"/login/pos"'),
+        authLayoutRoute.includes('"/login/pos"'),
       "src/routes/_authenticated/route.tsx must use resolveEffectiveSession and redirect native/POS routes to /login/pos",
     );
     assert.ok(
       posIndexRoute.includes("resolveEffectiveSession") &&
-      posIndexRoute.includes('redirect({ to: "/login/pos" })'),
+        posIndexRoute.includes('redirect({ to: "/login/pos" })'),
       "src/routes/_authenticated/pos/index.tsx must use resolveEffectiveSession and redirect unauthenticated to /login/pos",
     );
     assert.ok(
@@ -7141,7 +9240,7 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
     // 2. Ensure stale snapshot/outlet/role without auth token NEVER triggers true in hasSavedCashierSession or getOfflineSavedUser
     assert.ok(
       !authGuard.includes("if ((savedRole || activeShift) && activeOutlet)") &&
-      !authGuard.includes("parsed?.snapshot?.businessId"),
+        !authGuard.includes("parsed?.snapshot?.businessId"),
       "auth-guard.ts must NOT treat bare savedRole/activeOutlet or snapshot without auth token as a valid session",
     );
 
@@ -7153,10 +9252,14 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
             const parsed = JSON.parse(raw);
             if (
               parsed &&
-              typeof parsed.access_token === "string" && parsed.access_token.trim().length > 0 &&
-              typeof parsed.refresh_token === "string" && parsed.refresh_token.trim().length > 0 &&
-              typeof parsed.expires_at === "number" && Number.isFinite(parsed.expires_at) &&
-              typeof parsed.user?.id === "string" && parsed.user.id.trim().length > 0
+              typeof parsed.access_token === "string" &&
+              parsed.access_token.trim().length > 0 &&
+              typeof parsed.refresh_token === "string" &&
+              parsed.refresh_token.trim().length > 0 &&
+              typeof parsed.expires_at === "number" &&
+              Number.isFinite(parsed.expires_at) &&
+              typeof parsed.user?.id === "string" &&
+              parsed.user.id.trim().length > 0
             ) {
               return parsed;
             }
@@ -7221,18 +9324,37 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
 
     // Scenario 3: Partial/stale localStorage (snapshot + role + outlet without auth token) + online & offline -> NO PING-PONG
     const staleStorage = {
-      kebabschoicepos_swr_snapshot_v1: JSON.stringify({ userId: "stale-u1", snapshot: { businessId: "biz-1" } }),
+      kebabschoicepos_swr_snapshot_v1: JSON.stringify({
+        userId: "stale-u1",
+        snapshot: { businessId: "biz-1" },
+      }),
       kebabschoicepos_user_role: "cashier",
       kebabschoicepos_active_outlet_id: "outlet-1",
       kebabschoicepos_active_shift: JSON.stringify({ id: "shift-1", status: "open" }),
     };
-    const s3Online = simulateSessionEvaluator({ storage: staleStorage, online: true, activeSupabaseUser: null });
-    assert.strictEqual(s3Online.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (online)");
+    const s3Online = simulateSessionEvaluator({
+      storage: staleStorage,
+      online: true,
+      activeSupabaseUser: null,
+    });
+    assert.strictEqual(
+      s3Online.hasSaved(),
+      false,
+      "hasSavedCashierSession must be false for partial storage without auth token (online)",
+    );
     assert.strictEqual(s3Online.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s3Online.walkFrom("/pos").finalRoute, "/login/pos");
 
-    const s3Offline = simulateSessionEvaluator({ storage: staleStorage, online: false, activeSupabaseUser: null });
-    assert.strictEqual(s3Offline.hasSaved(), false, "hasSavedCashierSession must be false for partial storage without auth token (offline)");
+    const s3Offline = simulateSessionEvaluator({
+      storage: staleStorage,
+      online: false,
+      activeSupabaseUser: null,
+    });
+    assert.strictEqual(
+      s3Offline.hasSaved(),
+      false,
+      "hasSavedCashierSession must be false for partial storage without auth token (offline)",
+    );
     assert.strictEqual(s3Offline.walkFrom("/").finalRoute, "/");
     assert.strictEqual(s3Offline.walkFrom("/pos").finalRoute, "/login/pos");
 
@@ -7246,8 +9368,16 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
         user: { id: "cashier-uuid-1", email: "kasir@kebabschoice.pos" },
       }),
     };
-    const s4 = simulateSessionEvaluator({ storage: validOfflineStorage, online: false, activeSupabaseUser: null });
-    assert.strictEqual(s4.hasSaved(), true, "hasSavedCashierSession must be true for valid stored auth token offline");
+    const s4 = simulateSessionEvaluator({
+      storage: validOfflineStorage,
+      online: false,
+      activeSupabaseUser: null,
+    });
+    assert.strictEqual(
+      s4.hasSaved(),
+      true,
+      "hasSavedCashierSession must be true for valid stored auth token offline",
+    );
     assert.strictEqual(s4.walkFrom("/").finalRoute, "/pos");
     assert.strictEqual(s4.walkFrom("/login/pos").finalRoute, "/pos");
     assert.strictEqual(s4.walkFrom("/pos").finalRoute, "/pos");
@@ -7262,19 +9392,36 @@ console.log("\n▶ 129. NATIVE TABLET ANTI-REDIRECT-LOOP (SINGLE SOURCE OF TRUTH
 })();
 
 // --- TEST 130: NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/POS & POS CABANG RECEIPT_SETTINGS SYNC ---
-console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/POS & POS CABANG RECEIPT_SETTINGS SYNC");
+console.log(
+  "\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/POS & POS CABANG RECEIPT_SETTINGS SYNC",
+);
 (() => {
   totalTests++;
   const name =
     "Native / renders portal choice when unauthenticated, /login/pos rejects OWNER with signOut & Ke Login HQ button, and POS branch resolves parent outlet.business_id + RLS SQL migration";
   try {
     const indexRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/index.tsx"), "utf8");
-    const authExp = fs.readFileSync(path.join(process.cwd(), "src/components/kebabschoicepos/AuthExperience.tsx"), "utf8");
-    const roleResolver = fs.readFileSync(path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"), "utf8");
-    const receiptService = fs.readFileSync(path.join(process.cwd(), "src/services/receipt.service.ts"), "utf8");
-    const outletService = fs.readFileSync(path.join(process.cwd(), "src/services/outlet.service.ts"), "utf8");
+    const authExp = fs.readFileSync(
+      path.join(process.cwd(), "src/components/kebabschoicepos/AuthExperience.tsx"),
+      "utf8",
+    );
+    const roleResolver = fs.readFileSync(
+      path.join(process.cwd(), "src/integrations/supabase/role-resolver.ts"),
+      "utf8",
+    );
+    const receiptService = fs.readFileSync(
+      path.join(process.cwd(), "src/services/receipt.service.ts"),
+      "utf8",
+    );
+    const outletService = fs.readFileSync(
+      path.join(process.cwd(), "src/services/outlet.service.ts"),
+      "utf8",
+    );
     const serverAuth = fs.readFileSync(path.join(process.cwd(), "src/lib/server-auth.ts"), "utf8");
-    const thermalService = fs.readFileSync(path.join(process.cwd(), "src/services/thermal-printer.service.ts"), "utf8");
+    const thermalService = fs.readFileSync(
+      path.join(process.cwd(), "src/services/thermal-printer.service.ts"),
+      "utf8",
+    );
     const rlsMigrationPath = path.join(
       process.cwd(),
       "supabase/migrations/20261201000000_receipt_settings_pos_read_rls.sql",
@@ -7287,13 +9434,13 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
     );
     assert.ok(
       indexRoute.includes("resolveEffectiveSession()") &&
-      indexRoute.includes("checkActiveLoginRedirect()"),
+        indexRoute.includes("checkActiveLoginRedirect()"),
       "src/routes/index.tsx must redirect authenticated native sessions by role (POS -> /pos, Owner -> /dashboard)",
     );
     assert.ok(
       authExp.includes('navigate({ to: "/" })') &&
-      authExp.includes("Masuk sebagai Owner HQ") &&
-      authExp.includes('to="/login/hq"'),
+        authExp.includes("Masuk sebagai Owner HQ") &&
+        authExp.includes('to="/login/hq"'),
       "AuthExperience.tsx must provide working Kembali button to / and 'Masuk sebagai Owner HQ' shortcut link",
     );
 
@@ -7302,20 +9449,20 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
       "Akun ini terdaftar sebagai Owner HQ. Silakan masuk melalui halaman Login HQ.";
     assert.ok(
       authExp.includes(expectedOwnerError) &&
-      authExp.includes("performCleanPortalSignOut") &&
-      authExp.includes("Ke Login HQ") &&
-      authExp.includes("setLoginVerificationInProgress"),
+        authExp.includes("performCleanPortalSignOut") &&
+        authExp.includes("Ke Login HQ") &&
+        authExp.includes("setLoginVerificationInProgress"),
       "AuthExperience.tsx must reject OWNER on /login/pos, signOut cleanly, and render 'Ke Login HQ' button",
     );
     assert.ok(
       roleResolver.includes(expectedOwnerError) &&
-      roleResolver.includes('targetRoute: "/login/hq"') &&
-      roleResolver.includes('targetRoute: "/login/pos"'),
+        roleResolver.includes('targetRoute: "/login/hq"') &&
+        roleResolver.includes('targetRoute: "/login/pos"'),
       "role-resolver.ts resolveAccessLevel must strictly separate HQ vs POS portals",
     );
     assert.ok(
       authExp.includes("isStrictPOSOnlyRole(role)") &&
-      authExp.includes('navigate({ to: "/login/pos", replace: true })'),
+        authExp.includes('navigate({ to: "/login/pos", replace: true })'),
       "AuthExperience.tsx must block POS terminal accounts on /login/hq and redirect them to /login/pos",
     );
 
@@ -7335,28 +9482,45 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
         return { allowed: true, targetRoute: "/dashboard" };
       }
       if (["cashier", "staff", "pos"].includes(r)) {
-        return { allowed: false, targetRoute: "/login/pos", errorMessage: "Akun ini hanya memiliki akses POS. Silakan masuk melalui halaman Login POS." };
+        return {
+          allowed: false,
+          targetRoute: "/login/pos",
+          errorMessage:
+            "Akun ini hanya memiliki akses POS. Silakan masuk melalui halaman Login POS.",
+        };
       }
       return { allowed: false, targetRoute: "", errorMessage: "Akses tidak sesuai" };
     };
-    assert.strictEqual(simResolveAccess("owner", "pos").allowed, false, "Owner must be blocked on /login/pos");
+    assert.strictEqual(
+      simResolveAccess("owner", "pos").allowed,
+      false,
+      "Owner must be blocked on /login/pos",
+    );
     assert.strictEqual(simResolveAccess("owner", "pos").targetRoute, "/login/hq");
-    assert.strictEqual(simResolveAccess("cashier", "pos").allowed, true, "Cashier must be allowed on /login/pos");
-    assert.strictEqual(simResolveAccess("cashier", "hq").allowed, false, "Cashier must be blocked on /login/hq");
+    assert.strictEqual(
+      simResolveAccess("cashier", "pos").allowed,
+      true,
+      "Cashier must be allowed on /login/pos",
+    );
+    assert.strictEqual(
+      simResolveAccess("cashier", "hq").allowed,
+      false,
+      "Cashier must be blocked on /login/hq",
+    );
     assert.strictEqual(simResolveAccess("cashier", "hq").targetRoute, "/login/pos");
 
     // 3. Resolusi receipt_settings untuk akun POS mengambil business_id induk dari outlet cabang + sync sebelum print + RLS SQL
     assert.ok(
       receiptService.includes("export async function resolvePosOutletReceiptContext") &&
-      receiptService.includes("directOutlet.business_id") &&
-      receiptService.includes("outlet_login_email") &&
-      receiptService.includes("outlet_login_account"),
+        receiptService.includes("directOutlet.business_id") &&
+        receiptService.includes("outlet_login_email") &&
+        receiptService.includes("outlet_login_account"),
       "receipt.service.ts must resolve parent business_id from the POS branch's outlets row",
     );
     assert.ok(
       outletService.includes("outletParentBizId") &&
-      outletService.includes("outlet_login_email") &&
-      serverAuth.includes("outlet_login_email"),
+        outletService.includes("outlet_login_email") &&
+        serverAuth.includes("outlet_login_email"),
       "outlet.service.ts and server-auth.ts must include parent business_id for POS outlet login accounts",
     );
     assert.ok(
@@ -7390,22 +9554,31 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
     const matchedBranch = outletsTable.find(
       (o) => o.settings?.outlet_login_email === "kebabs.choicepasar@gmail.com",
     );
-    assert.strictEqual(matchedBranch.business_id, "biz-hq-utama", "POS terminal must resolve parent HQ business_id");
+    assert.strictEqual(
+      matchedBranch.business_id,
+      "biz-hq-utama",
+      "POS terminal must resolve parent HQ business_id",
+    );
     const resolvedRs =
       receiptSettingsTable.find((r) => r.outlet_id === matchedBranch.id) ||
-      receiptSettingsTable.find((r) => r.business_id === matchedBranch.business_id && r.outlet_id === null);
+      receiptSettingsTable.find(
+        (r) => r.business_id === matchedBranch.business_id && r.outlet_id === null,
+      );
     assert.strictEqual(resolvedRs.store_name, "Kebab's Choice Official");
     assert.strictEqual(resolvedRs.show_qr, true);
     assert.strictEqual(resolvedRs.feed_lines, 1);
 
     // Verify SQL RLS migration exists and is idempotent
-    assert.ok(fs.existsSync(rlsMigrationPath), "RLS migration 20261201000000_receipt_settings_pos_read_rls.sql must exist");
+    assert.ok(
+      fs.existsSync(rlsMigrationPath),
+      "RLS migration 20261201000000_receipt_settings_pos_read_rls.sql must exist",
+    );
     const rlsSql = fs.readFileSync(rlsMigrationPath, "utf8");
     assert.ok(
       rlsSql.includes("can_user_read_receipt_settings") &&
-      rlsSql.includes("outlet_login_email") &&
-      rlsSql.includes("outlet_login_account") &&
-      rlsSql.includes("POS and Business members can select receipt settings"),
+        rlsSql.includes("outlet_login_email") &&
+        rlsSql.includes("outlet_login_account") &&
+        rlsSql.includes("POS and Business members can select receipt settings"),
       "RLS SQL migration must grant SELECT on receipt_settings to Owner, business_members, staff_profiles, and POS outlet accounts",
     );
 
@@ -7418,7 +9591,9 @@ console.log("\n▶ 130. NATIVE PORTAL BACK BUTTON, STRICT OWNER BLOCK ON /LOGIN/
 })();
 
 // --- TEST 131: Auto-Print Receipt After Paid Checkout (Toggle Sync, Anti-Double-Print per orderId & Global Print Mutex) ---
-console.log("\n▶ 131. AUTO-PRINT RECEIPT AFTER PAID CHECKOUT (DEDUPLICATION PER ORDER_ID & GLOBAL PRINT MUTEX)");
+console.log(
+  "\n▶ 131. AUTO-PRINT RECEIPT AFTER PAID CHECKOUT (DEDUPLICATION PER ORDER_ID & GLOBAL PRINT MUTEX)",
+);
 await (async () => {
   totalTests++;
   const name =
@@ -7542,7 +9717,9 @@ await (async () => {
     assert.strictEqual(tpMod.getAutoPrintReceipt(), true);
     assert.strictEqual(mockStorage.getItem("auto_print_receipt"), "true");
     assert.ok(
-      dispatchedEvents.some((e) => e?.type === tpMod.AUTO_PRINT_RECEIPT_UPDATED_EVENT && e?.detail?.enabled === true),
+      dispatchedEvents.some(
+        (e) => e?.type === tpMod.AUTO_PRINT_RECEIPT_UPDATED_EVENT && e?.detail?.enabled === true,
+      ),
       "setAutoPrintReceipt(true) must broadcast update event",
     );
 
@@ -7615,7 +9792,11 @@ await (async () => {
     });
     assert.strictEqual(reopenModalRes.printed, false);
     assert.strictEqual(reopenModalRes.reason, "already_printed");
-    assert.strictEqual(printExecutions, 1, "Reopening receipt modal must NOT re-trigger auto-print");
+    assert.strictEqual(
+      printExecutions,
+      1,
+      "Reopening receipt modal must NOT re-trigger auto-print",
+    );
 
     // 4. Global Print Mutex: 2 distinct orders (QRIS Manual & QRIS Shopee Auto-Lunas) serialize strictly 1-by-1
     const [qrisManualRes, qrisShopeeRes] = await Promise.all([
@@ -7677,7 +9858,9 @@ await (async () => {
 })();
 
 // --- TEST 132: 5 Field Tablet POS Bug Fixes (Instant Print <100ms, Active Outlet Name, show_cashier Toggle, Bottom Trim, Buka Shift Business Resolver) ---
-console.log("\n▶ 132. 5 FIELD TABLET POS BUG FIXES (INSTANT PRINT, ACTIVE OUTLET, SHOW_CASHIER, 0-BYTE BOTTOM TRIM & BUKA SHIFT RESOLVER)");
+console.log(
+  "\n▶ 132. 5 FIELD TABLET POS BUG FIXES (INSTANT PRINT, ACTIVE OUTLET, SHOW_CASHIER, 0-BYTE BOTTOM TRIM & BUKA SHIFT RESOLVER)",
+);
 await (async () => {
   totalTests++;
   const name =
@@ -7760,7 +9943,10 @@ await (async () => {
       "printReceipt must NOT block Bluetooth transmission awaiting Supabase Promise.race",
     );
     const printInternalStart = thermalSrc.indexOf("async function printReceiptInternal(");
-    const autoPrintStart = thermalSrc.indexOf("export async function autoPrintReceiptForOrder(", printInternalStart);
+    const autoPrintStart = thermalSrc.indexOf(
+      "export async function autoPrintReceiptForOrder(",
+      printInternalStart,
+    );
     const printInternalSource = thermalSrc.slice(printInternalStart, autoPrintStart);
     assert.doesNotMatch(
       printInternalSource,
@@ -7776,12 +9962,16 @@ await (async () => {
     );
 
     tpMod.selectPairedBluetoothPrinter({ name: "RPP02N", address: "AA:BB:CC:DD:EE:FF" });
-    rsCacheMod.cacheReceiptSettingsLocally("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", {
-      store_name: "Kebab's Choice Official",
-      print_mode: "fast_text",
-      show_cashier: false,
-      feed_lines: 0,
-    });
+    rsCacheMod.cacheReceiptSettingsLocally(
+      "11111111-1111-1111-1111-111111111111",
+      "22222222-2222-2222-2222-222222222222",
+      {
+        store_name: "Kebab's Choice Official",
+        print_mode: "fast_text",
+        show_cashier: false,
+        feed_lines: 0,
+      },
+    );
 
     const mutexStates = [];
     const unsubMutex = tpMod.subscribePrintMutex((locked) => mutexStates.push(locked));
@@ -7804,9 +9994,19 @@ await (async () => {
 
     assert.strictEqual(printRes.success, true);
     assert.strictEqual(printRes.mode, "thermal");
-    assert.ok(elapsedMs < 100, `printReceipt must dispatch in < 100ms from local cache (took ${elapsedMs.toFixed(1)}ms)`);
-    assert.strictEqual(supabaseFetchCalls, 0, "thermal print must not issue a network request before dispatch");
-    assert.ok(mutexStates.includes(true) && tpMod.isPrintMutexLocked() === false, "Global print mutex must lock immediately and unlock on completion");
+    assert.ok(
+      elapsedMs < 100,
+      `printReceipt must dispatch in < 100ms from local cache (took ${elapsedMs.toFixed(1)}ms)`,
+    );
+    assert.strictEqual(
+      supabaseFetchCalls,
+      0,
+      "thermal print must not issue a network request before dispatch",
+    );
+    assert.ok(
+      mutexStates.includes(true) && tpMod.isPrintMutexLocked() === false,
+      "Global print mutex must lock immediately and unlock on completion",
+    );
 
     // ------------------------------------------------------------------
     // 1b. ESC/POS FONT SIZE COMMANDS, COLUMN WIDTH & HEADER FONT PERSISTENCE
@@ -7873,13 +10073,26 @@ await (async () => {
         bytes.includes(Buffer.from([...expectedFont, ...expectedSize])),
         `${fontSize} ${paperSize} receipt must emit the selected ESC/POS font and size commands`,
       );
-      assert.ok(text.includes("-".repeat(columns)), `${fontSize} ${paperSize} receipt must use ${columns} columns`);
+      assert.ok(
+        text.includes("-".repeat(columns)),
+        `${fontSize} ${paperSize} receipt must use ${columns} columns`,
+      );
       const orderIndex = bytes.indexOf(Buffer.from(`ORD-FONT-${fontSize}`));
       const lastFontIndex = bytes.lastIndexOf(Buffer.from([0x1b, 0x4d]), orderIndex);
-      assert.ok(orderIndex >= 0 && lastFontIndex >= 0, "receipt metadata must be preceded by an explicit selected font");
-      assert.strictEqual(bytes[lastFontIndex + 2], expectedFont[2], "header processing must not reset the selected body font");
+      assert.ok(
+        orderIndex >= 0 && lastFontIndex >= 0,
+        "receipt metadata must be preceded by an explicit selected font",
+      );
+      assert.strictEqual(
+        bytes[lastFontIndex + 2],
+        expectedFont[2],
+        "header processing must not reset the selected body font",
+      );
       const textLines = extractEscPosTextLines(bytes);
-      assert.ok(textLines.every((line) => line.length <= columns), `${fontSize} ${paperSize} receipt lines must not exceed ${columns} columns`);
+      assert.ok(
+        textLines.every((line) => line.length <= columns),
+        `${fontSize} ${paperSize} receipt lines must not exceed ${columns} columns`,
+      );
       assert.ok(
         textLines.filter((line) => /^-+$/.test(line)).every((line) => line.length === columns),
         `${fontSize} ${paperSize} dividers must use exactly ${columns} dashes`,
@@ -7932,11 +10145,26 @@ await (async () => {
       ),
     );
     const edgeLines = extractEscPosTextLines(edgeReceipt);
-    assert.ok(edgeLines.every((line) => line.length <= 32), "58mm edge-case receipt lines must never exceed 32 characters");
-    assert.ok(edgeLines.some((line) => line.includes("#TEST-001") && line.includes("12/12 12:06")), "order and compact date must share one line");
-    assert.ok(edgeLines.some((line) => line.startsWith("TOTAL") && line.includes("Rp15.000")), "total and compact price must share one line");
-    assert.ok(edgeLines.some((line) => line.startsWith("TUNAI") && line.includes("Rp20.000")), "cash and amount must share one line");
-    assert.ok(edgeLines.some((line) => line.startsWith("KEMBALI") && line.includes("Rp5.000")), "change and amount must share one line");
+    assert.ok(
+      edgeLines.every((line) => line.length <= 32),
+      "58mm edge-case receipt lines must never exceed 32 characters",
+    );
+    assert.ok(
+      edgeLines.some((line) => line.includes("#TEST-001") && line.includes("12/12 12:06")),
+      "order and compact date must share one line",
+    );
+    assert.ok(
+      edgeLines.some((line) => line.startsWith("TOTAL") && line.includes("Rp15.000")),
+      "total and compact price must share one line",
+    );
+    assert.ok(
+      edgeLines.some((line) => line.startsWith("TUNAI") && line.includes("Rp20.000")),
+      "cash and amount must share one line",
+    );
+    assert.ok(
+      edgeLines.some((line) => line.startsWith("KEMBALI") && line.includes("Rp5.000")),
+      "change and amount must share one line",
+    );
     assert.ok(
       edgeLines.filter((line) => /^-+$/.test(line)).every((line) => line === "-".repeat(32)),
       "58mm edge-case receipt dividers must be exactly 32 dashes",
@@ -7945,10 +10173,22 @@ await (async () => {
     // ------------------------------------------------------------------
     // 2. ZERO "CABANG: FLAGSHIP" FALLBACK — ALWAYS USE ACTIVE OUTLET
     // ------------------------------------------------------------------
-    assert.ok(!/flagship/i.test(posAppSrc), "KebabsChoicePOSApp.tsx must contain zero 'Flagship' fallback strings");
-    assert.ok(!/flagship/i.test(posReceiptSrc), "PosReceiptPage.tsx must contain zero 'Flagship' fallback strings");
-    assert.ok(!/flagship/i.test(paperViewSrc), "ReceiptPaperView.tsx must contain zero 'Flagship' fallback strings");
-    assert.ok(!/flagship/i.test(receiptImgSrc), "receipt-image.ts must contain zero 'Flagship' fallback strings");
+    assert.ok(
+      !/flagship/i.test(posAppSrc),
+      "KebabsChoicePOSApp.tsx must contain zero 'Flagship' fallback strings",
+    );
+    assert.ok(
+      !/flagship/i.test(posReceiptSrc),
+      "PosReceiptPage.tsx must contain zero 'Flagship' fallback strings",
+    );
+    assert.ok(
+      !/flagship/i.test(paperViewSrc),
+      "ReceiptPaperView.tsx must contain zero 'Flagship' fallback strings",
+    );
+    assert.ok(
+      !/flagship/i.test(receiptImgSrc),
+      "receipt-image.ts must contain zero 'Flagship' fallback strings",
+    );
 
     mockStorage.setItem("kebabschoicepos_active_outlet_id", "22222222-2222-2222-2222-222222222222");
     mockStorage.setItem(
@@ -7967,15 +10207,26 @@ await (async () => {
           businessId: "11111111-1111-1111-1111-111111111111",
           assignedOutletId: "22222222-2222-2222-2222-222222222222",
           outlets: [
-            { id: "99999999-9999-9999-9999-999999999999", name: "Cabang Lain Salah", business_id: "11111111-1111-1111-1111-111111111111" },
-            { id: "22222222-2222-2222-2222-222222222222", name: "kebab pasar jumat", business_id: "11111111-1111-1111-1111-111111111111" },
+            {
+              id: "99999999-9999-9999-9999-999999999999",
+              name: "Cabang Lain Salah",
+              business_id: "11111111-1111-1111-1111-111111111111",
+            },
+            {
+              id: "22222222-2222-2222-2222-222222222222",
+              name: "kebab pasar jumat",
+              business_id: "11111111-1111-1111-1111-111111111111",
+            },
           ],
         },
       }),
     );
 
     assert.strictEqual(
-      rsCacheMod.resolveActivePosOutletName("KebabsChoice Flagship", "22222222-2222-2222-2222-222222222222"),
+      rsCacheMod.resolveActivePosOutletName(
+        "KebabsChoice Flagship",
+        "22222222-2222-2222-2222-222222222222",
+      ),
       "kebab pasar jumat",
       "resolveActivePosOutletName must replace legacy 'KebabsChoice Flagship' with active outlet 'kebab pasar jumat'",
     );
@@ -7988,7 +10239,10 @@ await (async () => {
     // ------------------------------------------------------------------
     // 3. SHOW_CASHIER === FALSE COMPLETELY OMITS "Kasir:" ROW + SQL MIGRATION
     // ------------------------------------------------------------------
-    assert.ok(fs.existsSync(showCashierMigPath), "Migration 20261202000000_receipt_settings_show_cashier.sql must exist");
+    assert.ok(
+      fs.existsSync(showCashierMigPath),
+      "Migration 20261202000000_receipt_settings_show_cashier.sql must exist",
+    );
     const showCashierSql = fs.readFileSync(showCashierMigPath, "utf8");
     assert.ok(
       showCashierSql.includes("ADD COLUMN IF NOT EXISTS show_cashier BOOLEAN DEFAULT true"),
@@ -8020,9 +10274,15 @@ await (async () => {
       { show_cashier: false, feed_lines: 0 },
     );
     const escHiddenStr = Buffer.from(escHiddenCashier).toString("utf8");
-    assert.ok(escHiddenStr.includes("Cabang: kebab pasar jumat"), "Thermal ESC/POS must print active outlet 'kebab pasar jumat'");
+    assert.ok(
+      escHiddenStr.includes("Cabang: kebab pasar jumat"),
+      "Thermal ESC/POS must print active outlet 'kebab pasar jumat'",
+    );
     assert.ok(!escHiddenStr.includes("Flagship"), "Thermal ESC/POS must never print 'Flagship'");
-    assert.ok(!escHiddenStr.includes("Kasir:"), "encodeEscPosReceipt must omit 'Kasir:' completely when show_cashier === false");
+    assert.ok(
+      !escHiddenStr.includes("Kasir:"),
+      "encodeEscPosReceipt must omit 'Kasir:' completely when show_cashier === false",
+    );
 
     const waHiddenStr = waMod.buildWhatsAppReceiptText({
       businessId: "11111111-1111-1111-1111-111111111111",
@@ -8042,11 +10302,24 @@ await (async () => {
     // ------------------------------------------------------------------
     // 4a. fast_text ending with Footer + feed_lines === 0 -> 0 trailing 0x0A, 0 ESC J, 0 ESC d, 0 GS V
     const lastByteFooter = escHiddenCashier[escHiddenCashier.length - 1];
-    assert.notStrictEqual(lastByteFooter, 0x0a, "fast_text with feed_lines=0 must NOT end with trailing 0x0A");
+    assert.notStrictEqual(
+      lastByteFooter,
+      0x0a,
+      "fast_text with feed_lines=0 must NOT end with trailing 0x0A",
+    );
     const tailFooter = Buffer.from(escHiddenCashier.slice(-6));
-    assert.ok(!tailFooter.includes(Buffer.from([0x1b, 0x64])), "Must NOT contain ESC d when feed_lines=0");
-    assert.ok(!tailFooter.includes(Buffer.from([0x1b, 0x4a])), "Must NOT contain ESC J when feed_lines=0");
-    assert.ok(!tailFooter.includes(Buffer.from([0x1d, 0x56])), "Must NOT contain hidden GS V paper cut");
+    assert.ok(
+      !tailFooter.includes(Buffer.from([0x1b, 0x64])),
+      "Must NOT contain ESC d when feed_lines=0",
+    );
+    assert.ok(
+      !tailFooter.includes(Buffer.from([0x1b, 0x4a])),
+      "Must NOT contain ESC J when feed_lines=0",
+    );
+    assert.ok(
+      !tailFooter.includes(Buffer.from([0x1d, 0x56])),
+      "Must NOT contain hidden GS V paper cut",
+    );
 
     // 4b. fast_text ending with QR + feed_lines === 0 -> ends at exact QR print command (0x31 0x51 0x30)
     const escQrZeroFeed = tpMod.encodeEscPosReceipt(
@@ -8094,8 +10367,16 @@ await (async () => {
     assert.strictEqual(rasterZeroFeed[1], 0x40);
     assert.strictEqual(rasterZeroFeed[2], 0x1d);
     assert.strictEqual(rasterZeroFeed[3], 0x76);
-    assert.strictEqual(rasterZeroFeed[8], expectedCroppedHeight, "Banded raster yL must equal cropped height (lastBlackY + 1 + 2px = 52)");
-    assert.strictEqual(rasterZeroFeed.length, expectedLen, "When feedLines=0, 0 extra feed/cut bytes may follow the cropped raster bitmap");
+    assert.strictEqual(
+      rasterZeroFeed[8],
+      expectedCroppedHeight,
+      "Banded raster yL must equal cropped height (lastBlackY + 1 + 2px = 52)",
+    );
+    assert.strictEqual(
+      rasterZeroFeed.length,
+      expectedLen,
+      "When feedLines=0, 0 extra feed/cut bytes may follow the cropped raster bitmap",
+    );
 
     // ------------------------------------------------------------------
     // 5. FIX "Bisnis belum terdeteksi" ON BUKA SHIFT (SYNC INIT + ON-DEMAND RESOLVER)
@@ -8159,10 +10440,7 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
-  const menuApiSrc = fs.readFileSync(
-    path.join(process.cwd(), "src/routes/api/menu.ts"),
-    "utf8",
-  );
+  const menuApiSrc = fs.readFileSync(path.join(process.cwd(), "src/routes/api/menu.ts"), "utf8");
   const hrServiceSrc = fs.readFileSync(
     path.join(process.cwd(), "src/services/hr.service.ts"),
     "utf8",
@@ -8187,7 +10465,7 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
   // 1. POS resolveMenuRecipe queries public.recipes + recipe_items (production FK target)
   assert.ok(
     posAppSrc.includes('.from("recipes" as any)') &&
-      posAppSrc.includes('.or(`menu_item_id.eq.${cartItem.id},product_id.eq.${cartItem.id}`)'),
+      posAppSrc.includes(".or(`menu_item_id.eq.${cartItem.id},product_id.eq.${cartItem.id}`)"),
     "resolveMenuRecipe must query public.recipes joined with recipe_items by menu_item_id or product_id",
   );
 
@@ -8195,7 +10473,10 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
   assert.ok(
     posAppSrc.includes(
       '.select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")',
-    ) && !posAppSrc.includes("yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock"),
+    ) &&
+      !posAppSrc.includes(
+        "yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock",
+      ),
     "depleteIngredientStock must select production-safe inventory_items columns without PGRST204 columns",
   );
 
@@ -8227,8 +10508,12 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
 
   // 6. HQ Reports & Money Allocation select tax_amount/metadata and exclude PB1 from outlet net revenue/profit
   assert.ok(
-    salesOrdersServiceSrc.includes("total, tax_amount, discount_amount, service_amount, metadata") &&
-      reportsServiceSrc.includes("const outletNetRevenue = Math.max(0, outletRevenue - outletTax);") &&
+    salesOrdersServiceSrc.includes(
+      "total, tax_amount, discount_amount, service_amount, metadata",
+    ) &&
+      reportsServiceSrc.includes(
+        "const outletNetRevenue = Math.max(0, outletRevenue - outletTax);",
+      ) &&
       moneyAllocSrc.includes("ord.metadata?.tax_amount") &&
       bomAnalyticsSrc.includes("(ord as any).metadata?.tax_amount"),
     "HQ reports & money allocation must select tax_amount/metadata and exclude PB1 from net revenue & branch net profit",
@@ -8253,7 +10538,7 @@ function collectApiClientSourceFiles(dir, out = []) {
   return out;
 }
 
-test("src/ has no bare fetch(\"/api/...\") — all client calls use resolveApiUrl", () => {
+test('src/ has no bare fetch("/api/...") — all client calls use resolveApiUrl', () => {
   const srcRoot = path.join(process.cwd(), "src");
   const offenders = [];
   for (const file of collectApiClientSourceFiles(srcRoot)) {
@@ -8339,8 +10624,7 @@ await (async () => {
 test("server.ts wraps every /api/* response with CORS headers", () => {
   const serverSrc = fs.readFileSync(path.join(process.cwd(), "src/server.ts"), "utf8");
   assert.ok(
-    serverSrc.includes("handleApiOptions(request)") &&
-      serverSrc.includes("withApiCors(request,"),
+    serverSrc.includes("handleApiOptions(request)") && serverSrc.includes("withApiCors(request,"),
     "src/server.ts must handle OPTIONS and attach CORS on all /api/* responses",
   );
 });
@@ -8371,16 +10655,21 @@ test("ScreenBrightnessPlugin.java boosts/resets window brightness and is registe
     process.cwd(),
     "android/app/src/main/java/com/kebabschoice/pos/ScreenBrightnessPlugin.java",
   );
-  assert.ok(fs.existsSync(pluginPath), "ScreenBrightnessPlugin.java must exist in com.kebabschoice.pos");
+  assert.ok(
+    fs.existsSync(pluginPath),
+    "ScreenBrightnessPlugin.java must exist in com.kebabschoice.pos",
+  );
   const pluginJava = fs.readFileSync(pluginPath, "utf8");
-  assert.ok(pluginJava.includes("@CapacitorPlugin(name = \"ScreenBrightness\")"));
+  assert.ok(pluginJava.includes('@CapacitorPlugin(name = "ScreenBrightness")'));
   assert.ok(pluginJava.includes("public void setBrightness(PluginCall call)"));
   assert.ok(pluginJava.includes("public void resetBrightness(PluginCall call)"));
   assert.ok(pluginJava.includes("runOnUiThread("));
   assert.ok(pluginJava.includes("lp.screenBrightness = level"));
   assert.ok(pluginJava.includes("WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE"));
   assert.ok(
-    !pluginJava.includes("Settings.System") && !pluginJava.includes("putInt(") && !pluginJava.includes("canWrite("),
+    !pluginJava.includes("Settings.System") &&
+      !pluginJava.includes("putInt(") &&
+      !pluginJava.includes("canWrite("),
     "ScreenBrightnessPlugin must not write system settings (window brightness override only)",
   );
 
@@ -8409,7 +10698,10 @@ test("ScreenBrightnessPlugin.java boosts/resets window brightness and is registe
   );
   assert.ok(attendance.includes("boostScreenBrightness"));
   assert.ok(attendance.includes("resetScreenBrightness"));
-  assert.ok(attendance.includes("bg-white"), "camera panel must turn full white while ring-light is on");
+  assert.ok(
+    attendance.includes("bg-white"),
+    "camera panel must turn full white while ring-light is on",
+  );
 });
 
 test("Fingerprint import parser, HQ UI, and merge-without-duplicate helpers exist", () => {
@@ -8473,7 +10765,9 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
 (() => {
   const read = (p) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
   const manifest = read("android/app/src/main/AndroidManifest.xml");
-  const pluginJava = read("android/app/src/main/java/com/kebabschoice/pos/ShopeePartnerLauncherPlugin.java");
+  const pluginJava = read(
+    "android/app/src/main/java/com/kebabschoice/pos/ShopeePartnerLauncherPlugin.java",
+  );
   const mainJava = read("android/app/src/main/java/com/kebabschoice/pos/MainActivity.java");
   const helperTs = read("src/lib/shopee-partner-launcher.ts");
   const posApp = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
@@ -8481,7 +10775,10 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
   test("AndroidManifest declares com.shopeepay.merchant.id inside <queries>", () => {
     const queries = manifest.slice(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
     assert.ok(queries.includes('<package android:name="com.shopeepay.merchant.id" />'));
-    assert.ok(queries.includes('<package android:name="com.whatsapp" />'), "WhatsApp query must remain");
+    assert.ok(
+      queries.includes('<package android:name="com.whatsapp" />'),
+      "WhatsApp query must remain",
+    );
   });
 
   test("ShopeePartnerLauncherPlugin opens launch intent with NEW_TASK and returns not_installed fallback", () => {
@@ -8498,7 +10795,13 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     const idx = mainJava.indexOf("registerPlugin(ShopeePartnerLauncherPlugin.class);");
     const idxSuper = mainJava.indexOf("super.onCreate(savedInstanceState);");
     assert.ok(idx > 0 && idx < idxSuper);
-    for (const p of ["WhatsAppLauncherPlugin", "BluetoothPrinterPlugin", "PaymentAutoConfirmPlugin", "AppUpdatePlugin", "ScreenBrightnessPlugin"]) {
+    for (const p of [
+      "WhatsAppLauncherPlugin",
+      "BluetoothPrinterPlugin",
+      "PaymentAutoConfirmPlugin",
+      "AppUpdatePlugin",
+      "ScreenBrightnessPlugin",
+    ]) {
       assert.ok(mainJava.includes(`registerPlugin(${p}.class);`), `${p} must stay registered`);
     }
   });
@@ -8506,17 +10809,24 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
   test("shopee-partner-launcher.ts: native plugin call + toast, web opens Play Store", () => {
     assert.ok(helperTs.includes("export async function openShopeePartnerApp"));
     assert.ok(helperTs.includes("Capacitor.isNativePlatform()"));
-    assert.ok(helperTs.includes('registerPlugin<ShopeePartnerLauncherPlugin>("ShopeePartnerLauncher")'));
+    assert.ok(
+      helperTs.includes('registerPlugin<ShopeePartnerLauncherPlugin>("ShopeePartnerLauncher")'),
+    );
     assert.ok(helperTs.includes("openShopeePartner("));
     assert.ok(helperTs.includes("Aplikasi Shopee Partner belum terinstal di tablet ini"));
-    assert.ok(helperTs.includes("https://play.google.com/store/apps/details?id=${SHOPEE_PARTNER_PACKAGE}"));
+    assert.ok(
+      helperTs.includes("https://play.google.com/store/apps/details?id=${SHOPEE_PARTNER_PACKAGE}"),
+    );
   });
 
   test("POS sidebar has 1-tap Shopee button above WhatsApp, plus QRIS modal shortcut", () => {
     assert.ok(posApp.includes('from "@/lib/shopee-partner-launcher"'));
     const idxShopee = posApp.indexOf('title="Buka Aplikasi Shopee Partner"');
     const idxWa = posApp.indexOf('t("rail.whatsapp_title"');
-    assert.ok(idxShopee > 0 && idxWa > 0 && idxShopee < idxWa, "Shopee button must sit right above WhatsApp");
+    assert.ok(
+      idxShopee > 0 && idxWa > 0 && idxShopee < idxWa,
+      "Shopee button must sit right above WhatsApp",
+    );
     assert.ok(posApp.includes('<span className="leading-none">Shopee</span>'));
     assert.ok(posApp.includes("Buka Shopee Partner"));
   });
@@ -8570,7 +10880,12 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       channelLabel: "GOFOOD",
       cashierName: "Kasir",
       items: [
-        { quantity: 2, name: "Kebab Original", variantLines: ["Level: Pedas"], notes: "Tanpa bawang" },
+        {
+          quantity: 2,
+          name: "Kebab Original",
+          variantLines: ["Level: Pedas"],
+          notes: "Tanpa bawang",
+        },
       ],
     });
     assert.ok(text.includes("2x Kebab Original"));
@@ -8579,10 +10894,7 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.ok(!/rp\s*\d/i.test(text));
   });
 
-  const splitBillSrc = fs.readFileSync(
-    path.join(process.cwd(), "src/lib/split-bill.ts"),
-    "utf8",
-  );
+  const splitBillSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/split-bill.ts"), "utf8");
   const openBillTypesSrc = fs.readFileSync(
     path.join(process.cwd(), "src/lib/open-bill-types.ts"),
     "utf8",
@@ -8596,7 +10908,10 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     "utf8",
   );
   const migrationWave2 = fs.readFileSync(
-    path.join(process.cwd(), "supabase/migrations/20261205010000_cafe_tables_open_bills_split_bill.sql"),
+    path.join(
+      process.cwd(),
+      "supabase/migrations/20261205010000_cafe_tables_open_bills_split_bill.sql",
+    ),
     "utf8",
   );
   const posAppWave2 = fs.readFileSync(
@@ -8622,7 +10937,9 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     return delta;
   };
   const wave2SplitByItem = (lines, selections) => {
-    const selMap = new Map(selections.map((s) => [s.cart_item_id, Math.max(0, Math.floor(s.pay_qty))]));
+    const selMap = new Map(
+      selections.map((s) => [s.cart_item_id, Math.max(0, Math.floor(s.pay_qty))]),
+    );
     const payingLines = [];
     for (const line of lines) {
       const unpaid = Math.max(0, (Number(line.quantity) || 0) - (Number(line.paid_qty) || 0));
@@ -8651,12 +10968,8 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
   });
 
   test("Wave 2: open bill delta item untuk tiket dapur", () => {
-    const prev = [
-      { cart_item_id: "line-1", name: "Latte", quantity: 1, unit_price: 25000 },
-    ];
-    const next = [
-      { cart_item_id: "line-1", name: "Latte", quantity: 3, unit_price: 25000 },
-    ];
+    const prev = [{ cart_item_id: "line-1", name: "Latte", quantity: 1, unit_price: 25000 }];
+    const next = [{ cart_item_id: "line-1", name: "Latte", quantity: 3, unit_price: 25000 }];
     const delta = wave2KitchenDelta(prev, next);
     assert.strictEqual(delta.length, 1);
     assert.strictEqual(delta[0].quantity, 2);
@@ -8722,7 +11035,9 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       assert.strictEqual(res.data.length, total);
       assert.strictEqual(res.pages, 2);
       assert.strictEqual(res.truncated, false);
-      console.log("  ✅ [PASS] supabaseFetchAll mengambil >1.200 baris dalam 2 halaman tanpa terpotong di 1.000");
+      console.log(
+        "  ✅ [PASS] supabaseFetchAll mengambil >1.200 baris dalam 2 halaman tanpa terpotong di 1.000",
+      );
       passedTests++;
     } catch (err) {
       console.error("  ❌ [FAIL] supabaseFetchAll >1200:", err.message);
@@ -8732,14 +11047,10 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     try {
       const ids = Array.from({ length: 325 }, (_, i) => `order-${i}`);
       const chunkSizes = [];
-      const res = await supabasePaginationLogic.fetchInChunks(
-        ids,
-        150,
-        async (chunk) => {
-          chunkSizes.push(chunk.length);
-          return { data: chunk.map((id) => ({ order_id: id })), error: null };
-        },
-      );
+      const res = await supabasePaginationLogic.fetchInChunks(ids, 150, async (chunk) => {
+        chunkSizes.push(chunk.length);
+        return { data: chunk.map((id) => ({ order_id: id })), error: null };
+      });
       assert.strictEqual(res.error, null);
       assert.strictEqual(res.chunks, 3);
       assert.strictEqual(res.data.length, 325);
@@ -8757,11 +11068,15 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.strictEqual(toWibDateString("2026-12-05T16:30:00Z"), "2026-12-05");
     assert.strictEqual(toWibDateString("2026-12-04T17:30:00Z"), "2026-12-05");
     assert.strictEqual(
-      isInstantWithinWibRange("2026-12-04T17:30:00Z", "today", { now: new Date("2026-12-05T12:00:00Z") }),
+      isInstantWithinWibRange("2026-12-04T17:30:00Z", "today", {
+        now: new Date("2026-12-05T12:00:00Z"),
+      }),
       true,
     );
     assert.strictEqual(
-      isInstantWithinWibRange("2026-12-04T16:59:59Z", "today", { now: new Date("2026-12-05T12:00:00Z") }),
+      isInstantWithinWibRange("2026-12-04T16:59:59Z", "today", {
+        now: new Date("2026-12-05T12:00:00Z"),
+      }),
       false,
     );
   });
@@ -8787,25 +11102,40 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       startIso: "2026-11-05T17:00:00.000Z",
       endIso: "2026-12-05T16:59:59.999Z",
     });
-    assert.deepStrictEqual(resolveWibRangeBounds("custom", {
-      startDate: "2026-12-05",
-      endDate: "2026-12-06",
-    }), {
-      startIso: "2026-12-04T17:00:00.000Z",
-      endIso: "2026-12-06T16:59:59.999Z",
-    });
-    assert.deepStrictEqual(resolveWibRangeBounds("custom", {
-      startDate: "2026-12-05",
-      endDate: "2026-12-05",
-    }), {
-      startIso: "2026-12-04T17:00:00.000Z",
-      endIso: "2026-12-05T16:59:59.999Z",
-    });
+    assert.deepStrictEqual(
+      resolveWibRangeBounds("custom", {
+        startDate: "2026-12-05",
+        endDate: "2026-12-06",
+      }),
+      {
+        startIso: "2026-12-04T17:00:00.000Z",
+        endIso: "2026-12-06T16:59:59.999Z",
+      },
+    );
+    assert.deepStrictEqual(
+      resolveWibRangeBounds("custom", {
+        startDate: "2026-12-05",
+        endDate: "2026-12-05",
+      }),
+      {
+        startIso: "2026-12-04T17:00:00.000Z",
+        endIso: "2026-12-05T16:59:59.999Z",
+      },
+    );
 
-    assert.strictEqual(isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "yesterday", { now }), true);
-    assert.strictEqual(isInstantWithinWibRange("2026-12-04T17:00:00.000Z", "yesterday", { now }), false);
+    assert.strictEqual(
+      isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "yesterday", { now }),
+      true,
+    );
+    assert.strictEqual(
+      isInstantWithinWibRange("2026-12-04T17:00:00.000Z", "yesterday", { now }),
+      false,
+    );
     assert.strictEqual(isInstantWithinWibRange("2026-12-04T17:00:00.000Z", "today", { now }), true);
-    assert.strictEqual(isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "today", { now }), false);
+    assert.strictEqual(
+      isInstantWithinWibRange("2026-12-04T16:59:59.999Z", "today", { now }),
+      false,
+    );
     assert.deepStrictEqual(listWibDays("yesterday", now), ["2026-12-04"]);
     assert.strictEqual(parseWibDateString("2026-02-31"), null);
   });
@@ -8824,8 +11154,13 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
     assert.ok(prefetchStart >= 0 && prefetchEnd > prefetchStart, "Idle prefetch block must exist");
     const prefetchSource = appSource.slice(prefetchStart, prefetchEnd);
     assert.ok(prefetchSource.includes('import("@/pages/inventory/InventoryManagement")'));
-    assert.ok(!prefetchSource.includes(".from("), "Chunk prefetch must not trigger Supabase queries");
-    assert.ok(appSource.includes("<Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>"));
+    assert.ok(
+      !prefetchSource.includes(".from("),
+      "Chunk prefetch must not trigger Supabase queries",
+    );
+    assert.ok(
+      appSource.includes("<Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>"),
+    );
     assert.ok(appSource.includes('"yesterday" | "7days" | "30days" | "custom"'));
     assert.ok(serviceSource.includes('query.gte("created_at", startIso)'));
     assert.ok(serviceSource.includes('query.lte("created_at", endIso)'));
@@ -8864,8 +11199,7 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       assert.ok(periodRevenue > todayRevenue);
       assert.ok(periodRevenue > cappedSnapshotRevenue);
       assert.ok(
-        posAppBatch1.includes("supabaseFetchAll") &&
-          posAppBatch1.includes("periodCloudOrders"),
+        posAppBatch1.includes("supabaseFetchAll") && posAppBatch1.includes("periodCloudOrders"),
       );
       assert.ok(posAppBatch1.includes("orders: periodCloudOrders"));
       assert.ok(!posAppBatch1.includes("metrics.todayRevenue * 1.07"));
@@ -8935,14 +11269,27 @@ test("PB1 nonaktif di HQ mengalahkan cache 10% dan menghasilkan pajak 0", () => 
 
   assert.strictEqual(resolved.effectiveTaxRate, 0);
   assert.strictEqual(resolved.taxRate, 0);
-  assert.strictEqual(posTaxLogic.calculatePosTaxAmount(100000, resolved.effectiveTaxRate, "exclusive"), 0);
-  assert.ok(posAppSource.includes("resolvePosTaxSettings("), "POS must resolve the database tax config");
-  assert.ok(posAppSource.includes("taxRate: effectiveTaxRate"), "receipts must use the effective tax rate");
+  assert.strictEqual(
+    posTaxLogic.calculatePosTaxAmount(100000, resolved.effectiveTaxRate, "exclusive"),
+    0,
+  );
+  assert.ok(
+    posAppSource.includes("resolvePosTaxSettings("),
+    "POS must resolve the database tax config",
+  );
+  assert.ok(
+    posAppSource.includes("taxRate: effectiveTaxRate"),
+    "receipts must use the effective tax rate",
+  );
   assert.ok(
     posAppSource.includes("effectiveTaxRate > 0 ? parseNumberFromDots(taxAmount) : 0"),
     "disabled tax must force the checkout tax amount to zero",
   );
-  assert.ok(posAppSource.includes("effectiveTaxRate > 0 ? parseNumberFromDots(pendingOrder?.taxAmount ?? 0) : 0"));
+  assert.ok(
+    posAppSource.includes(
+      "effectiveTaxRate > 0 ? parseNumberFromDots(pendingOrder?.taxAmount ?? 0) : 0",
+    ),
+  );
   assert.ok(thermalPrinterSource.includes("if (showTax && taxVal && taxVal > 0)"));
 });
 
@@ -8962,7 +11309,9 @@ test("Split Bill Nominal 3x membukukan total penuh dan hanya mendeplesi BOM seka
   assert.deepStrictEqual(bomDeducts, [true, false, false]);
   assert.ok(posAppSource.includes("shouldDeductBomForSplitPayment("));
   assert.ok(splitModalSource.includes("checkoutTotalOverride: payAmount"));
-  assert.ok(posAppSource.includes("orderPayload.bom_deducted = checkoutExtras?.bomDeduct !== false"));
+  assert.ok(
+    posAppSource.includes("orderPayload.bom_deducted = checkoutExtras?.bomDeduct !== false"),
+  );
   assert.ok(posAppSource.includes("bom_deducted: orderPayload?.bom_deducted !== false"));
   assert.ok(tableBillSource.includes("bom_done"));
 });
@@ -8980,9 +11329,9 @@ test("Blind Close menyembunyikan expected cash dan preset Sesuai Sistem sebelum 
   const expectedCardIndex = shiftCashSource.indexOf('t("shift.expected_cash"');
   assert.ok(expectedCardIndex >= 0);
   assert.ok(
-    shiftCashSource.slice(Math.max(0, expectedCardIndex - 500), expectedCardIndex).includes(
-      "{showExpectedCash && (",
-    ),
+    shiftCashSource
+      .slice(Math.max(0, expectedCardIndex - 500), expectedCardIndex)
+      .includes("{showExpectedCash && ("),
   );
   assert.ok(shiftCashSource.includes("...(showExpectedCash"));
 });
@@ -9018,7 +11367,10 @@ test("Printer label hanya memilih kategori station bar dan fallback kategori Min
     categories,
   );
 
-  assert.deepStrictEqual(labels.map((label) => label.drinkName), ["Es Kopi Susu", "Thai Tea"]);
+  assert.deepStrictEqual(
+    labels.map((label) => label.drinkName),
+    ["Es Kopi Susu", "Thai Tea"],
+  );
 });
 
 test("Qty minuman dipecah menjadi stiker individual dengan penomoran berurutan", () => {
@@ -9035,7 +11387,10 @@ test("Qty minuman dipecah menjadi stiker individual dengan penomoran berurutan",
   );
 
   assert.strictEqual(labels.length, 3);
-  assert.deepStrictEqual(labels.map((label) => label.cupNumber), ["1/3", "2/3", "3/3"]);
+  assert.deepStrictEqual(
+    labels.map((label) => label.cupNumber),
+    ["1/3", "2/3", "3/3"],
+  );
   assert.strictEqual(labels[0].channelLabel, "TAKE AWAY");
 });
 
@@ -9072,8 +11427,16 @@ test("Encoder TSPL menghasilkan ukuran, gap, sanitasi, wrap, dan konten tanpa ha
   assert.ok(!tspl.includes('"Susu"'));
   assert.ok(!tspl.includes("☕"));
   assert.ok(!tspl.includes("25000"));
-  assert.ok(drinkLabelLogic.encodeTsplDrinkLabels(labels, { labelSize: "50x30", gapMm: 2 }).includes("SIZE 50 mm,30 mm"));
-  assert.ok(drinkLabelLogic.encodeTsplDrinkLabels(labels, { labelSize: "40x60", gapMm: 2 }).includes("SIZE 40 mm,60 mm"));
+  assert.ok(
+    drinkLabelLogic
+      .encodeTsplDrinkLabels(labels, { labelSize: "50x30", gapMm: 2 })
+      .includes("SIZE 50 mm,30 mm"),
+  );
+  assert.ok(
+    drinkLabelLogic
+      .encodeTsplDrinkLabels(labels, { labelSize: "40x60", gapMm: 2 })
+      .includes("SIZE 40 mm,60 mm"),
+  );
 });
 
 test("Encoder ESC/POS menghasilkan tiket gelas ringkas dengan feed minimal", () => {
@@ -9094,20 +11457,50 @@ test("Encoder ESC/POS menghasilkan tiket gelas ringkas dengan feed minimal", () 
   assert.ok(!output.includes("Rp"));
 });
 
-const appSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-const reportSource = fs.readFileSync(path.resolve(process.cwd(), "src/services/reports.service.ts"), "utf8");
+const appSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+  "utf8",
+);
+const reportSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/services/reports.service.ts"),
+  "utf8",
+);
 const salesOrdersServicePath = path.resolve(process.cwd(), "src/services/sales-orders.service.ts");
 const salesOrdersServiceSource = fs.existsSync(salesOrdersServicePath)
   ? fs.readFileSync(salesOrdersServicePath, "utf8")
   : "";
-const moneySource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"), "utf8");
-const insightSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"), "utf8");
-const insightRouteSource = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/insight-analytics.tsx"), "utf8");
-const posProfileRouteSource = fs.readFileSync(path.resolve(process.cwd(), "src/routes/_authenticated/pos/profile.tsx"), "utf8");
-const routeTreeSource = fs.readFileSync(path.resolve(process.cwd(), "src/routeTree.gen.ts"), "utf8");
-const outletSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
-const unifiedProfileSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"), "utf8");
-const snapshotMetricsSource = fs.readFileSync(path.resolve(process.cwd(), "src/components/kebabschoicepos/data.ts"), "utf8");
+const moneySource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+  "utf8",
+);
+const insightSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/pages/reports/InsightAnalyticsPage.tsx"),
+  "utf8",
+);
+const insightRouteSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/routes/_authenticated/insight-analytics.tsx"),
+  "utf8",
+);
+const posProfileRouteSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/routes/_authenticated/pos/profile.tsx"),
+  "utf8",
+);
+const routeTreeSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/routeTree.gen.ts"),
+  "utf8",
+);
+const outletSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/pages/OutletManagement.tsx"),
+  "utf8",
+);
+const unifiedProfileSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/components/kebabschoicepos/UnifiedProfileTabs.tsx"),
+  "utf8",
+);
+const snapshotMetricsSource = fs.readFileSync(
+  path.resolve(process.cwd(), "src/components/kebabschoicepos/data.ts"),
+  "utf8",
+);
 const timeoutHelperSource = fs.readFileSync(
   path.resolve(process.cwd(), "src/lib/receipt-settings-timeout.ts"),
   "utf8",
@@ -9121,7 +11514,10 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   const ordersQueryStart = appSource.indexOf("const fetchOrdersFromDb = useCallback(");
   const ordersQueryEnd = appSource.indexOf("const handleLoadMore =", ordersQueryStart);
   const ordersQuerySource = appSource.slice(ordersQueryStart, ordersQueryEnd);
-  const ordersPageSource = appSource.slice(ordersStart, appSource.indexOf("function ", ordersStart + 10));
+  const ordersPageSource = appSource.slice(
+    ordersStart,
+    appSource.indexOf("function ", ordersStart + 10),
+  );
 
   assert.ok(dashboardSource.includes("filterRevenueOrders"));
   assert.ok(dashboardSource.includes('useState<AnalyticsFilter["dateRange"]>("all")'));
@@ -9130,7 +11526,11 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId, {"));
   assert.ok(reportSource.includes("fetchSalesOrdersForBusiness(businessId"));
   assert.ok(moneySource.includes("fetchSalesOrdersForBusiness(bId"));
-  assert.ok(salesOrdersServiceSource.includes('"id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id"'));
+  assert.ok(
+    salesOrdersServiceSource.includes(
+      '"id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id"',
+    ),
+  );
   assert.ok(salesOrdersServiceSource.includes('.eq("business_id", businessId)'));
   assert.ok(salesOrdersServiceSource.includes('.order("created_at", { ascending: false })'));
   assert.ok(dashboardSource.includes("normalizeOrderOutletId(ord.outlet_id, snapshot.outlets)"));
@@ -9141,26 +11541,48 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   assert.ok(ordersQuerySource.includes("const bizId = snapshot.businessId"));
   assert.ok(moneySource.includes("snapshot?.businessId"));
   const dashboardOrderCommit = dashboardSource.indexOf("setPeriodCloudOrders(refined)");
-  const dashboardItemFetch = dashboardSource.indexOf('.from("sales_order_items")', dashboardOrderCommit);
-  assert.ok(dashboardOrderCommit >= 0 && dashboardItemFetch > dashboardOrderCommit, "Dashboard must preserve valid sales_orders if optional item loading fails");
+  const dashboardItemFetch = dashboardSource.indexOf(
+    '.from("sales_order_items")',
+    dashboardOrderCommit,
+  );
+  assert.ok(
+    dashboardOrderCommit >= 0 && dashboardItemFetch > dashboardOrderCommit,
+    "Dashboard must preserve valid sales_orders if optional item loading fails",
+  );
   assert.ok(snapshotMetricsSource.includes("filterRevenueOrders(snapshot.orders || [])"));
   assert.ok(appSource.includes("isRevenueOrderStatus(o.status)"));
   assert.ok(appSource.includes("business_id: row.business_id ?? null"));
   assert.ok(!dashboardSource.includes('"paid_at"'));
-  assert.ok(ordersPageSource.includes("getOrderReportTimestamp") && ordersPageSource.includes("selectedOutletFilter"));
+  assert.ok(
+    ordersPageSource.includes("getOrderReportTimestamp") &&
+      ordersPageSource.includes("selectedOutletFilter"),
+  );
   assert.ok(reportSource.includes("isRevenueOrderStatus"));
   assert.ok(reportSource.includes("getOrderReportTimestamp"));
   assert.ok(reportSource.includes("const targetBizIds = [businessId]"));
-  assert.ok(!reportSource.includes('channel, paid_at, created_at'));
+  assert.ok(!reportSource.includes("channel, paid_at, created_at"));
   assert.ok(moneySource.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)"));
   assert.ok(moneySource.includes("const targetBizIds = bId ? [bId] : allBizIds"));
-  assert.ok(moneySource.includes("Array.isArray(dbOrdersResponse?.data) && dbOrdersResponse.data.length > 0"));
-  assert.ok(!moneySource.includes("withTimeout(\n          fetchPeriodOrders()"), "Alokasi must not replace a slow order query with an empty snapshot");
+  assert.ok(
+    moneySource.includes(
+      "Array.isArray(dbOrdersResponse?.data) && dbOrdersResponse.data.length > 0",
+    ),
+  );
+  assert.ok(
+    !moneySource.includes("withTimeout(\n          fetchPeriodOrders()"),
+    "Alokasi must not replace a slow order query with an empty snapshot",
+  );
   assert.ok(moneySource.includes("const totalOmzet ="));
-  assert.ok(moneySource.includes(": salesOrdersSum;"), "Money allocation must retain the direct sales_orders total if detail analytics is unavailable");
+  assert.ok(
+    moneySource.includes(": salesOrdersSum;"),
+    "Money allocation must retain the direct sales_orders total if detail analytics is unavailable",
+  );
   assert.ok(moneySource.includes("requestId === loadRequestIdRef.current"));
   assert.ok(!moneySource.includes("requestId <= loadRequestIdRef.current"));
-  assert.ok(moneySource.includes('withTimeout(\n          getComprehensiveAnalytics(') || moneySource.includes("withTimeout("));
+  assert.ok(
+    moneySource.includes("withTimeout(\n          getComprehensiveAnalytics(") ||
+      moneySource.includes("withTimeout("),
+  );
 
   const orders = Array.from({ length: 12 }, (_, index) => ({
     status: index === 11 ? "completed" : "paid",
@@ -9179,7 +11601,10 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
         ),
     );
     assert.strictEqual(matchingOrders.length, 12);
-    assert.strictEqual(matchingOrders.reduce((sum, order) => sum + order.total, 0), 42916);
+    assert.strictEqual(
+      matchingOrders.reduce((sum, order) => sum + order.total, 0),
+      42916,
+    );
   }
   assert.strictEqual(orderReportingLogic.isRevenueOrderStatus("refunded"), false);
   assert.strictEqual(orderReportingLogic.getOrderReportTimestamp(orders[0]), orders[0].created_at);
@@ -9261,7 +11686,9 @@ test("Money Allocation report pipeline keeps the 73 production paid orders and n
   assert.strictEqual(moneyAllOutlets.filter((order) => order.outlet_id === null).length, 9);
   assert.ok(moneyAllOutlets.every((order) => order.business_id === businessId));
   assert.ok(moneySource.includes("filterRevenueOrders(validOrders)"));
-  assert.ok(moneySource.includes("filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId)"));
+  assert.ok(
+    moneySource.includes("filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId)"),
+  );
 });
 
 test("Filter kustom tanpa tanggal tidak boleh mengosongkan omzet (server & klien harus identik)", () => {
@@ -9364,7 +11791,9 @@ test("Dashboard tidak merender 'Rp 0 / 0 transaksi' sebagai nilai final saat que
     "KPI card wajib memakai flag pending untuk placeholder memuat",
   );
   assert.ok(
-    /isPeriodKpiPending \? "…" : formatRupiah\(metrics\.todayRevenue \|\| 0\)/.test(dashboardSource),
+    /isPeriodKpiPending \? "…" : formatRupiah\(metrics\.todayRevenue \|\| 0\)/.test(
+      dashboardSource,
+    ),
     "nilai revenue wajib menampilkan placeholder '…' selama query pending, bukan Rp 0",
   );
   assert.ok(
@@ -9392,12 +11821,21 @@ test("Insight analytics memiliki batas waktu <= 5 detik, query paralel, tanpa ca
   const loadDataSource = insightSource.slice(loadDataStart, loadDataEnd);
   assert.ok(timeoutMatch, "ANALYTICS_TIMEOUT_MS harus didefinisikan");
   const timeoutMs = Number(timeoutMatch[1].replace(/_/g, ""));
-  assert.ok(timeoutMs > 0 && timeoutMs <= 5000, `ANALYTICS_TIMEOUT_MS harus <= 5000ms, aktual: ${timeoutMs}`);
+  assert.ok(
+    timeoutMs > 0 && timeoutMs <= 5000,
+    `ANALYTICS_TIMEOUT_MS harus <= 5000ms, aktual: ${timeoutMs}`,
+  );
   assert.ok(insightSource.includes("Promise.race"));
   assert.ok(insightSource.includes("finally"));
   assert.ok(insightSource.includes("analyticsError"));
-  assert.ok(loadDataStart >= 0 && loadDataEnd > loadDataStart, "loadData callback must have a stable dependency boundary");
-  assert.ok(!loadDataSource.includes("outletsList.length"), "outlet-list hydration must not restart analytics loading");
+  assert.ok(
+    loadDataStart >= 0 && loadDataEnd > loadDataStart,
+    "loadData callback must have a stable dependency boundary",
+  );
+  assert.ok(
+    !loadDataSource.includes("outletsList.length"),
+    "outlet-list hydration must not restart analytics loading",
+  );
   assert.ok(reportSource.includes("await Promise.all(["));
   assert.ok(routeTreeSource.includes("AuthenticatedInsightAnalyticsRouteImport"));
   assert.ok(insightRouteSource.includes('createFileRoute("/_authenticated/insight-analytics")'));
@@ -9411,12 +11849,19 @@ test("Outlet langsung menampilkan snapshot awal dan modal edit memakai portal se
   const editModalSource = outletSource.slice(editModalStart, editModalEnd);
 
   assert.ok(outletSource.includes("useState(!(snapshot?.outlets?.length)"));
-  assert.ok(editModalStart >= 0 && editModalEnd > editModalStart, "Edit outlet must render a dedicated modal form");
+  assert.ok(
+    editModalStart >= 0 && editModalEnd > editModalStart,
+    "Edit outlet must render a dedicated modal form",
+  );
   assert.ok(editModalSource.includes('style={{ backgroundColor: "rgba(0, 0, 0, 0.65)" }}'));
   assert.ok(editModalSource.includes('style={{ backgroundColor: "#ffffff", opacity: 1 }}'));
   assert.ok(editModalSource.includes("text-slate-900"));
   assert.ok(!editModalSource.includes("bg-black/60"));
-  assert.ok(!editModalSource.includes('className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 bg-white'));
+  assert.ok(
+    !editModalSource.includes(
+      'className="relative z-[201] flex max-h-[90vh] w-full max-w-lg flex-col rounded-[2rem] border border-slate-200 bg-white',
+    ),
+  );
   assert.ok(outletSource.includes("createPortal"));
 });
 
@@ -9429,7 +11874,12 @@ test("Halaman /pos/profile (UnifiedProfileTabs) menampilkan pengaturan lengkap P
   assert.ok(posProfileRouteSource.includes('createFileRoute("/_authenticated/pos/profile")'));
   assert.ok(posProfileRouteSource.includes('<KebabsChoicePOSApp page="pos-profile" />'));
   assert.ok(appSource.includes('if (page === "pos-profile")'));
-  assert.ok(printerPanelStart >= 0 && drinkLabelCardStart > printerPanelStart && printerPanelEnd > drinkLabelCardStart, "Printer #2 card must be in the visible Printer menu section, not a separate modal");
+  assert.ok(
+    printerPanelStart >= 0 &&
+      drinkLabelCardStart > printerPanelStart &&
+      printerPanelEnd > drinkLabelCardStart,
+    "Printer #2 card must be in the visible Printer menu section, not a separate modal",
+  );
   assert.ok(unifiedProfileSource.includes("Printer #2 — Label Minuman (Stiker Gelas)"));
   assert.ok(unifiedProfileSource.includes("Aktifkan Printer Label Minuman"));
   assert.ok(unifiedProfileSource.includes("Pilih / Scan Perangkat Bluetooth #2"));
@@ -9479,7 +11929,8 @@ test("loadSnapshot tidak diblokir lama oleh /api/receipt-settings (timeout pende
     "Batas tunggu receipt settings harus didefinisikan di lib murni",
   );
   const timeoutMs = Number(
-    (timeoutHelperSource.match(/RECEIPT_SETTINGS_LOAD_TIMEOUT_MS\s*=\s*([0-9_]+)/) || [])[1]?.replace(/_/g, ""),
+    (timeoutHelperSource.match(/RECEIPT_SETTINGS_LOAD_TIMEOUT_MS\s*=\s*([0-9_]+)/) ||
+      [])[1]?.replace(/_/g, ""),
   );
   assert.ok(
     timeoutMs > 0 && timeoutMs <= 2000,
@@ -9687,8 +12138,9 @@ test("Resolver businessId bersama memvalidasi UUID, cache lokal, dan fallback Su
   assert.strictEqual(uuidRegex.test("all"), false, "Sentinel 'all' harus ditolak");
 });
 
-
-console.log("\n▶ 133. TENANT SCOPE: outlets.business_id MENANG ATAS business_id LAMA DI LOCALSTORAGE");
+console.log(
+  "\n▶ 133. TENANT SCOPE: outlets.business_id MENANG ATAS business_id LAMA DI LOCALSTORAGE",
+);
 test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () => {
   const core = await loadTypeScriptModule("src/lib/tenant-scope-core.ts");
 
@@ -9719,16 +12171,24 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
   assert.strictEqual(agree?.corrected, false);
 
   // An outlet row without a usable business_id can never become the authority.
-  assert.strictEqual(core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: null }, ARCHIVED_BIZ), null);
+  assert.strictEqual(
+    core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: null }, ARCHIVED_BIZ),
+    null,
+  );
   assert.strictEqual(core.decideTenantScopeFromOutlet(null, ARCHIVED_BIZ), null);
 
   // Whitespace / uppercase UUIDs are normalized, junk is rejected.
   assert.strictEqual(
-    core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: ` ${ACTIVE_BIZ.toUpperCase()} ` }, null)
-      ?.businessId,
+    core.decideTenantScopeFromOutlet(
+      { id: OUTLET, business_id: ` ${ACTIVE_BIZ.toUpperCase()} ` },
+      null,
+    )?.businessId,
     ACTIVE_BIZ.toUpperCase(),
   );
-  assert.strictEqual(core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: "all" }, null), null);
+  assert.strictEqual(
+    core.decideTenantScopeFromOutlet({ id: OUTLET, business_id: "all" }, null),
+    null,
+  );
 
   // A stored business is only trusted while still reachable by the user.
   assert.strictEqual(
@@ -9761,8 +12221,8 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
   // `business_id: snapshot.businessId` legitimately appears elsewhere (open bills,
   // KDS); what matters is that the sales_orders payload never uses it.
   const salesOrderPayloadSrc = posAppSrc.slice(
-    posAppSrc.indexOf('const orderPayload'),
-    posAppSrc.indexOf('const orderPayload') + 1200,
+    posAppSrc.indexOf("const orderPayload"),
+    posAppSrc.indexOf("const orderPayload") + 1200,
   );
   assert.ok(
     salesOrderPayloadSrc.includes("business_id: orderBusinessId"),
@@ -9948,10 +12408,7 @@ test("A failed QRIS ledger write REJECTS to the caller (kasir tidak boleh lihat 
     );
     assert.fail("seharusnya melempar");
   } catch (err) {
-    assert.ok(
-      err.message.includes("KP-22853551-T71N"),
-      "pesan error harus memuat nomor pesanan",
-    );
+    assert.ok(err.message.includes("KP-22853551-T71N"), "pesan error harus memuat nomor pesanan");
     assert.ok(
       /TIDAK boleh dianggap lunas/.test(err.message),
       "pesan error harus menegaskan pembayaran belum lunas",
@@ -9976,7 +12433,9 @@ test("logStaticQrisConfirmation propagates a rejected write end-to-end", async (
 
   // Stub: `supabase.from(...).insert(...)` mengembalikan error seperti PostgREST.
   const rejectAll = () => ({
-    insert: () => ({ error: { code: "42501", message: "new row violates row-level security policy" } }),
+    insert: () => ({
+      error: { code: "42501", message: "new row violates row-level security policy" },
+    }),
     update: () => ({ error: null, eq: () => ({ error: null }) }),
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
   });
@@ -10143,7 +12602,7 @@ test("Checkout increments shift totals from the DB, not from a stale cache", () 
     "utf8",
   );
   assert.ok(
-    posAppSrc.includes(".select(\"total_sales, total_orders\")"),
+    posAppSrc.includes('.select("total_sales, total_orders")'),
     "checkout harus membaca total_sales terbaru dari DB sebelum menambah",
   );
   assert.ok(
@@ -10242,15 +12701,42 @@ const mkRow = (id, total, minsAgo) => ({
 test("matchWaPendingPayment: unique, ambiguous, expired, physical modal conflict", () => {
   const { matchWaPendingPayment } = waMatcher;
   const pending = [mkRow("a", 25000, 10)];
-  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 25000, pendingOrders: pending, physicalQrisModalOpen: false }).kind, "unique");
   assert.strictEqual(
-    matchWaPendingPayment({ notificationAmount: 25000, pendingOrders: pending, physicalQrisModalOpen: true, physicalQrisModalAmount: 25000 }).kind,
+    matchWaPendingPayment({
+      notificationAmount: 25000,
+      pendingOrders: pending,
+      physicalQrisModalOpen: false,
+    }).kind,
+    "unique",
+  );
+  assert.strictEqual(
+    matchWaPendingPayment({
+      notificationAmount: 25000,
+      pendingOrders: pending,
+      physicalQrisModalOpen: true,
+      physicalQrisModalAmount: 25000,
+    }).kind,
     "none",
   );
   const amb = [mkRow("b1", 30000, 20), mkRow("b2", 30000, 5)];
-  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 30000, pendingOrders: amb, physicalQrisModalOpen: false }).kind, "ambiguous");
+  assert.strictEqual(
+    matchWaPendingPayment({
+      notificationAmount: 30000,
+      pendingOrders: amb,
+      physicalQrisModalOpen: false,
+    }).kind,
+    "ambiguous",
+  );
   const expired = [{ ...mkRow("c", 12000, 60), expires_at: new Date(now - 1000).toISOString() }];
-  assert.strictEqual(matchWaPendingPayment({ notificationAmount: 12000, pendingOrders: expired, physicalQrisModalOpen: false, nowMs: now }).kind, "none");
+  assert.strictEqual(
+    matchWaPendingPayment({
+      notificationAmount: 12000,
+      pendingOrders: expired,
+      physicalQrisModalOpen: false,
+      nowMs: now,
+    }).kind,
+    "none",
+  );
 });
 
 test("validateWaQrisBillPayload enforces 010211 + tag 54 exact amount", () => {
@@ -10310,7 +12796,13 @@ test("routine rollover stays out of active counts until the next WIB cycle", () 
     const completed = { ...base, recurrence, due_at, completed_at };
     const rollover = buildRolloverOwnerTask(completed, new Date(current));
     assert.ok(rollover?.due_at, `${recurrence} rollover must have a due date`);
-    const scheduled = { ...rollover, ...base, recurrence, status: "todo", id: `${recurrence}-next` };
+    const scheduled = {
+      ...rollover,
+      ...base,
+      recurrence,
+      status: "todo",
+      id: `${recurrence}-next`,
+    };
     const rows = [{ ...completed, id: `${recurrence}-done` }, scheduled];
     assert.deepStrictEqual(
       filterCompletedRoutineRollovers(rows, new Date(current)).map((row) => row.id),
@@ -10330,10 +12822,9 @@ test("routine rollover stays out of active counts until the next WIB cycle", () 
       `${recurrence} rollover must not increase an active tab badge during the completed period`,
     );
     assert.deepStrictEqual(
-      filterCompletedRoutineRollovers(
-        rows,
-        new Date(new Date(nextCycle).getTime() - 1),
-      ).map((row) => row.id),
+      filterCompletedRoutineRollovers(rows, new Date(new Date(nextCycle).getTime() - 1)).map(
+        (row) => row.id,
+      ),
       [`${recurrence}-done`],
       `${recurrence} rollover must remain hidden just before the WIB cycle boundary`,
     );
@@ -10374,7 +12865,10 @@ test("routine rollover stays out of active counts until the next WIB cycle", () 
 });
 
 test("MAINTENANCE_STATUS_LABEL covers reported → resolved cycle labels", () => {
-  const maintCode = fs.readFileSync(path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"), "utf8");
+  const maintCode = fs.readFileSync(
+    path.join(process.cwd(), "src/services/outlet-maintenance.service.ts"),
+    "utf8",
+  );
   assert.ok(maintCode.includes('reported: "Dilaporkan"'));
   assert.ok(maintCode.includes('in_progress: "Diproses"'));
   assert.ok(maintCode.includes('resolved: "Selesai"'));
@@ -10386,13 +12880,22 @@ test("Receipt PNG share uses locked image path without editable text fallback", 
   assert.ok(!src.includes("openWhatsAppReceipt"), "no editable WA text fallback");
   assert.ok(src.includes("Status") && src.includes("LUNAS"), "receipt PNG must show LUNAS status");
   assert.ok(src.includes("sharePngFile"), "receipt share must use sharePngFile");
-  const nativeShare = fs.readFileSync(path.join(process.cwd(), "src/lib/native-image-share.ts"), "utf8");
+  const nativeShare = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/native-image-share.ts"),
+    "utf8",
+  );
   const androidJava = fs.readFileSync(
-    path.join(process.cwd(), "android/app/src/main/java/com/kebabschoice/pos/ImageSharePlugin.java"),
+    path.join(
+      process.cwd(),
+      "android/app/src/main/java/com/kebabschoice/pos/ImageSharePlugin.java",
+    ),
     "utf8",
   );
   const imageShareSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/image-share.ts"), "utf8");
-  assert.ok(imageShareSrc.includes("sharePngNativeAndroid"), "APK must use native PNG share bridge");
+  assert.ok(
+    imageShareSrc.includes("sharePngNativeAndroid"),
+    "APK must use native PNG share bridge",
+  );
   assert.ok(androidJava.includes("Intent.ACTION_SEND") && androidJava.includes("FileProvider"));
   assert.ok(nativeShare.includes('registerPlugin<ImageSharePlugin>("ImageShare")'));
 });
@@ -10407,8 +12910,14 @@ test("Native PNG share bridge is registered in MainActivity and covered by FileP
     path.join(root, "android/app/src/main/java/com/kebabschoice/pos/ImageSharePlugin.java"),
     "utf8",
   );
-  const filePaths = fs.readFileSync(path.join(root, "android/app/src/main/res/xml/file_paths.xml"), "utf8");
-  const manifest = fs.readFileSync(path.join(root, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  const filePaths = fs.readFileSync(
+    path.join(root, "android/app/src/main/res/xml/file_paths.xml"),
+    "utf8",
+  );
+  const manifest = fs.readFileSync(
+    path.join(root, "android/app/src/main/AndroidManifest.xml"),
+    "utf8",
+  );
 
   // Tanpa registerPlugin sebelum super.onCreate, plugin tidak ada di WebView.
   // Buang komentar dulu: ada komentar peringatan yang menyebut super.onCreate.
@@ -10476,9 +12985,7 @@ test("Wave 4 migration keeps tablet POS access and blocks anon", () => {
   // (bukan user_has_business_role, yang hanya owner/business_members).
   for (const table of ["wa_pending_orders", "owner_tasks", "outlet_maintenance_tickets"]) {
     for (const cmd of ["SELECT", "INSERT", "UPDATE"]) {
-      const re = new RegExp(
-        `CREATE POLICY strict_${table}_${cmd.toLowerCase()}[\\s\\S]*?;`,
-      );
+      const re = new RegExp(`CREATE POLICY strict_${table}_${cmd.toLowerCase()}[\\s\\S]*?;`);
       const pol = code.match(re);
       assert.ok(pol, `missing ${cmd} policy for ${table}`);
       assert.ok(
@@ -10488,10 +12995,7 @@ test("Wave 4 migration keeps tablet POS access and blocks anon", () => {
     }
   }
 
-  assert.ok(
-    !/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(code),
-    "no blanket true policies",
-  );
+  assert.ok(!/(USING|WITH CHECK)\s*\(\s*true\s*\)/i.test(code), "no blanket true policies");
   for (const table of ["wa_pending_orders", "owner_tasks", "outlet_maintenance_tickets"]) {
     assert.ok(
       code.includes(`REVOKE ALL ON TABLE public.${table} FROM anon;`),
@@ -10502,8 +13006,14 @@ test("Wave 4 migration keeps tablet POS access and blocks anon", () => {
 
 test("Owner monitoring shift cash variance prefers actual_ending_cash", async () => {
   const cash = await import("../src/lib/owner-monitoring-cash.ts");
-  assert.equal(cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: 125000, ending_cash: 100000 }), 125000);
-  assert.equal(cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: null, ending_cash: 99000 }), 99000);
+  assert.equal(
+    cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: 125000, ending_cash: 100000 }),
+    125000,
+  );
+  assert.equal(
+    cash.resolveShiftPhysicalEndingCash({ actual_ending_cash: null, ending_cash: 99000 }),
+    99000,
+  );
   const alert = cash.mapCashVarianceShiftAlert({
     id: "s1",
     outlet_id: "o1",
@@ -10526,8 +13036,14 @@ test("Owner monitoring shift cash variance prefers actual_ending_cash", async ()
 });
 
 test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts", () => {
-  const src = fs.readFileSync(path.join(process.cwd(), "src/services/owner-tasks.service.ts"), "utf8");
-  assert.ok(src.includes("actual_ending_cash"), "pos_shifts select must include actual_ending_cash");
+  const src = fs.readFileSync(
+    path.join(process.cwd(), "src/services/owner-tasks.service.ts"),
+    "utf8",
+  );
+  assert.ok(
+    src.includes("actual_ending_cash"),
+    "pos_shifts select must include actual_ending_cash",
+  );
   assert.ok(src.includes("mapCashVarianceShiftAlert"), "must use shared cash variance mapper");
   assert.ok(
     src.includes("entry_type") && src.includes("location"),
@@ -10563,7 +13079,10 @@ test("Owner command center: agenda grouping, calendar grid & Google Calendar lin
     toWibClockLabel,
     AGENDA_WIB_OFFSET_MINUTES,
   } = ownerAgenda;
-  const indonesiaDate = fs.readFileSync(path.join(process.cwd(), "src/lib/indonesia-date.ts"), "utf8");
+  const indonesiaDate = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/indonesia-date.ts"),
+    "utf8",
+  );
   const offsetMatch = /WIB_OFFSET_MINUTES\s*=\s*(\d+)\s*\*\s*60/.exec(indonesiaDate);
   assert.ok(offsetMatch, "indonesia-date must expose WIB_OFFSET_MINUTES");
   assert.strictEqual(
@@ -10578,19 +13097,54 @@ test("Owner command center: agenda grouping, calendar grid & Google Calendar lin
   assert.strictEqual(toWibClockLabel("2026-12-10T03:30:00.000Z"), "10:30");
 
   const rows = [
-    { id: "a", title: "Appointment supplier ayam", due_at: "2026-12-09T02:00:00.000Z", status: "todo", entry_type: "appointment", location: "Pasar Induk" },
-    { id: "b", title: "Cek kasir cabang A", due_at: "2026-12-10T04:00:00.000Z", status: "todo", recurrence: "none" },
+    {
+      id: "a",
+      title: "Appointment supplier ayam",
+      due_at: "2026-12-09T02:00:00.000Z",
+      status: "todo",
+      entry_type: "appointment",
+      location: "Pasar Induk",
+    },
+    {
+      id: "b",
+      title: "Cek kasir cabang A",
+      due_at: "2026-12-10T04:00:00.000Z",
+      status: "todo",
+      recurrence: "none",
+    },
     { id: "c", title: "Rapat tim", due_at: "2026-12-15T02:00:00.000Z", status: "todo" },
-    { id: "d", title: "Closing harian", due_at: "2026-12-10T14:00:00.000Z", recurrence: "daily", status: "todo" },
+    {
+      id: "d",
+      title: "Closing harian",
+      due_at: "2026-12-10T14:00:00.000Z",
+      recurrence: "daily",
+      status: "todo",
+    },
     { id: "e", title: "Cek stok gudang", recurrence: "weekly", status: "todo", due_at: null },
     { id: "f", title: "Bayar supplier", due_at: "2026-12-08T02:00:00.000Z", status: "done" },
   ];
   const groups = groupOwnerAgenda(rows, now);
-  assert.deepStrictEqual(groups.overdue.map((r) => r.id), ["a"]);
-  assert.deepStrictEqual(groups.today.map((r) => r.id), ["b", "d"], "recurring due today stays in Hari Ini");
-  assert.deepStrictEqual(groups.upcoming.map((r) => r.id), ["c"]);
-  assert.deepStrictEqual(groups.routine.map((r) => r.id), ["e"]);
-  assert.deepStrictEqual(groups.done.map((r) => r.id), ["f"]);
+  assert.deepStrictEqual(
+    groups.overdue.map((r) => r.id),
+    ["a"],
+  );
+  assert.deepStrictEqual(
+    groups.today.map((r) => r.id),
+    ["b", "d"],
+    "recurring due today stays in Hari Ini",
+  );
+  assert.deepStrictEqual(
+    groups.upcoming.map((r) => r.id),
+    ["c"],
+  );
+  assert.deepStrictEqual(
+    groups.routine.map((r) => r.id),
+    ["e"],
+  );
+  assert.deepStrictEqual(
+    groups.done.map((r) => r.id),
+    ["f"],
+  );
   const flattened = [
     ...groups.overdue,
     ...groups.today,
@@ -10607,7 +13161,10 @@ test("Owner command center: agenda grouping, calendar grid & Google Calendar lin
 
   const grid = buildMonthGrid(2026, 12);
   assert.strictEqual(grid.length, 6, "calendar grid is 6 weeks");
-  assert.ok(grid.every((week) => week.length === 7), "calendar grid is 7 columns");
+  assert.ok(
+    grid.every((week) => week.length === 7),
+    "calendar grid is 7 columns",
+  );
   assert.strictEqual(grid[0][0].key, "2026-11-30", "Dec 2026 starts Tuesday, grid starts Monday");
   assert.ok(grid.flat().some((d) => d.key === "2026-12-31" && d.inMonth));
 
@@ -10629,7 +13186,13 @@ test("Owner command center: agenda grouping, calendar grid & Google Calendar lin
   assert.ok(url.includes("location=Pasar%20Induk"));
 
   const appointmentUrl = buildGoogleCalendarUrlForTask(
-    { id: "a", title: "Meeting supplier", due_at: startIso, entry_type: "appointment", location: "Pasar Induk" },
+    {
+      id: "a",
+      title: "Meeting supplier",
+      due_at: startIso,
+      entry_type: "appointment",
+      location: "Pasar Induk",
+    },
     { outletName: "Kebabs Pasar" },
   );
   assert.ok(appointmentUrl && appointmentUrl.includes("text=Janji%3A%20Meeting%20supplier"));
@@ -10687,7 +13250,8 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
   assert.ok(hqSrc.includes("summarizeMaintenanceTickets"), "HQ must show summary numbers");
   assert.ok(hqSrc.includes("setZoomPhoto"), "HQ damage photo must open a fullscreen lightbox");
   assert.ok(
-    hqSrc.includes("buildOwnerTaskFromMaintenanceTicket") && hqSrc.includes("Jadikan Jadwal/Tugas Owner"),
+    hqSrc.includes("buildOwnerTaskFromMaintenanceTicket") &&
+      hqSrc.includes("Jadikan Jadwal/Tugas Owner"),
     "HQ ticket must convert into an owner task/appointment",
   );
   assert.ok(hqSrc.includes("hq_notes") || hqSrc.includes("Catatan balasan HQ"));
@@ -10707,10 +13271,32 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
   } = maintenanceAgenda;
   const summary = summarizeMaintenanceTickets(
     [
-      { status: "reported", urgency: "urgent", repair_cost: 0, created_at: "2026-12-02T03:00:00.000Z" },
-      { status: "in_progress", urgency: "normal", repair_cost: 0, created_at: "2026-12-03T03:00:00.000Z" },
-      { status: "resolved", urgency: "normal", repair_cost: 250000, created_at: "2026-12-04T03:00:00.000Z", resolved_at: "2026-12-05T03:00:00.000Z" },
-      { status: "resolved", urgency: "urgent", repair_cost: 100000, created_at: "2026-11-04T03:00:00.000Z", resolved_at: "2026-11-05T03:00:00.000Z" },
+      {
+        status: "reported",
+        urgency: "urgent",
+        repair_cost: 0,
+        created_at: "2026-12-02T03:00:00.000Z",
+      },
+      {
+        status: "in_progress",
+        urgency: "normal",
+        repair_cost: 0,
+        created_at: "2026-12-03T03:00:00.000Z",
+      },
+      {
+        status: "resolved",
+        urgency: "normal",
+        repair_cost: 250000,
+        created_at: "2026-12-04T03:00:00.000Z",
+        resolved_at: "2026-12-05T03:00:00.000Z",
+      },
+      {
+        status: "resolved",
+        urgency: "urgent",
+        repair_cost: 100000,
+        created_at: "2026-11-04T03:00:00.000Z",
+        resolved_at: "2026-11-05T03:00:00.000Z",
+      },
     ],
     "2026-12",
   );
@@ -10718,7 +13304,11 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
   assert.strictEqual(summary.urgent, 1, "only unresolved urgent tickets count");
   assert.strictEqual(summary.resolved, 2);
   assert.strictEqual(summary.monthlyRepairCost, 250000, "monthly cost filters by WIB month");
-  assert.strictEqual(toWibMonthKey("2026-11-30T17:30:00.000Z"), "2026-12", "00:30 WIB is next month");
+  assert.strictEqual(
+    toWibMonthKey("2026-11-30T17:30:00.000Z"),
+    "2026-12",
+    "00:30 WIB is next month",
+  );
 
   const tickets = [
     { id: "1", outlet_id: "o1", status: "reported", urgency: "urgent" },
@@ -10743,32 +13333,79 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
 
 test("POS maintenance is a sidebar page and is no longer a cashier toolbar action", () => {
   const root = process.cwd();
-  const appSrc = fs.readFileSync(path.join(root, "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"), "utf8");
-  const routeSrc = fs.readFileSync(path.join(root, "src/routes/_authenticated/pos/maintenance.tsx"), "utf8");
-  assert.ok(/key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(appSrc), "maintenance must follow attendance in the POS rail");
+  const appSrc = fs.readFileSync(
+    path.join(root, "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  const routeSrc = fs.readFileSync(
+    path.join(root, "src/routes/_authenticated/pos/maintenance.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    /key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(appSrc),
+    "maintenance must follow attendance in the POS rail",
+  );
   assert.ok(appSrc.includes('to: "/pos/maintenance"') && appSrc.includes('label: "Perbaikan"'));
-  assert.ok(!appSrc.includes('data-testid="pos-toolbar-maintenance"'), "damage reporting must not occupy the cashier toolbar");
-  assert.ok(appSrc.includes("hasPosMaintenanceUnread") && appSrc.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"), "sidebar dot must follow unread updates");
+  assert.ok(
+    !appSrc.includes('data-testid="pos-toolbar-maintenance"'),
+    "damage reporting must not occupy the cashier toolbar",
+  );
+  assert.ok(
+    appSrc.includes("hasPosMaintenanceUnread") &&
+      appSrc.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"),
+    "sidebar dot must follow unread updates",
+  );
   assert.ok(routeSrc.includes('createFileRoute("/_authenticated/pos/maintenance")'));
 });
 
 test("POS purchase request form persists item, quantity, estimate, reason and optional photo", () => {
   const root = process.cwd();
-  const posSrc = fs.readFileSync(path.join(root, "src/components/pos/PosMaintenancePage.tsx"), "utf8");
-  const serviceSrc = fs.readFileSync(path.join(root, "src/services/outlet-maintenance.service.ts"), "utf8");
+  const posSrc = fs.readFileSync(
+    path.join(root, "src/components/pos/PosMaintenancePage.tsx"),
+    "utf8",
+  );
+  const serviceSrc = fs.readFileSync(
+    path.join(root, "src/services/outlet-maintenance.service.ts"),
+    "utf8",
+  );
   const payloadSrc = fs.readFileSync(path.join(root, "src/lib/maintenance-agenda.ts"), "utf8");
-  const migration = fs.readFileSync(path.join(root, "supabase/migrations/20261211221300_outlet_maintenance_purchase_requests.sql"), "utf8");
-  assert.ok(posSrc.includes('data-testid={tab === "maintenance" ? "pos-maintenance-report-button" : "pos-purchase-request-button"}'));
-  assert.ok(posSrc.includes("Nama Barang/Alat") && posSrc.includes("Jumlah (qty)") && posSrc.includes("Estimasi Harga (opsional)"));
+  const migration = fs.readFileSync(
+    path.join(root, "supabase/migrations/20261211221300_outlet_maintenance_purchase_requests.sql"),
+    "utf8",
+  );
+  assert.ok(
+    posSrc.includes(
+      'data-testid={tab === "maintenance" ? "pos-maintenance-report-button" : "pos-purchase-request-button"}',
+    ),
+  );
+  assert.ok(
+    posSrc.includes("Nama Barang/Alat") &&
+      posSrc.includes("Jumlah (qty)") &&
+      posSrc.includes("Estimasi Harga (opsional)"),
+  );
   assert.ok(posSrc.includes("Alasan/Kebutuhan") && posSrc.includes('accept="image/*"'));
-  assert.ok(posSrc.includes("requestType: tab") && posSrc.includes("quantity: tab === \"purchase\"") && posSrc.includes("estimatedPrice: tab === \"purchase\""));
+  assert.ok(
+    posSrc.includes("requestType: tab") &&
+      posSrc.includes('quantity: tab === "purchase"') &&
+      posSrc.includes('estimatedPrice: tab === "purchase"'),
+  );
   assert.ok(serviceSrc.includes("buildMaintenanceTicketInsertPayload"));
-  assert.ok(payloadSrc.includes('request_type: input.requestType ?? "maintenance"') && payloadSrc.includes("estimated_price: input.estimatedPrice ?? null"));
-  assert.ok(migration.includes("request_type") && migration.includes("quantity integer") && migration.includes("estimated_price numeric"));
+  assert.ok(
+    payloadSrc.includes('request_type: input.requestType ?? "maintenance"') &&
+      payloadSrc.includes("estimated_price: input.estimatedPrice ?? null"),
+  );
+  assert.ok(
+    migration.includes("request_type") &&
+      migration.includes("quantity integer") &&
+      migration.includes("estimated_price numeric"),
+  );
 });
 
 test("Damage detail can prefill a new purchase request from the original ticket", () => {
-  const posSrc = fs.readFileSync(path.join(process.cwd(), "src/components/pos/PosMaintenancePage.tsx"), "utf8");
+  const posSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosMaintenancePage.tsx"),
+    "utf8",
+  );
   assert.ok(posSrc.includes('data-testid="pos-maintenance-buy-new"'));
   assert.ok(posSrc.includes('startForm("purchase"'));
   assert.ok(posSrc.includes("Pengajuan pengganti dari tiket kerusakan"));
@@ -10776,13 +13413,31 @@ test("Damage detail can prefill a new purchase request from the original ticket"
 
 test("POS and HQ maintenance tabs show unread dots and open full two-way chats", () => {
   const root = process.cwd();
-  const posSrc = fs.readFileSync(path.join(root, "src/components/pos/PosMaintenancePage.tsx"), "utf8");
-  const hqSrc = fs.readFileSync(path.join(root, "src/pages/hq/OutletMaintenanceHqPage.tsx"), "utf8");
-  assert.ok(posSrc.includes("unreadByTab[value]") && posSrc.includes('data-testid="pos-maintenance-full-chat"'));
-  assert.ok(posSrc.includes("MaintenanceTicketChat") && posSrc.includes('data-testid="pos-maintenance-chat-button"'));
+  const posSrc = fs.readFileSync(
+    path.join(root, "src/components/pos/PosMaintenancePage.tsx"),
+    "utf8",
+  );
+  const hqSrc = fs.readFileSync(
+    path.join(root, "src/pages/hq/OutletMaintenanceHqPage.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    posSrc.includes("unreadByTab[value]") &&
+      posSrc.includes('data-testid="pos-maintenance-full-chat"'),
+  );
+  assert.ok(
+    posSrc.includes("MaintenanceTicketChat") &&
+      posSrc.includes('data-testid="pos-maintenance-chat-button"'),
+  );
   assert.ok(hqSrc.includes("unreadByTab[value]") && hqSrc.includes("hq-maintenance-tab-${value}"));
-  assert.ok(hqSrc.includes('data-testid="hq-maintenance-full-chat"') && hqSrc.includes("Chat Cabang"));
-  assert.ok(hqSrc.includes("Setujui / Diproses") && hqSrc.includes("Sudah Dibeli") && hqSrc.includes("Ditolak: ${reason}"));
+  assert.ok(
+    hqSrc.includes('data-testid="hq-maintenance-full-chat"') && hqSrc.includes("Chat Cabang"),
+  );
+  assert.ok(
+    hqSrc.includes("Setujui / Diproses") &&
+      hqSrc.includes("Sudah Dibeli") &&
+      hqSrc.includes("Ditolak: ${reason}"),
+  );
 });
 
 test("Tiket kerusakan dapat dikonversi menjadi tugas owner dengan cabang terisi", () => {
@@ -10847,13 +13502,17 @@ test("Outlet device account revoke clears settings and is wired in create-staff"
   assert.equal(cleaned.manager_user_id, undefined);
   assert.deepEqual(cleaned.assigned_staff_ids, []);
 
-  const createStaffSrc = fs.readFileSync(path.join(process.cwd(), "src/routes/api/create-staff.ts"), "utf8");
+  const createStaffSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/routes/api/create-staff.ts"),
+    "utf8",
+  );
   assert.ok(
     createStaffSrc.includes("revokePreviousOutletDeviceAccount"),
     "create-staff must revoke previous outlet device before provisioning baru",
   );
   assert.ok(
-    createStaffSrc.includes("outlet_login_account") && createStaffSrc.includes("user_id: newUserId"),
+    createStaffSrc.includes("outlet_login_account") &&
+      createStaffSrc.includes("user_id: newUserId"),
     "new outlet device must persist auth user_id on outlet settings",
   );
 });
@@ -10977,7 +13636,11 @@ test("Revoke staff_profiles tetap berhasil saat FK menolak DELETE (fallback aman
   const childDelete = ops.find((o) => o.table === "staff_attendances" && o.action === "delete");
   assert.ok(childDelete, "referensi anak (staff_attendances) harus dibersihkan lebih dulu");
   assert.deepEqual(childDelete.filters, [["staff_id", [profileId]]]);
-  assert.strictEqual(profileDeleteAttempts, 2, "DELETE staff_profiles harus diulang setelah cleanup");
+  assert.strictEqual(
+    profileDeleteAttempts,
+    2,
+    "DELETE staff_profiles harus diulang setelah cleanup",
+  );
   assert.ok(
     !ops.some((o) => o.action === "update" && o.values && o.values.user_id === null),
     "fallback tidak boleh menyetel user_id = NULL",
@@ -11022,7 +13685,9 @@ test("revoke-outlet-device-account memakai helper delete staff_profiles (bukan N
   );
 });
 
-console.log("\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK");
+console.log(
+  "\n▶ Wave 4 UX: layout Smart Cart anti-overflow, link sidebar HQ, dan catatan update APK",
+);
 
 test("Smart Cart tetap anti-overflow dan Lapor Kerusakan pindah dari toolbar ke sidebar POS", () => {
   const posApp = fs.readFileSync(
@@ -11066,7 +13731,10 @@ test("Smart Cart tetap anti-overflow dan Lapor Kerusakan pindah dari toolbar ke 
     quickBlock.includes("Tertahan ({heldOrders.length})"),
     "Held button must live in the quick-actions row",
   );
-  assert.ok(quickBlock.includes("<PosWaPendingLayer"), "Menunggu Bayar must live in quick-actions row");
+  assert.ok(
+    quickBlock.includes("<PosWaPendingLayer"),
+    "Menunggu Bayar must live in quick-actions row",
+  );
 
   // Smart Cart hanya untuk keranjang & transaksi: Lapor Kerusakan TIDAK boleh di dalamnya.
   assert.ok(
@@ -11075,7 +13743,10 @@ test("Smart Cart tetap anti-overflow dan Lapor Kerusakan pindah dari toolbar ke 
   );
 
   // Lapor Kerusakan keluar dari toolbar dan dapat diakses melalui rail POS.
-  assert.ok(!posApp.includes('data-testid="pos-toolbar-maintenance"'), "POS toolbar must not contain a maintenance-report slot");
+  assert.ok(
+    !posApp.includes('data-testid="pos-toolbar-maintenance"'),
+    "POS toolbar must not contain a maintenance-report slot",
+  );
   assert.ok(
     /key:\s*"pos-attendance"[\s\S]*key:\s*"pos-maintenance"/.test(posApp) &&
       posApp.includes('to: "/pos/maintenance"'),
@@ -11097,7 +13768,9 @@ test("Tombol quick-action POS mempertahankan shrink-0 agar label tidak terlipat"
     "Menunggu Bayar trigger must be shrink-0 inside the wrapping strip",
   );
   assert.ok(
-    maintenance.includes('"inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2'),
+    maintenance.includes(
+      '"inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-2',
+    ),
     "Lapor Kerusakan trigger must be shrink-0 inside the wrapping strip",
   );
 });
@@ -11162,13 +13835,10 @@ test("apk-version.json workflow menyertakan releaseNotes array & popup update me
     "Workflow must inject releaseNotes into apk-version.json",
   );
   assert.ok(
-    workflow.includes('id: release_notes'),
+    workflow.includes("id: release_notes"),
     "Workflow must derive release notes from recent commits",
   );
-  assert.ok(
-    workflow.includes("len(seen) >= 5"),
-    "Release notes must be capped at 5 points",
-  );
+  assert.ok(workflow.includes("len(seen) >= 5"), "Release notes must be capped at 5 points");
 
   const routeSrc = fs.readFileSync(
     path.join(process.cwd(), "src/routes/api/apk-version.ts"),
@@ -11203,20 +13873,15 @@ test("apk-version.json workflow menyertakan releaseNotes array & popup update me
 });
 
 test("parseReleaseNotes menormalkan array JSON, string berbutir, dan body markdown GitHub", async () => {
-  const { parseReleaseNotes, extractReleaseNotesFromPayload } = await import(
-    "../src/lib/release-notes.ts"
-  );
+  const { parseReleaseNotes, extractReleaseNotesFromPayload } =
+    await import("../src/lib/release-notes.ts");
 
-  const fromArray = parseReleaseNotes([
-    "Fix A",
-    "- Fix B",
-    "Fix A",
-    "",
-    "## Full Changelog",
-  ]);
+  const fromArray = parseReleaseNotes(["Fix A", "- Fix B", "Fix A", "", "## Full Changelog"]);
   assert.deepEqual(fromArray, ["Fix A", "Fix B"], "Array JSON dirapikan & de-duplikasi");
 
-  const fromString = parseReleaseNotes("- Tambah Tugas Owner\n* Perbaikan sidebar\n1. Aktifkan Qris");
+  const fromString = parseReleaseNotes(
+    "- Tambah Tugas Owner\n* Perbaikan sidebar\n1. Aktifkan Qris",
+  );
   assert.deepEqual(
     fromString,
     ["Tambah Tugas Owner", "Perbaikan sidebar", "Aktifkan Qris"],
@@ -11242,20 +13907,22 @@ test("parseReleaseNotes menormalkan array JSON, string berbutir, dan body markdo
   const many = parseReleaseNotes(Array.from({ length: 20 }, (_, i) => `Poin ${i}`));
   assert.strictEqual(many.length, 8, "Maksimal 8 poin ditampilkan");
 
-  const extracted = extractReleaseNotesFromPayload({ versionName: "2.0.1", releaseNotes: ["A", "B"] });
+  const extracted = extractReleaseNotesFromPayload({
+    versionName: "2.0.1",
+    releaseNotes: ["A", "B"],
+  });
   assert.deepEqual(extracted, ["A", "B"], "Payload apk-version diekstrak dari kunci releaseNotes");
 
-  const posAppUpdate = fs.readFileSync(
-    path.join(process.cwd(), "src/lib/app-updater.ts"),
-    "utf8",
-  );
+  const posAppUpdate = fs.readFileSync(path.join(process.cwd(), "src/lib/app-updater.ts"), "utf8");
   assert.ok(
     posAppUpdate.includes("string | string[]"),
     "ApkVersionManifest must accept array releaseNotes",
   );
 });
 
-console.log("\n▶ v2.0.57: Lapor Kerusakan keluar Smart Cart, auto-check resume, dan popup modal update APK");
+console.log(
+  "\n▶ v2.0.57: Lapor Kerusakan keluar Smart Cart, auto-check resume, dan popup modal update APK",
+);
 
 test("Auto-check update APK berjalan saat boot, resume background, dan visibilitychange (throttle 5 menit)", () => {
   const posApp = fs.readFileSync(
@@ -11272,7 +13939,7 @@ test("Auto-check update APK berjalan saat boot, resume background, dan visibilit
     "POS app must re-check the APK version when the WebView becomes visible again",
   );
   assert.ok(
-    posApp.includes("window.addEventListener(\"online\", runAutoCheck)"),
+    posApp.includes('window.addEventListener("online", runAutoCheck)'),
     "POS app must re-check the APK version when the tablet comes back online",
   );
   // Cek otomatis dipanggil tanpa `force` -> jalur throttle di app-updater.
@@ -11307,7 +13974,10 @@ test("Popup modal update APK: versi lama -> baru, catatan rilis, progress bar, U
   );
 
   // Modal di tengah layar (portal dialog), bukan banner tipis.
-  assert.ok(posApp.includes("function ApkUpdateModal("), "POS app must render a dedicated update modal");
+  assert.ok(
+    posApp.includes("function ApkUpdateModal("),
+    "POS app must render a dedicated update modal",
+  );
   assert.ok(
     posApp.includes('data-testid="apk-update-modal"') &&
       posApp.includes('role="dialog"') &&
@@ -11380,7 +14050,11 @@ test("Klik Nanti menyembunyikan popup untuk versi itu (persisten) tapi cek manua
     assert.strictEqual(updater.getAppUpdateTag(dismissSpy), "2.0.57");
 
     const afterDismiss = updater.dismissAppUpdateForCurrentVersion();
-    assert.strictEqual(afterDismiss.dismissedTag, "", "No checked release yet -> empty dismiss tag");
+    assert.strictEqual(
+      afterDismiss.dismissedTag,
+      "",
+      "No checked release yet -> empty dismiss tag",
+    );
     assert.strictEqual(
       updater.shouldShowAppUpdatePopup({ ...stale, dismissedTag: "apk-v2.0.57" }),
       false,
@@ -11485,7 +14159,10 @@ test("Chat tiket: draft kosong ditolak, foto saja atau teks saja diterima", () =
   assert.strictEqual(isValidChatDraft({ message: "   ", photoDataUrl: null }), false);
   assert.strictEqual(isValidChatDraft({ message: "", photoDataUrl: "  " }), false);
   assert.strictEqual(isValidChatDraft({ message: "cek", photoDataUrl: null }), true);
-  assert.strictEqual(isValidChatDraft({ message: "", photoDataUrl: "data:image/jpeg;base64,AA" }), true);
+  assert.strictEqual(
+    isValidChatDraft({ message: "", photoDataUrl: "data:image/jpeg;base64,AA" }),
+    true,
+  );
 });
 
 test("Chat tiket: merge optimistic tidak menduplikasi pesan & hitung badge per tiket", () => {
@@ -11531,7 +14208,10 @@ test("Chat tiket: tabel belum dibuat terdeteksi sebagai fallback, bukan error fa
     true,
   );
   assert.strictEqual(
-    isMaintenanceChatMissingTableError({ code: "23503", message: "violates foreign key constraint" }),
+    isMaintenanceChatMissingTableError({
+      code: "23503",
+      message: "violates foreign key constraint",
+    }),
     false,
   );
   assert.strictEqual(isMaintenanceChatMissingTableError(null), false);
@@ -11551,7 +14231,7 @@ test("Chat tiket: tabel belum dibuat terdeteksi sebagai fallback, bukan error fa
     "missing chat table must degrade to available:false instead of throwing",
   );
   assert.ok(
-    svc.includes("select(\"ticket_id\")"),
+    svc.includes('select("ticket_id")'),
     "ticket list badge must not pull photo_data_url payloads",
   );
 });
@@ -11610,7 +14290,10 @@ test("Migrasi chat tiket mengisolasi tenant dan memblokir anon", () => {
   for (const p of policies) {
     assert.ok(/TO authenticated/.test(p), "every policy must target authenticated only");
     assert.ok(!/TO anon/i.test(p), "anon must never be granted access");
-    assert.ok(p.includes("user_has_tenant_access(business_id)"), "tenant gate must be authoritative");
+    assert.ok(
+      p.includes("user_has_tenant_access(business_id)"),
+      "tenant gate must be authoritative",
+    );
   }
   assert.ok(
     /CREATE POLICY strict_outlet_maintenance_messages_select[\s\S]*?FOR SELECT TO authenticated/.test(
@@ -11639,7 +14322,13 @@ test("Tab status ala Shopee: hitungan per status konsisten dengan filter", () =>
   const rows = [
     { id: "1", status: "reported", urgency: "urgent", outlet_id: "o1", category: "printer_tablet" },
     { id: "2", status: "reported", urgency: "normal", outlet_id: "o1", category: "kompor_gas" },
-    { id: "3", status: "in_progress", urgency: "normal", outlet_id: "o2", category: "printer_tablet" },
+    {
+      id: "3",
+      status: "in_progress",
+      urgency: "normal",
+      outlet_id: "o2",
+      category: "printer_tablet",
+    },
     { id: "4", status: "resolved", urgency: "normal", outlet_id: "o1", category: "freezer_kulkas" },
   ];
   assert.deepStrictEqual(countMaintenanceByStatus(rows), {
@@ -11693,7 +14382,10 @@ test("HQ ringkas: tab Shopee, drawer detail, dan chat 2 arah terpasang", () => {
   assert.ok(hqSrc.includes("<MaintenanceStatusTracker"), "drawer must show the Shopee tracker");
   assert.ok(hqSrc.includes("<MaintenanceTicketChat"), "drawer must host the 2-way chat");
   assert.ok(hqSrc.includes('senderRole="hq"'), "HQ chat messages must be sent as role hq");
-  assert.ok(hqSrc.includes("Jadikan Jadwal/Tugas Owner"), "drawer must keep the owner-task shortcut");
+  assert.ok(
+    hqSrc.includes("Jadikan Jadwal/Tugas Owner"),
+    "drawer must keep the owner-task shortcut",
+  );
   assert.ok(hqSrc.includes("setZoomPhoto"), "damage photo must open a fullscreen lightbox");
   assert.ok(hqSrc.includes("row.message_count"), "rows must show the chat message count badge");
 
@@ -11701,9 +14393,14 @@ test("HQ ringkas: tab Shopee, drawer detail, dan chat 2 arah terpasang", () => {
     path.join(process.cwd(), "src/components/maintenance/MaintenanceStatusTracker.tsx"),
     "utf8",
   );
-  assert.ok(trackerSrc.includes("MAINTENANCE_PROGRESS_STEPS"), "tracker must use the 3 shared steps");
   assert.ok(
-    trackerSrc.includes("#15803D") && trackerSrc.includes("#F1F5F9") && !trackerSrc.includes("#F5F0DC"),
+    trackerSrc.includes("MAINTENANCE_PROGRESS_STEPS"),
+    "tracker must use the 3 shared steps",
+  );
+  assert.ok(
+    trackerSrc.includes("#15803D") &&
+      trackerSrc.includes("#F1F5F9") &&
+      !trackerSrc.includes("#F5F0DC"),
     "tracker must use the clean emerald and slate palette",
   );
 });
@@ -11713,7 +14410,10 @@ test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", 
     path.join(process.cwd(), "src/components/pos/PosMaintenanceReportPanel.tsx"),
     "utf8",
   );
-  assert.ok(posSrc.includes('type PosView = "form" | "list" | "detail"'), "POS must use staged views");
+  assert.ok(
+    posSrc.includes('type PosView = "form" | "list" | "detail"'),
+    "POS must use staged views",
+  );
   assert.ok(
     !/rows\.slice\(0, 10\)\.map/.test(posSrc),
     "the report list must not be stacked under the form any more",
@@ -11725,16 +14425,19 @@ test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", 
       `POS must render a status icon button for ${status}`,
     );
   }
-  assert.ok(posSrc.includes("Kembali ke Form Lapor"), "status list must offer a back-to-form button");
   assert.ok(
-    posSrc.includes('capture="environment"'),
-    "photo button must support camera capture",
+    posSrc.includes("Kembali ke Form Lapor"),
+    "status list must offer a back-to-form button",
   );
+  assert.ok(posSrc.includes('capture="environment"'), "photo button must support camera capture");
   assert.ok(posSrc.includes("compressPhotoToDataUrl"), "photos must be compressed before upload");
   assert.ok(posSrc.includes("Ambil Foto / Pilih Foto Bukti"), "POS must show the photo CTA");
   assert.ok(posSrc.includes("<MaintenanceStatusTracker"), "POS detail must show the tracker");
   assert.ok(posSrc.includes("<MaintenanceTicketChat"), "POS detail must host the 2-way chat");
-  assert.ok(posSrc.includes('senderRole="outlet"'), "POS chat messages must be sent as role outlet");
+  assert.ok(
+    posSrc.includes('senderRole="outlet"'),
+    "POS chat messages must be sent as role outlet",
+  );
 
   const chatSrc = fs.readFileSync(
     path.join(process.cwd(), "src/components/maintenance/MaintenanceTicketChat.tsx"),
@@ -11743,8 +14446,14 @@ test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", 
   assert.ok(chatSrc.includes("mergeOptimisticMessages"), "chat must keep optimistic UI rows");
   assert.ok(chatSrc.includes("mengirim…"), "pending bubbles must show a sending state");
   assert.ok(chatSrc.includes("compressPhotoToDataUrl"), "chat attachments must be compressed");
-  assert.ok(chatSrc.includes("toWibClockLabel") || chatSrc.includes("toWibDateLabel"), "bubbles must show WIB time");
-  assert.ok(chatSrc.includes("sender_role === \"hq\"") || chatSrc.includes('"HQ / Owner"'), "HQ vs outlet bubbles must differ");
+  assert.ok(
+    chatSrc.includes("toWibClockLabel") || chatSrc.includes("toWibDateLabel"),
+    "bubbles must show WIB time",
+  );
+  assert.ok(
+    chatSrc.includes('sender_role === "hq"') || chatSrc.includes('"HQ / Owner"'),
+    "HQ vs outlet bubbles must differ",
+  );
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(chatSrc), "chat UI must not use emoji");
 });
 
@@ -11801,7 +14510,10 @@ test("Motion splash menampilkan logo, wordmark, kilau, dan suara tanpa dekorasi"
   assert.ok(component.includes("brand-splash-logo"), "logo splash harus dirender");
   assert.ok(component.includes("brand-splash-wordmark"), "wordmark harus dirender");
   assert.ok(component.includes("Kebab's Choice"), "wordmark harus memakai nama brand");
-  assert.ok(component.includes("playBrandSplashSound"), "suara splash harus dimainkan bila diizinkan");
+  assert.ok(
+    component.includes("playBrandSplashSound"),
+    "suara splash harus dimainkan bila diizinkan",
+  );
   assert.ok(!component.includes("brand-splash-tagline"), "tagline tidak boleh dirender");
   assert.ok(!component.includes("brand-splash-progress"), "garis loading tidak boleh dirender");
   assert.ok(!component.includes("<p"), "splash tidak boleh memuat paragraf teks");
@@ -11812,7 +14524,10 @@ test("Motion splash menampilkan logo, wordmark, kilau, dan suara tanpa dekorasi"
   // Latar hijau brand penuh + animasi spring pop-in.
   assert.strictEqual(brandSplash.BRAND_SPLASH_BACKGROUND, "#15803D");
   const css = fs.readFileSync(path.join(process.cwd(), "src/styles/pos-motion.css"), "utf8");
-  assert.ok(/\.brand-splash-screen\s*\{[^}]*background:\s*#15803d/i.test(css), "latar splash hijau penuh");
+  assert.ok(
+    /\.brand-splash-screen\s*\{[^}]*background:\s*#15803d/i.test(css),
+    "latar splash hijau penuh",
+  );
   assert.ok(/\.brand-splash-logo\s*\{/.test(css), "kelas logo splash wajib ada");
   assert.ok(/\.brand-splash-wordmark\s*\{/.test(css), "kelas wordmark splash wajib ada");
   const popStart = css.indexOf("@keyframes brand-splash-pop");
@@ -11824,12 +14539,18 @@ test("Motion splash menampilkan logo, wordmark, kilau, dan suara tanpa dekorasi"
   }
   assert.ok(/@keyframes brand-splash-wordmark-pop/.test(css), "wordmark harus masuk dengan spring");
   assert.ok(/@keyframes brand-splash-shine/.test(css), "kilau logo wajib ada");
-  assert.ok(/brand-splash-exit\s+300ms[^;]*4000ms/.test(css), "logo harus diam 1.5 detik sebelum fade");
+  assert.ok(
+    /brand-splash-exit\s+300ms[^;]*4000ms/.test(css),
+    "logo harus diam 1.5 detik sebelum fade",
+  );
   assert.ok(
     /@keyframes brand-splash-exit\s*\{[\s\S]*?scale\(1\.06\)/.test(css),
     "keluar dengan scale-up tipis + fade-out",
   );
-  assert.ok(!/brand-splash-(tagline|progress|badge|content|dot)/.test(css), "dekorasi splash harus tetap minimal");
+  assert.ok(
+    !/brand-splash-(tagline|progress|badge|content|dot)/.test(css),
+    "dekorasi splash harus tetap minimal",
+  );
 });
 
 test("Logo splash transparan tersedia sebagai aset publik", () => {
@@ -11889,7 +14610,11 @@ test("Rollover harian dengan due_at terisi maju tepat 1 hari di jam yang sama", 
   );
   assert.ok(next);
   assert.strictEqual(next.due_at, "2026-12-11T02:00:00.000Z", "jadwal baru harus 11 Des 09:00 WIB");
-  assert.notStrictEqual(next.due_at, "2026-12-10T02:00:00.000Z", "jangan sama dengan tugas yang selesai");
+  assert.notStrictEqual(
+    next.due_at,
+    "2026-12-10T02:00:00.000Z",
+    "jangan sama dengan tugas yang selesai",
+  );
 });
 
 test("Rollover tanpa due_at selalu ke depan (besok 09:00 WIB untuk harian)", () => {
@@ -11910,7 +14635,11 @@ test("Rollover tanpa due_at selalu ke depan (besok 09:00 WIB untuk harian)", () 
     now,
   );
   assert.ok(daily);
-  assert.strictEqual(daily.due_at, "2026-12-11T02:00:00.000Z", "harian tanpa due_at = besok 09:00 WIB");
+  assert.strictEqual(
+    daily.due_at,
+    "2026-12-11T02:00:00.000Z",
+    "harian tanpa due_at = besok 09:00 WIB",
+  );
   assert.ok(new Date(daily.due_at).getTime() > now.getTime(), "jadwal wajib di masa depan");
 });
 
@@ -11938,7 +14667,11 @@ test("Rollover due_at yang sudah lewat tetap maju dan tidak dobel", () => {
       now,
     );
     assert.ok(next, `${item.recurrence} harus menghasilkan jadwal`);
-    assert.strictEqual(next.due_at, item.expected, `${item.recurrence} harus maju ke ${item.expected}`);
+    assert.strictEqual(
+      next.due_at,
+      item.expected,
+      `${item.recurrence} harus maju ke ${item.expected}`,
+    );
     assert.ok(new Date(next.due_at).getTime() > now.getTime());
   }
 });
@@ -11947,17 +14680,31 @@ test("Rollover tanpa due_at untuk mingguan & bulanan memakai slot 09:00 WIB", ()
   const now = new Date("2026-12-10T03:00:00.000Z");
   const weekly = ownerRec.buildRolloverOwnerTask(
     {
-      business_id: "b", outlet_id: null, title: "cuci mobil", description: null,
-      priority: "medium", recurrence: "weekly", category: null, created_by: null,
-      due_at: null, completed_at: now.toISOString(),
+      business_id: "b",
+      outlet_id: null,
+      title: "cuci mobil",
+      description: null,
+      priority: "medium",
+      recurrence: "weekly",
+      category: null,
+      created_by: null,
+      due_at: null,
+      completed_at: now.toISOString(),
     },
     now,
   );
   const monthly = ownerRec.buildRolloverOwnerTask(
     {
-      business_id: "b", outlet_id: null, title: "bayar sewa", description: null,
-      priority: "medium", recurrence: "monthly", category: null, created_by: null,
-      due_at: null, completed_at: now.toISOString(),
+      business_id: "b",
+      outlet_id: null,
+      title: "bayar sewa",
+      description: null,
+      priority: "medium",
+      recurrence: "monthly",
+      category: null,
+      created_by: null,
+      due_at: null,
+      completed_at: now.toISOString(),
     },
     now,
   );
@@ -11967,9 +14714,16 @@ test("Rollover tanpa due_at untuk mingguan & bulanan memakai slot 09:00 WIB", ()
 
 test("Rollover tugas sekali (none) tidak membuat jadwal baru", () => {
   const none = ownerRec.buildRolloverOwnerTask({
-    business_id: "b", outlet_id: null, title: "sekali saja", description: null,
-    priority: "medium", recurrence: "none", category: null, created_by: null,
-    due_at: null, completed_at: new Date("2026-12-10T03:00:00.000Z").toISOString(),
+    business_id: "b",
+    outlet_id: null,
+    title: "sekali saja",
+    description: null,
+    priority: "medium",
+    recurrence: "none",
+    category: null,
+    created_by: null,
+    due_at: null,
+    completed_at: new Date("2026-12-10T03:00:00.000Z").toISOString(),
   });
   assert.strictEqual(none, null);
 });
@@ -11992,15 +14746,12 @@ test("updateOwnerTaskStatus memakai lock in-flight per task ID", () => {
 });
 
 test("OwnerTasksPage menerapkan optimistic UI + rollback saat gagal", () => {
-  const page = fs.readFileSync(
-    path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"),
-    "utf8",
-  );
+  const page = fs.readFileSync(path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"), "utf8");
   assert.ok(page.includes("pendingDoneIds"), "harus ada state optimistic per ID");
   assert.ok(page.includes("pendingDoneRef"), "harus ada lock in-flight di UI");
   assert.ok(page.includes("optimisticTasks"), "daftar tampilan memakai state optimistic");
   assert.ok(
-    page.includes("toast.error(\"Gagal memperbarui status\")"),
+    page.includes('toast.error("Gagal memperbarui status")'),
     "kegagalan harus memunculkan toast error",
   );
   assert.ok(
@@ -12048,13 +14799,24 @@ test("Jadwal rutin periode berikutnya terkunci sampai tanggalnya tiba", () => {
 
   // Mingguan & bulanan: induknya ada di periode sebelumnya.
   const weeklyParent = {
-    id: "w0", title: "Cek stok gudang", business_id: "b", outlet_id: null,
-    recurrence: "weekly", status: "done",
-    due_at: "2026-12-09T02:00:00.000Z", completed_at: "2026-12-09T03:00:00.000Z",
+    id: "w0",
+    title: "Cek stok gudang",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "weekly",
+    status: "done",
+    due_at: "2026-12-09T02:00:00.000Z",
+    completed_at: "2026-12-09T03:00:00.000Z",
   };
   const weeklyNext = {
-    id: "w1", title: "Cek stok gudang", business_id: "b", outlet_id: null,
-    recurrence: "weekly", status: "todo", due_at: "2026-12-16T02:00:00.000Z", completed_at: null,
+    id: "w1",
+    title: "Cek stok gudang",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "weekly",
+    status: "todo",
+    due_at: "2026-12-16T02:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(
     ownerRec.routineLockState(weeklyNext, [weeklyParent, weeklyNext], now),
@@ -12062,13 +14824,24 @@ test("Jadwal rutin periode berikutnya terkunci sampai tanggalnya tiba", () => {
   );
 
   const monthlyParent = {
-    id: "m0", title: "Bayar sewa", business_id: "b", outlet_id: null,
-    recurrence: "monthly", status: "done",
-    due_at: "2026-12-09T02:00:00.000Z", completed_at: "2026-12-09T03:00:00.000Z",
+    id: "m0",
+    title: "Bayar sewa",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "monthly",
+    status: "done",
+    due_at: "2026-12-09T02:00:00.000Z",
+    completed_at: "2026-12-09T03:00:00.000Z",
   };
   const monthlyNext = {
-    id: "m1", title: "Bayar sewa", business_id: "b", outlet_id: null,
-    recurrence: "monthly", status: "todo", due_at: "2027-01-09T02:00:00.000Z", completed_at: null,
+    id: "m1",
+    title: "Bayar sewa",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "monthly",
+    status: "todo",
+    due_at: "2027-01-09T02:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(
     ownerRec.routineLockState(monthlyNext, [monthlyParent, monthlyNext], now),
@@ -12079,29 +14852,57 @@ test("Jadwal rutin periode berikutnya terkunci sampai tanggalnya tiba", () => {
 test("Tugas rutin yang jatuh tempo hari ini / terlewat tetap bisa dicentang", () => {
   const now = new Date("2026-12-10T03:00:00.000Z");
   const dueToday = {
-    id: "r1", title: "Closing harian", business_id: "b", outlet_id: null,
-    recurrence: "daily", status: "todo", due_at: "2026-12-10T14:00:00.000Z", completed_at: null,
+    id: "r1",
+    title: "Closing harian",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "daily",
+    status: "todo",
+    due_at: "2026-12-10T14:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(ownerRec.routineLockState(dueToday, [dueToday], now), "actionable");
 
   const overdue = {
-    id: "r2", title: "Closing harian", business_id: "b", outlet_id: null,
-    recurrence: "daily", status: "todo", due_at: "2026-12-08T02:00:00.000Z", completed_at: null,
+    id: "r2",
+    title: "Closing harian",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "daily",
+    status: "todo",
+    due_at: "2026-12-08T02:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(ownerRec.routineLockState(overdue, [overdue], now), "actionable");
 
   const once = {
-    id: "r3", title: "Sekali saja", business_id: "b", outlet_id: null,
-    recurrence: "none", status: "todo", due_at: "2026-12-20T02:00:00.000Z", completed_at: null,
+    id: "r3",
+    title: "Sekali saja",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "none",
+    status: "todo",
+    due_at: "2026-12-20T02:00:00.000Z",
+    completed_at: null,
   };
-  assert.strictEqual(ownerRec.routineLockState(once, [once], now), "actionable", "tugas sekali tetap aktif");
+  assert.strictEqual(
+    ownerRec.routineLockState(once, [once], now),
+    "actionable",
+    "tugas sekali tetap aktif",
+  );
 });
 
 test("Rutin baru bertanggal depan (belum pernah selesai) = scheduled, bukan terkunci", () => {
   const now = new Date("2026-12-10T03:00:00.000Z");
   const fresh = {
-    id: "f1", title: "Servis freezer", business_id: "b", outlet_id: null,
-    recurrence: "weekly", status: "todo", due_at: "2026-12-20T02:00:00.000Z", completed_at: null,
+    id: "f1",
+    title: "Servis freezer",
+    business_id: "b",
+    outlet_id: null,
+    recurrence: "weekly",
+    status: "todo",
+    due_at: "2026-12-20T02:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(ownerRec.routineLockState(fresh, [fresh], now), "scheduled");
 });
@@ -12109,13 +14910,24 @@ test("Rutin baru bertanggal depan (belum pernah selesai) = scheduled, bukan terk
 test("Kunci periode tidak bocor ke seri rutin lain (judul/cabang/irama beda)", () => {
   const now = new Date("2026-12-10T03:00:00.000Z");
   const other = {
-    id: "x0", title: "Cuci piring", business_id: "b", outlet_id: "o2",
-    recurrence: "daily", status: "done",
-    due_at: "2026-12-10T02:00:00.000Z", completed_at: "2026-12-10T02:10:00.000Z",
+    id: "x0",
+    title: "Cuci piring",
+    business_id: "b",
+    outlet_id: "o2",
+    recurrence: "daily",
+    status: "done",
+    due_at: "2026-12-10T02:00:00.000Z",
+    completed_at: "2026-12-10T02:10:00.000Z",
   };
   const target = {
-    id: "x1", title: "Cuci piring", business_id: "b", outlet_id: "o1",
-    recurrence: "daily", status: "todo", due_at: "2026-12-11T02:00:00.000Z", completed_at: null,
+    id: "x1",
+    title: "Cuci piring",
+    business_id: "b",
+    outlet_id: "o1",
+    recurrence: "daily",
+    status: "todo",
+    due_at: "2026-12-11T02:00:00.000Z",
+    completed_at: null,
   };
   assert.strictEqual(ownerRec.routineLockState(target, [other, target], now), "scheduled");
 });
@@ -12123,23 +14935,27 @@ test("Kunci periode tidak bocor ke seri rutin lain (judul/cabang/irama beda)", (
 test("findActiveRoutineDuplicate mencegah baris rutin dobel di periode yang sama", () => {
   const existing = [
     {
-      id: "dup", title: "Cuci piring", business_id: "b", recurrence: "daily", status: "todo",
+      id: "dup",
+      title: "Cuci piring",
+      business_id: "b",
+      recurrence: "daily",
+      status: "todo",
       due_at: "2026-12-11T02:00:00.000Z",
     },
   ];
   const seed = {
-    title: "Cuci Piring ", recurrence: "daily", due_at: "2026-12-11T09:30:00.000Z",
-    outlet_id: null, business_id: "b",
+    title: "Cuci Piring ",
+    recurrence: "daily",
+    due_at: "2026-12-11T09:30:00.000Z",
+    outlet_id: null,
+    business_id: "b",
   };
   assert.ok(
     ownerRec.findActiveRoutineDuplicate(existing, seed),
     "periode sama (walau jam beda) harus dianggap dobel",
   );
   assert.strictEqual(
-    ownerRec.findActiveRoutineDuplicate(
-      [{ ...existing[0], status: "done" }],
-      seed,
-    ),
+    ownerRec.findActiveRoutineDuplicate([{ ...existing[0], status: "done" }], seed),
     null,
     "baris selesai bukan duplikat",
   );
@@ -12169,7 +14985,10 @@ test("Service tidak membuat jadwal rutin kedua untuk periode yang sudah punya ba
     path.join(process.cwd(), "src/services/owner-tasks.service.ts"),
     "utf8",
   );
-  assert.ok(svc.includes("findRoutinePeriodRow"), "service wajib memeriksa periode tujuan lebih dulu");
+  assert.ok(
+    svc.includes("findRoutinePeriodRow"),
+    "service wajib memeriksa periode tujuan lebih dulu",
+  );
   assert.ok(
     svc.includes("findActiveRoutineDuplicate") && svc.includes("if (!duplicate)"),
     "insert jadwal berikutnya hanya boleh jalan bila belum ada baris aktif",
@@ -12181,10 +15000,7 @@ test("Service tidak membuat jadwal rutin kedua untuk periode yang sudah punya ba
 });
 
 test("OwnerTasksPage memakai tab horizontal ber-badge tanpa tumpukan vertikal", () => {
-  const page = fs.readFileSync(
-    path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"),
-    "utf8",
-  );
+  const page = fs.readFileSync(path.join(process.cwd(), "src/pages/hq/OwnerTasksPage.tsx"), "utf8");
   assert.ok(page.includes('role="tablist"'), "kelompok tugas harus jadi tablist horizontal");
 
   // Lima tab ber-badge + satu tombol Kalender (tab horizontal keenam).
@@ -12197,31 +15013,47 @@ test("OwnerTasksPage memakai tab horizontal ber-badge tanpa tumpukan vertikal", 
     ["Hari Ini", "Terlambat", "Mendatang", "Rutin", "Selesai"],
     "urutan tab wajib Hari Ini / Terlambat / Mendatang / Rutin / Selesai",
   );
-  assert.ok(page.includes("Kalender") && page.includes("setCalendarOpen"), "tab Kalender wajib ada");
+  assert.ok(
+    page.includes("Kalender") && page.includes("setCalendarOpen"),
+    "tab Kalender wajib ada",
+  );
   assert.ok(page.includes("counts[item.key]"), "tiap tab wajib menampilkan angka badge");
   assert.ok(!page.includes("<AgendaSection"), "tumpukan 5 seksi vertikal harus diganti tab");
   assert.ok(page.includes("jumpedToLateRef"), "default Terlambat bila ada yang terlambat");
-  assert.ok(page.includes('placeholder="Cari tugas atau janji..."'), "baris filter pencarian wajib ada");
-  assert.ok(page.includes("aria-label=\"Filter cabang\""), "filter cabang wajib ada");
-  assert.ok(page.includes("DONE_PAGE_SIZE") && page.includes("Tampilkan lebih banyak"), "riwayat selesai bertahap");
-  assert.ok(page.includes("setMonitorOpen") && page.includes("aria-expanded"), "pantauan otomatis bisa dilipat");
+  assert.ok(
+    page.includes('placeholder="Cari tugas atau janji..."'),
+    "baris filter pencarian wajib ada",
+  );
+  assert.ok(page.includes('aria-label="Filter cabang"'), "filter cabang wajib ada");
+  assert.ok(
+    page.includes("DONE_PAGE_SIZE") && page.includes("Tampilkan lebih banyak"),
+    "riwayat selesai bertahap",
+  );
+  assert.ok(
+    page.includes("setMonitorOpen") && page.includes("aria-expanded"),
+    "pantauan otomatis bisa dilipat",
+  );
   assert.ok(
     page.includes("Tambah Tugas / Janji") && page.includes("<Dialog"),
     "form dipindah ke modal dari tombol kanan atas",
   );
-  assert.ok(page.includes("Terkunci") && page.includes("aktif lagi"), "status rutin terkunci informatif");
+  assert.ok(
+    page.includes("Terkunci") && page.includes("aktif lagi"),
+    "status rutin terkunci informatif",
+  );
 });
 
 test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown HQ", () => {
-  const {
-    isActiveOutletRow,
-    buildActiveOutletLookup,
-    buildOutletNameMap,
-  } = ownerAgenda;
+  const { isActiveOutletRow, buildActiveOutletLookup, buildOutletNameMap } = ownerAgenda;
   const rows = [
     { id: "o1", name: "Kebabs Pusat", settings: {}, active: true },
     { id: "o2", name: "Outlet Test", settings: { archived: true }, active: true },
-    { id: "o3", name: "Outlet Soft Delete", settings: { deleted_at: "2026-12-01T00:00:00Z" }, active: true },
+    {
+      id: "o3",
+      name: "Outlet Soft Delete",
+      settings: { deleted_at: "2026-12-01T00:00:00Z" },
+      active: true,
+    },
     { id: "o4", name: "Outlet Nonaktif", settings: {}, active: false },
     { id: "o5", name: "Outlet Hapus Baris", settings: {}, deleted_at: "2026-12-02T00:00:00Z" },
     { id: "o6", name: "Outlet Flag Hapus", settings: {}, is_deleted: true },
@@ -12232,7 +15064,11 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
     assert.strictEqual(isActiveOutletRow(dead), false, `${dead.name} tidak boleh dianggap aktif`);
   }
   const lookup = buildActiveOutletLookup(rows);
-  assert.deepStrictEqual(lookup.map((o) => o.id), ["o7", "o1"], "hanya outlet aktif, urut nama");
+  assert.deepStrictEqual(
+    lookup.map((o) => o.id),
+    ["o7", "o1"],
+    "hanya outlet aktif, urut nama",
+  );
   const map = buildOutletNameMap(lookup);
   assert.strictEqual(map.o2, undefined, "outlet arsip tidak boleh ada di map nama");
   assert.strictEqual(map.o4, undefined, "outlet nonaktif tidak boleh ada di map nama");
@@ -12244,7 +15080,10 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
     "src/services/outlet-maintenance.service.ts",
   ]) {
     const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
-    assert.ok(src.includes("buildActiveOutletLookup"), `${rel} wajib memakai filter outlet aktif bersama`);
+    assert.ok(
+      src.includes("buildActiveOutletLookup"),
+      `${rel} wajib memakai filter outlet aktif bersama`,
+    );
     assert.ok(
       src.includes('"id,name,settings,active,is_active,status"'),
       `${rel} wajib membaca kolom penanda aktif/nonaktif yang benar-benar ada di public.outlets`,
@@ -12253,7 +15092,10 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
 
   // OutletManagement.tsx = sumber aturan; filter bersama harus sepakat dengannya.
   const om = fs.readFileSync(path.join(process.cwd(), "src/pages/OutletManagement.tsx"), "utf8");
-  assert.ok(om.includes("s.archived === true || s.deleted_at"), "aturan acuan Outlet Management tidak boleh berubah");
+  assert.ok(
+    om.includes("s.archived === true || s.deleted_at"),
+    "aturan acuan Outlet Management tidak boleh berubah",
+  );
   const outletService = fs.readFileSync(
     path.join(process.cwd(), "src/services/outlet.service.ts"),
     "utf8",
@@ -12266,7 +15108,6 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
   );
 });
 
-
 test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", () => {
   const app = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -12277,7 +15118,11 @@ test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", 
 
   // Setiap label grup "Utama" harus memuat Tugas Owner tepat setelah Alokasi & Celengan.
   const utamaLabels = app.split(/[\s>]Utama\n\s*<\/p>/);
-  assert.strictEqual(utamaLabels.length - 1, 2, "harus ada dua label grup UTAMA (desktop & mobile)");
+  assert.strictEqual(
+    utamaLabels.length - 1,
+    2,
+    "harus ada dua label grup UTAMA (desktop & mobile)",
+  );
   for (const tail of utamaLabels.slice(1)) {
     const block = tail.slice(0, tail.indexOf("</div>"));
     assert.ok(block.includes("/owner-tasks"), "grup UTAMA wajib memuat Tugas Owner");
@@ -12321,7 +15166,14 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
 
   // Filter aktif harus sepakat dengan aturan produksi.
   for (const row of [
-    { id: "a", name: "kebab pasar jumat", active: true, is_active: true, status: "active", settings: {} },
+    {
+      id: "a",
+      name: "kebab pasar jumat",
+      active: true,
+      is_active: true,
+      status: "active",
+      settings: {},
+    },
     { id: "b", name: "test", active: false, settings: {} },
     { id: "c", name: "arsip", active: true, settings: { archived: true } },
     { id: "d", name: "nonaktif", active: true, is_active: false },
@@ -12338,7 +15190,12 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
 
   const lookup = ownerAgendaModule.buildActiveOutletLookup([
     { id: "2d459a1e-00ea-406b-99e4-55bee87c0368", name: "kebab pasar jumat", active: true },
-    { id: "055dc303-e85c-48c3-bf9a-a603736fdab0", name: "Kebab's.Choice test", active: false, settings: { archived: true } },
+    {
+      id: "055dc303-e85c-48c3-bf9a-a603736fdab0",
+      name: "Kebab's.Choice test",
+      active: false,
+      settings: { archived: true },
+    },
   ]);
   assert.strictEqual(lookup.length, 1);
   const names = ownerAgendaModule.buildOutletNameMap(lookup);
@@ -12368,7 +15225,10 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
 
   // Sisi kirim POS: outlet_id yang dikirim harus UUID asli, bukan "" / default.
   const maintSvc = readSrc("src/services/outlet-maintenance.service.ts");
-  assert.ok(maintSvc.includes("resolveTicketOutletId"), "POS wajib resolve UUID cabang sebelum insert tiket");
+  assert.ok(
+    maintSvc.includes("resolveTicketOutletId"),
+    "POS wajib resolve UUID cabang sebelum insert tiket",
+  );
   assert.ok(
     maintSvc.includes("resolveActiveStaffOutlet"),
     "resolve tiket harus jatuh ke sesi/akun cabang aktif",
@@ -12378,7 +15238,10 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
     "insert tiket wajib menolak outlet_id kosong",
   );
   const posMaint = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
-  assert.ok(posMaint.includes("resolveTicketOutletId("), "form lapor kerusakan wajib resolve cabang");
+  assert.ok(
+    posMaint.includes("resolveTicketOutletId("),
+    "form lapor kerusakan wajib resolve cabang",
+  );
 });
 
 test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", () => {
@@ -12387,8 +15250,14 @@ test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", ()
     !/localStorage\.setItem\((?!requestSeenKey\b)/.test(posInv),
     "hanya timestamp terakhir dilihat yang boleh disimpan lokal; data permintaan tetap di Supabase",
   );
-  assert.ok(posInv.includes("markNotificationsSeen"), "status dibaca perlu menyimpan timestamp terakhir dilihat");
-  assert.ok(!posInv.includes("STORAGE_STOCK_REQUESTS"), "key localStorage permintaan stok harus hilang");
+  assert.ok(
+    posInv.includes("markNotificationsSeen"),
+    "status dibaca perlu menyimpan timestamp terakhir dilihat",
+  );
+  assert.ok(
+    !posInv.includes("STORAGE_STOCK_REQUESTS"),
+    "key localStorage permintaan stok harus hilang",
+  );
   assert.ok(posInv.includes("createStockRequests("), "submit wajib menulis Supabase");
   assert.ok(posInv.includes("listStockRequestsForOutlet("), "riwayat wajib dibaca dari Supabase");
   assert.ok(
@@ -12400,18 +15269,28 @@ test("Permintaan stok POS masuk Supabase dan HQ punya tab Permintaan Cabang", ()
   assert.ok(svc.includes('const TABLE = "outlet_stock_requests"'));
   assert.ok(svc.includes("business_id") && svc.includes("outlet_id"));
   assert.ok(
-    svc.includes("countPendingStockRequests") && svc.includes("approveStockRequest") &&
+    svc.includes("countPendingStockRequests") &&
+      svc.includes("approveStockRequest") &&
       svc.includes("rejectStockRequest"),
     "service wajib punya badge pending + setujui + tolak",
   );
 
   const transfer = readSrc("src/pages/inventory/StockTransferPage.tsx");
-  assert.ok(transfer.includes('"Permintaan Cabang"'), "menu Transfer wajib punya tab Permintaan Cabang");
+  assert.ok(
+    transfer.includes('"Permintaan Cabang"'),
+    "menu Transfer wajib punya tab Permintaan Cabang",
+  );
   assert.ok(transfer.includes("pendingRequestCount"), "tab wajib punya badge angka pending");
   assert.ok(transfer.includes("Setujui &amp; Kirim"), "wajib ada aksi 1-klik Setujui & Kirim");
-  assert.ok(transfer.includes("createStockTransfer("), "Setujui & Kirim wajib meneruskan ke alur transfer");
+  assert.ok(
+    transfer.includes("createStockTransfer("),
+    "Setujui & Kirim wajib meneruskan ke alur transfer",
+  );
   assert.ok(transfer.includes("rejectNotes"), "Tolak wajib menyimpan catatan alasan");
-  assert.ok(transfer.includes("syncStockRequestWithTransfer("), "status transfer wajib menyinkronkan permintaan");
+  assert.ok(
+    transfer.includes("syncStockRequestWithTransfer("),
+    "status transfer wajib menyinkronkan permintaan",
+  );
 
   const sql = readSrc("supabase/migrations/20261211000000_outlet_stock_requests.sql");
   assert.ok(sql.includes("CREATE TABLE IF NOT EXISTS public.outlet_stock_requests"));
@@ -12463,14 +15342,24 @@ test("Pecahan tunai cepat berisi nominal tetap dan Uang Pas", () => {
     ["10rb", "20rb", "50rb", "100rb"],
   );
   const shortcuts = posOperationalShortcuts.getQuickCashShortcuts(75_000);
-  assert.deepStrictEqual(shortcuts.map(({ label }) => label), ["Uang Pas", "10rb", "20rb", "50rb", "100rb"]);
+  assert.deepStrictEqual(
+    shortcuts.map(({ label }) => label),
+    ["Uang Pas", "10rb", "20rb", "50rb", "100rb"],
+  );
   assert.strictEqual(shortcuts[0].amount, 75_000);
-  assert.deepStrictEqual(shortcuts.slice(1).map(({ disabled }) => disabled), [true, true, true, false]);
+  assert.deepStrictEqual(
+    shortcuts.slice(1).map(({ disabled }) => disabled),
+    [true, true, true, false],
+  );
 });
 
 test("Tab Terlaris hanya merangking produk berbayar hari ini menurut tanggal WIB", () => {
   const ids = posOperationalShortcuts.getTopSellingProductIds(
-    [{ id: "kebab", name: "Kebab" }, { id: "tortilla", name: "Tortilla" }, { id: "cola", name: "Cola" }],
+    [
+      { id: "kebab", name: "Kebab" },
+      { id: "tortilla", name: "Tortilla" },
+      { id: "cola", name: "Cola" },
+    ],
     [
       { order_id: "paid-today", product_id: "kebab", quantity: 2 },
       { order_id: "paid-today", product_id: "tortilla", quantity: 4 },
@@ -12520,11 +15409,19 @@ test("Saldo permintaan stok memakai cabang peminta dan gudang HQ yang dipriorita
     { id: "hq-item", outlet_id: "warehouse", name: "Daging", stock: 24 },
   ];
   assert.strictEqual(
-    stockRequestStock.getStockForRequest({ inventoryItems, outletId: "branch", itemName: "Daging" }),
+    stockRequestStock.getStockForRequest({
+      inventoryItems,
+      outletId: "branch",
+      itemName: "Daging",
+    }),
     3,
   );
   assert.strictEqual(
-    stockRequestStock.getStockForRequest({ inventoryItems, outletId: "warehouse", itemName: "Daging" }),
+    stockRequestStock.getStockForRequest({
+      inventoryItems,
+      outletId: "warehouse",
+      itemName: "Daging",
+    }),
     24,
   );
   assert.strictEqual(
@@ -12540,25 +15437,53 @@ test("Saldo permintaan stok memakai cabang peminta dan gudang HQ yang dipriorita
 
 test("Regression UI rilis 2.0.43 menghubungkan shortcut, sesi chat, sync, dan modal terkunci", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(app.includes('"__top_selling__"') && app.includes("getTopSellingProductIds"), "tab terlaris terhubung ke ranking penjualan");
-  assert.ok(app.includes("Habis Hari Ini") && app.includes("getSoldOutStorageKey"), "toggle habis harian tersimpan per outlet");
+  assert.ok(
+    app.includes('"__top_selling__"') && app.includes("getTopSellingProductIds"),
+    "tab terlaris terhubung ke ranking penjualan",
+  );
+  assert.ok(
+    app.includes("Habis Hari Ini") && app.includes("getSoldOutStorageKey"),
+    "toggle habis harian tersimpan per outlet",
+  );
   assert.ok(app.includes("getQuickCashShortcuts(total)"), "POS memakai pecahan tunai baku");
-  assert.ok(app.includes("Online · Tersinkron") && app.includes("menunggu sync"), "header POS menampilkan status sync dan antrean");
+  assert.ok(
+    app.includes("Online · Tersinkron") && app.includes("menunggu sync"),
+    "header POS menampilkan status sync dan antrean",
+  );
   assert.ok(app.includes("Sync Sekarang"), "header menyediakan sync manual satu klik");
 
   const soundSettings = readSrc("src/components/pos/PosExperienceSettings.tsx");
-  assert.ok(soundSettings.includes("Tes Suara"), "pengaturan suara bersama POS/HQ menyediakan tes suara");
+  assert.ok(
+    soundSettings.includes("Tes Suara"),
+    "pengaturan suara bersama POS/HQ menyediakan tes suara",
+  );
   const posMaintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
   const hqMaintenance = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
   const chat = readSrc("src/components/maintenance/MaintenanceTicketChat.tsx");
-  assert.ok(posMaintenance.includes("Chat HQ") && posMaintenance.includes("pos-maintenance-full-chat"), "POS membuka sesi chat HQ penuh");
-  assert.ok(hqMaintenance.includes("Chat Cabang") && hqMaintenance.includes("hq-maintenance-full-chat"), "HQ membuka sesi chat Cabang penuh");
-  assert.ok(chat.includes("Balas Cepat") && chat.includes("expanded"), "sesi chat punya balasan cepat dan tampilan penuh");
+  assert.ok(
+    posMaintenance.includes("Chat HQ") && posMaintenance.includes("pos-maintenance-full-chat"),
+    "POS membuka sesi chat HQ penuh",
+  );
+  assert.ok(
+    hqMaintenance.includes("Chat Cabang") && hqMaintenance.includes("hq-maintenance-full-chat"),
+    "HQ membuka sesi chat Cabang penuh",
+  );
+  assert.ok(
+    chat.includes("Balas Cepat") && chat.includes("expanded"),
+    "sesi chat punya balasan cepat dan tampilan penuh",
+  );
 
   const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
-  assert.ok(wa.includes("formatWaitingDuration(row.created_at, clockNow)"), "kartu WA menampilkan timer yang diperbarui");
+  assert.ok(
+    wa.includes("formatWaitingDuration(row.created_at, clockNow)"),
+    "kartu WA menampilkan timer yang diperbarui",
+  );
   const stockTransfer = readSrc("src/pages/inventory/StockTransferPage.tsx");
-  assert.ok(stockTransfer.includes("Stok cabang:") && stockTransfer.includes("Stok gudang HQ"), "permintaan cabang menampilkan kedua saldo stok");
+  assert.ok(
+    stockTransfer.includes("Stok cabang:") &&
+      stockTransfer.includes("Stok Gudang Pusat (HQ)"),
+    "permintaan cabang menampilkan kedua saldo stok",
+  );
 
   for (const [file, description] of [
     ["src/pages/pos/PosShiftCashPage.tsx", "tutup shift"],
@@ -12573,10 +15498,16 @@ test("Regression UI rilis 2.0.43 menghubungkan shortcut, sesi chat, sync, dan mo
     const tagEnd = source.indexOf(">", markerIndex);
     const openingTag = source.slice(tagStart, tagEnd);
     assert.match(openingTag, /fixed inset-0/, `modal ${description} tetap berupa overlay`);
-    assert.ok(!openingTag.includes("onClick"), `sentuhan backdrop tidak menutup modal ${description}`);
+    assert.ok(
+      !openingTag.includes("onClick"),
+      `sentuhan backdrop tidak menutup modal ${description}`,
+    );
   }
   const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
-  assert.ok(shift.includes('movementType === "out"') && shift.includes("Beli plastik"), "Kas Keluar tetap berupa panel form dengan alasan cepat");
+  assert.ok(
+    shift.includes('movementType === "out"') && shift.includes("Beli plastik"),
+    "Kas Keluar tetap berupa panel form dengan alasan cepat",
+  );
 });
 
 test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikasi", () => {
@@ -12611,7 +15542,8 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "tombol Sync Sekarang hanya muncul saat offline atau ada antrean",
   );
   assert.ok(
-    !app.includes('data-testid="pos-toolbar-maintenance"') && app.includes('to: "/pos/maintenance"'),
+    !app.includes('data-testid="pos-toolbar-maintenance"') &&
+      app.includes('to: "/pos/maintenance"'),
     "laporan kerusakan tidak ada di toolbar dan tersedia dari halaman rail POS",
   );
   assert.ok(
@@ -12689,7 +15621,8 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
   );
   assert.ok(waLayer.includes("Kabari WA"), "tombol 1-klik Kabari WA tersedia");
   assert.ok(
-    waLayer.includes("listActiveWaPendingOrders") && !waLayer.includes('.eq("status", "awaiting_payment")'),
+    waLayer.includes("listActiveWaPendingOrders") &&
+      !waLayer.includes('.eq("status", "awaiting_payment")'),
     "panel WA memuat seluruh pesanan aktif, bukan hanya Menunggu Bayar",
   );
 
@@ -12711,10 +15644,14 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "poller notifikasi memakai interval kontrak (>= 60 detik sejak 2.0.48)",
   );
   assert.ok(
-    poller.includes('addEventListener("visibilitychange"') && poller.includes('addEventListener("focus"'),
+    poller.includes('addEventListener("visibilitychange"') &&
+      poller.includes('addEventListener("focus"'),
     "poller menyegarkan saat tab kembali fokus/terlihat",
   );
-  assert.ok(poller.includes("markSeen"), "penanda sudah dilihat dipanggil saat daftar notifikasi dibuka");
+  assert.ok(
+    poller.includes("markSeen"),
+    "penanda sudah dilihat dipanggil saat daftar notifikasi dibuka",
+  );
 
   const sound = readSrc("src/lib/pos-sound-engine.ts");
   assert.ok(
@@ -12739,7 +15676,9 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "penanda HQ menunggu data termuat sebelum menandai sudah dilihat",
   );
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes(`APP_RELEASE_VERSION = "${appChangelog.APP_RELEASE_VERSION}"`),
+    readSrc("src/lib/app-changelog.ts").includes(
+      `APP_RELEASE_VERSION = "${appChangelog.APP_RELEASE_VERSION}"`,
+    ),
     "versi rilis aplikasi cocok dengan changelog aktif",
   );
 });
@@ -12753,56 +15692,126 @@ test("Versi APK, changelog, dan workflow rilis konsisten", () => {
   const gradle = readSrc("android/app/build.gradle");
   const workflow = readSrc(".github/workflows/build-android-apk.yml");
   const updater = readSrc("src/lib/app-updater.ts");
-  const nativePlugin = readSrc("android/app/src/main/java/com/kebabschoice/pos/PaymentAutoConfirmPlugin.java");
+  const nativePlugin = readSrc(
+    "android/app/src/main/java/com/kebabschoice/pos/PaymentAutoConfirmPlugin.java",
+  );
 
-  assert.strictEqual(packageMetadata.version, releaseVersion, "versi package harus sama dengan changelog");
-  assert.ok(gradle.includes(`: ${expectedVersionCode}`), "versionCode Gradle harus dapat memasang update di atas APK lama");
-  assert.ok(gradle.includes(`: "${releaseVersion}"`), "versionName default Gradle harus sama dengan rilis");
-  assert.ok(workflow.includes("require('./package.json').version"), "workflow memakai versi package, bukan nomor run");
-  assert.ok(workflow.includes("releases/latest/download/KebabsChoicePOS.apk"), "manifest rilis memakai tautan APK latest");
-  assert.ok(updater.includes("releases/latest/download/KebabsChoicePOS.apk"), "updater memakai tautan rilis terbaru");
-  assert.ok(nativePlugin.includes("new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))"), "fallback membuka URL lewat aplikasi/browser sistem");
+  assert.strictEqual(
+    packageMetadata.version,
+    releaseVersion,
+    "versi package harus sama dengan changelog",
+  );
+  assert.ok(
+    gradle.includes(`: ${expectedVersionCode}`),
+    "versionCode Gradle harus dapat memasang update di atas APK lama",
+  );
+  assert.ok(
+    gradle.includes(`: "${releaseVersion}"`),
+    "versionName default Gradle harus sama dengan rilis",
+  );
+  assert.ok(
+    workflow.includes("require('./package.json').version"),
+    "workflow memakai versi package, bukan nomor run",
+  );
+  assert.ok(
+    workflow.includes("releases/latest/download/KebabsChoicePOS.apk"),
+    "manifest rilis memakai tautan APK latest",
+  );
+  assert.ok(
+    updater.includes("releases/latest/download/KebabsChoicePOS.apk"),
+    "updater memakai tautan rilis terbaru",
+  );
+  assert.ok(
+    nativePlugin.includes("new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))"),
+    "fallback membuka URL lewat aplikasi/browser sistem",
+  );
 });
 
 test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
   const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
-  assert.ok(inventory.includes('"inventory" | "requests"'), "inventori dan permintaan harus memiliki tab terpisah");
-  assert.ok(inventory.includes("criticalItems.length") && inventory.includes("Minta Sekarang"), "bahan kritis dapat diminta langsung");
-  assert.ok(inventory.includes("hasUnreadRequests") && inventory.includes("bg-red-500"), "update permintaan menampilkan dot merah");
-  assert.ok(!inventory.includes("bg-warning-soft") && !inventory.includes("text-warning"), "status stok tidak memakai warna amber");
+  assert.ok(
+    inventory.includes('"inventory" | "requests"'),
+    "inventori dan permintaan harus memiliki tab terpisah",
+  );
+  assert.ok(
+    inventory.includes("criticalItems.length") && inventory.includes("Minta Sekarang"),
+    "bahan kritis dapat diminta langsung",
+  );
+  assert.ok(
+    inventory.includes("hasUnreadRequests") && inventory.includes("bg-red-500"),
+    "update permintaan menampilkan dot merah",
+  );
+  assert.ok(
+    !inventory.includes("bg-warning-soft") && !inventory.includes("text-warning"),
+    "status stok tidak memakai warna amber",
+  );
 
   const wa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
   // Sejak 2.0.56 nada WA memakai jalur alert berlabel (toast + profil "order").
   assert.ok(
-    wa.includes('emitNotificationAlert(') && wa.includes('buildNotificationAlert("wa_order_created"'),
+    wa.includes("emitNotificationAlert(") &&
+      wa.includes('buildNotificationAlert("wa_order_created"'),
     "pesanan WA baru memainkan bunyi notifikasi berlabel",
   );
-  assert.ok(wa.includes("openPendingList") && wa.includes("markNotificationsSeen"), "pesanan WA menyimpan status terakhir dilihat");
+  assert.ok(
+    wa.includes("openPendingList") && wa.includes("markNotificationsSeen"),
+    "pesanan WA menyimpan status terakhir dilihat",
+  );
   const maintenance = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
-  assert.ok(maintenance.includes("listLatestHqMessageTimes") && maintenance.includes("hasUnreadUpdates"), "chat HQ menghasilkan status unread per tiket");
+  assert.ok(
+    maintenance.includes("listLatestHqMessageTimes") && maintenance.includes("hasUnreadUpdates"),
+    "chat HQ menghasilkan status unread per tiket",
+  );
 
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(
     app.includes("emitNotificationAlert") && app.includes("hasNewNotificationDelta"),
     "update HQ di POS hanya berbunyi pada delta polling, lewat alert berlabel",
   );
-  assert.ok(app.includes("HqUpdatesBell") && app.includes("Update Penting"), "HQ memiliki panel lonceng update");
-  assert.ok(app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"), "sidebar HQ memiliki hitungan unread per fitur");
-  assert.ok(app.includes("Status cepat operasional HQ") && app.includes("Omzet Hari Ini"), "dashboard HQ memiliki strip status cepat");
+  assert.ok(
+    app.includes("HqUpdatesBell") && app.includes("Update Penting"),
+    "HQ memiliki panel lonceng update",
+  );
+  assert.ok(
+    app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"),
+    "sidebar HQ memiliki hitungan unread per fitur",
+  );
+  assert.ok(
+    app.includes("Status cepat operasional HQ") && app.includes("Omzet Hari Ini"),
+    "dashboard HQ memiliki strip status cepat",
+  );
 
   const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
-  assert.ok(shift.includes("isShiftHistoryOpen") && shift.includes("historyVisibleCount"), "riwayat shift tertutup default dan dimuat bertahap");
-  assert.ok(shift.includes("createPosShiftReportImage") && shift.includes('androidTarget: "whatsapp"'), "laporan shift berbagi PNG melalui WhatsApp");
-  assert.ok(shift.includes("Beli gas") && shift.includes("Beli plastik"), "kas keluar memiliki preset alasan");
+  assert.ok(
+    shift.includes("isShiftHistoryOpen") && shift.includes("historyVisibleCount"),
+    "riwayat shift tertutup default dan dimuat bertahap",
+  );
+  assert.ok(
+    shift.includes("createPosShiftReportImage") && shift.includes('androidTarget: "whatsapp"'),
+    "laporan shift berbagi PNG melalui WhatsApp",
+  );
+  assert.ok(
+    shift.includes("Beli gas") && shift.includes("Beli plastik"),
+    "kas keluar memiliki preset alasan",
+  );
   const heldOrders = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(heldOrders.includes("Pembeli batal") && heldOrders.includes("handleDeleteHeldOrder"), "pembatalan Open Bill meminta alasan");
+  assert.ok(
+    heldOrders.includes("Pembeli batal") && heldOrders.includes("handleDeleteHeldOrder"),
+    "pembatalan Open Bill meminta alasan",
+  );
 
   const sound = readSrc("src/lib/pos-sound-engine.ts");
-  assert.ok(sound.includes('"wa_new_order"') && sound.includes('"hq_update"'), "sound engine memiliki event WA dan HQ");
-  assert.ok(sound.includes('addEventListener("touchstart"') && sound.includes('addEventListener("click"'), "audio membuka kunci pada interaksi sentuh/klik");
   assert.ok(
-    readSrc("src/lib/app-changelog.ts").includes("APP_RELEASE_VERSION = \"2.0.")
-      && !readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.43"'),
+    sound.includes('"wa_new_order"') && sound.includes('"hq_update"'),
+    "sound engine memiliki event WA dan HQ",
+  );
+  assert.ok(
+    sound.includes('addEventListener("touchstart"') && sound.includes('addEventListener("click"'),
+    "audio membuka kunci pada interaksi sentuh/klik",
+  );
+  assert.ok(
+    readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.') &&
+      !readSrc("src/lib/app-changelog.ts").includes('APP_RELEASE_VERSION = "2.0.43"'),
     "versi rilis aplikasi sudah naik dari 2.0.43",
   );
 });
@@ -12825,12 +15834,12 @@ test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () =
   assert.strictEqual(plan.pocket_deducted, 310000);
   assert.strictEqual(plan.shortfall, 90000);
   for (const line of plan.lines) {
-    assert.ok(line.pocket_amount >= 0 && line.balance_after >= 0, "saldo celengan tidak boleh minus");
+    assert.ok(
+      line.pocket_amount >= 0 && line.balance_after >= 0,
+      "saldo celengan tidak boleh minus",
+    );
   }
-  assert.strictEqual(
-    plan.lines.find((l) => l.inventory_item_id === "daging").pocket_amount,
-    10000,
-  );
+  assert.strictEqual(plan.lines.find((l) => l.inventory_item_id === "daging").pocket_amount, 10000);
 
   // Dua baris PO untuk bahan yang sama berbagi saldo, tidak memotong dua kali.
   const shared = bomPocket.planPocketDeduction({
@@ -12864,7 +15873,10 @@ test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () =
   assert.strictEqual(next.daging, 10000);
 
   const svc = readSrc("src/services/inventory.service.ts");
-  assert.ok(svc.includes("deductPocketForPurchaseOrder"), "service wajib menyediakan potong celengan PO");
+  assert.ok(
+    svc.includes("deductPocketForPurchaseOrder"),
+    "service wajib menyediakan potong celengan PO",
+  );
   assert.ok(
     svc.includes('.is("pocket_deducted_at", null)'),
     "klaim atomik pocket_deducted_at wajib ada (idempoten)",
@@ -12873,10 +15885,7 @@ test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () =
     svc.includes("hasPocketDeductionHistory("),
     "guard riwayat wajib mencegah potongan ganda",
   );
-  assert.ok(
-    svc.includes("pocketDeductionHistoryId"),
-    "riwayat wajib mereferensikan nomor PO",
-  );
+  assert.ok(svc.includes("pocketDeductionHistoryId"), "riwayat wajib mereferensikan nomor PO");
   assert.ok(!/po-spend-/.test(svc), "potongan lama tanpa guard PO harus dihapus");
 
   const po = readSrc("src/pages/inventory/PurchaseOrderPage.tsx");
@@ -12904,10 +15913,7 @@ test("Potong Saldo Celengan Bahan Baku saat PO — idempoten & transparan", () =
 test("Tombol Hapus tugas di /owner-tasks (termasuk rutin terkunci)", () => {
   const page = readSrc("src/pages/hq/OwnerTasksPage.tsx");
   assert.ok(page.includes("deleteOwnerTask"), "halaman wajib memanggil deleteOwnerTask");
-  assert.ok(
-    page.includes("owner-task-delete-"),
-    "setiap kartu tugas wajib punya tombol hapus",
-  );
+  assert.ok(page.includes("owner-task-delete-"), "setiap kartu tugas wajib punya tombol hapus");
   assert.ok(page.includes("pendingDeleteRef"), "lock in-flight hapus wajib ada");
   assert.ok(page.includes("setPendingDeleteIds"), "optimistic delete state wajib ada");
   // Rollback: state dikembalikan bila delete gagal.
@@ -12931,7 +15937,7 @@ test("Tombol Hapus tugas di /owner-tasks (termasuk rutin terkunci)", () => {
 
   const svc = readSrc("src/services/owner-tasks.service.ts");
   const deleteFn = svc.slice(svc.indexOf("export async function deleteOwnerTask"));
-  assert.ok(deleteFn.includes('.delete()') && deleteFn.includes("business_id"));
+  assert.ok(deleteFn.includes(".delete()") && deleteFn.includes("business_id"));
   assert.ok(
     /strict_owner_tasks_delete[\s\S]*?FOR DELETE TO authenticated/.test(
       readSrc("supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql"),
@@ -12945,20 +15951,24 @@ test("Audit localStorage #3–#4: offline shift backfill, cash movements, stock 
   const sync = readSrc("src/services/offline-sync.service.ts");
   const shiftPage = readSrc("src/pages/pos/PosShiftCashPage.tsx");
   const posInv = readSrc("src/pages/pos/PosInventoryPage.tsx");
-  const mig = readSrc(
-    "supabase/migrations/20261211120000_offline_operational_sync_foundation.sql",
-  );
+  const mig = readSrc("supabase/migrations/20261211120000_offline_operational_sync_foundation.sql");
 
   assert.ok(ops.includes("shift_upsert"), "antrean shift_upsert wajib ada");
   assert.ok(ops.includes("shift_close"), "antrean shift_close wajib ada");
   assert.ok(ops.includes("remapShiftId"), "remap shift-<ts> wajib ada");
-  assert.ok(ops.includes("patchOfflineTransactionShiftIds"), "remap sales_orders shift_id wajib ada");
+  assert.ok(
+    ops.includes("patchOfflineTransactionShiftIds"),
+    "remap sales_orders shift_id wajib ada",
+  );
   assert.ok(ops.includes("cash_movement"), "antrean cash_movement wajib ada");
   assert.ok(ops.includes("stock_request"), "antrean stock_request wajib ada");
   assert.ok(sync.includes("DB_VERSION = 2"), "IndexedDB v2 untuk pending_operations");
   assert.ok(sync.includes("pending_operations"), "store pending_operations wajib ada");
   assert.ok(sync.includes("syncPendingOperations"), "flush operasi sebelum transaksi");
-  assert.ok(shiftPage.includes("queueOfflineShiftOpenFromTablet"), "buka shift offline wajib antre");
+  assert.ok(
+    shiftPage.includes("queueOfflineShiftOpenFromTablet"),
+    "buka shift offline wajib antre",
+  );
   assert.ok(shiftPage.includes("queueOfflineCashMovement"), "kas masuk/keluar offline wajib antre");
   assert.ok(shiftPage.includes("Menunggu Sync"), "badge sync kas shift wajib ada");
   assert.ok(posInv.includes("queueOfflineStockRequest"), "Minta Stok offline wajib antre");
@@ -12980,7 +15990,10 @@ test("Audit localStorage #5: ganti kasir mid-shift sync ke pos_shifts", () => {
     remote.includes("queueOfflineShiftCashierPatch"),
     "antrean patch kasir via offline-sync wajib ada",
   );
-  assert.ok(posApp.includes("persistMidShiftCashierChange"), "POS wajib panggil patch saat ganti kasir");
+  assert.ok(
+    posApp.includes("persistMidShiftCashierChange"),
+    "POS wajib panggil patch saat ganti kasir",
+  );
 });
 
 test("Audit localStorage #2: held orders disatukan dengan open_bills + antrean offline", () => {
@@ -12999,7 +16012,10 @@ test("Audit localStorage #6: kategori inventori custom di businesses.settings", 
   const invPage = readSrc("src/pages/inventory/InventoryManagement.tsx");
   assert.ok(catSvc.includes("inventory_custom_categories"), "kategori custom di settings JSON");
   assert.ok(catSvc.includes("loadInventoryCustomCategories"), "load dari Supabase wajib ada");
-  assert.ok(invPage.includes("appendInventoryCustomCategory"), "HQ inventory wajib simpan ke cloud");
+  assert.ok(
+    invPage.includes("appendInventoryCustomCategory"),
+    "HQ inventory wajib simpan ke cloud",
+  );
 });
 
 test("Audit localStorage #7: login activity terpusat pos_login_activity", () => {
@@ -13055,12 +16071,32 @@ test("Regression 1: tab Kerusakan dan Pengajuan Barang terpisah ketat dan payloa
   const posPage = readSrc("src/components/pos/PosMaintenancePage.tsx");
   const posPanel = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
   const hqPage = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
-  assert.ok(service.includes("buildMaintenanceTicketInsertPayload"), "service insert wajib memakai payload tervalidasi");
-  assert.ok(posPage.includes("requestType: tab") && posPage.includes("quantity: tab === \"purchase\"") && posPage.includes("estimatedPrice: tab === \"purchase\""));
-  assert.ok(posPanel.includes('requestType: "maintenance"'), "form laporan kerusakan mengirim request_type maintenance");
-  assert.ok(posPage.includes('filterMaintenanceRequests(rows, "maintenance")') && posPage.includes('filterMaintenanceRequests(rows, "purchase")'));
-  assert.ok(posPanel.includes('filterMaintenanceRequests(\n        await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId),\n        "maintenance",'));
-  assert.ok(hqPage.includes("filterMaintenanceRequests(rows, tab)"), "tab HQ memakai filter request_type ketat");
+  assert.ok(
+    service.includes("buildMaintenanceTicketInsertPayload"),
+    "service insert wajib memakai payload tervalidasi",
+  );
+  assert.ok(
+    posPage.includes("requestType: tab") &&
+      posPage.includes('quantity: tab === "purchase"') &&
+      posPage.includes('estimatedPrice: tab === "purchase"'),
+  );
+  assert.ok(
+    posPanel.includes('requestType: "maintenance"'),
+    "form laporan kerusakan mengirim request_type maintenance",
+  );
+  assert.ok(
+    posPage.includes('filterMaintenanceRequests(rows, "maintenance")') &&
+      posPage.includes('filterMaintenanceRequests(rows, "purchase")'),
+  );
+  assert.ok(
+    posPanel.includes(
+      'filterMaintenanceRequests(\n        await listMaintenanceTicketsForOutlet(businessId, resolvedOutletId),\n        "maintenance",',
+    ),
+  );
+  assert.ok(
+    hqPage.includes("filterMaintenanceRequests(rows, tab)"),
+    "tab HQ memakai filter request_type ketat",
+  );
 });
 
 test("Regression 2: tracker resolved menampilkan ceklis pada semua tahap", () => {
@@ -13072,8 +16108,14 @@ test("Regression 2: tracker resolved menampilkan ceklis pada semua tahap", () =>
     [0, 1, 2].map((step) => maintenanceAgenda.isMaintenanceStepComplete("in_progress", step)),
     [true, false, false],
   );
-  assert.ok(readSrc("src/components/maintenance/MaintenanceStatusTracker.tsx").includes("isMaintenanceStepComplete"));
-  const migration = readSrc("supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql");
+  assert.ok(
+    readSrc("src/components/maintenance/MaintenanceStatusTracker.tsx").includes(
+      "isMaintenanceStepComplete",
+    ),
+  );
+  const migration = readSrc(
+    "supabase/migrations/20261209120000_wave4_wa_pending_owner_maintenance.sql",
+  );
   assert.match(migration, /CHECK \(status IN \('reported', 'in_progress', 'resolved'\)\)/);
   assert.ok(readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx").includes('status: "resolved"'));
 });
@@ -13087,21 +16129,45 @@ test("Regression 3: seen timestamp memakai max server/client dan event langsung 
   let eventCount = 0;
   const seen = notificationState.markNotificationsSeen(
     [{ id: "maintenance:business:ticket", latestServerTimestampMs: 1200 }],
-    { storage, now: 1000, dispatch: () => { eventCount += 1; } },
+    {
+      storage,
+      now: 1000,
+      dispatch: () => {
+        eventCount += 1;
+      },
+    },
   );
   assert.equal(seen.last_seen_at["maintenance:business:ticket"], 1200);
   assert.equal(eventCount, 1);
-  assert.equal(notificationState.isNotificationUnread("maintenance:business:ticket", 1200, seen), false);
+  assert.equal(
+    notificationState.isNotificationUnread("maintenance:business:ticket", 1200, seen),
+    false,
+  );
 
   const clientAhead = notificationState.markNotificationsSeen(
     [{ id: "stock:business:request", latestServerTimestampMs: 800 }],
-    { storage, now: 1500, dispatch: () => { eventCount += 1; } },
+    {
+      storage,
+      now: 1500,
+      dispatch: () => {
+        eventCount += 1;
+      },
+    },
   );
   assert.equal(clientAhead.last_seen_at["stock:business:request"], 1500);
-  assert.equal(notificationState.isNotificationUnread("stock:business:request", 900, clientAhead), false);
+  assert.equal(
+    notificationState.isNotificationUnread("stock:business:request", 900, clientAhead),
+    false,
+  );
   const sharedState = readSrc("src/lib/notification-state.ts");
-  assert.ok(sharedState.includes("Math.max(") && sharedState.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"));
-  assert.ok(readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx").includes("window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT"));
+  assert.ok(
+    sharedState.includes("Math.max(") && sharedState.includes("NOTIFICATIONS_SEEN_UPDATED_EVENT"),
+  );
+  assert.ok(
+    readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx").includes(
+      "window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT",
+    ),
+  );
 });
 
 test("Regression 3a: unread status tiket dan chat terpisah di POS serta HQ", () => {
@@ -13111,7 +16177,11 @@ test("Regression 3a: unread status tiket dan chat terpisah di POS serta HQ", () 
     setItem: (key, value) => values.set(key, value),
   };
   const statusId = notificationState.createNotificationSeenId("maintenance", "business", "ticket");
-  const chatId = notificationState.createNotificationSeenId("maintenance-chat", "business", "ticket");
+  const chatId = notificationState.createNotificationSeenId(
+    "maintenance-chat",
+    "business",
+    "ticket",
+  );
   const seenStatus = notificationState.markNotificationsSeen(
     [{ id: statusId, latestServerTimestampMs: 1200 }],
     { storage, now: 1000, dispatch: () => {} },
@@ -13123,17 +16193,50 @@ test("Regression 3a: unread status tiket dan chat terpisah di POS serta HQ", () 
   const posPanel = readSrc("src/components/pos/PosMaintenanceReportPanel.tsx");
   const hqPage = readSrc("src/pages/hq/OutletMaintenanceHqPage.tsx");
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(posPage.includes('createNotificationSeenId("maintenance-chat"'), "POS memakai penanda chat terpisah");
-  assert.ok(posPanel.includes('createNotificationSeenId("maintenance-chat"'), "panel POS memakai penanda chat terpisah");
-  assert.ok(hqPage.includes('createNotificationSeenId("maintenance-chat"'), "HQ memakai penanda chat terpisah");
-  assert.ok(app.includes('createNotificationSeenId("maintenance-chat"'), "badge navigasi membaca unread chat");
-  assert.ok(posPage.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu tiket POS menampilkan titik merah");
-  assert.ok(posPanel.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu laporan POS menampilkan titik merah");
-  assert.ok(posPage.includes('aria-label="Update dari HQ belum dibaca"'), "tombol Chat HQ menampilkan titik merah");
-  assert.ok(hqPage.includes('aria-label="Tiket atau chat belum dibaca"'), "kartu tiket HQ menampilkan titik merah");
-  assert.ok(hqPage.includes('aria-label="Pesan baru dari outlet belum dibaca"'), "tombol Chat Cabang menampilkan titik merah");
-  assert.ok(app.includes("hasPosMaintenanceUnread") && app.includes("bg-red-500"), "sidebar dan bottom nav POS memakai titik merah");
-  assert.ok(!hqPage.includes("markNotificationsSeen(tabRows.map"), "memilih tab HQ tidak menandai seluruh tiket sebagai dibaca");
+  assert.ok(
+    posPage.includes('createNotificationSeenId("maintenance-chat"'),
+    "POS memakai penanda chat terpisah",
+  );
+  assert.ok(
+    posPanel.includes('createNotificationSeenId("maintenance-chat"'),
+    "panel POS memakai penanda chat terpisah",
+  );
+  assert.ok(
+    hqPage.includes('createNotificationSeenId("maintenance-chat"'),
+    "HQ memakai penanda chat terpisah",
+  );
+  assert.ok(
+    app.includes('createNotificationSeenId("maintenance-chat"'),
+    "badge navigasi membaca unread chat",
+  );
+  assert.ok(
+    posPage.includes('aria-label="Tiket atau chat belum dibaca"'),
+    "kartu tiket POS menampilkan titik merah",
+  );
+  assert.ok(
+    posPanel.includes('aria-label="Tiket atau chat belum dibaca"'),
+    "kartu laporan POS menampilkan titik merah",
+  );
+  assert.ok(
+    posPage.includes('aria-label="Update dari HQ belum dibaca"'),
+    "tombol Chat HQ menampilkan titik merah",
+  );
+  assert.ok(
+    hqPage.includes('aria-label="Tiket atau chat belum dibaca"'),
+    "kartu tiket HQ menampilkan titik merah",
+  );
+  assert.ok(
+    hqPage.includes('aria-label="Pesan baru dari outlet belum dibaca"'),
+    "tombol Chat Cabang menampilkan titik merah",
+  );
+  assert.ok(
+    app.includes("hasPosMaintenanceUnread") && app.includes("bg-red-500"),
+    "sidebar dan bottom nav POS memakai titik merah",
+  );
+  assert.ok(
+    !hqPage.includes("markNotificationsSeen(tabRows.map"),
+    "memilih tab HQ tidak menandai seluruh tiket sebagai dibaca",
+  );
 });
 
 test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik, dan terima event baru", () => {
@@ -13151,16 +16254,29 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   const serverTimestamp = 1_700_000_060_000;
   const notices = [
     { id: "maintenance:business:ticket", feature: "maintenance", updatedAt: serverTimestamp },
-    { id: "maintenance-chat:business:ticket", feature: "maintenance-chat", updatedAt: serverTimestamp },
-    { id: "stock-transfer:business:request", feature: "stock-transfer", updatedAt: serverTimestamp },
+    {
+      id: "maintenance-chat:business:ticket",
+      feature: "maintenance-chat",
+      updatedAt: serverTimestamp,
+    },
+    {
+      id: "stock-transfer:business:request",
+      feature: "stock-transfer",
+      updatedAt: serverTimestamp,
+    },
     { id: "owner-tasks:business:task", feature: "owner-tasks", updatedAt: serverTimestamp },
     { id: "wa-order:business:order", feature: "wa-order", updatedAt: serverTimestamp },
   ];
   const isUnread = (notice, state) =>
     notificationState.isNotificationUnread(notice.id, notice.updatedAt, state);
-  const initialUnread = notices.filter((notice) => isUnread(notice, { version: 1, last_seen_at: {} }));
+  const initialUnread = notices.filter((notice) =>
+    isUnread(notice, { version: 1, last_seen_at: {} }),
+  );
   assert.equal(
-    notificationState.hasUnreadNotificationInGroup(initialUnread, ["maintenance", "maintenance-chat"]),
+    notificationState.hasUnreadNotificationInGroup(initialUnread, [
+      "maintenance",
+      "maintenance-chat",
+    ]),
     true,
     "event pada sub-menu Perbaikan harus menyalakan induk Cabang & Tim",
   );
@@ -13176,19 +16292,41 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   );
   const persisted = notificationState.readNotificationSeenState(storage);
   const afterReadAndPoll = notices.filter((notice) => isUnread(notice, persisted));
-  assert.equal(afterReadAndPoll.length, 0, "semua kartu dan notifikasi harus tetap dibaca setelah reload/poll");
   assert.equal(
-    notificationState.hasUnreadNotificationInGroup(afterReadAndPoll, ["maintenance", "maintenance-chat"]),
+    afterReadAndPoll.length,
+    0,
+    "semua kartu dan notifikasi harus tetap dibaca setelah reload/poll",
+  );
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(afterReadAndPoll, [
+      "maintenance",
+      "maintenance-chat",
+    ]),
     false,
     "titik merah induk ikut padam ketika seluruh anak sudah dibaca",
   );
-  assert.equal(seen.last_seen_at[notices[0].id], serverTimestamp, "cap seen memakai timestamp server saat perangkat tertinggal 60 detik");
-
-  const newEvent = { id: notices[1].id, feature: "maintenance-chat", updatedAt: serverTimestamp + 1 };
-  const unreadAfterNewEvent = [newEvent].filter((notice) => isUnread(notice, persisted));
-  assert.equal(unreadAfterNewEvent.length, 1, "event baru setelah dibaca harus muncul lagi pada polling berikutnya");
   assert.equal(
-    notificationState.hasUnreadNotificationInGroup(unreadAfterNewEvent, ["maintenance", "maintenance-chat"]),
+    seen.last_seen_at[notices[0].id],
+    serverTimestamp,
+    "cap seen memakai timestamp server saat perangkat tertinggal 60 detik",
+  );
+
+  const newEvent = {
+    id: notices[1].id,
+    feature: "maintenance-chat",
+    updatedAt: serverTimestamp + 1,
+  };
+  const unreadAfterNewEvent = [newEvent].filter((notice) => isUnread(notice, persisted));
+  assert.equal(
+    unreadAfterNewEvent.length,
+    1,
+    "event baru setelah dibaca harus muncul lagi pada polling berikutnya",
+  );
+  assert.equal(
+    notificationState.hasUnreadNotificationInGroup(unreadAfterNewEvent, [
+      "maintenance",
+      "maintenance-chat",
+    ]),
     true,
     "event chat baru kembali menyalakan induk dan sub-menu",
   );
@@ -13196,14 +16334,27 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   const posWa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
   assert.ok(app.includes("Tandai Semua Dibaca"), "popover HQ menyediakan aksi tandai semua dibaca");
-  assert.ok(app.includes("markNoticeSeen(notice)") && app.includes("markAllSeen"), "klik notice dan aksi tandai semua menulis seen state segera");
   assert.ok(
-    app.includes('hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])') &&
-      app.includes('hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])'),
+    app.includes("markNoticeSeen(notice)") && app.includes("markAllSeen"),
+    "klik notice dan aksi tandai semua menulis seen state segera",
+  );
+  assert.ok(
+    app.includes(
+      'hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])',
+    ) &&
+      app.includes(
+        'hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])',
+      ),
     "grup Produk & Stok dan Cabang & Tim mewarisi unread dari fitur anak",
   );
-  assert.ok(app.includes("hasUnreadNotificationInGroup") && app.includes("Notifikasi HQ belum dibaca"), "sidebar dan bottom nav HQ memakai agregasi unread bersama");
-  assert.ok(posWa.includes('await load("self", [row.id])') && posWa.includes("dispatchUnreadState(rows)"), "aksi sendiri dan buka pesanan WA menyinkronkan unread langsung");
+  assert.ok(
+    app.includes("hasUnreadNotificationInGroup") && app.includes("Notifikasi HQ belum dibaca"),
+    "sidebar dan bottom nav HQ memakai agregasi unread bersama",
+  );
+  assert.ok(
+    posWa.includes('await load("self", [row.id])') && posWa.includes("dispatchUnreadState(rows)"),
+    "aksi sendiri dan buka pesanan WA menyinkronkan unread langsung",
+  );
 });
 
 test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => {
@@ -13217,9 +16368,21 @@ test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => 
   const billImage = readSrc("src/lib/qris-wa-bill-image.ts");
   assert.ok(billImage.includes("getQrisMerchantName"), "PNG mengambil merchant dari payload QRIS");
   assert.ok(billImage.includes("Merchant QRIS"), "PNG menampilkan label merchant QRIS");
-  assert.ok(billImage.includes("Nama toko:") && billImage.includes("PEMBAYARAN QRIS"), "PNG mencantumkan brand/toko dan label pembayaran");
-  assert.ok(billImage.includes("#F8FAFC") && billImage.includes("#E2E8F0") && !billImage.includes("#F5F0DC"), "PNG memakai palet putih-slate tanpa cream");
-  assert.ok(billImage.includes("margin: 4") && billImage.includes("Scan dengan e-wallet atau Mobile Banking"), "QR memiliki quiet zone dan petunjuk scan");
+  assert.ok(
+    billImage.includes("Nama toko:") && billImage.includes("PEMBAYARAN QRIS"),
+    "PNG mencantumkan brand/toko dan label pembayaran",
+  );
+  assert.ok(
+    billImage.includes("#F8FAFC") &&
+      billImage.includes("#E2E8F0") &&
+      !billImage.includes("#F5F0DC"),
+    "PNG memakai palet putih-slate tanpa cream",
+  );
+  assert.ok(
+    billImage.includes("margin: 4") &&
+      billImage.includes("Scan dengan e-wallet atau Mobile Banking"),
+    "QR memiliki quiet zone dan petunjuk scan",
+  );
 });
 
 test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah baseline", () => {
@@ -13242,7 +16405,12 @@ test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah base
   );
   assert.equal(notificationState.hasNewNotificationDelta(null, initialSnapshot), false);
   assert.equal(notificationState.hasNewNotificationDelta(initialSnapshot, initialSnapshot), false);
-  assert.equal(notificationState.hasNewNotificationDelta(initialSnapshot, { ticket: initialSnapshot.ticket + 1 }), true);
+  assert.equal(
+    notificationState.hasNewNotificationDelta(initialSnapshot, {
+      ticket: initialSnapshot.ticket + 1,
+    }),
+    true,
+  );
   const soundSource = readSrc("src/lib/pos-sound-engine.ts");
   const appSource = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(
@@ -13250,7 +16418,11 @@ test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah base
       soundSource.includes("getNotificationProfileAudio"),
     "nada notifikasi tetap WAV in-memory tanpa file eksternal",
   );
-  assert.ok(appSource.includes("hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)"));
+  assert.ok(
+    appSource.includes(
+      "hasNewNotificationDelta(previousSnapshot.snapshot, currentNotificationSnapshot)",
+    ),
+  );
   assert.equal(posSoundEngine.DEFAULT_POS_SOUND_SETTINGS.enabled, true);
 });
 
@@ -13282,9 +16454,17 @@ test("Push Notification Native 2.0.47: builder payload FCM HTTP v1", () => {
   assert.equal(payload.message.token, "fcm-token-abc123456789");
   assert.equal(payload.message.notification.title, "Permintaan stok baru");
   assert.equal(payload.message.notification.body, "Cabang A meminta 5 kg beras");
-  assert.equal(payload.message.android.priority, "HIGH", "prioritas HIGH agar heads-up di layar kunci");
+  assert.equal(
+    payload.message.android.priority,
+    "HIGH",
+    "prioritas HIGH agar heads-up di layar kunci",
+  );
   assert.equal(payload.message.android.notification.channel_id, "kebabschoice_alerts");
-  assert.equal(payload.message.android.notification.sound, "default", "wajib memakai nada notifikasi sistem");
+  assert.equal(
+    payload.message.android.notification.sound,
+    "default",
+    "wajib memakai nada notifikasi sistem",
+  );
   assert.equal(payload.message.android.notification.default_vibrate_timings, true);
   assert.equal(payload.message.android.notification.visibility, "PUBLIC");
   assert.equal(payload.message.data.route, "/stock-transfer");
@@ -13305,12 +16485,17 @@ test("Push Notification Native 2.0.47: builder payload FCM HTTP v1", () => {
   }
 
   // Satu message per token + dedupe + token kosong dibuang.
-  const batch = pushPayload.buildFcmMessages(
-    ["token-a", "token-a", " ", "token-b"],
-    { event: "wa_order_created", title: "Pesanan WA", body: "x", route: "/pos" },
-  );
+  const batch = pushPayload.buildFcmMessages(["token-a", "token-a", " ", "token-b"], {
+    event: "wa_order_created",
+    title: "Pesanan WA",
+    body: "x",
+    route: "/pos",
+  });
   assert.equal(batch.length, 2);
-  assert.deepStrictEqual(batch.map((item) => item.message.token), ["token-a", "token-b"]);
+  assert.deepStrictEqual(
+    batch.map((item) => item.message.token),
+    ["token-a", "token-b"],
+  );
 });
 
 test("Push Notification Native 2.0.47: mapping rute saat notifikasi diketuk", () => {
@@ -13339,7 +16524,10 @@ test("Push Notification Native 2.0.47: mapping rute saat notifikasi diketuk", ()
     pushPayload.resolvePushNotificationRoute({ route: "//evil.example" }, "hq"),
     "/dashboard",
   );
-  assert.equal(pushPayload.resolvePushNotificationRoute({ route: "/tidak-ada" }, "hq"), "/dashboard");
+  assert.equal(
+    pushPayload.resolvePushNotificationRoute({ route: "/tidak-ada" }, "hq"),
+    "/dashboard",
+  );
   assert.equal(pushPayload.resolvePushNotificationRoute(null, "pos"), "/pos");
   assert.equal(pushPayload.resolvePushNotificationRoute({}, "hq"), "/dashboard");
   // `data.portal` dari FCM menentukan fallback bila pemanggil tidak memberinya.
@@ -13353,32 +16541,50 @@ test("Push Notification Native 2.0.47: mapping rute saat notifikasi diketuk", ()
     portal: "hq",
     outletId: null,
   });
-  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_ticket_created", "pos", "out-1"), {
-    portal: "hq",
-    outletId: null,
-  });
+  assert.deepStrictEqual(
+    pushPayload.describePushTarget("maintenance_ticket_created", "pos", "out-1"),
+    {
+      portal: "hq",
+      outletId: null,
+    },
+  );
   assert.deepStrictEqual(pushPayload.describePushTarget("stock_request_updated", "hq", "out-1"), {
     portal: "pos",
     outletId: "out-1",
   });
-  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_chat_message", "hq", "out-1"), {
-    portal: "hq",
-    outletId: null,
-  });
-  assert.deepStrictEqual(pushPayload.describePushTarget("maintenance_chat_message", "pos", "out-1"), {
-    portal: "pos",
-    outletId: "out-1",
-  });
+  assert.deepStrictEqual(
+    pushPayload.describePushTarget("maintenance_chat_message", "hq", "out-1"),
+    {
+      portal: "hq",
+      outletId: null,
+    },
+  );
+  assert.deepStrictEqual(
+    pushPayload.describePushTarget("maintenance_chat_message", "pos", "out-1"),
+    {
+      portal: "pos",
+      outletId: "out-1",
+    },
+  );
   assert.deepStrictEqual(pushPayload.describePushTarget("wa_order_created", "pos", "out-1"), {
     portal: "pos",
     outletId: "out-1",
   });
 
   // Token usang/placeholder tidak boleh dikirimi.
-  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "pos" }), true);
+  assert.equal(
+    pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "pos" }),
+    true,
+  );
   assert.equal(pushPayload.isDeliverableDeviceToken({ token: "short", portal: "pos" }), false);
-  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "placeholder-token-123456", portal: "pos" }), false);
-  assert.equal(pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "web" }), false);
+  assert.equal(
+    pushPayload.isDeliverableDeviceToken({ token: "placeholder-token-123456", portal: "pos" }),
+    false,
+  );
+  assert.equal(
+    pushPayload.isDeliverableDeviceToken({ token: "xxxxxxxxxxxxxxxxxxxxxxxx", portal: "web" }),
+    false,
+  );
   assert.equal(pushPayload.isDeliverableDeviceToken(null), false);
 
   assert.equal(pushPayload.isStaleFcmTokenError("UNREGISTERED"), true);
@@ -13435,9 +16641,14 @@ test("Push Notification 2.0.49: event data push ter-dispatch dan listener meneri
     pushDataUpdated.dispatchPushDataUpdated(payload);
     assert.equal(received, null, "listener dilepas saat cleanup");
   } finally {
-    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    if (hadWindow)
+      Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
     else delete globalThis.window;
-    if (hadCustomEvent) Object.defineProperty(globalThis, "CustomEvent", { configurable: true, value: originalCustomEvent });
+    if (hadCustomEvent)
+      Object.defineProperty(globalThis, "CustomEvent", {
+        configurable: true,
+        value: originalCustomEvent,
+      });
     else delete globalThis.CustomEvent;
   }
 
@@ -13447,8 +16658,14 @@ test("Push Notification 2.0.49: event data push ter-dispatch dan listener meneri
     service.indexOf('"pushNotificationActionPerformed"'),
   );
   const actionHandler = service.slice(service.indexOf('"pushNotificationActionPerformed"'));
-  assert.ok(foregroundHandler.includes("dispatchPushDataUpdated("), "push foreground memancarkan event");
-  assert.ok(actionHandler.includes("dispatchPushDataUpdated("), "ketukan notifikasi memancarkan event");
+  assert.ok(
+    foregroundHandler.includes("dispatchPushDataUpdated("),
+    "push foreground memancarkan event",
+  );
+  assert.ok(
+    actionHandler.includes("dispatchPushDataUpdated("),
+    "ketukan notifikasi memancarkan event",
+  );
 
   const listenerSources = [
     "src/hooks/useNotificationPoller.ts",
@@ -13477,7 +16694,7 @@ test("Push Notification Native 2.0.47: no-op aman di browser web", async () => {
     "service wajib mendeteksi platform native",
   );
   assert.ok(
-    service.includes("isNativePlatform?.()") && service.includes("typeof window === \"undefined\""),
+    service.includes("isNativePlatform?.()") && service.includes('typeof window === "undefined"'),
     "deteksi native harus aman di SSR/browser tanpa Capacitor",
   );
   assert.ok(
@@ -13496,19 +16713,40 @@ test("Push Notification Native 2.0.47: no-op aman di browser web", async () => {
   // Plugin Capacitor dipanggil dengan lazy import agar web bundle tidak pernah
   // menyentuh API native saat runtime.
   const rootRoute = readSrc("src/routes/__root.tsx");
-  assert.ok(rootRoute.includes("attachPushNotificationRouter(router)"), "router disuntikkan agar tap notifikasi bisa navigasi");
-  assert.ok(rootRoute.includes("isPushNotificationSupported()"), "portal HQ hanya mendaftar perangkat di native");
+  assert.ok(
+    rootRoute.includes("attachPushNotificationRouter(router)"),
+    "router disuntikkan agar tap notifikasi bisa navigasi",
+  );
+  assert.ok(
+    rootRoute.includes("isPushNotificationSupported()"),
+    "portal HQ hanya mendaftar perangkat di native",
+  );
 
   // Channel high-priority dibuat di startup native.
   const mainActivity = readSrc("android/app/src/main/java/com/kebabschoice/pos/MainActivity.java");
-  assert.ok(mainActivity.includes('"kebabschoice_alerts"'), "channel id wajib sama dengan payload FCM");
-  assert.ok(mainActivity.includes("IMPORTANCE_HIGH"), "channel wajib IMPORTANCE_HIGH untuk heads-up");
-  assert.ok(mainActivity.includes("createPushNotificationChannel()"), "channel dibuat saat startup");
-  assert.ok(mainActivity.includes("setSound(Settings.System.DEFAULT_NOTIFICATION_URI"), "channel memakai nada notifikasi sistem");
+  assert.ok(
+    mainActivity.includes('"kebabschoice_alerts"'),
+    "channel id wajib sama dengan payload FCM",
+  );
+  assert.ok(
+    mainActivity.includes("IMPORTANCE_HIGH"),
+    "channel wajib IMPORTANCE_HIGH untuk heads-up",
+  );
+  assert.ok(
+    mainActivity.includes("createPushNotificationChannel()"),
+    "channel dibuat saat startup",
+  );
+  assert.ok(
+    mainActivity.includes("setSound(Settings.System.DEFAULT_NOTIFICATION_URI"),
+    "channel memakai nada notifikasi sistem",
+  );
   assert.ok(mainActivity.includes("enableVibration(true)"), "channel harus getar");
 
   const manifest = readSrc("android/app/src/main/AndroidManifest.xml");
-  assert.ok(manifest.includes("android.permission.POST_NOTIFICATIONS"), "izin Android 13+ wajib terdaftar");
+  assert.ok(
+    manifest.includes("android.permission.POST_NOTIFICATIONS"),
+    "izin Android 13+ wajib terdaftar",
+  );
   assert.ok(
     manifest.includes("com.google.firebase.messaging.default_notification_channel_id"),
     "Manifest wajib menunjuk channel default",
@@ -13524,12 +16762,15 @@ test("Push Notification Native 2.0.47: no-op aman di browser web", async () => {
 test("Push Notification Native 2.0.47: token dibersihkan saat logout & build aman tanpa google-services.json", () => {
   const service = readSrc("src/services/push-notifications.service.ts");
   assert.ok(
-    service.includes('from(DEVICE_PUSH_TOKENS_TABLE as any)') &&
-      service.includes(".eq(\"user_id\", userId)") &&
-      service.includes(".eq(\"token\", token)"),
+    service.includes("from(DEVICE_PUSH_TOKENS_TABLE as any)") &&
+      service.includes('.eq("user_id", userId)') &&
+      service.includes('.eq("token", token)'),
     "logout wajib menghapus baris device_push_tokens milik perangkat ini",
   );
-  assert.ok(service.includes("await PushNotifications.unregister()"), "plugin di-unregister saat logout");
+  assert.ok(
+    service.includes("await PushNotifications.unregister()"),
+    "plugin di-unregister saat logout",
+  );
   assert.ok(service.includes("export async function unregisterPushNotifications"));
 
   // Semua jalur logout memanggil pembersihan SEBELUM signOut (RLS butuh sesi).
@@ -13542,7 +16783,10 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
     "pos-tenant-access (auto-revoke)": readSrc("src/lib/pos-tenant-access.ts"),
   };
   for (const [name, source] of Object.entries(logoutSources)) {
-    assert.ok(source.includes("unregisterPushNotifications("), `${name} wajib membersihkan token perangkat`);
+    assert.ok(
+      source.includes("unregisterPushNotifications("),
+      `${name} wajib membersihkan token perangkat`,
+    );
     assert.ok(
       source.indexOf("unregisterPushNotifications(") < source.indexOf("supabase.auth.signOut()"),
       `${name}: pembersihan token harus sebelum signOut`,
@@ -13566,14 +16810,17 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
   );
 
   const gitignore = readSrc(".gitignore");
-  assert.ok(gitignore.includes("android/app/google-services.json"), "google-services.json wajib di-gitignore");
+  assert.ok(
+    gitignore.includes("android/app/google-services.json"),
+    "google-services.json wajib di-gitignore",
+  );
 
   // Workflow APK: decode secret bila ada, tetap jalan bila kosong.
   const workflow = readSrc(".github/workflows/build-android-apk.yml");
   assert.ok(workflow.includes("GOOGLE_SERVICES_JSON_BASE64"));
   assert.ok(workflow.includes("base64 -d > android/app/google-services.json"));
   assert.ok(
-    workflow.includes("if [ -n \"${GOOGLE_SERVICES_JSON_BASE64:-}\" ]") &&
+    workflow.includes('if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]') &&
       workflow.includes("build tetap dilanjutkan tanpa Firebase"),
     "workflow wajib tetap sukses saat secret belum diisi",
   );
@@ -13585,16 +16832,22 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
 
   // Edge Function memakai JWT RS256 (Web Crypto) dan secret service account.
   const edgeFunction = readSrc("supabase/functions/send-push-notification/index.ts");
-  assert.ok(edgeFunction.includes('"RSASSA-PKCS1-v1_5"'), "JWT FCM ditandatangani RS256 via Web Crypto");
+  assert.ok(
+    edgeFunction.includes('"RSASSA-PKCS1-v1_5"'),
+    "JWT FCM ditandatangani RS256 via Web Crypto",
+  );
   assert.ok(edgeFunction.includes("FIREBASE_SERVICE_ACCOUNT_JSON"));
   assert.ok(edgeFunction.includes("oauth2.googleapis.com/token"));
   assert.ok(edgeFunction.includes("messages:send"), "endpoint FCM HTTP v1");
   assert.ok(!/from\s+["'][^"']*firebase-admin/.test(edgeFunction), "tanpa library berat");
   assert.ok(
     edgeFunction.includes('.from("device_push_tokens")') ||
-      edgeFunction.includes("const TABLE = \"device_push_tokens\""),
+      edgeFunction.includes('const TABLE = "device_push_tokens"'),
   );
-  assert.ok(edgeFunction.includes(".in(\"token\", staleTokens)"), "token UNREGISTERED dihapus otomatis");
+  assert.ok(
+    edgeFunction.includes('.in("token", staleTokens)'),
+    "token UNREGISTERED dihapus otomatis",
+  );
   assert.ok(edgeFunction.includes("await authClient.auth.getUser()"), "pemanggil JWT diverifikasi");
 
   // Migrasi SQL: RLS tenant + REVOKE ALL FROM anon.
@@ -13655,7 +16908,6 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
   });
 });
 
-
 // ===========================================================================
 // Rilis 2.0.48 — Anggaran Egress Supabase
 // ---------------------------------------------------------------------------
@@ -13676,14 +16928,8 @@ test("Kontrak interval Egress: notifikasi 60 dtk, wake throttle 15 dtk", () => {
     egressBudget.NOTIFICATION_POLL_INTERVAL_MS >= 60_000,
     "interval poller notifikasi minimal 60 detik",
   );
-  assert.ok(
-    egressBudget.LIST_REFRESH_INTERVAL_MS >= 60_000,
-    "refresh daftar minimal 60 detik",
-  );
-  assert.ok(
-    egressBudget.WAKE_THROTTLE_MS >= 15_000,
-    "throttle focus/visibility minimal 15 detik",
-  );
+  assert.ok(egressBudget.LIST_REFRESH_INTERVAL_MS >= 60_000, "refresh daftar minimal 60 detik");
+  assert.ok(egressBudget.WAKE_THROTTLE_MS >= 15_000, "throttle focus/visibility minimal 15 detik");
   assert.ok(egressBudget.NOTIFICATION_POLL_LIMIT > 0 && egressBudget.NOTIFICATION_POLL_LIMIT <= 50);
   assert.strictEqual(egressBudget.DEFAULT_HISTORY_WINDOW_DAYS, 31);
 });
@@ -13716,7 +16962,8 @@ test("Poller notifikasi POS & HQ: proyeksi ringan + limit + hidden-skip", () => 
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
 
   // 3 poller (HQ operasional, stok POS, perbaikan POS) memakai interval kontrak.
-  const pollIntervals = app.match(/setInterval\([\s\S]{0,220}?\},\s*NOTIFICATION_POLL_INTERVAL_MS\)/g) || [];
+  const pollIntervals =
+    app.match(/setInterval\([\s\S]{0,220}?\},\s*NOTIFICATION_POLL_INTERVAL_MS\)/g) || [];
   assert.ok(
     pollIntervals.length >= 3,
     `ketiga poller notifikasi wajib NOTIFICATION_POLL_INTERVAL_MS (ditemukan ${pollIntervals.length})`,
@@ -13731,14 +16978,8 @@ test("Poller notifikasi POS & HQ: proyeksi ringan + limit + hidden-skip", () => 
     app.includes("listMaintenanceTicketProbes"),
     "badge perbaikan POS memakai probe ringan",
   );
-  assert.ok(
-    app.includes("listMaintenanceTicketProbesForHq"),
-    "badge HQ memakai probe ringan",
-  );
-  assert.ok(
-    app.includes("listStockRequestProbesForOutlet"),
-    "badge stok POS memakai probe ringan",
-  );
+  assert.ok(app.includes("listMaintenanceTicketProbesForHq"), "badge HQ memakai probe ringan");
+  assert.ok(app.includes("listStockRequestProbesForOutlet"), "badge stok POS memakai probe ringan");
 
   // Query shift HQ tidak lagi select('*').
   assert.ok(
@@ -13761,9 +17002,7 @@ test("Query daftar tiket tidak menarik foto base64, foto dimuat saat detail dibu
     service.includes("const TICKET_LIST_COLUMNS"),
     "daftar tiket memakai daftar kolom eksplisit",
   );
-  const ticketColumns = service.match(
-    /const TICKET_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/,
-  );
+  const ticketColumns = service.match(/const TICKET_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/);
   assert.ok(ticketColumns, "TICKET_LIST_COLUMNS harus berupa array kolom eksplisit");
   assert.ok(
     !ticketColumns[1].includes("photo_data_url"),
@@ -13777,10 +17016,7 @@ test("Query daftar tiket tidak menarik foto base64, foto dimuat saat detail dibu
     service.includes("export async function fetchMaintenanceTicketPhoto"),
     "foto dimuat terpisah saat detail dibuka",
   );
-  assert.ok(
-    service.includes("cacheEmpty: false"),
-    "kegagalan/kosong tidak boleh di-cache lama",
-  );
+  assert.ok(service.includes("cacheEmpty: false"), "kegagalan/kosong tidak boleh di-cache lama");
   const hook = readSrc("src/hooks/useMaintenanceTicketPhoto.ts");
   assert.ok(hook.includes("fetchMaintenanceTicketPhoto"));
   for (const page of [
@@ -13803,9 +17039,7 @@ test("Query daftar tiket tidak menarik foto base64, foto dimuat saat detail dibu
 test("Selfie absensi tidak ikut pada query daftar", () => {
   const hr = readSrc("src/services/hr.service.ts");
   assert.ok(hr.includes("const ATTENDANCE_LIST_COLUMNS"), "absensi memakai kolom eksplisit");
-  const attendanceColumns = hr.match(
-    /const ATTENDANCE_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/,
-  );
+  const attendanceColumns = hr.match(/const ATTENDANCE_LIST_COLUMNS = \[([\s\S]*?)\]\.join\(","\)/);
   assert.ok(attendanceColumns, "ATTENDANCE_LIST_COLUMNS harus berupa array kolom eksplisit");
   assert.ok(
     !attendanceColumns[1].includes("face_snapshot_url"),
@@ -13824,10 +17058,7 @@ test("Selfie absensi tidak ikut pada query daftar", () => {
 
 test("Tabel JSON/settings memakai cache TTL dan query terbatas", () => {
   const outlet = readSrc("src/services/outlet.service.ts");
-  assert.ok(
-    outlet.includes("getOutletListUncached"),
-    "getOutletList memakai cache in-memory",
-  );
+  assert.ok(outlet.includes("getOutletListUncached"), "getOutletList memakai cache in-memory");
   assert.ok(
     outlet.includes("resolveActiveStaffOutletUncached"),
     "resolusi outlet aktif perangkat di-cache",
@@ -13841,7 +17072,10 @@ test("Tabel JSON/settings memakai cache TTL dan query terbatas", () => {
   );
 
   const stockRequests = readSrc("src/services/stock-requests.service.ts");
-  assert.ok(stockRequests.includes("const REQUEST_COLUMNS"), "permintaan stok memakai kolom eksplisit");
+  assert.ok(
+    stockRequests.includes("const REQUEST_COLUMNS"),
+    "permintaan stok memakai kolom eksplisit",
+  );
   assert.ok(
     stockRequests.includes("export async function listStockRequestProbesForOutlet"),
     "badge stok punya probe ringan",
@@ -13857,17 +17091,17 @@ test("Tabel JSON/settings memakai cache TTL dan query terbatas", () => {
 
 test("Poller lain: shift kas, QRIS, KDS, WA, inventory patuh kontrak", () => {
   const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
-  assert.ok(
-    shift.includes("SHIFT_SALES_POLL_INTERVAL_MS"),
-    "total shift memakai interval kontrak",
-  );
+  assert.ok(shift.includes("SHIFT_SALES_POLL_INTERVAL_MS"), "total shift memakai interval kontrak");
   assert.ok(
     shift.includes('.select("id, total, payment_method")'),
     "total shift hanya menarik 3 kolom",
   );
 
   const qris = readSrc("src/services/qris.service.ts");
-  assert.ok(qris.includes("QRIS_FALLBACK_POLL_INTERVAL_MS"), "fallback QRIS memakai interval kontrak");
+  assert.ok(
+    qris.includes("QRIS_FALLBACK_POLL_INTERVAL_MS"),
+    "fallback QRIS memakai interval kontrak",
+  );
   assert.ok(qris.includes("qrisRealtimeHealthy"), "poller QRIS diam saat Realtime sehat");
   assert.ok(
     !/isUnsubscribed\) return;\s*if \(typeof document[\s\S]{0,600}?\},\s*2500\)/.test(qris),
@@ -13883,13 +17117,18 @@ test("Poller lain: shift kas, QRIS, KDS, WA, inventory patuh kontrak", () => {
   assert.ok(wa.includes("createWakeThrottle"), "listener WA di-throttle");
 
   const inventory = readSrc("src/pages/pos/PosInventoryPage.tsx");
-  assert.ok(inventory.includes("LIST_REFRESH_INTERVAL_MS"), "poller inventory memakai interval kontrak");
+  assert.ok(
+    inventory.includes("LIST_REFRESH_INTERVAL_MS"),
+    "poller inventory memakai interval kontrak",
+  );
 });
 
 test("Regression: nama toko printer harus mempertahankan kapitalisasi owner", () => {
   const thermalPrinter = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(
-    !/storeTitle\s*=\s*[^;]*\.toUpperCase\(\)|appendLine\(storeTitle\.toUpperCase\(\)\)/.test(thermalPrinter),
+    !/storeTitle\s*=\s*[^;]*\.toUpperCase\(\)|appendLine\(storeTitle\.toUpperCase\(\)\)/.test(
+      thermalPrinter,
+    ),
     "nama toko yang diketik owner tidak boleh dipaksa menjadi huruf kapital",
   );
   const settingsPage = readSrc("src/pages/settings/PrinterSettingsPage.tsx");
@@ -13905,7 +17144,7 @@ test("Regression: sanitasi ESC/POS menghasilkan teks ASCII yang aman", () => {
   const sanitized = receiptFormat.sanitizeEscPosText(
     "Small • TIDAK PEDAS — “lava” ‘kebab’ café 😋",
   );
-  assert.equal(sanitized, 'Small, TIDAK PEDAS - "lava" \'kebab\' caf ');
+  assert.equal(sanitized, "Small, TIDAK PEDAS - \"lava\" 'kebab' caf ");
   assert.ok(/^[\x20-\x7E\n]*$/.test(sanitized), "teks thermal hanya berisi ASCII printable");
 });
 
@@ -13943,7 +17182,10 @@ test("Regression: harga dasar dan add-on berbayar tepat sama dengan subtotal", (
     hasPaidAddons: true,
     addons: [{ name: "Keju", amount: 2000 }],
   });
-  assert.equal(qtyOne.mainAmount + qtyOne.addons.reduce((sum, addon) => sum + addon.amount, 0), 15000);
+  assert.equal(
+    qtyOne.mainAmount + qtyOne.addons.reduce((sum, addon) => sum + addon.amount, 0),
+    15000,
+  );
 
   const qtyMultiple = receiptFormat.getReceiptItemPriceBreakdown({
     name: "Original",
@@ -13959,16 +17201,17 @@ test("Regression: harga dasar dan add-on berbayar tepat sama dengan subtotal", (
     hasPaidAddons: true,
     addons: [{ name: "Keju", amount: 4000 }],
   });
-  assert.equal(qtyMultiple.mainAmount + qtyMultiple.addons.reduce((sum, addon) => sum + addon.amount, 0), 30000);
+  assert.equal(
+    qtyMultiple.mainAmount + qtyMultiple.addons.reduce((sum, addon) => sum + addon.amount, 0),
+    30000,
+  );
 
   const groupedAddon = receiptFormat.getReceiptItemPriceBreakdown({
     name: "Original",
     quantity: 1,
     price: 15000,
     subtotal: 15000,
-    selected_variant_groups: [
-      { group_name: "Topping", options: [{ name: "Keju", price: 2000 }] },
-    ],
+    selected_variant_groups: [{ group_name: "Topping", options: [{ name: "Keju", price: 2000 }] }],
   });
   assert.deepStrictEqual(groupedAddon, {
     itemTotal: 15000,
@@ -14090,10 +17333,7 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
     {
       label: "1 Original Small",
       mainAmount: "11.000",
-      modifiers: [
-        { label: "Tidak Pedas" },
-        { label: "Keju", amount: "+2.000" },
-      ],
+      modifiers: [{ label: "Tidak Pedas" }, { label: "Keju", amount: "+2.000" }],
     },
     32,
   );
@@ -14108,12 +17348,18 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
   const boldOff = findSequence([0x1b, 0x45, 0x00]);
   const modifier = findSequence(Array.from(new TextEncoder().encode("  - Tidak Pedas")));
   assert.ok(boldOn >= 0 && boldOn < name, "ESC E 1 must precede the menu name");
-  assert.ok(boldOff > name && boldOff < modifier, "ESC E 0 must follow the menu row and precede modifiers");
+  assert.ok(
+    boldOff > name && boldOff < modifier,
+    "ESC E 0 must follow the menu row and precede modifiers",
+  );
 
   const text = new TextDecoder().decode(bytes).replace(/\x1bE[\x00\x01]/g, "");
   const lines = text.split("\n").filter(Boolean);
   assert.ok(lines.length >= 3);
-  assert.ok(lines.every((line) => line.length <= 32), "58mm text lines must not exceed 32 characters");
+  assert.ok(
+    lines.every((line) => line.length <= 32),
+    "58mm text lines must not exceed 32 characters",
+  );
   assert.ok(lines[0].includes("11.000"));
   assert.ok(lines.some((line) => line.startsWith("  - Keju") && line.includes("+2.000")));
 });
@@ -14139,8 +17385,13 @@ test("Regression: preview thermal menampilkan varian, modifier gratis, dan harga
   assert.equal(receiptFormat.formatReceiptAmount(priceBreakdown.addons[0].amount), "2.000");
   const previewPage = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
   const paperView = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
-  assert.ok(previewPage.includes("RECEIPT_SETTINGS_PREVIEW_ITEMS"), "halaman preview memakai sampel yang diuji");
-  assert.ok(paperView.includes("+{formatReceiptAmount(addonAmounts.get(modifier.toLowerCase()) || 0)}"));
+  assert.ok(
+    previewPage.includes("RECEIPT_SETTINGS_PREVIEW_ITEMS"),
+    "halaman preview memakai sampel yang diuji",
+  );
+  assert.ok(
+    paperView.includes("+{formatReceiptAmount(addonAmounts.get(modifier.toLowerCase()) || 0)}"),
+  );
   assert.ok(paperView.includes("font-bold text-zinc-950"), "baris nama menu harus tebal");
 });
 
@@ -14157,7 +17408,9 @@ test("Regression: nomor order menampilkan tepat satu tanda pagar", () => {
     "PNG struk memakai formatter nomor order yang sama",
   );
   assert.ok(
-    readSrc("src/lib/whatsapp-receipt.ts").includes("formatReceiptOrderNumber(payload.orderNumber)"),
+    readSrc("src/lib/whatsapp-receipt.ts").includes(
+      "formatReceiptOrderNumber(payload.orderNumber)",
+    ),
     "struk WhatsApp memakai formatter nomor order yang sama",
   );
 });
@@ -14217,7 +17470,10 @@ test("Regression: cache printer menyimpan huruf besar-kecil owner dan pengaturan
     const active = receiptSettingsCache.getActiveReceiptSettings("business-test", "outlet-test");
     assert.equal(active.store_name, "MiXeD Case Shop");
     assert.equal(active.receipt_header, "welcome In");
-    assert.equal(JSON.parse(storage.getItem("kebabschoicepos_printer_settings")).storeName, "MiXeD Case Shop");
+    assert.equal(
+      JSON.parse(storage.getItem("kebabschoicepos_printer_settings")).storeName,
+      "MiXeD Case Shop",
+    );
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
@@ -14230,7 +17486,9 @@ test("Regression: cache printer menyimpan huruf besar-kecil owner dan pengaturan
 
 // --- RILIS 2.0.56: Notifikasi bersuara selalu berlabel, dedupe push vs poller,
 //     nada bell offline, dan satu layout POS untuk halaman Perbaikan. ---
-console.log("\n▶ 156. RILIS 2.0.56 — NOTIFIKASI BERLABEL, DEDUPE PUSH, NADA BELL & LAYOUT PERBAIKAN");
+console.log(
+  "\n▶ 156. RILIS 2.0.56 — NOTIFIKASI BERLABEL, DEDUPE PUSH, NADA BELL & LAYOUT PERBAIKAN",
+);
 test("2.0.56: setiap kategori notifikasi punya label toast spesifik berbahasa Indonesia", () => {
   const alerts = notificationAlert;
   assert.equal(alerts.NOTIFICATION_ALERT_LABELS.wa_order_created, "Pesanan WA Baru");
@@ -14238,7 +17496,10 @@ test("2.0.56: setiap kategori notifikasi punya label toast spesifik berbahasa In
   assert.equal(alerts.NOTIFICATION_ALERT_LABELS.chat_from_hq, "Chat Baru dari HQ");
   assert.equal(alerts.NOTIFICATION_ALERT_LABELS.stock_request_created, "Permintaan Stok Baru");
   assert.equal(alerts.NOTIFICATION_ALERT_LABELS.maintenance_ticket_created, "Tiket Perbaikan Baru");
-  assert.equal(alerts.NOTIFICATION_ALERT_LABELS.maintenance_purchase_created, "Pengajuan Barang Baru");
+  assert.equal(
+    alerts.NOTIFICATION_ALERT_LABELS.maintenance_purchase_created,
+    "Pengajuan Barang Baru",
+  );
   // Tanpa emoji: label murni teks.
   for (const label of Object.values(alerts.NOTIFICATION_ALERT_LABELS)) {
     assert.equal(/^[\p{L}\p{N} .,:—-]+$/u.test(label), true, `label tanpa emoji: ${label}`);
@@ -14247,14 +17508,26 @@ test("2.0.56: setiap kategori notifikasi punya label toast spesifik berbahasa In
 
 test("2.0.56: event push FCM dipetakan ke kategori & profil nada yang benar", () => {
   const alerts = notificationAlert;
-  assert.equal(alerts.resolveNotificationAlertKind({ event: "wa_order_created" }), "wa_order_created");
-  assert.equal(alerts.resolveNotificationAlertKind({ event: "stock_request_created" }), "stock_request_created");
   assert.equal(
-    alerts.resolveNotificationAlertKind({ event: "maintenance_ticket_created", title: "Pengajuan barang baru" }),
+    alerts.resolveNotificationAlertKind({ event: "wa_order_created" }),
+    "wa_order_created",
+  );
+  assert.equal(
+    alerts.resolveNotificationAlertKind({ event: "stock_request_created" }),
+    "stock_request_created",
+  );
+  assert.equal(
+    alerts.resolveNotificationAlertKind({
+      event: "maintenance_ticket_created",
+      title: "Pengajuan barang baru",
+    }),
     "maintenance_purchase_created",
   );
   assert.equal(
-    alerts.resolveNotificationAlertKind({ event: "maintenance_ticket_created", title: "Laporan kerusakan baru" }),
+    alerts.resolveNotificationAlertKind({
+      event: "maintenance_ticket_created",
+      title: "Laporan kerusakan baru",
+    }),
     "maintenance_ticket_created",
   );
   // Portal penerima HQ + chat tanpa sender_role = pesan datang dari cabang.
@@ -14267,7 +17540,11 @@ test("2.0.56: event push FCM dipetakan ke kategori & profil nada yang benar", ()
     "chat_from_hq",
   );
   assert.equal(
-    alerts.resolveNotificationAlertKind({ event: "maintenance_chat_message", portal: "hq", senderRole: "hq" }),
+    alerts.resolveNotificationAlertKind({
+      event: "maintenance_chat_message",
+      portal: "hq",
+      senderRole: "hq",
+    }),
     "chat_from_hq",
   );
   // Profil nada: hanya pesanan WA yang "order", sisanya "general".
@@ -14300,15 +17577,31 @@ test("2.0.56: bunyi hanya untuk push/poller — baseline, wake, dan aksi sendiri
 
   let clock = 1_000;
   const gate = alerts.createNotificationAlertGate({ windowMs: 8_000, now: () => clock });
-  assert.equal(gate.shouldEmit("wa_order_created", "baseline"), false, "baseline tidak memakai slot dedupe");
+  assert.equal(
+    gate.shouldEmit("wa_order_created", "baseline"),
+    false,
+    "baseline tidak memakai slot dedupe",
+  );
   assert.equal(gate.shouldEmit("wa_order_created", "self"), false, "aksi sendiri tidak berbunyi");
   assert.equal(gate.shouldEmit("wa_order_created", "push"), true, "push pertama berbunyi");
   clock += 2_000;
-  assert.equal(gate.shouldEmit("wa_order_created", "poller"), false, "poller 2 detik setelah push diredam");
+  assert.equal(
+    gate.shouldEmit("wa_order_created", "poller"),
+    false,
+    "poller 2 detik setelah push diredam",
+  );
   clock += 1_000;
-  assert.equal(gate.shouldEmit("stock_request_created", "poller"), true, "kategori berbeda tetap boleh berbunyi");
+  assert.equal(
+    gate.shouldEmit("stock_request_created", "poller"),
+    true,
+    "kategori berbeda tetap boleh berbunyi",
+  );
   clock += 6_000;
-  assert.equal(gate.shouldEmit("wa_order_created", "poller"), true, "setelah jendela 8 detik boleh lagi");
+  assert.equal(
+    gate.shouldEmit("wa_order_created", "poller"),
+    true,
+    "setelah jendela 8 detik boleh lagi",
+  );
   assert.equal(gate.lastEmittedAt("wa_order_created"), 10_000);
   gate.reset();
   assert.equal(gate.lastEmittedAt("wa_order_created"), null);
@@ -14338,7 +17631,8 @@ test("2.0.56: sumber bunyi di UI selalu memakai emitNotificationAlert berlabel",
     "poller HQ/POS tidak lagi memutar nada lepas tanpa toast berlabel",
   );
   assert.ok(
-    pushSource.includes("emitNotificationAlert") && pushSource.includes("notificationAlertFromPush"),
+    pushSource.includes("emitNotificationAlert") &&
+      pushSource.includes("notificationAlertFromPush"),
     "push foreground memakai pemetaan label + nada yang sama",
   );
   assert.ok(
@@ -14346,7 +17640,9 @@ test("2.0.56: sumber bunyi di UI selalu memakai emitNotificationAlert berlabel",
     "toast push tidak lagi memakai judul mentah dari FCM",
   );
   assert.ok(
-    waSource.includes('load("baseline")') && waSource.includes('load("self")') && waSource.includes('load("wake")'),
+    waSource.includes('load("baseline")') &&
+      waSource.includes('load("self")') &&
+      waSource.includes('load("wake")'),
     "poller pesanan WA membedakan baseline, aksi sendiri, dan bangun dari background",
   );
   assert.ok(
@@ -14362,7 +17658,10 @@ test("2.0.56: sumber bunyi di UI selalu memakai emitNotificationAlert berlabel",
 test("2.0.56: tekstur nada bell lebih lembut dari beep lama dan kedua profil valid", () => {
   const engine = posSoundEngine;
   assert.deepStrictEqual([...engine.NOTIFICATION_SOUND_PROFILES], ["order", "general"]);
-  assert.ok(engine.NOTIFICATION_SOUND_SAMPLE_RATE >= 32_000, "resolusi sampel cukup untuk parsial tinggi");
+  assert.ok(
+    engine.NOTIFICATION_SOUND_SAMPLE_RATE >= 32_000,
+    "resolusi sampel cukup untuk parsial tinggi",
+  );
 
   const order = engine.NOTIFICATION_SOUND_RECIPES.order;
   const general = engine.NOTIFICATION_SOUND_RECIPES.general;
@@ -14380,8 +17679,14 @@ test("2.0.56: tekstur nada bell lebih lembut dari beep lama dan kedua profil val
 
   const orderDuration = engine.notificationSoundDurationSeconds("order");
   const generalDuration = engine.notificationSoundDurationSeconds("general");
-  assert.ok(orderDuration >= 0.55 && orderDuration <= 0.75, `ekor order ~0.65 s (dapat ${orderDuration})`);
-  assert.ok(generalDuration >= 0.4 && generalDuration <= 0.5, `ekor general ~0.45 s (dapat ${generalDuration})`);
+  assert.ok(
+    orderDuration >= 0.55 && orderDuration <= 0.75,
+    `ekor order ~0.65 s (dapat ${orderDuration})`,
+  );
+  assert.ok(
+    generalDuration >= 0.4 && generalDuration <= 0.5,
+    `ekor general ~0.45 s (dapat ${generalDuration})`,
+  );
 });
 
 test("2.0.56: WAV PCM yang dihasilkan bersih — attack halus, tanpa klik, puncak terukur", () => {
@@ -14389,7 +17694,9 @@ test("2.0.56: WAV PCM yang dihasilkan bersih — attack halus, tanpa klik, punca
   for (const profile of ["order", "general"]) {
     const wav = Buffer.from(engine.renderNotificationSoundWav(profile));
     const sampleRate = engine.NOTIFICATION_SOUND_SAMPLE_RATE;
-    const expectedSamples = Math.ceil(engine.notificationSoundDurationSeconds(profile) * sampleRate);
+    const expectedSamples = Math.ceil(
+      engine.notificationSoundDurationSeconds(profile) * sampleRate,
+    );
     assert.equal(wav.toString("ascii", 0, 4), "RIFF");
     assert.equal(wav.toString("ascii", 8, 12), "WAVE");
     const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
@@ -14426,14 +17733,20 @@ test("2.0.56: WAV PCM yang dihasilkan bersih — attack halus, tanpa klik, punca
     // kontinuitasnya sudah dicakup batas turunan di atas.
     assert.equal(view.getInt16(44, true), 0, `${profile}: sampel pertama senyap`);
     // Fade keluar: sampel terakhir kembali mendekati nol.
-    assert.ok(Math.abs(view.getInt16(44 + (expectedSamples - 1) * 2, true)) < 1_200, `${profile}: ekor meredup`);
+    assert.ok(
+      Math.abs(view.getInt16(44 + (expectedSamples - 1) * 2, true)) < 1_200,
+      `${profile}: ekor meredup`,
+    );
     // Nada berdata-URI dan dibuat offline tanpa file eksternal.
     const uri = engine.createNotificationSoundDataUri(profile);
     assert.match(uri, /^data:audio\/wav;base64,/);
     assert.ok(uri.length > 10_000, `${profile}: audio benar-benar terisi`);
   }
   // Nama lama tetap menunjuk ke profil general (kompatibilitas).
-  assert.equal(engine.createNotificationChimeDataUri(), engine.createNotificationSoundDataUri("general"));
+  assert.equal(
+    engine.createNotificationChimeDataUri(),
+    engine.createNotificationSoundDataUri("general"),
+  );
 });
 
 test("2.0.56: halaman Perbaikan memakai satu layout POS yang sama dengan halaman POS lain", () => {
@@ -14442,7 +17755,9 @@ test("2.0.56: halaman Perbaikan memakai satu layout POS yang sama dengan halaman
 
   // Satu konstanta untuk semua halaman POS; tidak ada array duplikat lagi.
   const duplicatedPosArrays =
-    appSource.match(/"pos-receipt",\s*"pos-shift-cash",\s*"pos-inventory",\s*"pos-profile",\s*"pos-attendance-in",/g) || [];
+    appSource.match(
+      /"pos-receipt",\s*"pos-shift-cash",\s*"pos-inventory",\s*"pos-profile",\s*"pos-attendance-in",/g,
+    ) || [];
   assert.equal(duplicatedPosArrays.length, 1, "daftar halaman POS hanya didefinisikan sekali");
 
   // Header HQ memakai daftar terpusat itu, sehingga tersembunyi di
@@ -14462,11 +17777,14 @@ test("2.0.56: halaman Perbaikan memakai satu layout POS yang sama dengan halaman
     "viewport terkunci hanya untuk halaman Kasir, bukan Perbaikan",
   );
   assert.ok(
-    routeSource.includes('page="pos-maintenance"') && routeSource.includes('"/_authenticated/pos/maintenance"'),
+    routeSource.includes('page="pos-maintenance"') &&
+      routeSource.includes('"/_authenticated/pos/maintenance"'),
     "rute POS Perbaikan tetap merender aplikasi POS yang sama",
   );
   assert.ok(
-    readSrc("src/routes/_authenticated/outlet-maintenance.tsx").includes('page="outlet-maintenance"'),
+    readSrc("src/routes/_authenticated/outlet-maintenance.tsx").includes(
+      'page="outlet-maintenance"',
+    ),
     "halaman Perbaikan HQ tidak berubah",
   );
 });
@@ -14476,4 +17794,3 @@ await settleAsyncTests();
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");
-

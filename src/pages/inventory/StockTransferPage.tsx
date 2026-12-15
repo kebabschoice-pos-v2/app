@@ -49,6 +49,8 @@ import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-
 import { pushEvents } from "@/services/push-notifications.service";
 import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
+const HQ_ORIGIN_OUTLET_ID = "__hq__";
+
 export function StockTransferPage() {
   const [transfers, setTransfers] = useState<StockTransferRecord[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItemDetail[]>([]);
@@ -114,24 +116,21 @@ export function StockTransferPage() {
       setInventoryItems(activeItms);
       setOutlets(activeOutls);
 
-      if (activeOutls.length >= 2 && activeOutls[0] && activeOutls[1]) {
+      if (activeOutls.length > 0) {
         const nextOrigin =
-          originOutletId && activeOutletIds.has(originOutletId)
+          originOutletId === HQ_ORIGIN_OUTLET_ID || activeOutletIds.has(originOutletId)
             ? originOutletId
-            : activeOutls[0].id;
+            : HQ_ORIGIN_OUTLET_ID;
         const nextDest =
           destinationOutletId &&
           activeOutletIds.has(destinationOutletId) &&
           destinationOutletId !== nextOrigin
             ? destinationOutletId
-            : activeOutls.find((o) => o.id !== nextOrigin)?.id || "";
+            : activeOutls.find((o) => o.id !== nextOrigin)?.id || activeOutls[0]?.id || "";
         setOriginOutletId(nextOrigin);
         setDestinationOutletId(nextDest);
-      } else if (activeOutls.length === 1 && activeOutls[0]) {
-        setOriginOutletId(activeOutls[0].id);
-        setDestinationOutletId("");
       } else {
-        setOriginOutletId("");
+        setOriginOutletId(HQ_ORIGIN_OUTLET_ID);
         setDestinationOutletId("");
       }
     } catch (err: any) {
@@ -196,38 +195,24 @@ export function StockTransferPage() {
     return listenForPushDataUpdated(() => void loadStockRequests());
   }, [pageTab, loadStockRequests]);
 
-  // Exclude selected origin outlet from destination dropdown so transfer to same branch is impossible
+  // HQ is not an outlet row, so every active outlet is a valid destination.
   const destinationOutlets = useMemo(
-    () => outlets.filter((o) => o.id !== originOutletId),
+    () =>
+      originOutletId === HQ_ORIGIN_OUTLET_ID
+        ? outlets
+        : outlets.filter((o) => o.id !== originOutletId),
     [outlets, originOutletId],
   );
 
-  // Filter raw materials strictly by origin outlet (actual sender stock, zero identical duplicates)
+  // HQ stock is stored as shared inventory (outlet_id IS NULL); branch transfers
+  // must use stock assigned to the selected branch only.
   function getItemsForOriginOutlet(targetOriginId: string): InventoryItemDetail[] {
-    const exactMatch = targetOriginId
-      ? inventoryItems.filter((i) => i.outlet_id === targetOriginId)
-      : [];
-    const fallbackMatch =
-      exactMatch.length > 0
-        ? exactMatch
-        : inventoryItems.filter((i) => !i.outlet_id);
-    const source = fallbackMatch.length > 0 ? fallbackMatch : inventoryItems;
+    const source =
+      targetOriginId === HQ_ORIGIN_OUTLET_ID
+        ? inventoryItems.filter((i) => !i.outlet_id)
+        : inventoryItems.filter((i) => i.outlet_id === targetOriginId);
 
-    const dedup = new Map<string, InventoryItemDetail>();
-    for (const it of source) {
-      const key = (it.name || "").trim().toLowerCase() || it.id;
-      const existing = dedup.get(key);
-      if (!existing) {
-        dedup.set(key, it);
-      } else if (
-        targetOriginId &&
-        it.outlet_id === targetOriginId &&
-        existing.outlet_id !== targetOriginId
-      ) {
-        dedup.set(key, it);
-      }
-    }
-    return Array.from(dedup.values());
+    return source;
   }
 
   const originOutletItems = useMemo(
@@ -239,7 +224,10 @@ export function StockTransferPage() {
     setOriginOutletId(nextOriginId);
     // Ensure destination outlet is never the same as origin outlet
     if (!destinationOutletId || destinationOutletId === nextOriginId) {
-      const nextDest = outlets.find((o) => o.id !== nextOriginId)?.id || "";
+      const nextDest =
+        nextOriginId === HQ_ORIGIN_OUTLET_ID
+          ? outlets[0]?.id || ""
+          : outlets.find((o) => o.id !== nextOriginId)?.id || "";
       setDestinationOutletId(nextDest);
     }
     // Re-sync line items to sender branch's stock items
@@ -282,20 +270,18 @@ export function StockTransferPage() {
       return;
     }
 
-    const initialOriginId = originOutletId || outlets[0]?.id || "";
+    const initialOriginId =
+      originOutletId === HQ_ORIGIN_OUTLET_ID || outlets.some((o) => o.id === originOutletId)
+        ? originOutletId
+        : HQ_ORIGIN_OUTLET_ID;
     const initialDestId =
       destinationOutletId && destinationOutletId !== initialOriginId
         ? destinationOutletId
-        : outlets.find((o) => o.id !== initialOriginId)?.id || "";
+        : initialOriginId === HQ_ORIGIN_OUTLET_ID
+          ? outlets[0]?.id || ""
+          : outlets.find((o) => o.id !== initialOriginId)?.id || "";
     setOriginOutletId(initialOriginId);
     setDestinationOutletId(initialDestId);
-
-    if (outlets.length < 2) {
-      toast.warning("Hanya ada 1 outlet aktif terdaftar.", {
-        description:
-          "Tambahkan cabang lain di Manajemen Outlet terlebih dahulu untuk melakukan transfer antar cabang.",
-      });
-    }
 
     setTransferNotes("");
     const scopedItems = getItemsForOriginOutlet(initialOriginId);
@@ -368,10 +354,35 @@ export function StockTransferPage() {
     }
     if (!destinationOutletId || originOutletId === destinationOutletId) {
       toast.error("Outlet tujuan harus berbeda dengan outlet asal", {
-        description:
-          "Pilih cabang tujuan yang berbeda atau tambahkan cabang baru di Manajemen Outlet.",
+        description: "Pilih cabang tujuan yang aktif.",
       });
       return;
+    }
+
+    const requestedByItem = new Map<string, number>();
+    for (const item of transferItems) {
+      const quantity = Number(item.quantity);
+      if (
+        !Number.isFinite(quantity) ||
+        quantity <= 0 ||
+        Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-8
+      ) {
+        toast.error(`Jumlah ${item.item_name} harus lebih dari 0 dengan maksimal 2 angka desimal.`);
+        return;
+      }
+      requestedByItem.set(
+        item.inventory_item_id,
+        (requestedByItem.get(item.inventory_item_id) || 0) + quantity,
+      );
+    }
+    for (const [itemId, quantity] of requestedByItem) {
+      const sourceItem = originOutletItems.find((item) => item.id === itemId);
+      if (!sourceItem || quantity > Number(sourceItem.stock)) {
+        toast.error("Stok asal tidak mencukupi", {
+          description: `${sourceItem?.name || "Bahan baku"} tersedia ${sourceItem?.stock ?? 0} ${sourceItem?.unit || ""}, diminta ${quantity} ${sourceItem?.unit || ""}.`,
+        });
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -387,8 +398,12 @@ export function StockTransferPage() {
       }));
 
       await createStockTransfer({
-        origin_outlet_id: originOutletId || undefined,
-        origin_outlet_name: origin?.name || "Gudang Utama",
+        origin_outlet_id:
+          originOutletId === HQ_ORIGIN_OUTLET_ID ? undefined : originOutletId || undefined,
+        origin_outlet_name:
+          originOutletId === HQ_ORIGIN_OUTLET_ID
+            ? "Gudang Pusat (HQ)"
+            : origin?.name || "Gudang Pusat (HQ)",
         destination_outlet_id: destinationOutletId || undefined,
         destination_outlet_name: dest?.name || "Outlet Cabang",
         status: "requested",
@@ -423,20 +438,45 @@ export function StockTransferPage() {
     setBusyRequestId(request.id);
     setBusyRequest(true);
     try {
-      const origin =
+      const normalizedName = request.item_name.trim().toLocaleLowerCase();
+      const hqItem = inventoryItems.find(
+        (item) => !item.outlet_id && item.name.trim().toLocaleLowerCase() === normalizedName,
+      );
+      const preferredOutlet =
         chooseStockRequestOriginOutlet(outlets, request.outlet_id) ||
-        outlets.find((outlet) => outlet.id !== request.outlet_id) ||
-        outlets[0];
-      if (!origin) {
-        toast.error("Belum ada cabang asal untuk mengirim stok");
+        outlets.find((outlet) => outlet.id !== request.outlet_id);
+      const preferredItem = inventoryItems.find(
+        (item) =>
+          preferredOutlet?.id === item.outlet_id &&
+          (item.name.trim().toLocaleLowerCase() === normalizedName ||
+            item.id === request.inventory_item_id),
+      );
+      const sourceItem =
+        [hqItem, preferredItem].find((item) => item && Number(item.stock) >= Number(request.qty)) ||
+        inventoryItems.find(
+          (item) =>
+            item.outlet_id !== request.outlet_id &&
+            item.name.trim().toLocaleLowerCase() === normalizedName &&
+            Number(item.stock) >= Number(request.qty),
+        ) ||
+        hqItem ||
+        preferredItem;
+      if (!sourceItem) {
+        toast.error("Bahan baku yang diminta belum tersedia di Gudang Pusat atau cabang lain.");
         return;
       }
-      const destination =
-        outlets.find((o) => o.id === request.outlet_id) || null;
+      if (Number(sourceItem.stock) < Number(request.qty)) {
+        toast.error("Stok sumber tidak mencukupi", {
+          description: `${sourceItem.name} tersedia ${sourceItem.stock} ${sourceItem.unit}, diminta ${request.qty} ${request.unit}.`,
+        });
+        return;
+      }
+      const origin = outlets.find((outlet) => outlet.id === sourceItem.outlet_id);
+      const destination = outlets.find((o) => o.id === request.outlet_id) || null;
 
       const created = await createStockTransfer({
-        origin_outlet_id: origin.id,
-        origin_outlet_name: origin.name,
+        origin_outlet_id: sourceItem.outlet_id || undefined,
+        origin_outlet_name: origin?.name || "Gudang Pusat (HQ)",
         destination_outlet_id: request.outlet_id,
         destination_outlet_name: destination?.name || request.outlet_name,
         status: "approved",
@@ -445,10 +485,10 @@ export function StockTransferPage() {
         }${request.notes ? ` — ${request.notes}` : ""}`,
         items: [
           {
-            inventory_item_id: request.inventory_item_id || "",
-            item_name: request.item_name,
+            inventory_item_id: sourceItem.id,
+            item_name: sourceItem.name,
             quantity: Number(request.qty) || 0,
-            unit: request.unit,
+            unit: sourceItem.unit || request.unit,
           },
         ],
       });
@@ -463,7 +503,7 @@ export function StockTransferPage() {
       });
 
       toast.success("Permintaan disetujui & transfer dibuat", {
-        description: `${request.item_name} ${Number(request.qty)} ${request.unit} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
+        description: `${request.item_name} ${Number(request.qty)} ${request.unit} dari ${origin?.name || "Gudang Pusat (HQ)"} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
       });
       // Push Notification Native ke tablet cabang peminta.
       pushEvents.stockRequestUpdated({
@@ -680,7 +720,11 @@ export function StockTransferPage() {
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {item.key === "requests" ? <PackageCheck className="size-3.5" /> : <Truck className="size-3.5" />}
+              {item.key === "requests" ? (
+                <PackageCheck className="size-3.5" />
+              ) : (
+                <Truck className="size-3.5" />
+              )}
               {item.label}
               <span
                 className={`rounded-md px-1.5 tabular-nums text-[11px] font-black ${
@@ -709,211 +753,221 @@ export function StockTransferPage() {
           }}
         />
       ) : (
-      <>
-      {/* 3. Controls & Filter */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-          <div className="relative max-w-md flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-            <Input
-              placeholder="Cari No. Transfer, Outlet asal / tujuan..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10 rounded-2xl h-11"
-            />
-          </div>
+        <>
+          {/* 3. Controls & Filter */}
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <div className="relative max-w-md flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  placeholder="Cari No. Transfer, Outlet asal / tujuan..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-10 rounded-2xl h-11"
+                />
+              </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { key: "all", label: "Semua" },
-              { key: "requested", label: "Diajukan" },
-              { key: "approved", label: "Disetujui" },
-              { key: "sent", label: "Dikirim" },
-              { key: "received", label: "Diterima" },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setStatusFilter(tab.key as any)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  statusFilter === tab.key
-                    ? "bg-primary text-primary-foreground shadow-brand"
-                    : "bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: "all", label: "Semua" },
+                  { key: "requested", label: "Diajukan" },
+                  { key: "approved", label: "Disetujui" },
+                  { key: "sent", label: "Dikirim" },
+                  { key: "received", label: "Diterima" },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key as any)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      statusFilter === tab.key
+                        ? "bg-primary text-primary-foreground shadow-brand"
+                        : "bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* Table */}
-        <div className="rounded-[1.75rem] border border-border bg-card overflow-hidden shadow-soft">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-xs sm:text-sm">
-              <thead className="bg-muted border-b border-border text-muted-foreground uppercase text-xs sm:text-xs tracking-wider">
-                <tr>
-                  <th className="py-2.5 px-3 font-bold">No. Transfer</th>
-                  <th className="py-2.5 px-3 font-bold">Outlet Asal</th>
-                  <th className="py-2.5 px-3 font-bold text-center">Arah</th>
-                  <th className="py-2.5 px-3 font-bold">Outlet Tujuan</th>
-                  <th className="py-2.5 px-3 font-bold text-center">Jumlah Item</th>
-                  <th className="py-2.5 px-3 font-bold text-center">Status</th>
-                  <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] py-2.5 px-3 font-bold text-right whitespace-nowrap">
-                    Aksi
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-muted-foreground">
-                      <RefreshCw className="mx-auto size-6 animate-spin text-primary mb-2" />
-                      <span>Memuat riwayat transfer...</span>
-                    </td>
-                  </tr>
-                ) : filteredTransfers.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-muted-foreground">
-                      <ArrowLeftRight className="mx-auto size-8 text-muted-foreground/40 mb-2" />
-                      <p className="font-bold">Tidak ada catatan transfer stok</p>
-                      <p className="text-xs mt-1">
-                        Buat transfer stok baru untuk mendistribusikan bahan.
-                      </p>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTransfers.map((t) => (
-                    <tr key={t.id} className="hover:bg-muted/20">
-                      <td className="py-2.5 px-3 font-bold text-foreground whitespace-nowrap">{t.transfer_number}</td>
-                      <td className="py-2.5 px-3 font-medium">
-                        {t.origin_outlet_name || (outlets.find((o) => o.id === t.origin_outlet_id)?.name) || "Gudang Utama"}
-                      </td>
-                      <td className="py-2.5 px-3 text-center text-muted-foreground">
-                        <ArrowRight className="inline-block size-3.5 text-primary" />
-                      </td>
-                      <td className="py-2.5 px-3 font-medium">
-                        {t.destination_outlet_name || (outlets.find((o) => o.id === t.destination_outlet_id)?.name) || "Outlet Cabang"}
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-bold">
-                        {t.items && t.items.length > 0 ? (
-                          <div>
-                            <span className="font-black text-foreground">{t.items.length} item</span>
-                            <span className="block text-xs text-muted-foreground font-normal max-w-[150px] truncate mx-auto">
-                              {t.items.map((it) => `${it.quantity} ${it.unit || ""} ${it.item_name}`).join(", ")}
-                            </span>
-                          </div>
-                        ) : (
-                          "0 item"
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        {t.status === "received" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600">
-                            <CheckCircle2 className="size-3" />
-                            Diterima
-                          </span>
-                        ) : t.status === "sent" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-bold text-foreground/75">
-                            <Truck className="size-3" />
-                            Dalam Pengiriman
-                          </span>
-                        ) : t.status === "approved" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
-                            Disetujui
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">
-                            Diajukan
-                          </span>
-                        )}
-                      </td>
-                      <td className="sticky right-0 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] border-l border-border z-10 py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {t.status === "requested" && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={updatingTransferId === t.id}
-                                onClick={() => handleStatusChange(t, "approved")}
-                                className="h-8 px-2.5 text-xs font-bold rounded-xl text-primary border-primary/30"
-                              >
-                                <span>Setujui</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="hero"
-                                disabled={updatingTransferId === t.id}
-                                onClick={() => handleStatusChange(t, "received")}
-                                className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
-                              >
-                                <PackageCheck className="size-3.5" />
-                                <span>Setujui & Terima</span>
-                              </Button>
-                            </>
-                          )}
-
-                          {t.status === "approved" && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={updatingTransferId === t.id}
-                                onClick={() => handleStatusChange(t, "sent")}
-                                className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 text-foreground/75 border-border"
-                              >
-                                <Truck className="size-3" />
-                                <span>Kirim</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="hero"
-                                disabled={updatingTransferId === t.id}
-                                onClick={() => handleStatusChange(t, "received")}
-                                className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
-                              >
-                                <PackageCheck className="size-3.5" />
-                                <span>Konfirmasi Terima</span>
-                              </Button>
-                            </>
-                          )}
-
-                          {t.status === "sent" && (
-                            <Button
-                              size="sm"
-                              variant="hero"
-                              disabled={updatingTransferId === t.id}
-                              onClick={() => handleStatusChange(t, "received")}
-                              className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
-                            >
-                              <PackageCheck className="size-3.5" />
-                              <span>Konfirmasi Terima</span>
-                            </Button>
-                          )}
-
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedTransfer(t);
-                              setDetailModalOpen(true);
-                            }}
-                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground rounded-xl"
-                          >
-                            <Eye className="size-3.5" />
-                          </Button>
-                        </div>
-                      </td>
+            {/* Table */}
+            <div className="rounded-[1.75rem] border border-border bg-card overflow-hidden shadow-soft">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-xs sm:text-sm">
+                  <thead className="bg-muted border-b border-border text-muted-foreground uppercase text-xs sm:text-xs tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 font-bold">No. Transfer</th>
+                      <th className="py-2.5 px-3 font-bold">Outlet Asal</th>
+                      <th className="py-2.5 px-3 font-bold text-center">Arah</th>
+                      <th className="py-2.5 px-3 font-bold">Outlet Tujuan</th>
+                      <th className="py-2.5 px-3 font-bold text-center">Jumlah Item</th>
+                      <th className="py-2.5 px-3 font-bold text-center">Status</th>
+                      <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] py-2.5 px-3 font-bold text-right whitespace-nowrap">
+                        Aksi
+                      </th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                          <RefreshCw className="mx-auto size-6 animate-spin text-primary mb-2" />
+                          <span>Memuat riwayat transfer...</span>
+                        </td>
+                      </tr>
+                    ) : filteredTransfers.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-muted-foreground">
+                          <ArrowLeftRight className="mx-auto size-8 text-muted-foreground/40 mb-2" />
+                          <p className="font-bold">Tidak ada catatan transfer stok</p>
+                          <p className="text-xs mt-1">
+                            Buat transfer stok baru untuk mendistribusikan bahan.
+                          </p>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTransfers.map((t) => (
+                        <tr key={t.id} className="hover:bg-muted/20">
+                          <td className="py-2.5 px-3 font-bold text-foreground whitespace-nowrap">
+                            {t.transfer_number}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium">
+                            {t.origin_outlet_name ||
+                              outlets.find((o) => o.id === t.origin_outlet_id)?.name ||
+                              "Gudang Utama"}
+                          </td>
+                          <td className="py-2.5 px-3 text-center text-muted-foreground">
+                            <ArrowRight className="inline-block size-3.5 text-primary" />
+                          </td>
+                          <td className="py-2.5 px-3 font-medium">
+                            {t.destination_outlet_name ||
+                              outlets.find((o) => o.id === t.destination_outlet_id)?.name ||
+                              "Outlet Cabang"}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold">
+                            {t.items && t.items.length > 0 ? (
+                              <div>
+                                <span className="font-black text-foreground">
+                                  {t.items.length} item
+                                </span>
+                                <span className="block text-xs text-muted-foreground font-normal max-w-[150px] truncate mx-auto">
+                                  {t.items
+                                    .map((it) => `${it.quantity} ${it.unit || ""} ${it.item_name}`)
+                                    .join(", ")}
+                                </span>
+                              </div>
+                            ) : (
+                              "0 item"
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                            {t.status === "received" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600">
+                                <CheckCircle2 className="size-3" />
+                                Diterima
+                              </span>
+                            ) : t.status === "sent" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-bold text-foreground/75">
+                                <Truck className="size-3" />
+                                Dalam Pengiriman
+                              </span>
+                            ) : t.status === "approved" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                                Disetujui
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">
+                                Diajukan
+                              </span>
+                            )}
+                          </td>
+                          <td className="sticky right-0 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] border-l border-border z-10 py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {t.status === "requested" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={updatingTransferId === t.id}
+                                    onClick={() => handleStatusChange(t, "approved")}
+                                    className="h-8 px-2.5 text-xs font-bold rounded-xl text-primary border-primary/30"
+                                  >
+                                    <span>Setujui</span>
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="hero"
+                                    disabled={updatingTransferId === t.id}
+                                    onClick={() => handleStatusChange(t, "received")}
+                                    className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
+                                  >
+                                    <PackageCheck className="size-3.5" />
+                                    <span>Setujui & Terima</span>
+                                  </Button>
+                                </>
+                              )}
+
+                              {t.status === "approved" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={updatingTransferId === t.id}
+                                    onClick={() => handleStatusChange(t, "sent")}
+                                    className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 text-foreground/75 border-border"
+                                  >
+                                    <Truck className="size-3" />
+                                    <span>Kirim</span>
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="hero"
+                                    disabled={updatingTransferId === t.id}
+                                    onClick={() => handleStatusChange(t, "received")}
+                                    className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
+                                  >
+                                    <PackageCheck className="size-3.5" />
+                                    <span>Konfirmasi Terima</span>
+                                  </Button>
+                                </>
+                              )}
+
+                              {t.status === "sent" && (
+                                <Button
+                                  size="sm"
+                                  variant="hero"
+                                  disabled={updatingTransferId === t.id}
+                                  onClick={() => handleStatusChange(t, "received")}
+                                  className="h-8 px-2.5 text-xs font-bold rounded-xl gap-1 bg-emerald-600 hover:bg-emerald-700 shadow-brand"
+                                >
+                                  <PackageCheck className="size-3.5" />
+                                  <span>Konfirmasi Terima</span>
+                                </Button>
+                              )}
+
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedTransfer(t);
+                                  setDetailModalOpen(true);
+                                }}
+                                className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground rounded-xl"
+                              >
+                                <Eye className="size-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
-      </>
+        </>
       )}
 
       {/* MODAL: Buat Transfer Baru */}
@@ -924,193 +978,207 @@ export function StockTransferPage() {
             <div className="relative z-[9999] flex max-h-[90vh] w-full max-w-3xl flex-col rounded-[2rem] border border-border bg-white dark:bg-slate-900 opacity-100 shadow-2xl overflow-hidden">
               {/* Header */}
               <div className="flex items-center justify-between border-b border-border p-5 bg-muted shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <ArrowLeftRight className="size-5" />
+                <div className="flex items-center gap-3">
+                  <div className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                    <ArrowLeftRight className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black">Formulir Transfer Stok</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Distribusi bahan baku antar outlet / gudang
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-lg font-black">Formulir Transfer Stok</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Distribusi bahan baku antar outlet / gudang
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
+                >
+                  <X className="size-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(false)}
-                className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
+
+              <form
+                onSubmit={handleCreateTransfer}
+                className="flex-1 flex flex-col overflow-hidden"
               >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateTransfer} className="flex-1 flex flex-col overflow-hidden">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-5 border-b border-border bg-card">
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground">Outlet Asal *</label>
-                  <select
-                    value={originOutletId}
-                    onChange={(e) => handleOriginOutletChange(e.target.value)}
-                    aria-label="Outlet asal transfer stok"
-                    className="mt-1 w-full rounded-2xl border border-input bg-background p-2.5 text-xs sm:text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    {outlets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground">Outlet Tujuan *</label>
-                  <select
-                    value={destinationOutletId}
-                    onChange={(e) => setDestinationOutletId(e.target.value)}
-                    aria-label="Outlet tujuan transfer stok"
-                    required
-                    disabled={destinationOutlets.length === 0}
-                    className="mt-1 w-full rounded-2xl border border-input bg-background p-2.5 text-xs sm:text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
-                  >
-                    {destinationOutlets.length === 0 ? (
-                      <option value="">
-                        -- Belum ada cabang tujuan lain (Minimal 2 cabang aktif) --
-                      </option>
-                    ) : (
-                      destinationOutlets.map((o) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-5 border-b border-border bg-card">
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground">Outlet Asal *</label>
+                    <select
+                      value={originOutletId}
+                      onChange={(e) => handleOriginOutletChange(e.target.value)}
+                      aria-label="Outlet asal transfer stok"
+                      className="mt-1 w-full rounded-2xl border border-input bg-background p-2.5 text-xs sm:text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <option value={HQ_ORIGIN_OUTLET_ID}>Gudang Pusat (HQ)</option>
+                      {outlets.map((o) => (
                         <option key={o.id} value={o.id}>
                           {o.name}
                         </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-              </div>
+                      ))}
+                    </select>
+                  </div>
 
-              {/* Items */}
-              <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Item Bahan Baku yang Dikirim
-                  </span>
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground">
+                      Outlet Tujuan *
+                    </label>
+                    <select
+                      value={destinationOutletId}
+                      onChange={(e) => setDestinationOutletId(e.target.value)}
+                      aria-label="Outlet tujuan transfer stok"
+                      required
+                      disabled={destinationOutlets.length === 0}
+                      className="mt-1 w-full rounded-2xl border border-input bg-background p-2.5 text-xs sm:text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+                    >
+                      {destinationOutlets.length === 0 ? (
+                        <option value="">-- Belum ada cabang aktif --</option>
+                      ) : (
+                        destinationOutlets.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Item Bahan Baku yang Dikirim
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleAddLineItem}
+                      disabled={originOutletItems.length === 0}
+                      className="rounded-xl h-8 px-3 text-xs font-bold gap-1 text-primary border-primary/30"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Tambah Baris</span>
+                    </Button>
+                  </div>
+
+                  {originOutletItems.length === 0 && (
+                    <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                      Belum ada bahan baku yang tercatat untuk sumber ini.
+                    </p>
+                  )}
+
+                  <div className="rounded-2xl border border-border overflow-x-auto">
+                    <table className="w-full min-w-[480px] text-left text-xs">
+                      <thead className="bg-muted border-b border-border text-muted-foreground font-bold uppercase text-xs">
+                        <tr>
+                          <th className="py-2.5 px-3">Bahan Baku</th>
+                          <th className="py-2.5 px-3 w-32 text-right">Kuantitas</th>
+                          <th className="py-2.5 px-3 w-24">Satuan</th>
+                          <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] py-2.5 px-3 w-12 text-center">
+                            Hapus
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {transferItems.map((item, idx) => (
+                          <tr key={idx} className="hover:bg-muted/10">
+                            <td className="py-2 px-3">
+                              <select
+                                value={item.inventory_item_id}
+                                onChange={(e) =>
+                                  handleItemChange(idx, "inventory_item_id", e.target.value)
+                                }
+                                aria-label={`Bahan baku transfer baris ${idx + 1}`}
+                                className="w-full rounded-xl border border-input bg-background p-2 text-xs font-medium focus-visible:outline-none"
+                              >
+                                {originOutletItems.length === 0 && (
+                                  <option value="">-- Tidak ada bahan baku --</option>
+                                )}
+                                {originOutletItems.map((inv) => (
+                                  <option key={inv.id} value={inv.id}>
+                                    {inv.name} (Tersedia: {inv.stock} {inv.unit})
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2 px-3 text-right">
+                              <Input
+                                type="text"
+                                inputMode="numeric"
+                                value={item.quantity > 0 ? stripLeadingZeros(item.quantity) : ""}
+                                onChange={(e) =>
+                                  handleItemChange(
+                                    idx,
+                                    "quantity",
+                                    sanitizeQuantityInput(e.target.value),
+                                  )
+                                }
+                                placeholder="1"
+                                className="h-8 text-right rounded-xl font-bold text-xs"
+                              />
+                            </td>
+                            <td className="py-2 px-3 font-semibold text-muted-foreground">
+                              {item.unit}
+                            </td>
+                            <td className="sticky right-0 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] py-2 px-3 text-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={transferItems.length <= 1}
+                                onClick={() => handleRemoveLineItem(idx)}
+                                className="h-7 w-7 text-rose-500 hover:text-rose-600 rounded-lg"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-muted-foreground">
+                      Catatan / Surat Jalan
+                    </label>
+                    <Input
+                      value={transferNotes}
+                      onChange={(e) => setTransferNotes(e.target.value)}
+                      placeholder="Keterangan kurir, plat nomor kendaraan, atau instruksi handling..."
+                      className="mt-1 rounded-2xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="border-t border-border p-4 bg-muted/20 flex justify-end gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    onClick={handleAddLineItem}
-                    className="rounded-xl h-8 px-3 text-xs font-bold gap-1 text-primary border-primary/30"
+                    onClick={() => setCreateModalOpen(false)}
+                    className="rounded-2xl"
                   >
-                    <Plus className="size-3.5" />
-                    <span>Tambah Baris</span>
+                    Batal
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="hero"
+                    disabled={submitting || !destinationOutletId || originOutletItems.length === 0}
+                    className="rounded-2xl font-bold shadow-brand gap-2"
+                  >
+                    <Send className="size-4" />
+                    <span>Ajukan Transfer Stok</span>
                   </Button>
                 </div>
-
-                <div className="rounded-2xl border border-border overflow-x-auto">
-                  <table className="w-full min-w-[480px] text-left text-xs">
-                    <thead className="bg-muted border-b border-border text-muted-foreground font-bold uppercase text-xs">
-                      <tr>
-                        <th className="py-2.5 px-3">Bahan Baku</th>
-                        <th className="py-2.5 px-3 w-32 text-right">Kuantitas</th>
-                        <th className="py-2.5 px-3 w-24">Satuan</th>
-                        <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] py-2.5 px-3 w-12 text-center">
-                          Hapus
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {transferItems.map((item, idx) => (
-                        <tr key={idx} className="hover:bg-muted/10">
-                          <td className="py-2 px-3">
-                            <select
-                              value={item.inventory_item_id}
-                              onChange={(e) =>
-                                handleItemChange(idx, "inventory_item_id", e.target.value)
-                              }
-                              aria-label={`Bahan baku transfer baris ${idx + 1}`}
-                              className="w-full rounded-xl border border-input bg-background p-2 text-xs font-medium focus-visible:outline-none"
-                            >
-                              {originOutletItems.map((inv) => (
-                                <option key={inv.id} value={inv.id}>
-                                  {inv.name} (Tersedia: {inv.stock} {inv.unit})
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="py-2 px-3 text-right">
-                            <Input
-                              type="text"
-                              inputMode="numeric"
-                              value={item.quantity > 0 ? stripLeadingZeros(item.quantity) : ""}
-                              onChange={(e) =>
-                                handleItemChange(
-                                  idx,
-                                  "quantity",
-                                  sanitizeQuantityInput(e.target.value),
-                                )
-                              }
-                              placeholder="1"
-                              className="h-8 text-right rounded-xl font-bold text-xs"
-                            />
-                          </td>
-                          <td className="py-2 px-3 font-semibold text-muted-foreground">
-                            {item.unit}
-                          </td>
-                          <td className="sticky right-0 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] py-2 px-3 text-center">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              disabled={transferItems.length <= 1}
-                              onClick={() => handleRemoveLineItem(idx)}
-                              className="h-7 w-7 text-rose-500 hover:text-rose-600 rounded-lg"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-muted-foreground">
-                    Catatan / Surat Jalan
-                  </label>
-                  <Input
-                    value={transferNotes}
-                    onChange={(e) => setTransferNotes(e.target.value)}
-                    placeholder="Keterangan kurir, plat nomor kendaraan, atau instruksi handling..."
-                    className="mt-1 rounded-2xl"
-                  />
-                </div>
-              </div>
-
-              {/* Footer */}
-              <div className="border-t border-border p-4 bg-muted/20 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="rounded-2xl"
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="submit"
-                  variant="hero"
-                  disabled={submitting}
-                  className="rounded-2xl font-bold shadow-brand gap-2"
-                >
-                  <Send className="size-4" />
-                  <span>Ajukan Transfer Stok</span>
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body,
-      )}
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* MODAL: Detail Transfer */}
       {detailModalOpen &&
@@ -1119,64 +1187,64 @@ export function StockTransferPage() {
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-4 animate-in fade-in">
             <div className="relative z-[9999] flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[2rem] border border-border bg-white dark:bg-slate-900 opacity-100 p-6 shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-black">{selectedTransfer.transfer_number}</h3>
-                <p className="text-xs text-muted-foreground">
-                  Dari: {selectedTransfer.origin_outlet_name || "Pusat"} &rarr; Ke:{" "}
-                  {selectedTransfer.destination_outlet_name || "Cabang"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailModalOpen(false)}
-                className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-3">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border text-muted-foreground font-bold uppercase text-xs">
-                  <tr>
-                    <th className="py-2 px-3">Bahan Baku</th>
-                    <th className="py-2 px-3 text-right">Kuantitas</th>
-                    <th className="py-2 px-3">Satuan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {selectedTransfer.items?.map((item, i) => (
-                    <tr key={i} className="hover:bg-muted/10">
-                      <td className="py-2.5 px-3 font-semibold">{item.item_name}</td>
-                      <td className="py-2.5 px-3 text-right font-black">{item.quantity}</td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{item.unit}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {selectedTransfer.notes && (
-                <div className="rounded-xl border border-border p-3 text-xs">
-                  <span className="font-bold text-muted-foreground">Catatan:</span>
-                  <p className="mt-0.5">{selectedTransfer.notes}</p>
+              <div className="flex items-center justify-between border-b border-border pb-4 mb-4">
+                <div>
+                  <h3 className="text-lg font-black">{selectedTransfer.transfer_number}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Dari: {selectedTransfer.origin_outlet_name || "Pusat"} &rarr; Ke:{" "}
+                    {selectedTransfer.destination_outlet_name || "Cabang"}
+                  </p>
                 </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalOpen(false)}
+                  className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
 
-            <div className="border-t border-border pt-4 mt-4 flex justify-end">
-              <Button
-                variant="outline"
-                onClick={() => setDetailModalOpen(false)}
-                className="rounded-2xl"
-              >
-                Tutup
-              </Button>
+              <div className="flex-1 overflow-y-auto space-y-3">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 border-b border-border text-muted-foreground font-bold uppercase text-xs">
+                    <tr>
+                      <th className="py-2 px-3">Bahan Baku</th>
+                      <th className="py-2 px-3 text-right">Kuantitas</th>
+                      <th className="py-2 px-3">Satuan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {selectedTransfer.items?.map((item, i) => (
+                      <tr key={i} className="hover:bg-muted/10">
+                        <td className="py-2.5 px-3 font-semibold">{item.item_name}</td>
+                        <td className="py-2.5 px-3 text-right font-black">{item.quantity}</td>
+                        <td className="py-2.5 px-3 text-muted-foreground">{item.unit}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {selectedTransfer.notes && (
+                  <div className="rounded-xl border border-border p-3 text-xs">
+                    <span className="font-bold text-muted-foreground">Catatan:</span>
+                    <p className="mt-0.5">{selectedTransfer.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-border pt-4 mt-4 flex justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setDetailModalOpen(false)}
+                  className="rounded-2xl"
+                >
+                  Tutup
+                </Button>
+              </div>
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* MODAL: Tolak permintaan cabang + alasan wajib. */}
       {rejectTarget &&
@@ -1288,28 +1356,43 @@ function StockRequestsPanel({
               <li key={request.id} className="flex flex-wrap items-start gap-3 px-4 py-3">
                 {(() => {
                   const sourceOutlet = chooseStockRequestOriginOutlet(outlets, request.outlet_id);
+                  const sharedSource = inventoryItems.find(
+                    (item) =>
+                      !item.outlet_id &&
+                      item.name.trim().toLocaleLowerCase() ===
+                        request.item_name.trim().toLocaleLowerCase(),
+                  );
                   const branchStock = getStockForRequest({
                     inventoryItems,
                     outletId: request.outlet_id,
                     inventoryItemId: request.inventory_item_id,
                     itemName: request.item_name,
                   });
-                  const sourceStock = sourceOutlet
-                    ? getStockForRequest({
-                        inventoryItems,
-                        outletId: sourceOutlet.id,
-                        inventoryItemId: request.inventory_item_id,
-                        itemName: request.item_name,
-                      })
-                    : null;
+                  const sourceStock = sharedSource
+                    ? Number(sharedSource.stock)
+                    : sourceOutlet
+                      ? getStockForRequest({
+                          inventoryItems,
+                          outletId: sourceOutlet.id,
+                          inventoryItemId: request.inventory_item_id,
+                          itemName: request.item_name,
+                        })
+                      : null;
                   const formatStock = (stock: number | null) =>
-                    stock === null ? "Belum tersedia" : `${new Intl.NumberFormat("id-ID").format(stock)} ${request.unit}`;
+                    stock === null
+                      ? "Belum tersedia"
+                      : `${new Intl.NumberFormat("id-ID").format(stock)} ${request.unit}`;
 
                   return (
                     <div className="w-full rounded-lg border border-border bg-muted/30 px-2.5 py-2 text-[0.6875rem] text-muted-foreground">
-                      <span className="font-bold text-foreground">Stok cabang:</span> {formatStock(branchStock)}
+                      <span className="font-bold text-foreground">Stok cabang:</span>{" "}
+                      {formatStock(branchStock)}
                       <span className="mx-1.5">·</span>
-                      <span className="font-bold text-foreground">Stok gudang HQ{sourceOutlet ? ` (${sourceOutlet.name})` : ""}:</span> {formatStock(sourceStock)}
+                      <span className="font-bold text-foreground">
+                        Stok Gudang Pusat (HQ)
+                        {sourceOutlet && !sharedSource ? ` / ${sourceOutlet.name}` : ""}:
+                      </span>{" "}
+                      {formatStock(sourceStock)}
                     </div>
                   );
                 })()}
@@ -1384,7 +1467,10 @@ function StockRequestsPanel({
           </div>
           <ul className="divide-y divide-border">
             {others.slice(0, 20).map((request) => (
-              <li key={request.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-xs">
+              <li
+                key={request.id}
+                className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-xs"
+              >
                 <span className="font-bold text-foreground">{request.outlet_name}</span>
                 <span className="text-muted-foreground">
                   {request.item_name} · {Number(request.qty)} {request.unit}

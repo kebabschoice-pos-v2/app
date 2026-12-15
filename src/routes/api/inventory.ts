@@ -115,15 +115,18 @@ function sliceProcurementStoreForOutlet(
     // Suppliers are business-wide master records; store them only on the primary outlet to avoid cross-branch duplication
     suppliers: isPrimaryOutlet ? store.suppliers || [] : [],
     item_meta,
-    purchase_orders: (store.purchase_orders || []).filter((p: any) => belongsToOutlet(p?.outlet_id)),
+    purchase_orders: (store.purchase_orders || []).filter((p: any) =>
+      belongsToOutlet(p?.outlet_id),
+    ),
     stock_transfers: (store.stock_transfers || []).filter(
       (t: any) =>
-        belongsToOutlet(t?.origin_outlet_id) ||
-        (outletId && t?.destination_outlet_id === outletId),
+        belongsToOutlet(t?.origin_outlet_id) || (outletId && t?.destination_outlet_id === outletId),
     ),
     stock_opnames: (store.stock_opnames || []).filter((o: any) => belongsToOutlet(o?.outlet_id)),
     waste_records: (store.waste_records || []).filter((w: any) => belongsToOutlet(w?.outlet_id)),
-    stock_movements: (store.stock_movements || []).filter((m: any) => belongsToOutlet(m?.outlet_id)),
+    stock_movements: (store.stock_movements || []).filter((m: any) =>
+      belongsToOutlet(m?.outlet_id),
+    ),
   };
 }
 
@@ -165,11 +168,14 @@ async function loadProcurementStore(businessIds: string[] | string): Promise<Rec
       });
     };
     if (mergedStore.suppliers) mergedStore.suppliers = dedup(mergedStore.suppliers);
-    if (mergedStore.purchase_orders) mergedStore.purchase_orders = dedup(mergedStore.purchase_orders);
-    if (mergedStore.stock_transfers) mergedStore.stock_transfers = dedup(mergedStore.stock_transfers);
+    if (mergedStore.purchase_orders)
+      mergedStore.purchase_orders = dedup(mergedStore.purchase_orders);
+    if (mergedStore.stock_transfers)
+      mergedStore.stock_transfers = dedup(mergedStore.stock_transfers);
     if (mergedStore.stock_opnames) mergedStore.stock_opnames = dedup(mergedStore.stock_opnames);
     if (mergedStore.waste_records) mergedStore.waste_records = dedup(mergedStore.waste_records);
-    if (mergedStore.stock_movements) mergedStore.stock_movements = dedup(mergedStore.stock_movements);
+    if (mergedStore.stock_movements)
+      mergedStore.stock_movements = dedup(mergedStore.stock_movements);
 
     return mergedStore;
   } catch (err) {
@@ -179,7 +185,10 @@ async function loadProcurementStore(businessIds: string[] | string): Promise<Rec
 }
 
 // Helper: save procurement store partitioned per outlet_id (never dumping the combined store into every outlet)
-async function saveProcurementStore(businessIds: string[] | string, store: Record<string, any>): Promise<void> {
+async function saveProcurementStore(
+  businessIds: string[] | string,
+  store: Record<string, any>,
+): Promise<void> {
   const ids = (Array.isArray(businessIds) ? businessIds : [businessIds]).filter(Boolean);
   if (ids.length === 0) return;
   try {
@@ -205,7 +214,12 @@ async function saveProcurementStore(businessIds: string[] | string, store: Recor
   }
 }
 
-function mergeAndDeduplicate(listA: any[] = [], listB: any[] = [], sortField = "created_at", ascending = false): any[] {
+function mergeAndDeduplicate(
+  listA: any[] = [],
+  listB: any[] = [],
+  sortField = "created_at",
+  ascending = false,
+): any[] {
   const map = new Map<string, any>();
   for (const item of listA || []) {
     if (item && item.id) map.set(item.id, item);
@@ -239,7 +253,10 @@ export const Route = createFileRoute("/api/inventory")({
           const url = new URL(request.url);
           const type = url.searchParams.get("type") || "all";
           const requestedBusinessId = url.searchParams.get("businessId");
-          const { primaryId, allIds } = await resolveUserBusinessIds(auth.user.id, requestedBusinessId);
+          const { primaryId, allIds } = await resolveUserBusinessIds(
+            auth.user.id,
+            requestedBusinessId,
+          );
 
           if (!primaryId && allIds.length === 0) {
             return Response.json({ error: "business_id tidak ditemukan" }, { status: 400 });
@@ -280,8 +297,12 @@ export const Route = createFileRoute("/api/inventory")({
                 .select("id, name, settings")
                 .in("business_id", allIds);
               for (const o of (outletRows || []) as any[]) {
-                const s = (o?.settings && typeof o.settings === "object" ? o.settings : {}) as Record<string, any>;
-                const isArchived = Boolean(s.archived === true || s.deleted_at || o?.deleted_at || o?.is_deleted === true);
+                const s = (
+                  o?.settings && typeof o.settings === "object" ? o.settings : {}
+                ) as Record<string, any>;
+                const isArchived = Boolean(
+                  s.archived === true || s.deleted_at || o?.deleted_at || o?.is_deleted === true,
+                );
                 if (isArchived) {
                   if (o?.id) archivedOutletIds.add(o.id);
                   if (o?.name) archivedOutletNames.add(String(o.name).trim().toLowerCase());
@@ -295,7 +316,9 @@ export const Route = createFileRoute("/api/inventory")({
               const meta = extraMeta[row.id] || {};
               const oid = row.outlet_id || meta.outlet_id || null;
               if (oid && archivedOutletIds.has(oid)) return false;
-              const oNameLower = String(meta.outlet_name || "").trim().toLowerCase();
+              const oNameLower = String(meta.outlet_name || "")
+                .trim()
+                .toLowerCase();
               if (!oid && oNameLower && archivedOutletNames.has(oNameLower)) return false;
               return true;
             });
@@ -315,7 +338,8 @@ export const Route = createFileRoute("/api/inventory")({
               const supplierId = row.supplier_id || meta.supplier_id || null;
               const matchedSup = suppliers.find((s: any) => s.id === supplierId);
               const outletId = row.outlet_id || meta.outlet_id || null;
-              const outletName = (outletId ? outletNameMap.get(outletId) : null) || meta.outlet_name || null;
+              const outletName =
+                (outletId ? outletNameMap.get(outletId) : null) || meta.outlet_name || null;
               let yieldPerUnit =
                 typeof row.yield_per_unit === "number" && row.yield_per_unit > 0
                   ? row.yield_per_unit
@@ -382,7 +406,9 @@ export const Route = createFileRoute("/api/inventory")({
                   dedupMap.set(k, item);
                 } else if (itemCost === existingCost) {
                   const itemTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
-                  const existTime = existing.updated_at ? new Date(existing.updated_at).getTime() : 0;
+                  const existTime = existing.updated_at
+                    ? new Date(existing.updated_at).getTime()
+                    : 0;
                   if (itemTime > existTime) {
                     dedupMap.set(k, item);
                   }
@@ -421,7 +447,12 @@ export const Route = createFileRoute("/api/inventory")({
               if (data) dbOrders = data;
             } catch {}
 
-            const merged = mergeAndDeduplicate(dbOrders, store.purchase_orders || [], "created_at", false);
+            const merged = mergeAndDeduplicate(
+              dbOrders,
+              store.purchase_orders || [],
+              "created_at",
+              false,
+            );
             return Response.json({ success: true, data: merged });
           }
 
@@ -453,18 +484,32 @@ export const Route = createFileRoute("/api/inventory")({
 
             // Enrich transfers with outlet names and items
             for (const t of dbTransfers) {
-              if (t.origin_outlet_id && (!t.origin_outlet_name || t.origin_outlet_name === "Pusat")) {
-                t.origin_outlet_name = outletNameMap.get(t.origin_outlet_id) || t.origin_outlet_name || "Gudang Utama";
+              if (
+                t.origin_outlet_id &&
+                (!t.origin_outlet_name || t.origin_outlet_name === "Pusat")
+              ) {
+                t.origin_outlet_name =
+                  outletNameMap.get(t.origin_outlet_id) || t.origin_outlet_name || "Gudang Utama";
               }
-              if (t.destination_outlet_id && (!t.destination_outlet_name || t.destination_outlet_name === "Cabang")) {
-                t.destination_outlet_name = outletNameMap.get(t.destination_outlet_id) || t.destination_outlet_name || "Outlet Cabang";
+              if (
+                t.destination_outlet_id &&
+                (!t.destination_outlet_name || t.destination_outlet_name === "Cabang")
+              ) {
+                t.destination_outlet_name =
+                  outletNameMap.get(t.destination_outlet_id) ||
+                  t.destination_outlet_name ||
+                  "Outlet Cabang";
               }
               // If items is empty in DB row, fall back to stored transfer items
               if (!t.items || t.items.length === 0) {
                 const matchedStoreTrf = (store.stock_transfers || []).find(
                   (st: any) => st.id === t.id || st.transfer_number === t.transfer_number,
                 );
-                if (matchedStoreTrf && Array.isArray(matchedStoreTrf.items) && matchedStoreTrf.items.length > 0) {
+                if (
+                  matchedStoreTrf &&
+                  Array.isArray(matchedStoreTrf.items) &&
+                  matchedStoreTrf.items.length > 0
+                ) {
                   t.items = matchedStoreTrf.items;
                   if (!t.origin_outlet_name && matchedStoreTrf.origin_outlet_name) {
                     t.origin_outlet_name = matchedStoreTrf.origin_outlet_name;
@@ -476,14 +521,27 @@ export const Route = createFileRoute("/api/inventory")({
               }
             }
 
-            const merged = mergeAndDeduplicate(dbTransfers, store.stock_transfers || [], "created_at", false);
+            const merged = mergeAndDeduplicate(
+              dbTransfers,
+              store.stock_transfers || [],
+              "created_at",
+              false,
+            );
             // Ensure all merged items have names resolved
             for (const t of merged) {
-              if (t.origin_outlet_id && (!t.origin_outlet_name || t.origin_outlet_name === "Pusat" || t.origin_outlet_name === "Gudang Pusat")) {
+              if (
+                t.origin_outlet_id &&
+                (!t.origin_outlet_name ||
+                  t.origin_outlet_name === "Pusat" ||
+                  t.origin_outlet_name === "Gudang Pusat")
+              ) {
                 const name = outletNameMap.get(t.origin_outlet_id);
                 if (name) t.origin_outlet_name = name;
               }
-              if (t.destination_outlet_id && (!t.destination_outlet_name || t.destination_outlet_name === "Cabang")) {
+              if (
+                t.destination_outlet_id &&
+                (!t.destination_outlet_name || t.destination_outlet_name === "Cabang")
+              ) {
                 const name = outletNameMap.get(t.destination_outlet_id);
                 if (name) t.destination_outlet_name = name;
               }
@@ -503,7 +561,12 @@ export const Route = createFileRoute("/api/inventory")({
               if (data) dbOpnames = data;
             } catch {}
 
-            const merged = mergeAndDeduplicate(dbOpnames, store.stock_opnames || [], "created_at", false);
+            const merged = mergeAndDeduplicate(
+              dbOpnames,
+              store.stock_opnames || [],
+              "created_at",
+              false,
+            );
             return Response.json({ success: true, data: merged });
           }
 
@@ -519,7 +582,12 @@ export const Route = createFileRoute("/api/inventory")({
               if (data) dbWaste = data;
             } catch {}
 
-            const merged = mergeAndDeduplicate(dbWaste, store.waste_records || [], "created_at", false);
+            const merged = mergeAndDeduplicate(
+              dbWaste,
+              store.waste_records || [],
+              "created_at",
+              false,
+            );
             return Response.json({ success: true, data: merged });
           }
 
@@ -536,7 +604,12 @@ export const Route = createFileRoute("/api/inventory")({
               if (data) dbMovements = data;
             } catch {}
 
-            const merged = mergeAndDeduplicate(dbMovements, store.stock_movements || [], "created_at", false).slice(0, 100);
+            const merged = mergeAndDeduplicate(
+              dbMovements,
+              store.stock_movements || [],
+              "created_at",
+              false,
+            ).slice(0, 100);
             return Response.json({ success: true, data: merged });
           }
 
@@ -557,7 +630,10 @@ export const Route = createFileRoute("/api/inventory")({
 
           const body = await request.json();
           const action = body.action;
-          const { primaryId, allIds } = await resolveUserBusinessIds(auth.user.id, body.business_id);
+          const { primaryId, allIds } = await resolveUserBusinessIds(
+            auth.user.id,
+            body.business_id,
+          );
 
           if (!primaryId && allIds.length === 0) {
             return Response.json({ error: "business_id tidak valid" }, { status: 400 });
@@ -584,7 +660,8 @@ export const Route = createFileRoute("/api/inventory")({
               minimum_stock: Number(itemData.minimum_stock) || 0,
               health_score: 100,
             };
-            if (itemData.cost_price !== undefined) insertPayload.cost_price = Number(itemData.cost_price) || 0;
+            if (itemData.cost_price !== undefined)
+              insertPayload.cost_price = Number(itemData.cost_price) || 0;
             if (itemData.supplier_id) insertPayload.supplier_id = itemData.supplier_id;
             if (itemData.outlet_id) insertPayload.outlet_id = itemData.outlet_id;
             if (itemData.yield_per_unit !== undefined && itemData.yield_per_unit !== null) {
@@ -624,7 +701,13 @@ export const Route = createFileRoute("/api/inventory")({
                   .single();
                 if (err3 || !res3) {
                   return Response.json(
-                    { error: err3?.message || err2?.message || err1?.message || "Gagal membuat bahan baku" },
+                    {
+                      error:
+                        err3?.message ||
+                        err2?.message ||
+                        err1?.message ||
+                        "Gagal membuat bahan baku",
+                    },
                     { status: 500 },
                   );
                 }
@@ -679,15 +762,21 @@ export const Route = createFileRoute("/api/inventory")({
             if (itemData.category !== undefined) updatePayload.category = itemData.category.trim();
             if (itemData.unit !== undefined) updatePayload.unit = itemData.unit.trim();
             if (itemData.stock !== undefined) updatePayload.stock = Number(itemData.stock);
-            if (itemData.minimum_stock !== undefined) updatePayload.minimum_stock = Number(itemData.minimum_stock);
-            if (itemData.cost_price !== undefined) updatePayload.cost_price = Number(itemData.cost_price);
-            if (itemData.supplier_id !== undefined) updatePayload.supplier_id = itemData.supplier_id;
+            if (itemData.minimum_stock !== undefined)
+              updatePayload.minimum_stock = Number(itemData.minimum_stock);
+            if (itemData.cost_price !== undefined)
+              updatePayload.cost_price = Number(itemData.cost_price);
+            if (itemData.supplier_id !== undefined)
+              updatePayload.supplier_id = itemData.supplier_id;
             if (itemData.outlet_id !== undefined) updatePayload.outlet_id = itemData.outlet_id;
             if (itemData.yield_per_unit !== undefined) {
-              updatePayload.yield_per_unit = itemData.yield_per_unit !== null ? Number(itemData.yield_per_unit) : null;
+              updatePayload.yield_per_unit =
+                itemData.yield_per_unit !== null ? Number(itemData.yield_per_unit) : null;
             }
             if (itemData.yield_unit !== undefined) {
-              updatePayload.yield_unit = itemData.yield_unit ? String(itemData.yield_unit).trim() : null;
+              updatePayload.yield_unit = itemData.yield_unit
+                ? String(itemData.yield_unit).trim()
+                : null;
             }
 
             const { error: updErr } = await supabaseAdmin
@@ -733,12 +822,19 @@ export const Route = createFileRoute("/api/inventory")({
             store.item_meta = store.item_meta || {};
             store.item_meta[body.id] = {
               ...(store.item_meta[body.id] || {}),
-              ...(itemData.cost_price !== undefined ? { cost_price: Number(itemData.cost_price) } : {}),
+              ...(itemData.cost_price !== undefined
+                ? { cost_price: Number(itemData.cost_price) }
+                : {}),
               ...(itemData.supplier_id !== undefined ? { supplier_id: itemData.supplier_id } : {}),
               ...(itemData.outlet_id !== undefined ? { outlet_id: itemData.outlet_id } : {}),
-              ...(resolvedUpdateOutletName !== undefined ? { outlet_name: resolvedUpdateOutletName } : {}),
+              ...(resolvedUpdateOutletName !== undefined
+                ? { outlet_name: resolvedUpdateOutletName }
+                : {}),
               ...(itemData.yield_per_unit !== undefined
-                ? { yield_per_unit: itemData.yield_per_unit !== null ? Number(itemData.yield_per_unit) : null }
+                ? {
+                    yield_per_unit:
+                      itemData.yield_per_unit !== null ? Number(itemData.yield_per_unit) : null,
+                  }
                 : {}),
               ...(itemData.yield_unit !== undefined
                 ? { yield_unit: itemData.yield_unit ? String(itemData.yield_unit).trim() : null }
@@ -752,27 +848,48 @@ export const Route = createFileRoute("/api/inventory")({
           // 0c. DELETE ITEM (CASCADE SAFETY)
           if (action === "delete-item") {
             try {
-              await supabaseAdmin.from("recipe_items" as any).delete().eq("inventory_item_id", body.id);
+              await supabaseAdmin
+                .from("recipe_items" as any)
+                .delete()
+                .eq("inventory_item_id", body.id);
             } catch {}
             try {
-              await supabaseAdmin.from("recipe_items" as any).delete().eq("ingredient_id", body.id);
+              await supabaseAdmin
+                .from("recipe_items" as any)
+                .delete()
+                .eq("ingredient_id", body.id);
             } catch {}
             try {
-              await supabaseAdmin.from("recipes" as any).delete().eq("ingredient_id", body.id);
+              await supabaseAdmin
+                .from("recipes" as any)
+                .delete()
+                .eq("ingredient_id", body.id);
             } catch {}
             try {
-              await supabaseAdmin.from("stock_movements" as any).delete().eq("inventory_item_id", body.id);
+              await supabaseAdmin
+                .from("stock_movements" as any)
+                .delete()
+                .eq("inventory_item_id", body.id);
             } catch {}
             try {
-              await supabaseAdmin.from("stock_transfer_items" as any).delete().eq("inventory_item_id", body.id);
+              await supabaseAdmin
+                .from("stock_transfer_items" as any)
+                .delete()
+                .eq("inventory_item_id", body.id);
             } catch {}
             try {
-              await supabaseAdmin.from("waste_records" as any).delete().eq("inventory_item_id", body.id);
+              await supabaseAdmin
+                .from("waste_records" as any)
+                .delete()
+                .eq("inventory_item_id", body.id);
             } catch {}
 
             await supabaseAdmin.from("inventory_items").delete().eq("id", body.id);
             try {
-              await supabaseAdmin.from("ingredients" as any).delete().eq("id", body.id);
+              await supabaseAdmin
+                .from("ingredients" as any)
+                .delete()
+                .eq("id", body.id);
             } catch {}
 
             if (store.item_meta && store.item_meta[body.id]) {
@@ -949,8 +1066,7 @@ export const Route = createFileRoute("/api/inventory")({
             const targetPO = storePO || dbPO;
             if (targetPO && (!targetPO.items || targetPO.items.length === 0)) {
               const fallbackItemsSource =
-                (storePO?.items?.length ? storePO : null) ||
-                (dbPO?.items?.length ? dbPO : null);
+                (storePO?.items?.length ? storePO : null) || (dbPO?.items?.length ? dbPO : null);
               if (fallbackItemsSource) targetPO.items = fallbackItemsSource.items;
             }
 
@@ -975,11 +1091,13 @@ export const Route = createFileRoute("/api/inventory")({
                 alreadyReceived = true;
               } else {
                 try {
-                  const { data: existingPoMovs } = await (supabaseAdmin
-                    .from("stock_movements" as any)
-                    .select("id")
-                    .in("business_id", allIds)
-                    .eq("movement_type", "stock_in") as any)
+                  const { data: existingPoMovs } = await (
+                    supabaseAdmin
+                      .from("stock_movements" as any)
+                      .select("id")
+                      .in("business_id", allIds)
+                      .eq("movement_type", "stock_in") as any
+                  )
                     .ilike("notes", `%Purchase Order ${poNumber}%`)
                     .limit(1);
                   if (Array.isArray(existingPoMovs) && existingPoMovs.length > 0) {
@@ -1003,11 +1121,13 @@ export const Route = createFileRoute("/api/inventory")({
             let claimedPoInDb = true;
             if (status === "received" && dbPO?.id) {
               try {
-                const claimRes = await (supabaseAdmin
-                  .from("purchase_orders" as any)
-                  .update({ status: "received", updated_at: new Date().toISOString() })
-                  .eq("id", dbPO.id)
-                  .in("business_id", allIds) as any)
+                const claimRes = await (
+                  supabaseAdmin
+                    .from("purchase_orders" as any)
+                    .update({ status: "received", updated_at: new Date().toISOString() })
+                    .eq("id", dbPO.id)
+                    .in("business_id", allIds) as any
+                )
                   .neq("status", "received")
                   .select("id")
                   .maybeSingle();
@@ -1087,6 +1207,95 @@ export const Route = createFileRoute("/api/inventory")({
           // 6. CREATE STOCK TRANSFER
           if (action === "create-transfer") {
             const tData = body.data;
+            const transferItems = Array.isArray(tData?.items) ? tData.items : [];
+            if (!["requested", "approved"].includes(tData?.status || "requested")) {
+              return Response.json(
+                { error: "Transfer harus dibuat dalam status Diajukan atau Disetujui." },
+                { status: 400 },
+              );
+            }
+            if (!tData?.destination_outlet_id || transferItems.length === 0) {
+              return Response.json(
+                { error: "Outlet tujuan dan minimal satu bahan baku wajib dipilih." },
+                { status: 400 },
+              );
+            }
+            if (tData.origin_outlet_id && tData.origin_outlet_id === tData.destination_outlet_id) {
+              return Response.json(
+                { error: "Outlet asal dan tujuan tidak boleh sama." },
+                { status: 400 },
+              );
+            }
+
+            const { data: destinationOutlet, error: destinationError } = await supabaseAdmin
+              .from("outlets")
+              .select("id")
+              .eq("id", tData.destination_outlet_id)
+              .in("business_id", allIds)
+              .maybeSingle();
+            if (destinationError || !destinationOutlet) {
+              return Response.json(
+                { error: destinationError?.message || "Outlet tujuan tidak valid." },
+                { status: 400 },
+              );
+            }
+
+            const requestedByItem = new Map<string, number>();
+            for (const item of transferItems) {
+              const quantity = Number(item?.quantity);
+              if (
+                !item?.inventory_item_id ||
+                !Number.isFinite(quantity) ||
+                quantity <= 0 ||
+                Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-8
+              ) {
+                return Response.json(
+                  {
+                    error:
+                      "Setiap item transfer harus memiliki bahan baku, jumlah lebih dari 0, dan maksimal 2 angka desimal.",
+                  },
+                  { status: 400 },
+                );
+              }
+              requestedByItem.set(
+                item.inventory_item_id,
+                (requestedByItem.get(item.inventory_item_id) || 0) + quantity,
+              );
+            }
+
+            const itemIds = Array.from(requestedByItem.keys());
+            const { data: sourceItems, error: sourceError } = await supabaseAdmin
+              .from("inventory_items")
+              .select("id,name,stock,outlet_id")
+              .in("id", itemIds)
+              .in("business_id", allIds);
+            if (sourceError) {
+              return Response.json({ error: sourceError.message }, { status: 500 });
+            }
+            for (const itemId of itemIds) {
+              const sourceItem = (sourceItems || []).find((item: any) => item.id === itemId);
+              const sourceMatches =
+                sourceItem &&
+                (tData.origin_outlet_id
+                  ? sourceItem.outlet_id === tData.origin_outlet_id
+                  : sourceItem.outlet_id == null);
+              if (!sourceMatches) {
+                return Response.json(
+                  { error: "Bahan baku tidak ditemukan pada outlet asal yang dipilih." },
+                  { status: 400 },
+                );
+              }
+              const requested = requestedByItem.get(itemId) || 0;
+              if (Number(sourceItem.stock) < requested) {
+                return Response.json(
+                  {
+                    error: `Stok ${sourceItem.name} tidak mencukupi. Tersedia ${sourceItem.stock}, diminta ${requested}.`,
+                  },
+                  { status: 409 },
+                );
+              }
+            }
+
             const newTransfer = {
               id: `trf-${Date.now()}`,
               business_id: businessId,
@@ -1114,24 +1323,38 @@ export const Route = createFileRoute("/api/inventory")({
                 })
                 .select()
                 .single();
-              if (dbData) {
-                newTransfer.id = (dbData as any).id;
-                // Also insert line items into relational stock_transfer_items table
-                if (Array.isArray(newTransfer.items) && newTransfer.items.length > 0) {
-                  try {
-                    await supabaseAdmin.from("stock_transfer_items" as any).insert(
-                      newTransfer.items.map((it: any) => ({
-                        transfer_id: (dbData as any).id,
-                        inventory_item_id: it.inventory_item_id,
-                        item_name: it.item_name,
-                        quantity: Number(it.quantity) || 0,
-                        unit: it.unit,
-                      })),
-                    );
-                  } catch {}
-                }
+              if (!dbData) {
+                return Response.json(
+                  { error: "Gagal menyimpan dokumen transfer." },
+                  { status: 500 },
+                );
               }
-            } catch {}
+              newTransfer.id = (dbData as any).id;
+              const { error: itemInsertError } = await supabaseAdmin
+                .from("stock_transfer_items" as any)
+                .insert(
+                  newTransfer.items.map((it: any) => ({
+                    transfer_id: (dbData as any).id,
+                    inventory_item_id: it.inventory_item_id,
+                    item_name: it.item_name,
+                    quantity: Number(it.quantity),
+                    unit: it.unit,
+                  })),
+                );
+              if (itemInsertError) {
+                await supabaseAdmin
+                  .from("stock_transfers" as any)
+                  .delete()
+                  .eq("id", (dbData as any).id)
+                  .eq("business_id", businessId);
+                return Response.json({ error: itemInsertError.message }, { status: 500 });
+              }
+            } catch (error: any) {
+              return Response.json(
+                { error: error?.message || "Gagal menyimpan transfer stok." },
+                { status: 500 },
+              );
+            }
 
             store.stock_transfers = [
               newTransfer,
@@ -1144,6 +1367,52 @@ export const Route = createFileRoute("/api/inventory")({
           // 7. UPDATE TRANSFER STATUS (WITH IDEMPOTENT REAL STOCK MUTATION ON RECEIVE)
           if (action === "update-transfer-status") {
             const { transfer_id, status } = body;
+            if (!["approved", "sent", "received", "cancelled"].includes(status)) {
+              return Response.json({ error: "Status transfer tidak valid." }, { status: 400 });
+            }
+
+            if (status === "received") {
+              const { data: receivedResult, error: receiveError } = await (
+                supabaseAdmin as any
+              ).rpc("receive_stock_transfer", {
+                p_transfer_id: transfer_id,
+                p_business_id: businessId,
+              });
+              if (receiveError) {
+                return Response.json({ error: receiveError.message }, { status: 409 });
+              }
+
+              const { data: dbTrfData, error: transferError } = await (
+                supabaseAdmin.from("stock_transfers" as any) as any
+              )
+                .select(`*, items:stock_transfer_items(*)`)
+                .eq("id", transfer_id)
+                .eq("business_id", businessId)
+                .maybeSingle();
+              const dbTrf = dbTrfData as any;
+              if (transferError || !dbTrf) {
+                return Response.json(
+                  { error: transferError?.message || "Dokumen transfer tidak ditemukan." },
+                  { status: 404 },
+                );
+              }
+              const storeTrf = (store.stock_transfers || []).find(
+                (transfer: any) =>
+                  transfer.id === transfer_id || transfer.transfer_number === dbTrf.transfer_number,
+              );
+              const targetTransfer = storeTrf || dbTrf;
+              targetTransfer.status = "received";
+              targetTransfer.received_at = dbTrf.received_at || new Date().toISOString();
+              targetTransfer.stock_deducted = true;
+              if (!targetTransfer.items?.length) targetTransfer.items = dbTrf.items || [];
+              await saveProcurementStore(allIds, store);
+              return Response.json({
+                success: true,
+                data: targetTransfer,
+                already_processed: Boolean(receivedResult?.already_processed),
+              });
+            }
+
             let dbTrf: any = null;
             try {
               const { data } = await supabaseAdmin
@@ -1186,10 +1455,12 @@ export const Route = createFileRoute("/api/inventory")({
                 alreadyDeducted = true;
               } else {
                 try {
-                  const { data: existingMovs } = await (supabaseAdmin
-                    .from("stock_movements" as any)
-                    .select("id")
-                    .eq("movement_type", "transfer_out") as any)
+                  const { data: existingMovs } = await (
+                    supabaseAdmin
+                      .from("stock_movements" as any)
+                      .select("id")
+                      .eq("movement_type", "transfer_out") as any
+                  )
                     .ilike("notes", `%(${transferNum})%`)
                     .limit(1);
                   if (Array.isArray(existingMovs) && existingMovs.length > 0) {
@@ -1203,10 +1474,12 @@ export const Route = createFileRoute("/api/inventory")({
             let claimedInDb = true;
             if (status === "received" && !alreadyDeducted && dbTrf?.id) {
               try {
-                const claimRes = await (supabaseAdmin
-                  .from("stock_transfers" as any)
-                  .update({ status: "received", updated_at: new Date().toISOString() })
-                  .eq("id", dbTrf.id) as any)
+                const claimRes = await (
+                  supabaseAdmin
+                    .from("stock_transfers" as any)
+                    .update({ status: "received", updated_at: new Date().toISOString() })
+                    .eq("id", dbTrf.id) as any
+                )
                   .neq("status", "received")
                   .neq("status", "completed")
                   .select("id")
@@ -1249,14 +1522,16 @@ export const Route = createFileRoute("/api/inventory")({
                 }
                 if (!originItem && (it.item_name || it.name)) {
                   const rawName = String(it.item_name || it.name).trim();
-                  const { data: candidates } = await (supabaseAdmin
-                    .from("inventory_items" as any)
-                    .select("*")
-                    .eq("business_id", businessId) as any)
-                    .ilike("name", rawName);
+                  const { data: candidates } = await (
+                    supabaseAdmin
+                      .from("inventory_items" as any)
+                      .select("*")
+                      .eq("business_id", businessId) as any
+                  ).ilike("name", rawName);
                   if (Array.isArray(candidates) && candidates.length > 0) {
                     originItem =
-                      (originOutletId && candidates.find((c: any) => c.outlet_id === originOutletId)) ||
+                      (originOutletId &&
+                        candidates.find((c: any) => c.outlet_id === originOutletId)) ||
                       candidates[0];
                   }
                 }
@@ -1312,7 +1587,11 @@ export const Route = createFileRoute("/api/inventory")({
                   const resolvedYieldPerUnit =
                     originItem.yield_per_unit ??
                     originMeta.yield_per_unit ??
-                    (nameLower.includes("daging") ? 2000 : nameLower.includes("tortilla") ? 20 : null);
+                    (nameLower.includes("daging")
+                      ? 2000
+                      : nameLower.includes("tortilla")
+                        ? 20
+                        : null);
                   const resolvedYieldUnit =
                     originItem.yield_unit ??
                     originMeta.yield_unit ??
@@ -1333,10 +1612,12 @@ export const Route = createFileRoute("/api/inventory")({
                   // 2. Add or insert stock in destination outlet (strictly capped to actualTransferQty)
                   let destItem: any = null;
                   if (destOutletId) {
-                    const { data: existingDest } = await (supabaseAdmin
-                      .from("inventory_items" as any)
-                      .select("*")
-                      .eq("business_id", businessId) as any)
+                    const { data: existingDest } = await (
+                      supabaseAdmin
+                        .from("inventory_items" as any)
+                        .select("*")
+                        .eq("business_id", businessId) as any
+                    )
                       .eq("outlet_id", destOutletId)
                       .ilike("name", resolvedName)
                       .maybeSingle();
@@ -1397,18 +1678,17 @@ export const Route = createFileRoute("/api/inventory")({
                         health_score: 100,
                       };
 
-                      const fullRes = await (supabaseAdmin
-                        .from("inventory_items" as any)
-                        .insert(fullDestPayload) as any)
+                      const fullRes = await (
+                        supabaseAdmin.from("inventory_items" as any).insert(fullDestPayload) as any
+                      )
                         .select()
                         .single();
 
                       if (!fullRes.error && fullRes.data) {
                         createdDest = fullRes.data;
                       } else {
-                        const baseRes = await (supabaseAdmin
-                          .from("inventory_items" as any)
-                          .insert({
+                        const baseRes = await (
+                          supabaseAdmin.from("inventory_items" as any).insert({
                             business_id: businessId,
                             outlet_id: destOutletId,
                             name: resolvedName,
@@ -1417,7 +1697,8 @@ export const Route = createFileRoute("/api/inventory")({
                             stock: actualTransferQty,
                             minimum_stock: resolvedMinStock,
                             health_score: 100,
-                          } as any) as any)
+                          } as any) as any
+                        )
                           .select()
                           .single();
                         if (!baseRes.error && baseRes.data) {
@@ -1434,7 +1715,9 @@ export const Route = createFileRoute("/api/inventory")({
                           minimum_stock: resolvedMinStock,
                           outlet_id: destOutletId,
                           outlet_name: destName || null,
-                          ...(originMeta.pack_configs ? { pack_configs: originMeta.pack_configs } : {}),
+                          ...(originMeta.pack_configs
+                            ? { pack_configs: originMeta.pack_configs }
+                            : {}),
                         };
 
                         const movIn = {
@@ -1474,7 +1757,15 @@ export const Route = createFileRoute("/api/inventory")({
 
           // 8. RECORD WASTE
           if (action === "record-waste") {
-            const { inventory_item_id, quantity, reason, cost_loss, notes, outlet_id, outlet_name } = body.data;
+            const {
+              inventory_item_id,
+              quantity,
+              reason,
+              cost_loss,
+              notes,
+              outlet_id,
+              outlet_name,
+            } = body.data;
             const { data: invItem } = await supabaseAdmin
               .from("inventory_items")
               .select("*")
@@ -1509,14 +1800,23 @@ export const Route = createFileRoute("/api/inventory")({
                   ? dbCost
                   : metaCost;
             const lowerWasteName = itemName.toLowerCase();
-            if (lowerWasteName.includes("daging") && (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)) {
+            if (
+              lowerWasteName.includes("daging") &&
+              (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
+            ) {
               resolvedUnitCost = 120000;
-            } else if (lowerWasteName.includes("tortilla") && (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)) {
+            } else if (
+              lowerWasteName.includes("tortilla") &&
+              (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
+            ) {
               resolvedUnitCost = 25000;
             }
             const computedLoss = Math.round(Number(quantity) * resolvedUnitCost);
             const finalCost =
-              Number(cost_loss) > 0 && !(Number(cost_loss) === Math.round(Number(quantity) * 1000) && resolvedUnitCost > 1000)
+              Number(cost_loss) > 0 &&
+              !(
+                Number(cost_loss) === Math.round(Number(quantity) * 1000) && resolvedUnitCost > 1000
+              )
                 ? Number(cost_loss)
                 : computedLoss;
 

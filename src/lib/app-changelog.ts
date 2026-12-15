@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.85";
+export const APP_RELEASE_VERSION = "2.0.86";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.86",
+    badge: "Perbaikan",
+    title: "Transfer Gudang Pusat dan alokasi biaya otomatis",
+    summary:
+      "Transfer stok kini dapat dikirim dari Gudang Pusat/shared dengan validasi stok dan penerimaan idempoten. Celengan operasional terhitung otomatis per hari penjualan WIB, saldo tiap pos terpisah, dan pembayaran memerlukan konfirmasi.",
+    location: "HQ -> Transfer Stok dan Alokasi & Celengan",
+    targetRoute: "/stock-transfer",
+  },
   {
     version: "2.0.85",
     badge: "Peningkatan",
@@ -287,7 +296,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.43",
     badge: "Peningkatan",
     title: "Permintaan stok dan bahan kritis lebih mudah dipantau",
-    summary: "Riwayat permintaan memiliki tab khusus, update status menyalakan titik merah, dan strip bahan kritis dapat langsung membuka formulir permintaan restock.",
+    summary:
+      "Riwayat permintaan memiliki tab khusus, update status menyalakan titik merah, dan strip bahan kritis dapat langsung membuka formulir permintaan restock.",
     location: "POS -> Persediaan Stok",
     targetRoute: "/pos/inventory",
   },
@@ -295,7 +305,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.43",
     badge: "Peningkatan",
     title: "Notifikasi operasional dan status cepat HQ",
-    summary: "Lonceng Update Penting, badge tiket/transfer/tugas, serta empat kartu dashboard memberi tautan langsung ke pekerjaan yang perlu ditindaklanjuti.",
+    summary:
+      "Lonceng Update Penting, badge tiket/transfer/tugas, serta empat kartu dashboard memberi tautan langsung ke pekerjaan yang perlu ditindaklanjuti.",
     location: "HQ -> Dashboard & Sidebar",
     targetRoute: "/dashboard",
   },
@@ -303,7 +314,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.43",
     badge: "Peningkatan",
     title: "Laporan shift PNG dan pengingat tutup shift",
-    summary: "Riwayat shift dapat difilter, laporan tutup shift dibagikan sebagai PNG ke WhatsApp, dan banner mengingatkan shift lintas hari atau ganda.",
+    summary:
+      "Riwayat shift dapat difilter, laporan tutup shift dibagikan sebagai PNG ke WhatsApp, dan banner mengingatkan shift lintas hari atau ganda.",
     location: "POS -> Shift & Kas",
     targetRoute: "/pos/shift-cash",
   },
@@ -311,7 +323,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.43",
     badge: "Perbaikan",
     title: "Suara notifikasi dan alasan transaksi lebih konsisten",
-    summary: "AudioContext membuka suara setelah interaksi pertama, notifikasi WA/HQ memiliki preset, dan kas keluar maupun pembatalan Open Bill menyimpan alasan.",
+    summary:
+      "AudioContext membuka suara setelah interaksi pertama, notifikasi WA/HQ memiliki preset, dan kas keluar maupun pembatalan Open Bill menyimpan alasan.",
     location: "POS & HQ -> Profil / Shift & Kas",
     targetRoute: "/pos/profile",
   },
@@ -337,7 +350,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.41",
     badge: "Perbaikan",
     title: "Cabang Pasar Jumat kini tampil di Perbaikan Outlet",
-    summary: "Nama cabang pelapor tiket kerusakan kembali muncul di kartu, detail, dan filter cabang HQ — termasuk tiket lama tanpa cabang.",
+    summary:
+      "Nama cabang pelapor tiket kerusakan kembali muncul di kartu, detail, dan filter cabang HQ — termasuk tiket lama tanpa cabang.",
     location: "HQ -> Cabang & Tim -> Perbaikan Outlet",
     targetRoute: "/outlet-maintenance",
   },
@@ -345,7 +359,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.41",
     badge: "Fitur Baru",
     title: "Minta Stok ke HQ tersambung langsung",
-    summary: "Permintaan stok dari POS kini masuk ke HQ. Setujui & Kirim atau Tolak dengan alasan langsung dari menu Transfer, dan status di POS ikut berubah.",
+    summary:
+      "Permintaan stok dari POS kini masuk ke HQ. Setujui & Kirim atau Tolak dengan alasan langsung dari menu Transfer, dan status di POS ikut berubah.",
     location: "POS -> Inventory & HQ -> Produk & Stok -> Transfer",
     targetRoute: "/stock-transfer",
   },
@@ -353,7 +368,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.41",
     badge: "Fitur Baru",
     title: "Belanja PO memotong saldo celengan",
-    summary: "Saat PO diterima, saldo Celengan Bahan Baku terpotong otomatis. Sisa belanja ditutup dari kas/modal dan tercatat di riwayat lengkap dengan nomor PO.",
+    summary:
+      "Saat PO diterima, saldo Celengan Bahan Baku terpotong otomatis. Sisa belanja ditutup dari kas/modal dan tercatat di riwayat lengkap dengan nomor PO.",
     location: "HQ -> Produk & Stok -> Purchase Order",
     targetRoute: "/purchase-orders",
   },
@@ -361,7 +377,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.41",
     badge: "Fitur Baru",
     title: "Hapus tugas rutin di Tugas Owner",
-    summary: "Setiap kartu tugas kini punya tombol hapus. Menghapus tugas rutin menghentikan jadwalnya sepenuhnya, termasuk yang sedang terkunci.",
+    summary:
+      "Setiap kartu tugas kini punya tombol hapus. Menghapus tugas rutin menghentikan jadwalnya sepenuhnya, termasuk yang sedang terkunci.",
     location: "HQ -> Utama -> Tugas Owner",
     targetRoute: "/owner-tasks",
   },
@@ -369,14 +386,16 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.40",
     badge: "Peningkatan",
     title: "Animasi pembuka baru, tampil satu kali",
-    summary: "Layar pembuka kini tampil mulus sekali saat aplikasi dibuka, dengan logo, nama brand, dan garis loading yang halus.",
+    summary:
+      "Layar pembuka kini tampil mulus sekali saat aplikasi dibuka, dengan logo, nama brand, dan garis loading yang halus.",
     location: "Saat membuka aplikasi",
   },
   {
     version: "2.0.40",
     badge: "Perbaikan",
     title: "Tugas rutin tidak lagi dobel",
-    summary: "Menekan Selesai pada tugas rutin kini membuat tepat satu jadwal berikutnya dengan tanggal dan jam yang selalu maju.",
+    summary:
+      "Menekan Selesai pada tugas rutin kini membuat tepat satu jadwal berikutnya dengan tanggal dan jam yang selalu maju.",
     location: "HQ -> Utama -> Tugas Owner",
     targetRoute: "/owner-tasks",
   },
@@ -384,7 +403,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.40",
     badge: "Peningkatan",
     title: "Klik Selesai terasa instan",
-    summary: "Centang hijau, teks tercoret, dan perpindahan ke kelompok Selesai muncul seketika tanpa menunggu jaringan.",
+    summary:
+      "Centang hijau, teks tercoret, dan perpindahan ke kelompok Selesai muncul seketika tanpa menunggu jaringan.",
     location: "HQ -> Utama -> Tugas Owner",
     targetRoute: "/owner-tasks",
   },
@@ -392,7 +412,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.40",
     badge: "Fitur Baru",
     title: "Tugas Owner pindah ke menu Utama",
-    summary: "Menu Tugas Owner kini ada di grup Utama tepat di bawah Alokasi & Celengan agar lebih cepat dijangkau.",
+    summary:
+      "Menu Tugas Owner kini ada di grup Utama tepat di bawah Alokasi & Celengan agar lebih cepat dijangkau.",
     location: "HQ -> Sidebar -> Utama",
     targetRoute: "/owner-tasks",
   },
@@ -408,7 +429,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.39",
     badge: "Peningkatan",
     title: "Ringkasan penjualan lebih akurat",
-    summary: "Ringkasan 7 dan 30 hari kini lebih akurat, tetap utuh saat melewati 1.000 baris, dan mengikuti waktu Indonesia Barat.",
+    summary:
+      "Ringkasan 7 dan 30 hari kini lebih akurat, tetap utuh saat melewati 1.000 baris, dan mengikuti waktu Indonesia Barat.",
     location: "HQ -> Analitik -> Ringkasan Penjualan",
     targetRoute: "/analytics",
   },
@@ -416,7 +438,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.39",
     badge: "Perbaikan",
     title: "Pajak dan Split Bill lebih aman",
-    summary: "PB1 nonaktif benar-benar menjadi 0% dan pembagian pembayaran tidak menggandakan pengurangan stok bahan.",
+    summary:
+      "PB1 nonaktif benar-benar menjadi 0% dan pembagian pembayaran tidak menggandakan pengurangan stok bahan.",
     location: "POS -> Pembayaran dan Split Bill",
     targetRoute: "/pos",
   },
@@ -424,7 +447,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.38",
     badge: "Fitur Baru",
     title: "Pilih mode Quick Service atau Cafe",
-    summary: "Sesuaikan alur kerja cabang untuk layanan cepat atau layanan meja tanpa menu yang tidak diperlukan.",
+    summary:
+      "Sesuaikan alur kerja cabang untuk layanan cepat atau layanan meja tanpa menu yang tidak diperlukan.",
     location: "HQ -> Cabang / Outlet -> Mode Operasional & Fitur Cabang",
     targetRoute: "/outlets",
   },
@@ -432,7 +456,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.38",
     badge: "Peningkatan",
     title: "Kontrol tutup kas dan tiket dapur",
-    summary: "Blind Close, tiket dapur, serta harga dan komisi pesanan ojol kini tersedia untuk mendukung operasional outlet.",
+    summary:
+      "Blind Close, tiket dapur, serta harga dan komisi pesanan ojol kini tersedia untuk mendukung operasional outlet.",
     location: "HQ -> Cabang / Outlet -> Mode Operasional & Fitur Cabang",
     targetRoute: "/outlets",
   },
@@ -440,7 +465,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.38",
     badge: "Fitur Baru",
     title: "Meja, Open Bill, dan Split Bill",
-    summary: "Kelola meja cafe, simpan Open Bill di cloud, dan pisahkan pembayaran dengan alur yang lebih praktis.",
+    summary:
+      "Kelola meja cafe, simpan Open Bill di cloud, dan pisahkan pembayaran dengan alur yang lebih praktis.",
     location: "POS -> Meja dan Open Bill",
     targetRoute: "/pos",
   },
@@ -464,7 +490,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.37",
     badge: "Fitur Baru",
     title: "Buka Shopee Partner sekali sentuh",
-    summary: "Akses Shopee Partner langsung dari POS atau modal QRIS untuk mempercepat layanan pesanan online.",
+    summary:
+      "Akses Shopee Partner langsung dari POS atau modal QRIS untuk mempercepat layanan pesanan online.",
     location: "Sidebar Kiri POS dan Modal QRIS",
     targetRoute: "/pos",
   },
@@ -472,7 +499,8 @@ export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
     version: "2.0.37",
     badge: "Peningkatan",
     title: "Absensi wajah lebih siap digunakan",
-    summary: "Kalibrasi verifikasi wajah berurutan dan kecerahan otomatis membantu proses absensi lebih stabil.",
+    summary:
+      "Kalibrasi verifikasi wajah berurutan dan kecerahan otomatis membantu proses absensi lebih stabil.",
     location: "POS -> Absensi -> Verifikasi Wajah",
     targetRoute: "/pos/attendance",
   },

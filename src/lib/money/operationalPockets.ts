@@ -24,6 +24,7 @@ export type ComputedOpPocket = OpPocketLike & {
   daily_allocation: number;
   effective_days: number;
   target_allocation: number;
+  allocated_amount: number;
   accumulated_balance: number;
   cap_applied?: boolean;
 };
@@ -53,6 +54,20 @@ export function getPaidAmount(op: OpPocketLike): number {
   return Math.round(Number(op.total_paid ?? 0));
 }
 
+function getJakartaDateKey(timestamp: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(timestamp)) return timestamp;
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 export function getOperationalDaysForOutlet(
   orders: Array<{ outlet_id?: string; created_at?: string; paid_at?: string }>,
   outletId: string,
@@ -64,8 +79,9 @@ export function getOperationalDaysForOutlet(
     const ordOut = normalizeOutletId(ord.outlet_id);
     if (normOutlet !== "all" && ordOut !== normOutlet) continue;
     const ts = ord.paid_at || ord.created_at;
-    if (ts && typeof ts === "string" && ts.length >= 10) {
-      dates.add(ts.slice(0, 10));
+    if (ts && typeof ts === "string") {
+      const dateKey = getJakartaDateKey(ts);
+      if (dateKey) dates.add(dateKey);
     }
   }
   return dates.size;
@@ -114,15 +130,13 @@ export function computeOperationalPockets(
   const unconstrained = pockets.map((op) => {
     const outKey = normalizeOutletId(op.outlet_id);
     const outletDays =
-      outKey !== "all" && daysByOutlet[outKey] != null
-        ? daysByOutlet[outKey]
-        : globalSalesDays;
-    const days = Math.max(op.days_collected ?? 0, outletDays);
+      outKey !== "all" && daysByOutlet[outKey] != null ? daysByOutlet[outKey] : globalSalesDays;
+    const days = Math.max(0, Number(outletDays) || 0);
     const dailyTarget =
       Number(op.daily_allocation) || Math.round((Number(op.target_monthly) || 0) / 30);
     const autoEarned = Math.round(days * dailyTarget);
     const manual = getManualTopUp(op);
-    const targetAllocation = Math.max(0, Math.round(autoEarned + manual - getPaidAmount(op)));
+    const targetAllocation = Math.max(0, Math.round(autoEarned + manual));
     return {
       ...op,
       daily_allocation: dailyTarget,
@@ -132,10 +146,8 @@ export function computeOperationalPockets(
   });
 
   const totalTarget = unconstrained.reduce((sum, op) => sum + op.target_allocation, 0);
-  const maxOpCap =
-    activeOpRatioPct === 30
-      ? Math.round(availableCashAfterBomAndExpense * 0.3)
-      : Math.round(availableCashAfterBomAndExpense * (activeOpRatioPct / 100));
+  const ratio = Math.min(100, Math.max(0, Number(activeOpRatioPct) || 0));
+  const maxOpCap = Math.round(availableCashAfterBomAndExpense * (ratio / 100));
   const availableForOp = Math.min(availableCashAfterBomAndExpense, maxOpCap);
   const capApplied = totalTarget > availableForOp && totalTarget > 0;
 
@@ -147,18 +159,19 @@ export function computeOperationalPockets(
     positiveIndices.length > 0 ? positiveIndices[positiveIndices.length - 1] : -1;
 
   return unconstrained.map((op, idx) => {
-    let balance = op.target_allocation;
+    let allocatedAmount = op.target_allocation;
     if (capApplied) {
       if (idx === lastPositiveIdx) {
-        balance = Math.max(0, availableForOp - allocatedSoFar);
+        allocatedAmount = Math.max(0, availableForOp - allocatedSoFar);
       } else {
-        balance = Math.round((op.target_allocation / totalTarget) * availableForOp);
-        allocatedSoFar += balance;
+        allocatedAmount = Math.round((op.target_allocation / totalTarget) * availableForOp);
+        allocatedSoFar += allocatedAmount;
       }
     }
     return {
       ...op,
-      accumulated_balance: balance,
+      allocated_amount: allocatedAmount,
+      accumulated_balance: Math.max(0, allocatedAmount - getPaidAmount(op)),
       cap_applied: capApplied,
     };
   });

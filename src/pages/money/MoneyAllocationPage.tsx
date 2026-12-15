@@ -43,11 +43,11 @@ import {
   type BusinessAnalyticsSummary,
   type DateRangePreset,
 } from "@/services/reports.service";
+import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 import {
-  fetchInChunks,
-  DEFAULT_CHUNK_SIZE,
-} from "@/lib/supabase-pagination";
-import { fetchSalesOrdersForBusiness, resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
+  fetchSalesOrdersForBusiness,
+  resolveSalesOrderBusinessId,
+} from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
 import {
   filterRevenueOrders,
@@ -56,7 +56,10 @@ import {
   isRevenueOrderStatus,
   sumReportOrderRevenue,
 } from "@/lib/order-reporting";
-import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
+import {
+  getManagerPermissions,
+  type ManagerPermissions,
+} from "@/services/manager-permissions.service";
 import {
   getInventoryItems,
   getStockMovements,
@@ -80,11 +83,11 @@ import {
   resolvePrimaryOutletId,
 } from "@/lib/bom-analytics";
 import {
-  applyDailyStashToScopedPockets,
   applyManualTopUpToPocket,
   buildOperationalDaysByOutlet,
   computeLabaBersihRiilWaterfall,
   computeOperationalPockets,
+  getOperationalDaysForOutlet,
   matchOpPocket,
   type OpPocketLike,
 } from "@/lib/money/operationalPockets";
@@ -96,7 +99,7 @@ export interface PackConfig {
 
 export interface BranchAllocationRatio {
   operationalPct: number; // default 30
-  ownerPct: number;       // default 70
+  ownerPct: number; // default 70
 }
 
 export interface OperationalExpensePocket {
@@ -299,6 +302,8 @@ export function MoneyAllocationPage({
   const [payOpModal, setPayOpModal] = useState<OperationalExpensePocket | null>(null);
   const [payOpAmount, setPayOpAmount] = useState<number>(0);
   const [payOpNote, setPayOpNote] = useState<string>("");
+  const [payOpLoading, setPayOpLoading] = useState(false);
+  const payOpSubmittingRef = useRef(false);
 
   const [opTopUpModal, setOpTopUpModal] = useState<OperationalExpensePocket | null>(null);
   const [opTopUpAmount, setOpTopUpAmount] = useState<number>(0);
@@ -325,7 +330,16 @@ export function MoneyAllocationPage({
   const [editOpRatioPct, setEditOpRatioPct] = useState<number>(30);
   const [savingRatio, setSavingRatio] = useState(false);
 
-  const [fetchedOutlets, setFetchedOutlets] = useState<Array<{ id: string; name: string; code?: string; address?: string; active?: boolean; settings?: any }>>([]);
+  const [fetchedOutlets, setFetchedOutlets] = useState<
+    Array<{
+      id: string;
+      name: string;
+      code?: string;
+      address?: string;
+      active?: boolean;
+      settings?: any;
+    }>
+  >([]);
 
   const outletsList = useMemo(() => {
     const map = new Map<string, any>();
@@ -334,7 +348,9 @@ export function MoneyAllocationPage({
     }
     for (const o of snapshot?.outlets || []) {
       if (o?.id && !map.has(o.id)) {
-        const s = ((o as any).settings && typeof (o as any).settings === "object" ? (o as any).settings : {}) as any;
+        const s = (
+          (o as any).settings && typeof (o as any).settings === "object" ? (o as any).settings : {}
+        ) as any;
         if (s.archived === true || s.deleted_at) continue;
         map.set(o.id, o);
       }
@@ -363,7 +379,11 @@ export function MoneyAllocationPage({
         if (raw) {
           const parsed = JSON.parse(raw);
           // If contains legacy dummy bomPockets with hardcoded dummy items, clean them
-          if (parsed && Array.isArray(parsed.bomPockets) && parsed.bomPockets.some((b: any) => b.id?.startsWith("bom-"))) {
+          if (
+            parsed &&
+            Array.isArray(parsed.bomPockets) &&
+            parsed.bomPockets.some((b: any) => b.id?.startsWith("bom-"))
+          ) {
             delete parsed.bomPockets;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
           }
@@ -423,7 +443,8 @@ export function MoneyAllocationPage({
       }
 
       const periodFilter = { dateRange, outletId: selectedOutletId };
-      const { startIso: periodStartIso, endIso: periodEndIso } = resolveFilterDateBounds(periodFilter);
+      const { startIso: periodStartIso, endIso: periodEndIso } =
+        resolveFilterDateBounds(periodFilter);
       const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
       const scopedSnapshotOrders = (snapshot?.orders || []).filter(
         (o: any) => !o?.business_id || targetBizIds.includes(o.business_id),
@@ -557,7 +578,9 @@ export function MoneyAllocationPage({
       const dbPayrollsResponse = getSettledValue(dbPayrollsSettled, { data: [] as any[] });
       const unifiedOutlets = getSettledValue(unifiedOutletsSettled, []);
       const directInvResponse = getSettledValue(directInvSettled, { data: [] as any[] });
-      const directStaffProfilesResponse = getSettledValue(directStaffProfilesSettled, { data: [] as any[] });
+      const directStaffProfilesResponse = getSettledValue(directStaffProfilesSettled, {
+        data: [] as any[],
+      });
 
       // Build resolvedOutlets locally WITHOUT mutating fetchedOutlets mid-flight
       let nextFetchedOutlets: Array<{
@@ -590,7 +613,7 @@ export function MoneyAllocationPage({
           }));
       }
       const effectiveOutletsForLoad =
-        nextFetchedOutlets.length > 0 ? nextFetchedOutlets : (snapshot?.outlets || []);
+        nextFetchedOutlets.length > 0 ? nextFetchedOutlets : snapshot?.outlets || [];
 
       // Fast direct Supabase inventory_items fallback if /api/inventory timed out or returned empty
       let invItems: InventoryItemDetail[] = invItemsFromApi;
@@ -640,7 +663,9 @@ export function MoneyAllocationPage({
               : dbCost > 0
                 ? dbCost
                 : metaCost;
-          const lowerName = String(row.name || "").toLowerCase().trim();
+          const lowerName = String(row.name || "")
+            .toLowerCase()
+            .trim();
           let yieldPerUnit =
             Number(row.yield_per_unit ?? meta.yield_per_unit ?? meta.pack_size ?? 0) || null;
           let yieldUnit =
@@ -703,7 +728,9 @@ export function MoneyAllocationPage({
 
       // Normalize yield_per_unit & yield_unit on all invItems (whether from API or direct fallback)
       invItems = invItems.map((it) => {
-        const lowerName = String(it.name || "").toLowerCase().trim();
+        const lowerName = String(it.name || "")
+          .toLowerCase()
+          .trim();
         let costPrice = Number(it.cost_price) || 0;
         let yieldPerUnit = Number(it.yield_per_unit) || null;
         let yieldUnit = it.yield_unit || null;
@@ -733,7 +760,7 @@ export function MoneyAllocationPage({
       const menuItemsList =
         Array.isArray(menuItemsFromApi) && menuItemsFromApi.length > 0
           ? menuItemsFromApi
-          : (snapshot?.products || []);
+          : snapshot?.products || [];
 
       // Fetch sales_order_items strictly for this business's orders (non-fatal & bounded <= 4000ms)
       const rawOrdersRows: any[] =
@@ -815,7 +842,7 @@ export function MoneyAllocationPage({
       const dbItems =
         Array.isArray(dbItemsResponse?.data) && dbItemsResponse.data.length > 0
           ? dbItemsResponse.data
-          : ((snapshot as any)?.orderItems || []);
+          : (snapshot as any)?.orderItems || [];
 
       const itemsByOrder = new Map<string, any[]>();
       for (const it of dbItems) {
@@ -826,7 +853,10 @@ export function MoneyAllocationPage({
       for (const ord of dbOrders) {
         validOrders.push({
           ...ord,
-          items: Array.isArray(ord.items) && ord.items.length > 0 ? ord.items : (itemsByOrder.get(ord.id) || []),
+          items:
+            Array.isArray(ord.items) && ord.items.length > 0
+              ? ord.items
+              : itemsByOrder.get(ord.id) || [],
         });
       }
 
@@ -855,7 +885,7 @@ export function MoneyAllocationPage({
 
       // Recipe maps and metadata
       const recipes: Record<string, any> = {
-        ...(((snapshot as any)?.menuRecipes && typeof (snapshot as any).menuRecipes === "object")
+        ...((snapshot as any)?.menuRecipes && typeof (snapshot as any).menuRecipes === "object"
           ? (snapshot as any).menuRecipes
           : {}),
       };
@@ -870,7 +900,9 @@ export function MoneyAllocationPage({
       }
 
       for (const m of menuItemsList || []) {
-        const rec = m.recipe || (m.recipe_items && m.recipe_items.length > 0 ? { items: m.recipe_items } : null);
+        const rec =
+          m.recipe ||
+          (m.recipe_items && m.recipe_items.length > 0 ? { items: m.recipe_items } : null);
         if (rec) {
           recipes[m.id] = rec;
           if (m.name) {
@@ -889,7 +921,11 @@ export function MoneyAllocationPage({
         effectiveOutletsForLoad[0]?.name ||
         "Cabang";
 
-      const addResolvedStaffProfile = (p: any, fallbackOutId?: string | null, fallbackOutName?: string) => {
+      const addResolvedStaffProfile = (
+        p: any,
+        fallbackOutId?: string | null,
+        fallbackOutName?: string,
+      ) => {
         if (!p || isOwnerAccount(p) || isOutletDeviceAccount(p, effectiveOutletsForLoad)) return;
         const fullName = String(p.full_name || p.name || "").trim();
         if (!fullName || fullName.toLowerCase() === "iky") return;
@@ -1015,7 +1051,11 @@ export function MoneyAllocationPage({
         try {
           const rawGlobal = localStorage.getItem(STORAGE_KEY);
           if (rawGlobal) {
-            mergeLedgerIntoAccumulator(JSON.parse(rawGlobal), primaryActiveOutId, primaryActiveOutName);
+            mergeLedgerIntoAccumulator(
+              JSON.parse(rawGlobal),
+              primaryActiveOutId,
+              primaryActiveOutName,
+            );
           }
         } catch {}
       }
@@ -1271,7 +1311,9 @@ export function MoneyAllocationPage({
       // Persist operational_pots per outlet in outlets.settings.operational_pots
       for (const out of outletsList) {
         const branchOps = newOp.filter((p) => (p.outlet_id || primaryOutId) === out.id);
-        const curSettings = (out.settings && typeof out.settings === "object" ? out.settings : {}) as any;
+        const curSettings = (
+          out.settings && typeof out.settings === "object" ? out.settings : {}
+        ) as any;
         const curLedger = curSettings.money_allocation_ledger || curSettings.money_allocation || {};
         const nextSettings = {
           ...curSettings,
@@ -1286,20 +1328,24 @@ export function MoneyAllocationPage({
             history: newHist,
           },
         };
-        await supabase
+        const { error } = await supabase
           .from("outlets")
           .update({ settings: nextSettings, updated_at: new Date().toISOString() })
           .eq("id", out.id);
+        if (error) throw new Error(error.message);
       }
     } catch (e) {
       console.warn("[persistSettings] saveBranchMoneyLedger warning:", e);
+      throw e;
     }
   }
 
   async function handleSaveAllocationRatio() {
     const targetOutId =
       ratioModalOutletId ||
-      (selectedOutletId !== "all" ? selectedOutletId : resolvePrimaryOutletId(outletsList) || outletsList[0]?.id || "");
+      (selectedOutletId !== "all"
+        ? selectedOutletId
+        : resolvePrimaryOutletId(outletsList) || outletsList[0]?.id || "");
     if (!targetOutId) {
       toast.error("Pilih cabang terlebih dahulu");
       return;
@@ -1360,15 +1406,14 @@ export function MoneyAllocationPage({
     const periodFilter = { dateRange };
     return filterRevenueOrders(salesOrders, (ord) =>
       isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter),
-    )
-      .map((ord) => ({
-        ...ord,
-        outlet_id: normalizeOrderOutletId(
-          ord.outlet_id,
-          outletsList,
-          orderMetaMap[ord.id]?.outlet_id,
-        ),
-      }));
+    ).map((ord) => ({
+      ...ord,
+      outlet_id: normalizeOrderOutletId(
+        ord.outlet_id,
+        outletsList,
+        orderMetaMap[ord.id]?.outlet_id,
+      ),
+    }));
   }, [salesOrders, outletsList, orderMetaMap, dateRange]);
 
   const periodFilteredStockMovements = useMemo(() => {
@@ -1377,14 +1422,14 @@ export function MoneyAllocationPage({
   }, [stockMovements, dateRange]);
 
   const operationalDaysWithSales = useMemo(() => {
-    const salesDates = new Set<string>();
-    for (const ord of normalizedSalesOrders) {
-      if (!selectedOutletId || selectedOutletId === "all" || ord.outlet_id === selectedOutletId) {
-        const ts = ord.paid_at || ord.created_at;
-        if (ts && String(ts).length >= 10) salesDates.add(String(ts).slice(0, 10));
-      }
-    }
-    return salesDates.size;
+    return getOperationalDaysForOutlet(
+      normalizedSalesOrders.map((ord) => ({
+        outlet_id: ord.outlet_id,
+        created_at: ord.created_at,
+        paid_at: ord.paid_at,
+      })),
+      selectedOutletId || "all",
+    );
   }, [normalizedSalesOrders, selectedOutletId]);
 
   const operationalDaysByOutlet = useMemo(
@@ -1422,7 +1467,14 @@ export function MoneyAllocationPage({
       const isPackOrPcs = item.unit === "pcs" || item.unit === "pack" || item.unit === "tiang";
 
       const config = packConfigs[item.id] || {
-        pack_size: hasYield || isPackOrPcs ? 1 : item.unit === "gram" ? 2000 : item.unit === "ml" ? 1000 : 20,
+        pack_size:
+          hasYield || isPackOrPcs
+            ? 1
+            : item.unit === "gram"
+              ? 2000
+              : item.unit === "ml"
+                ? 1000
+                : 20,
         pack_price:
           item.cost_price > 0
             ? hasYield || isPackOrPcs
@@ -1437,7 +1489,11 @@ export function MoneyAllocationPage({
 
       const pack_size = Number(config.pack_size) > 0 ? Number(config.pack_size) : 1;
       const pack_price =
-        Number(config.pack_price) > 0 ? Number(config.pack_price) : item.cost_price > 0 ? item.cost_price * pack_size : 20000;
+        Number(config.pack_price) > 0
+          ? Number(config.pack_price)
+          : item.cost_price > 0
+            ? item.cost_price * pack_size
+            : 20000;
       const unit_cost =
         pack_price > 0 && pack_size > 0 ? pack_price / pack_size : item.cost_price || 0;
 
@@ -1514,22 +1570,17 @@ export function MoneyAllocationPage({
         // 1. unit_cost / cost_per_unit / cost_price recorded on stock_movement at transaction time
         // 2. fallback to current item unit_cost if snapshot is missing
         const historicUnitCost = Number(
-          (m as any).unit_cost ??
-          (m as any).cost_per_unit ??
-          (m as any).cost_price ??
-          unit_cost,
+          (m as any).unit_cost ?? (m as any).cost_per_unit ?? (m as any).cost_price ?? unit_cost,
         );
         const effectiveUnitCost = historicUnitCost > 0 ? historicUnitCost : unit_cost;
 
         const mType = (m.movement_type as string) || (m as any).type || "";
         const isReversal =
-          mType === "void_restore" ||
-          mType === "void_reversal" ||
-          mType === "refund_reversal";
+          mType === "void_restore" || mType === "void_reversal" || mType === "refund_reversal";
 
         if (isReversal) {
           movementUsedQty = Math.max(0, movementUsedQty - convertedQ);
-          movementHistoricCost = Math.max(0, movementHistoricCost - (convertedQ * effectiveUnitCost));
+          movementHistoricCost = Math.max(0, movementHistoricCost - convertedQ * effectiveUnitCost);
         } else {
           movementUsedQty += convertedQ;
           movementHistoricCost += convertedQ * effectiveUnitCost;
@@ -1581,11 +1632,11 @@ export function MoneyAllocationPage({
                 const isMatch =
                   ing.inventory_item_id === item.id ||
                   ing.id === item.id ||
-                  (ingNameClean && itemNameClean && (
-                    ingNameClean === itemNameClean ||
-                    ingNameClean.includes(itemNameClean) ||
-                    itemNameClean.includes(ingNameClean)
-                  ));
+                  (ingNameClean &&
+                    itemNameClean &&
+                    (ingNameClean === itemNameClean ||
+                      ingNameClean.includes(itemNameClean) ||
+                      itemNameClean.includes(ingNameClean)));
                 if (isMatch) {
                   const ingConverted = convertRecipeToInventoryQuantity(
                     Number(ing.quantity) || 1,
@@ -1626,11 +1677,11 @@ export function MoneyAllocationPage({
                 const isMatch =
                   ing.inventory_item_id === item.id ||
                   ing.id === item.id ||
-                  (ingNameClean && itemNameClean && (
-                    ingNameClean === itemNameClean ||
-                    ingNameClean.includes(itemNameClean) ||
-                    itemNameClean.includes(ingNameClean)
-                  ));
+                  (ingNameClean &&
+                    itemNameClean &&
+                    (ingNameClean === itemNameClean ||
+                      ingNameClean.includes(itemNameClean) ||
+                      itemNameClean.includes(ingNameClean)));
                 if (isMatch) {
                   const ingConverted = convertRecipeToInventoryQuantity(
                     Number(ing.quantity) || 1,
@@ -1702,7 +1753,7 @@ export function MoneyAllocationPage({
     // so Celengan Bahan (BOM) matches Dashboard, Performa Outlet, Performa Menu, and Ringkasan per Cabang 100%.
     const authoritativeBom = estimateOrdersBomMetrics({
       orders: scopedOrdersForBom,
-      products: menuProducts.length > 0 ? menuProducts : (snapshot?.products || []),
+      products: menuProducts.length > 0 ? menuProducts : snapshot?.products || [],
       menuRecipes,
       inventoryItems: inventoryList,
     });
@@ -1826,11 +1877,11 @@ export function MoneyAllocationPage({
       }
       const taxAmt = Number(
         ord.tax_amount ??
-        ord.metadata?.tax_amount ??
-        ord.order_meta?.tax_amount ??
-        orderMetaMap[ord.id]?.tax_amount ??
-        ord.tax ??
-        0
+          ord.metadata?.tax_amount ??
+          ord.order_meta?.tax_amount ??
+          orderMetaMap[ord.id]?.tax_amount ??
+          ord.tax ??
+          0,
       );
       return sum + taxAmt;
     }, 0);
@@ -1979,6 +2030,17 @@ export function MoneyAllocationPage({
       activeOpRatioPct,
     ],
   );
+  const payOpAvailableBalance = payOpModal
+    ? Math.max(
+        0,
+        Math.round(
+          Number(
+            computedOpPockets.find((op) => matchOpPocket(op, payOpModal))?.accumulated_balance ??
+              payOpModal.accumulated_balance,
+          ),
+        ),
+      )
+    : 0;
 
   const totalMonthlyOpTarget = useMemo(() => {
     return computedOpPockets.reduce(
@@ -2113,9 +2175,7 @@ export function MoneyAllocationPage({
       setPackConfigs(updatedConfigs);
       await persistSettings(updatedConfigs, spentAmounts, manualAdded, opPockets, history);
 
-      toast.success(
-        `Bahan baku "${created.name}" berhasil ditambahkan ke Inventory & Celengan!`,
-      );
+      toast.success(`Bahan baku "${created.name}" berhasil ditambahkan ke Inventory & Celengan!`);
       setIsAddingItemModal(false);
       setNewItemName("");
       setNewItemInitialStock(0);
@@ -2309,91 +2369,81 @@ export function MoneyAllocationPage({
 
   // ACTION: Bayar Biaya Operasional
   async function handleExecutePayOp() {
-    if (!payOpModal) return;
-    const amount = Number(payOpAmount);
-    if (amount <= 0) {
+    if (!payOpModal || payOpSubmittingRef.current) return;
+    const amount = Math.round(Number(payOpAmount));
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
       toast.error("Nominal pembayaran harus lebih dari Rp0");
       return;
     }
 
-    if (payOpModal.accumulated_balance < amount) {
-      toast.error(
-        `Saldo celengan operasional tidak cukup! Saldo: ${formatRupiah(payOpModal.accumulated_balance)}`,
-      );
-      return;
-    }
-
-    const updatedOp = opPockets.map((op) => {
-      if (!matchOpPocket(op, payOpModal)) return op;
-      return {
-        ...op,
-        total_paid: (op.total_paid || 0) + amount,
-        last_paid_date: new Date().toISOString().split("T")[0],
-      };
-    });
-
-    const payOutletId = payOpModal.outlet_id || selectedOutletId;
-    const activeOutletName =
-      payOpModal.outlet_name ||
-      outletsList.find((o) => o.id === payOutletId)?.name ||
-      "Semua Cabang (HQ)";
-
-    const newHistoryItem: MoneyAllocationHistoryItem = {
-      id: `hist-pay-${Date.now()}`,
-      outlet_id: payOutletId,
-      outlet_name: activeOutletName,
-      type: "bayar_operasional",
-      title: `Bayar ${payOpModal.name}`,
-      amount: amount,
-      timestamp: new Date().toISOString(),
-      note: payOpNote || "Pembayaran pos operasional harian",
-    };
-
-    const updatedHistory = [newHistoryItem, ...history];
-
-    setOpPockets(updatedOp);
-    setHistory(updatedHistory);
-    await persistSettings(packConfigs, spentAmounts, manualAdded, updatedOp, updatedHistory);
-
-    setPayOpModal(null);
-    setPayOpAmount(0);
-    setPayOpNote("");
-    toast.success(`Berhasil potong saldo operasional sebesar ${formatRupiah(amount)}`);
-  }
-
-  async function handleStashAllOperationalPocketsToday() {
-    if (computedOpPockets.length === 0) {
-      toast.error("Belum ada pos operasional pada cabang ini.");
-      return;
-    }
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const isInScope = (p: OpPocketLike) =>
-      computedOpPockets.some((c) => matchOpPocket(p, c));
-    const preview = applyDailyStashToScopedPockets(opPockets, isInScope, todayKey);
-    if (preview.alreadyStashedToday) {
-      toast.error(
-        "Jatah hari ini sudah disisihkan untuk pos operasional cabang ini. Tidak bisa dobel di hari yang sama.",
-      );
-      return;
-    }
-    const totalAdd = computedOpPockets.reduce(
-      (sum, op) => sum + (Number(op.daily_allocation) || 0),
+    const currentPocket = computedOpPockets.find((op) => matchOpPocket(op, payOpModal));
+    const availableBalance = Math.max(
       0,
+      Math.round(Number(currentPocket?.accumulated_balance ?? payOpModal.accumulated_balance)),
     );
-    const branchLabel =
-      selectedOutletId === "all"
-        ? "cabang terfilter"
-        : outletsList.find((o) => o.id === selectedOutletId)?.name || "cabang";
-    const ok = window.confirm(
-      `Sisihkan jatah 1 hari (${todayKey}) ke ${computedOpPockets.length} pos operasional (${branchLabel}) sekaligus? Total nominal: ${formatRupiah(totalAdd)}.`,
-    );
-    if (!ok) return;
-    const updated = preview.pockets as OperationalExpensePocket[];
-    setOpPockets(updated);
-    await persistSettings(packConfigs, spentAmounts, manualAdded, updated, history);
-    toast.success(
-      `Berhasil sisihkan jatah hari ini ke ${preview.updatedCount} pos operasional (total ${formatRupiah(totalAdd)})!`,
-    );
+    if (amount > availableBalance) {
+      toast.error(`Saldo pos tidak cukup. Saldo tersedia: ${formatRupiah(availableBalance)}.`);
+      return;
+    }
+
+    payOpSubmittingRef.current = true;
+    setPayOpLoading(true);
+    try {
+      let updatedCount = 0;
+      const updatedOp = opPockets.map((op) => {
+        if (!matchOpPocket(op, payOpModal)) return op;
+        updatedCount += 1;
+        return {
+          ...op,
+          total_paid: (op.total_paid || 0) + amount,
+          last_paid_date: new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Jakarta",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(new Date()),
+        };
+      });
+      if (updatedCount === 0) {
+        throw new Error("Pos operasional yang akan dibayar tidak ditemukan.");
+      }
+
+      const payOutletId = payOpModal.outlet_id || selectedOutletId;
+      const activeOutletName =
+        payOpModal.outlet_name ||
+        outletsList.find((o) => o.id === payOutletId)?.name ||
+        "Semua Cabang (HQ)";
+
+      const newHistoryItem: MoneyAllocationHistoryItem = {
+        id: `hist-pay-${Date.now()}`,
+        outlet_id: payOutletId,
+        outlet_name: activeOutletName,
+        type: "bayar_operasional",
+        title: `Bayar ${payOpModal.name}`,
+        amount,
+        timestamp: new Date().toISOString(),
+        note: payOpNote || "Pembayaran pos operasional harian",
+      };
+
+      const updatedHistory = [newHistoryItem, ...history];
+      await persistSettings(packConfigs, spentAmounts, manualAdded, updatedOp, updatedHistory);
+
+      setOpPockets(updatedOp);
+      setHistory(updatedHistory);
+      setPayOpModal(null);
+      setPayOpAmount(0);
+      setPayOpNote("");
+      toast.success(
+        `Pembayaran ${payOpModal.name} ${activeOutletName} sebesar ${formatRupiah(amount)} berhasil dicatat.`,
+      );
+    } catch (err: any) {
+      toast.error("Gagal mencatat pembayaran operasional", {
+        description: err?.message || "Periksa koneksi lalu coba lagi.",
+      });
+    } finally {
+      payOpSubmittingRef.current = false;
+      setPayOpLoading(false);
+    }
   }
 
   async function handleExecuteOpTopUp() {
@@ -2437,8 +2487,7 @@ export function MoneyAllocationPage({
       toast.error("Pilih cabang / outlet untuk pos biaya ini");
       return;
     }
-    const targetOutName =
-      outletsList.find((o) => o.id === targetOutId)?.name || "Cabang";
+    const targetOutName = outletsList.find((o) => o.id === targetOutId)?.name || "Cabang";
 
     const newPocket: OperationalExpensePocket = {
       id: `op-${targetOutId}-${Date.now()}`,
@@ -2570,138 +2619,140 @@ export function MoneyAllocationPage({
             ))}
           </div>
         ) : (
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4 border-t border-border/60 pt-5">
-          {/* Omzet Masuk */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <span className="text-xs font-bold text-muted-foreground leading-snug">1. Total Omzet (Bersih non-PB1)</span>
-              <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
-                <Receipt className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalNetOmzet)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground font-medium">
-              {(() => {
-                const scopedCount = filterReportOrdersByOutlet(
-                  normalizedSalesOrders,
-                  selectedOutletId,
-                ).length;
-                if (scopedCount <= 0) {
-                  return "0 transaksi • periode & cabang aktif";
-                }
-                return totalOmzet > totalNetOmzet
-                  ? `${scopedCount} transaksi • Kotor ${formatRupiah(totalOmzet)}`
-                  : `${scopedCount} transaksi • periode & cabang aktif`;
-              })()}
-            </p>
-          </div>
-
-          {/* Tabungan BOM */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <span className="text-xs font-bold text-muted-foreground leading-snug">
-                2. Celengan Bahan (BOM)
-              </span>
-              <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
-                <Boxes className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalBomSavings)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground font-medium">
-              Saldo bahan tersisa (periode &amp; cabang sama)
-            </p>
-          </div>
-
-          {/* Tabungan Operasional Harian */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <span className="text-xs font-bold text-muted-foreground leading-snug">
-                3. Celengan Operasional
-              </span>
-              <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
-                <Zap className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
-              {formatRupiah(totalOpSavings)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground font-medium">
-              {selectedOutletId === "all" && outletsList.length > 1
-                ? `Sesuai rasio masing-masing cabang (Target: ${formatRupiah(totalMonthlyOpTarget)}/bln)`
-                : `${activeOpRatioPct}% Laba Kotor (Target: ${formatRupiah(totalMonthlyOpTarget)}/bln)`}
-            </p>
-          </div>
-
-          {/* Kas Keluar & Realisasi Gaji Cair */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <span className="text-xs font-bold text-muted-foreground leading-snug">
-                4. Kas &amp; Gaji Keluar
-              </span>
-              <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
-                <Users className="w-4 h-4" />
-              </div>
-            </div>
-            <p
-              className={`mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono ${
-                currentSalaryPaid + totalCashOut > 0 ? "text-foreground" : "text-muted-foreground"
-              }`}
-            >
-              {formatRupiah(currentSalaryPaid + totalCashOut)}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground font-medium">
-              Pengeluaran &amp; gaji cair
-            </p>
-          </div>
-
-          {/* Laba Bersih Murni Owner */}
-          {userRole !== "manager" || managerPermissions?.can_view_owner_net_profit !== false ? (
+          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4 border-t border-border/60 pt-5">
+            {/* Omzet Masuk */}
             <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
               <div className="flex items-start justify-between gap-2 min-w-0">
                 <span className="text-xs font-bold text-muted-foreground leading-snug">
-                  5. Laba Bersih Owner
+                  1. Total Omzet (Bersih non-PB1)
                 </span>
                 <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
-                  <TrendingUp className="w-4 h-4" />
+                  <Receipt className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
+                {formatRupiah(totalNetOmzet)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground font-medium">
+                {(() => {
+                  const scopedCount = filterReportOrdersByOutlet(
+                    normalizedSalesOrders,
+                    selectedOutletId,
+                  ).length;
+                  if (scopedCount <= 0) {
+                    return "0 transaksi • periode & cabang aktif";
+                  }
+                  return totalOmzet > totalNetOmzet
+                    ? `${scopedCount} transaksi • Kotor ${formatRupiah(totalOmzet)}`
+                    : `${scopedCount} transaksi • periode & cabang aktif`;
+                })()}
+              </p>
+            </div>
+
+            {/* Tabungan BOM */}
+            <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <span className="text-xs font-bold text-muted-foreground leading-snug">
+                  2. Celengan Bahan (BOM)
+                </span>
+                <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
+                  <Boxes className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
+                {formatRupiah(totalBomSavings)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground font-medium">
+                Saldo bahan tersisa (periode &amp; cabang sama)
+              </p>
+            </div>
+
+            {/* Tabungan Operasional Harian */}
+            <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <span className="text-xs font-bold text-muted-foreground leading-snug">
+                  3. Celengan Operasional
+                </span>
+                <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
+                  <Zap className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono text-foreground">
+                {formatRupiah(totalOpSavings)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground font-medium">
+                {selectedOutletId === "all" && outletsList.length > 1
+                  ? `Sesuai rasio masing-masing cabang (Target: ${formatRupiah(totalMonthlyOpTarget)}/bln)`
+                  : `${activeOpRatioPct}% Laba Kotor (Target: ${formatRupiah(totalMonthlyOpTarget)}/bln)`}
+              </p>
+            </div>
+
+            {/* Kas Keluar & Realisasi Gaji Cair */}
+            <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <span className="text-xs font-bold text-muted-foreground leading-snug">
+                  4. Kas &amp; Gaji Keluar
+                </span>
+                <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
+                  <Users className="w-4 h-4" />
                 </div>
               </div>
               <p
                 className={`mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono ${
-                  labaBersihMurni < 0 ? "text-destructive" : "text-foreground"
+                  currentSalaryPaid + totalCashOut > 0 ? "text-foreground" : "text-muted-foreground"
                 }`}
               >
-                {formatRupiah(labaBersihMurni)}
+                {formatRupiah(currentSalaryPaid + totalCashOut)}
               </p>
-              <p
-                className={`mt-1 text-xs font-medium ${
-                  labaBersihMurni < 0 ? "text-destructive font-semibold" : "text-muted-foreground"
-                }`}
-              >
-                {labaBersihMurni < 0
-                  ? "Defisit kas (pengeluaran melebihi laba)"
-                  : "Omzet − HPP − operasional − gaji/kas keluar (periode aktif)"}
+              <p className="mt-1 text-xs text-muted-foreground font-medium">
+                Pengeluaran &amp; gaji cair
               </p>
             </div>
-          ) : (
-            <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 shadow-xs overflow-hidden flex flex-col justify-between opacity-70">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-xs font-bold text-muted-foreground leading-snug">
-                  5. Laba Bersih Owner
-                </span>
-                <span className="text-xs bg-muted px-2 py-0.5 rounded-full font-bold text-muted-foreground shrink-0">
-                  Terkunci
-                </span>
+
+            {/* Laba Bersih Murni Owner */}
+            {userRole !== "manager" || managerPermissions?.can_view_owner_net_profit !== false ? (
+              <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <span className="text-xs font-bold text-muted-foreground leading-snug">
+                    5. Laba Bersih Owner
+                  </span>
+                  <div className="w-8 h-8 shrink-0 rounded-xl bg-muted text-foreground/70 flex items-center justify-center">
+                    <TrendingUp className="w-4 h-4" />
+                  </div>
+                </div>
+                <p
+                  className={`mt-2 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap font-mono ${
+                    labaBersihMurni < 0 ? "text-destructive" : "text-foreground"
+                  }`}
+                >
+                  {formatRupiah(labaBersihMurni)}
+                </p>
+                <p
+                  className={`mt-1 text-xs font-medium ${
+                    labaBersihMurni < 0 ? "text-destructive font-semibold" : "text-muted-foreground"
+                  }`}
+                >
+                  {labaBersihMurni < 0
+                    ? "Defisit kas (pengeluaran melebihi laba)"
+                    : "Omzet − HPP − operasional − gaji/kas keluar (periode aktif)"}
+                </p>
               </div>
-              <p className="mt-2 text-sm font-bold text-muted-foreground">
-                Khusus Hak Akses Owner
-              </p>
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 shadow-xs overflow-hidden flex flex-col justify-between opacity-70">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs font-bold text-muted-foreground leading-snug">
+                    5. Laba Bersih Owner
+                  </span>
+                  <span className="text-xs bg-muted px-2 py-0.5 rounded-full font-bold text-muted-foreground shrink-0">
+                    Terkunci
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-bold text-muted-foreground">
+                  Khusus Hak Akses Owner
+                </p>
+              </div>
+            )}
+          </div>
         )}
 
         {!loading && hasLoadedData && (
@@ -2761,8 +2812,7 @@ export function MoneyAllocationPage({
                 const outOrders = normalizedSalesOrders.filter((o) => o.outlet_id === out.id);
                 const outBom = estimateOrdersBomMetrics({
                   orders: outOrders,
-                  products:
-                    menuProducts.length > 0 ? menuProducts : (snapshot?.products || []),
+                  products: menuProducts.length > 0 ? menuProducts : snapshot?.products || [],
                   menuRecipes,
                   inventoryItems: inventoryList,
                 });
@@ -2838,7 +2888,7 @@ export function MoneyAllocationPage({
                           -{formatRupiah(outOpCost)}
                         </span>
                       </div>
-                      {(outSalaryPaid + outCashOut) > 0 && (
+                      {outSalaryPaid + outCashOut > 0 && (
                         <div className="flex justify-between text-muted-foreground">
                           <span>4. Kas &amp; Gaji Keluar:</span>
                           <span className="font-normal text-foreground tabular-nums">
@@ -2847,7 +2897,9 @@ export function MoneyAllocationPage({
                         </div>
                       )}
                       <div className="flex justify-between pt-1.5 border-t border-border/60 font-semibold text-foreground">
-                        <span>{(outSalaryPaid + outCashOut) > 0 ? "5." : "4."} Estimasi Profit Bersih:</span>
+                        <span>
+                          {outSalaryPaid + outCashOut > 0 ? "5." : "4."} Estimasi Profit Bersih:
+                        </span>
                         <span
                           className={`font-bold tabular-nums ${
                             outProfit < 0 ? "text-destructive" : "text-foreground"
@@ -2883,8 +2935,9 @@ export function MoneyAllocationPage({
               </h2>
             </div>
             <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Terkoneksi langsung ke database <strong>Inventory Management</strong>. Saat menu kebab terjual di POS,
-              stok berkurang dan saldo celengan bahan baku otomatis terakumulasi per porsi untuk belanja kembali.
+              Terkoneksi langsung ke database <strong>Inventory Management</strong>. Saat menu kebab
+              terjual di POS, stok berkurang dan saldo celengan bahan baku otomatis terakumulasi per
+              porsi untuk belanja kembali.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full">
@@ -2918,7 +2971,8 @@ export function MoneyAllocationPage({
                 Belum ada bahan baku di Inventory
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Silakan tambah bahan baku terlebih dahulu (otomatis tersimpan ke Inventory HQ &amp; Resep BOM).
+                Silakan tambah bahan baku terlebih dahulu (otomatis tersimpan ke Inventory HQ &amp;
+                Resep BOM).
               </p>
             </div>
             <Button
@@ -2949,7 +3003,11 @@ export function MoneyAllocationPage({
                         )}
                       </h3>
                       <span className="text-[11px] font-medium text-muted-foreground block mt-0.5">
-                        {formatRupiah(pocket.pack_price)} / {pocket.item.unit || "pack"} • {Number(pocket.item.yield_per_unit || pocket.pack_size || 20).toLocaleString("id-ID")} {pocket.item.yield_unit || "pcs"}
+                        {formatRupiah(pocket.pack_price)} / {pocket.item.unit || "pack"} •{" "}
+                        {Number(
+                          pocket.item.yield_per_unit || pocket.pack_size || 20,
+                        ).toLocaleString("id-ID")}{" "}
+                        {pocket.item.yield_unit || "pcs"}
                       </span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -2993,16 +3051,36 @@ export function MoneyAllocationPage({
                     </div>
 
                     <div className="text-xs text-muted-foreground border-t border-border/60 pt-1.5 flex flex-wrap items-center gap-1.5">
-                      <span>Stok: <strong>{pocket.item.stock} {pocket.item.unit}</strong></span>
+                      <span>
+                        Stok:{" "}
+                        <strong>
+                          {pocket.item.stock} {pocket.item.unit}
+                        </strong>
+                      </span>
                       <span>•</span>
                       <span>
-                        Terpakai: <strong>{Number(pocket.usedQty.toFixed(3)).toLocaleString("id-ID", { maximumFractionDigits: 3 })} {pocket.item.unit}</strong>
+                        Terpakai:{" "}
+                        <strong>
+                          {Number(pocket.usedQty.toFixed(3)).toLocaleString("id-ID", {
+                            maximumFractionDigits: 3,
+                          })}{" "}
+                          {pocket.item.unit}
+                        </strong>
                         {Number(pocket.item.yield_per_unit) > 0 && (
-                          <span className="opacity-80"> ({Math.round(pocket.usedQty * Number(pocket.item.yield_per_unit)).toLocaleString("id-ID")} {pocket.item.yield_unit || "pcs"})</span>
+                          <span className="opacity-80">
+                            {" "}
+                            (
+                            {Math.round(
+                              pocket.usedQty * Number(pocket.item.yield_per_unit),
+                            ).toLocaleString("id-ID")}{" "}
+                            {pocket.item.yield_unit || "pcs"})
+                          </span>
                         )}
                       </span>
                       <span>•</span>
-                      <span>Belanja: <strong>{formatRupiah(pocket.spent)}</strong></span>
+                      <span>
+                        Belanja: <strong>{formatRupiah(pocket.spent)}</strong>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -3014,7 +3092,9 @@ export function MoneyAllocationPage({
                     className="rounded-xl font-bold text-xs gap-1 flex-1"
                     onClick={() => {
                       setTopUpItem(pocket);
-                      setTopUpAmount(Math.max(100000, pocket.pack_price - pocket.accumulated_balance));
+                      setTopUpAmount(
+                        Math.max(100000, pocket.pack_price - pocket.accumulated_balance),
+                      );
                       setTopUpModalOpen(true);
                     }}
                   >
@@ -3053,20 +3133,12 @@ export function MoneyAllocationPage({
               </h2>
             </div>
             <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Terkumpul jujur dari omzet harian ({operationalDaysWithSales} hari operasional penjualan aktif).
-              Kios, listrik, dan parkir dicadangkan otomatis tanpa mengurangi kas lancar lain.
+              Alokasi tiap pos terhitung otomatis dari hari penjualan aktif (
+              {operationalDaysWithSales} hari, zona WIB). Top-up tambahan tersedia secara opsional
+              dan tidak mengubah pos lain.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full">
-            <Button
-              size="sm"
-              className="rounded-xl font-bold text-xs gap-1.5 whitespace-nowrap shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground"
-              disabled={computedOpPockets.length === 0}
-              onClick={handleStashAllOperationalPocketsToday}
-            >
-              <Plus className="size-3.5" />
-              Sisihkan Semua Pos Hari Ini
-            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -3100,10 +3172,16 @@ export function MoneyAllocationPage({
               <Plus className="size-3.5" />
               Tambah Pos Biaya
             </Button>
-            <Badge variant="outline" className="text-xs font-bold font-mono whitespace-nowrap shrink-0">
+            <Badge
+              variant="outline"
+              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
+            >
               Total Target: {formatRupiah(totalMonthlyOpTarget)}/bln
             </Badge>
-            <Badge variant="outline" className="text-xs font-bold font-mono whitespace-nowrap shrink-0">
+            <Badge
+              variant="outline"
+              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
+            >
               Total Saldo: {formatRupiah(totalOpSavings)}
             </Badge>
           </div>
@@ -3227,6 +3305,9 @@ export function MoneyAllocationPage({
                     <span className="text-xs font-bold text-muted-foreground block">
                       Target: {formatRupiah(op.daily_allocation)} / hari
                     </span>
+                    <span className="text-[11px] text-muted-foreground block">
+                      Alokasi otomatis setiap ada penjualan; top-up tambahan opsional.
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -3258,10 +3339,20 @@ export function MoneyAllocationPage({
                   {op.target_monthly && (
                     <div className="mt-2 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground font-semibold">
-                        <span className="shrink-0">Target: {formatRupiah(op.target_monthly)}/bln</span>
+                        <span className="shrink-0">
+                          Target: {formatRupiah(op.target_monthly)}/bln
+                        </span>
                         <span className="tabular-nums text-right">
-                          {op.effective_days} Hari
-                          ({Math.min(100, Math.round((op.accumulated_balance / op.target_monthly) * 100))}%)
+                          {Math.min(
+                            op.effective_days,
+                            Math.floor(op.accumulated_balance / Math.max(1, op.daily_allocation)),
+                          )}{" "}
+                          Hari (
+                          {Math.min(
+                            100,
+                            Math.round((op.accumulated_balance / op.target_monthly) * 100),
+                          )}
+                          %)
                         </span>
                       </div>
                       <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
@@ -3298,7 +3389,7 @@ export function MoneyAllocationPage({
                     }}
                   >
                     <Plus className="size-3.5" />
-                    Top-up Khusus
+                    Top-up Tambahan
                   </Button>
                   <Button
                     size="sm"
@@ -3332,7 +3423,8 @@ export function MoneyAllocationPage({
               </h2>
             </div>
             <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Dicadangkan otomatis per hari operasional aktif ({operationalDaysWithSales} hari) berdasarkan data profil gaji &amp; tunjangan karyawan cabang.
+              Dicadangkan otomatis per hari operasional aktif ({operationalDaysWithSales} hari)
+              berdasarkan data profil gaji &amp; tunjangan karyawan cabang.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full">
@@ -3400,9 +3492,7 @@ export function MoneyAllocationPage({
                       </div>
                       <div className="flex justify-between text-muted-foreground">
                         <span>Alokasi Harian (GP/30):</span>
-                        <span className="font-mono text-foreground">
-                          {formatRupiah(baseDaily)}
-                        </span>
+                        <span className="font-mono text-foreground">{formatRupiah(baseDaily)}</span>
                       </div>
                       <div className="flex justify-between text-muted-foreground">
                         <span>Tunjangan Harian:</span>
@@ -3438,7 +3528,8 @@ export function MoneyAllocationPage({
               Total Alokasi Gaji Tim Cabang: {formatRupiah(dailyStaffSalaryTotal)} / hari
             </span>
             <p className="text-xs text-muted-foreground">
-              Total dicadangkan: {formatRupiah(dailyStaffSalaryTotal * operationalDaysWithSales)} • Telah dicairkan: {formatRupiah(currentSalaryPaid)}
+              Total dicadangkan: {formatRupiah(dailyStaffSalaryTotal * operationalDaysWithSales)} •
+              Telah dicairkan: {formatRupiah(currentSalaryPaid)}
             </p>
           </div>
           <div className="font-mono font-black text-sm text-foreground">
@@ -3460,11 +3551,15 @@ export function MoneyAllocationPage({
               </h2>
             </div>
             <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Tercatat langsung oleh kasir dari laci kasir POS saat shift berjalan (petty cash, beli es batu, gas darurat, iuran, dll).
+              Tercatat langsung oleh kasir dari laci kasir POS saat shift berjalan (petty cash, beli
+              es batu, gas darurat, iuran, dll).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full">
-            <Badge variant="outline" className="text-xs font-bold font-mono whitespace-nowrap shrink-0">
+            <Badge
+              variant="outline"
+              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
+            >
               Total Kas Keluar: {formatRupiah(totalCashOut)}
             </Badge>
           </div>
@@ -3505,7 +3600,9 @@ export function MoneyAllocationPage({
                       {cm.notes || "Pengeluaran Operasional Kasir"}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {cm.outlet_name || (outletsList.find((o) => o.id === cm.outlet_id)?.name) || "Cabang Kasir"}
+                      {cm.outlet_name ||
+                        outletsList.find((o) => o.id === cm.outlet_id)?.name ||
+                        "Cabang Kasir"}
                     </td>
                     <td className="px-4 py-3 font-mono font-black text-rose-600 dark:text-rose-400 text-right whitespace-nowrap">
                       - {formatRupiah(cm.amount)}
@@ -3701,7 +3798,9 @@ export function MoneyAllocationPage({
               </div>
 
               <div className="rounded-xl bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
-                <span className="font-semibold block text-foreground">Kalkulasi Modal Otomatis:</span>
+                <span className="font-semibold block text-foreground">
+                  Kalkulasi Modal Otomatis:
+                </span>
                 <p>
                   1 {newItemUnit} ={" "}
                   <strong>
@@ -3833,7 +3932,8 @@ export function MoneyAllocationPage({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Harga 1 Kemasan Pak:</span>
                 <span className="font-mono font-bold text-foreground">
-                  {formatRupiah(spendingItem.pack_price)} ({spendingItem.pack_size} {spendingItem.item.unit})
+                  {formatRupiah(spendingItem.pack_price)} ({spendingItem.pack_size}{" "}
+                  {spendingItem.item.unit})
                 </span>
               </div>
               <div className="flex justify-between">
@@ -3857,7 +3957,11 @@ export function MoneyAllocationPage({
                 className="rounded-xl font-mono text-base font-bold"
               />
               <span className="text-xs text-muted-foreground mt-1 block">
-                Otomatis menambah <strong>+{spendPacks * spendingItem.pack_size} {spendingItem.item.unit}</strong> ke Inventory Management.
+                Otomatis menambah{" "}
+                <strong>
+                  +{spendPacks * spendingItem.pack_size} {spendingItem.item.unit}
+                </strong>{" "}
+                ke Inventory Management.
               </span>
             </div>
 
@@ -3910,7 +4014,9 @@ export function MoneyAllocationPage({
               </div>
               <div>
                 <h3 className="font-black text-base">Pembayaran Biaya Operasional</h3>
-                <p className="text-xs text-muted-foreground">{payOpModal.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {payOpModal.name} · {payOpModal.outlet_name || "Cabang"}
+                </p>
               </div>
             </div>
 
@@ -3918,7 +4024,7 @@ export function MoneyAllocationPage({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Saldo Celengan Terkumpul:</span>
                 <span className="font-mono font-bold text-foreground tabular-nums">
-                  {formatRupiah(payOpModal.accumulated_balance)}
+                  {formatRupiah(payOpAvailableBalance)}
                 </span>
               </div>
             </div>
@@ -3930,6 +4036,8 @@ export function MoneyAllocationPage({
               <Input
                 type="number"
                 value={payOpAmount}
+                min={1}
+                max={payOpAvailableBalance}
                 onChange={(e) => setPayOpAmount(Number(e.target.value))}
                 className="rounded-xl font-mono text-base font-bold"
               />
@@ -3951,15 +4059,17 @@ export function MoneyAllocationPage({
               <Button
                 variant="ghost"
                 className="rounded-xl text-xs"
+                disabled={payOpLoading}
                 onClick={() => setPayOpModal(null)}
               >
                 Batal
               </Button>
               <Button
                 className="rounded-xl font-bold bg-primary hover:bg-primary/90 text-primary-foreground text-xs"
+                disabled={payOpLoading || payOpAmount <= 0 || payOpAmount > payOpAvailableBalance}
                 onClick={handleExecutePayOp}
               >
-                Konfirmasi Potong Saldo Operasional
+                {payOpLoading ? "Menyimpan..." : "Konfirmasi & Catat Bayar"}
               </Button>
             </div>
           </div>
@@ -3975,7 +4085,7 @@ export function MoneyAllocationPage({
                 <Plus className="size-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-black text-base">Top-up Khusus Pos Operasional</h3>
+                <h3 className="font-black text-base">Top-up Tambahan Pos Operasional</h3>
                 <p className="text-xs text-muted-foreground truncate">{opTopUpModal.name}</p>
               </div>
             </div>
@@ -4003,7 +4113,8 @@ export function MoneyAllocationPage({
             </div>
 
             <p className="text-[11px] text-muted-foreground">
-              Hanya mengubah saldo pos <strong>{opTopUpModal.name}</strong> (cabang &amp; id pos yang sama). Pos lain tidak terpengaruh.
+              Hanya mengubah saldo pos <strong>{opTopUpModal.name}</strong> (cabang &amp; id pos
+              yang sama). Pos lain tidak terpengaruh.
             </p>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -4022,7 +4133,7 @@ export function MoneyAllocationPage({
                 className="rounded-xl font-bold bg-primary hover:bg-primary/90 text-primary-foreground text-xs"
                 onClick={handleExecuteOpTopUp}
               >
-                {opTopUpLoading ? "Memproses..." : "Konfirmasi Top-up Khusus"}
+                {opTopUpLoading ? "Memproses..." : "Konfirmasi Top-up Tambahan"}
               </Button>
             </div>
           </div>
@@ -4054,7 +4165,9 @@ export function MoneyAllocationPage({
               </div>
               <div className="flex justify-between text-muted-foreground text-[11px]">
                 <span>Total Staf di Cabang Ini:</span>
-                <span className="font-bold text-foreground">{branchStaffProfiles.length} Karyawan</span>
+                <span className="font-bold text-foreground">
+                  {branchStaffProfiles.length} Karyawan
+                </span>
               </div>
             </div>
 
@@ -4132,27 +4245,36 @@ export function MoneyAllocationPage({
             </div>
 
             <div>
-              <label className="text-xs font-bold text-foreground block mb-1">
-                Sumber Dana:
-              </label>
+              <label className="text-xs font-bold text-foreground block mb-1">Sumber Dana:</label>
               <select
                 value={topUpSource}
                 onChange={(e) => setTopUpSource(e.target.value as any)}
                 className="w-full rounded-xl border border-input bg-background p-2.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
               >
-                <option value="owner_capital">Uang Pribadi / Suntikan Modal Owner (Injeksi Baru)</option>
-                <option value="branch_profit">Ambil dari Kantong Profit Owner Cabang Ini (Tersedia: {formatRupiah(labaBersihMurni)})</option>
-                <option value="owner_profit">Ambil dari Saldo Profit Pemilik (Tersedia: {formatRupiah(labaBersihMurni)})</option>
-                <option value="emergency_fund">Ambil dari Dana Darurat Cabang Ini (Tersedia: {formatRupiah(totalOpSavings)})</option>
+                <option value="owner_capital">
+                  Uang Pribadi / Suntikan Modal Owner (Injeksi Baru)
+                </option>
+                <option value="branch_profit">
+                  Ambil dari Kantong Profit Owner Cabang Ini (Tersedia:{" "}
+                  {formatRupiah(labaBersihMurni)})
+                </option>
+                <option value="owner_profit">
+                  Ambil dari Saldo Profit Pemilik (Tersedia: {formatRupiah(labaBersihMurni)})
+                </option>
+                <option value="emergency_fund">
+                  Ambil dari Dana Darurat Cabang Ini (Tersedia: {formatRupiah(totalOpSavings)})
+                </option>
               </select>
               {(topUpSource === "branch_profit" || topUpSource === "owner_profit") && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Pengalihan internal: Saldo Profit Owner akan otomatis berkurang {formatRupiah(topUpAmount)}.
+                  Pengalihan internal: Saldo Profit Owner akan otomatis berkurang{" "}
+                  {formatRupiah(topUpAmount)}.
                 </p>
               )}
               {topUpSource === "emergency_fund" && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Pengalihan internal: Saldo Celengan Operasional akan otomatis berkurang {formatRupiah(topUpAmount)}.
+                  Pengalihan internal: Saldo Celengan Operasional akan otomatis berkurang{" "}
+                  {formatRupiah(topUpAmount)}.
                 </p>
               )}
             </div>
@@ -4294,7 +4416,9 @@ export function MoneyAllocationPage({
 
               <div className="rounded-2xl bg-muted/40 border border-border/60 p-3.5 space-y-1.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Batas Maksimal Celengan Operasional:</span>
+                  <span className="text-muted-foreground">
+                    Batas Maksimal Celengan Operasional:
+                  </span>
                   <span className="font-mono font-bold text-foreground">
                     {Math.min(100, Math.max(0, Math.round(editOpRatioPct)))}% Laba Kotor
                   </span>
@@ -4302,7 +4426,8 @@ export function MoneyAllocationPage({
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Porsi Laba Bersih Murni Owner:</span>
                   <span className="font-mono font-bold text-foreground">
-                    {Math.max(0, 100 - Math.min(100, Math.max(0, Math.round(editOpRatioPct))))}% Laba Kotor
+                    {Math.max(0, 100 - Math.min(100, Math.max(0, Math.round(editOpRatioPct))))}%
+                    Laba Kotor
                   </span>
                 </div>
               </div>

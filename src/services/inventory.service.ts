@@ -268,15 +268,18 @@ function sliceProcurementStoreForOutletClient(
   return {
     suppliers: isPrimaryOutlet ? store.suppliers || [] : [],
     item_meta,
-    purchase_orders: (store.purchase_orders || []).filter((p: any) => belongsToOutlet(p?.outlet_id)),
+    purchase_orders: (store.purchase_orders || []).filter((p: any) =>
+      belongsToOutlet(p?.outlet_id),
+    ),
     stock_transfers: (store.stock_transfers || []).filter(
       (t: any) =>
-        belongsToOutlet(t?.origin_outlet_id) ||
-        (outletId && t?.destination_outlet_id === outletId),
+        belongsToOutlet(t?.origin_outlet_id) || (outletId && t?.destination_outlet_id === outletId),
     ),
     stock_opnames: (store.stock_opnames || []).filter((o: any) => belongsToOutlet(o?.outlet_id)),
     waste_records: (store.waste_records || []).filter((w: any) => belongsToOutlet(w?.outlet_id)),
-    stock_movements: (store.stock_movements || []).filter((m: any) => belongsToOutlet(m?.outlet_id)),
+    stock_movements: (store.stock_movements || []).filter((m: any) =>
+      belongsToOutlet(m?.outlet_id),
+    ),
   };
 }
 
@@ -387,7 +390,9 @@ export interface BranchMoneyLedgerData {
  * Load authoritative Branch Money Ledger from Supabase outlets.settings.money_allocation_ledger
  * with localStorage fallback
  */
-export async function loadBranchMoneyLedger(outletId?: string | null): Promise<BranchMoneyLedgerData> {
+export async function loadBranchMoneyLedger(
+  outletId?: string | null,
+): Promise<BranchMoneyLedgerData> {
   const defaultLedger: BranchMoneyLedgerData = {
     spent_amounts: {},
     manual_added: {},
@@ -396,9 +401,10 @@ export async function loadBranchMoneyLedger(outletId?: string | null): Promise<B
     operational_items: [],
   };
 
-  const localKey = outletId && outletId !== "all"
-    ? `kebabschoicepos_money_allocation_${outletId}`
-    : "kebabschoicepos_money_allocation";
+  const localKey =
+    outletId && outletId !== "all"
+      ? `kebabschoicepos_money_allocation_${outletId}`
+      : "kebabschoicepos_money_allocation";
 
   if (typeof window !== "undefined" && window.localStorage) {
     try {
@@ -498,11 +504,18 @@ export async function loadBranchMoneyLedger(outletId?: string | null): Promise<B
       const ledger = s.money_allocation_ledger || s.money_allocation;
       if (ledger) {
         return {
-          spent_amounts: { ...(defaultLedger.spent_amounts || {}), ...(ledger.spent_amounts || {}) },
+          spent_amounts: {
+            ...(defaultLedger.spent_amounts || {}),
+            ...(ledger.spent_amounts || {}),
+          },
           manual_added: { ...(defaultLedger.manual_added || {}), ...(ledger.manual_added || {}) },
           history: Array.isArray(ledger.history) ? ledger.history : defaultLedger.history || [],
-          topup_history: Array.isArray(ledger.topup_history) ? ledger.topup_history : defaultLedger.topup_history || [],
-          operational_items: Array.isArray(ledger.operational_items) ? ledger.operational_items : defaultLedger.operational_items || [],
+          topup_history: Array.isArray(ledger.topup_history)
+            ? ledger.topup_history
+            : defaultLedger.topup_history || [],
+          operational_items: Array.isArray(ledger.operational_items)
+            ? ledger.operational_items
+            : defaultLedger.operational_items || [],
           opPockets: ledger.opPockets || defaultLedger.opPockets,
           pack_configs: ledger.pack_configs || defaultLedger.pack_configs,
           salary_paid: ledger.salary_paid || defaultLedger.salary_paid,
@@ -524,9 +537,10 @@ export async function saveBranchMoneyLedger(
   outletId: string | null | undefined,
   ledgerData: Partial<BranchMoneyLedgerData>,
 ): Promise<void> {
-  const localKey = outletId && outletId !== "all"
-    ? `kebabschoicepos_money_allocation_${outletId}`
-    : "kebabschoicepos_money_allocation";
+  const localKey =
+    outletId && outletId !== "all"
+      ? `kebabschoicepos_money_allocation_${outletId}`
+      : "kebabschoicepos_money_allocation";
 
   // 1. Sync localStorage immediately
   if (typeof window !== "undefined" && window.localStorage) {
@@ -551,11 +565,15 @@ export async function saveBranchMoneyLedger(
 
       if (outRow) {
         const currSettings = (outRow.settings as any) || {};
-        const currLedger = currSettings.money_allocation_ledger || currSettings.money_allocation || {};
+        const currLedger =
+          currSettings.money_allocation_ledger || currSettings.money_allocation || {};
         const updatedLedger = {
           ...currLedger,
           ...ledgerData,
-          spent_amounts: { ...(currLedger.spent_amounts || {}), ...(ledgerData.spent_amounts || {}) },
+          spent_amounts: {
+            ...(currLedger.spent_amounts || {}),
+            ...(ledgerData.spent_amounts || {}),
+          },
           manual_added: { ...(currLedger.manual_added || {}), ...(ledgerData.manual_added || {}) },
           history: ledgerData.history ?? currLedger.history ?? [],
           topup_history: ledgerData.topup_history ?? currLedger.topup_history ?? [],
@@ -583,15 +601,22 @@ export async function saveBranchMoneyLedger(
           .select("id, settings")
           .eq("business_id", bid);
         for (const o of allOutlets || []) {
-        const currSettings = (o.settings as any) || {};
-        const currLedger = currSettings.money_allocation_ledger || currSettings.money_allocation || {};
-        const updatedLedger = {
-          ...currLedger,
-          ...ledgerData,
-          spent_amounts: { ...(currLedger.spent_amounts || {}), ...(ledgerData.spent_amounts || {}) },
-          manual_added: { ...(currLedger.manual_added || {}), ...(ledgerData.manual_added || {}) },
-          updated_at: new Date().toISOString(),
-        };
+          const currSettings = (o.settings as any) || {};
+          const currLedger =
+            currSettings.money_allocation_ledger || currSettings.money_allocation || {};
+          const updatedLedger = {
+            ...currLedger,
+            ...ledgerData,
+            spent_amounts: {
+              ...(currLedger.spent_amounts || {}),
+              ...(ledgerData.spent_amounts || {}),
+            },
+            manual_added: {
+              ...(currLedger.manual_added || {}),
+              ...(ledgerData.manual_added || {}),
+            },
+            updated_at: new Date().toISOString(),
+          };
 
           await supabase
             .from("outlets")
@@ -611,7 +636,6 @@ export async function saveBranchMoneyLedger(
     console.warn("[inventory.service] saveBranchMoneyLedger DB warning:", err);
   }
 }
-
 
 /**
  * Total nilai yang sudah "ditabung" ke Celengan Belanja Bahan Baku per bahan.
@@ -671,7 +695,9 @@ export async function loadBomPocketEarned(businessId: string): Promise<Record<st
   // product id / nama produk → daftar bahan resep (kunci dicari lowercase).
   const recipes: Record<string, { items: any[] }> = {};
   for (const row of recipeRows) {
-    const productKey = String(row?.product_id || row?.menu_item_id || row?.product_name || row?.name || "")
+    const productKey = String(
+      row?.product_id || row?.menu_item_id || row?.product_name || row?.name || "",
+    )
       .trim()
       .toLowerCase();
     if (!productKey) continue;
@@ -698,7 +724,9 @@ export async function loadBomPocketEarned(businessId: string): Promise<Record<st
 
   const nameToId = new Map<string, string>();
   for (const item of items) {
-    const key = String(item?.name || "").trim().toLowerCase();
+    const key = String(item?.name || "")
+      .trim()
+      .toLowerCase();
     if (key && item?.id) nameToId.set(key, String(item.id));
   }
 
@@ -706,7 +734,9 @@ export async function loadBomPocketEarned(businessId: string): Promise<Record<st
     const explicit = String(ing?.inventory_item_id || ing?.item_id || "").trim();
     if (explicit) return explicit;
     const byName = nameToId.get(
-      String(ing?.ingredient_name || ing?.name || "").trim().toLowerCase(),
+      String(ing?.ingredient_name || ing?.name || "")
+        .trim()
+        .toLowerCase(),
     );
     return byName || null;
   };
@@ -727,15 +757,16 @@ export async function loadBomPocketEarned(businessId: string): Promise<Record<st
     const sold = Number(productSales[product.id]?.soldCount || 0);
     if (sold <= 0) continue;
 
-    const productKey = String(product?.name || "").trim().toLowerCase();
+    const productKey = String(product?.name || "")
+      .trim()
+      .toLowerCase();
     const recipeEntry =
       recipes[String(product.id).toLowerCase()] || (productKey ? recipes[productKey] : undefined);
     const recipeItems: any[] = Array.isArray(recipeEntry?.items) ? recipeEntry!.items : [];
     if (recipeItems.length === 0) continue;
 
     const bomCost =
-      Number(productBomCost[product.id] || 0) ||
-      computeRecipeUnitBomCost(recipeEntry, items);
+      Number(productBomCost[product.id] || 0) || computeRecipeUnitBomCost(recipeEntry, items);
     if (bomCost <= 0) continue;
 
     const totalProductCost = bomCost * sold;
@@ -745,10 +776,7 @@ export async function loadBomPocketEarned(businessId: string): Promise<Record<st
     recipeItems.forEach((ing, index) => {
       const id = resolveIngredientId(ing);
       if (!id) return;
-      const share =
-        totalWeight > 0
-          ? (weights[index] || 0) / totalWeight
-          : 1 / recipeItems.length;
+      const share = totalWeight > 0 ? (weights[index] || 0) / totalWeight : 1 / recipeItems.length;
       earned[id] = Math.round((earned[id] || 0) + totalProductCost * share);
     });
   }
@@ -787,8 +815,7 @@ export async function deductPocketForPurchaseOrder(input: {
   if (!poId) return { applied: false, plan: null };
 
   // Hanya baris DB yang punya UUID yang bisa dijadikan kunci idempoten.
-  const isUuid =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(poId);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(poId);
   if (!isUuid) {
     console.warn("[inventory.service] PO belum punya id database — potongan celengan dilewati.");
     return { applied: false, plan: null };
@@ -797,12 +824,17 @@ export async function deductPocketForPurchaseOrder(input: {
   // 1. Klaim atomik.
   let claimed = false;
   try {
-    const claimRes = await (supabase
-      .from("purchase_orders" as any)
-      .update({ pocket_deducted_at: new Date().toISOString(), updated_at: new Date().toISOString() } as any)
-      .eq("id", poId)
-      .eq("business_id", input.businessId)
-      .is("pocket_deducted_at", null) as any)
+    const claimRes = await (
+      supabase
+        .from("purchase_orders" as any)
+        .update({
+          pocket_deducted_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq("id", poId)
+        .eq("business_id", input.businessId)
+        .is("pocket_deducted_at", null) as any
+    )
       .select("id")
       .maybeSingle();
     claimed = Boolean(claimRes?.data?.id) && !claimRes?.error;
@@ -984,7 +1016,11 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
     ).finally(() => clearTimeout(timeoutId));
     const payload = res.ok ? await tryParseApiJson(res) : null;
     if (res.ok && payload) {
-      const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : null;
+      const list = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : null;
       if (list) {
         return list.map((item: any) => {
           const stockVal = Number(item.stock) || 0;
@@ -995,7 +1031,9 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
           } else if (stockVal <= minVal) {
             status = "menipis";
           }
-          const lowerName = String(item.name || "").toLowerCase().trim();
+          const lowerName = String(item.name || "")
+            .toLowerCase()
+            .trim();
           let costPrice = Number(item.cost_price ?? 0);
           const yieldPerUnit = Number(item.yield_per_unit) || null;
           const yieldUnit = item.yield_unit || null;
@@ -1022,7 +1060,10 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
       }
     }
   } catch (apiErr) {
-    console.warn("[inventory.service] /api/inventory?type=items fetch failed, falling back to client:", apiErr);
+    console.warn(
+      "[inventory.service] /api/inventory?type=items fetch failed, falling back to client:",
+      apiErr,
+    );
   }
 
   // 2. Client fallback strictly scoped to effectiveBusinessIds (never query without business_id filter!)
@@ -1069,7 +1110,9 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
     const meta = extraMeta[row.id] || {};
     const oid = (row as any).outlet_id || meta.outlet_id || null;
     if (oid && archivedOutletIds.has(oid)) return false;
-    const oNameLower = String(meta.outlet_name || "").trim().toLowerCase();
+    const oNameLower = String(meta.outlet_name || "")
+      .trim()
+      .toLowerCase();
     if (!oid && oNameLower && archivedOutletNames.has(oNameLower)) return false;
     return true;
   });
@@ -1261,7 +1304,10 @@ export async function createInventoryItem(
       }
     }
   } catch (apiErr) {
-    console.warn("[inventory.service] POST /api/inventory create-item failed, fallback to client:", apiErr);
+    console.warn(
+      "[inventory.service] POST /api/inventory create-item failed, fallback to client:",
+      apiErr,
+    );
   }
 
   // 2. Client fallback
@@ -1318,7 +1364,10 @@ export async function createInventoryItem(
     supplier_id: data.supplier_id || null,
     outlet_id: data.outlet_id || null,
     outlet_name: data.outlet_name || null,
-    yield_per_unit: data.yield_per_unit !== undefined && data.yield_per_unit !== null ? Number(data.yield_per_unit) : null,
+    yield_per_unit:
+      data.yield_per_unit !== undefined && data.yield_per_unit !== null
+        ? Number(data.yield_per_unit)
+        : null,
     yield_unit: data.yield_unit || null,
   };
   await saveProcurementStore(bid, store);
@@ -1340,7 +1389,10 @@ export async function createInventoryItem(
     minimum_stock: Number(inserted.minimum_stock),
     cost_price: Number(data.cost_price) || 0,
     supplier_id: data.supplier_id || null,
-    yield_per_unit: data.yield_per_unit !== undefined && data.yield_per_unit !== null ? Number(data.yield_per_unit) : null,
+    yield_per_unit:
+      data.yield_per_unit !== undefined && data.yield_per_unit !== null
+        ? Number(data.yield_per_unit)
+        : null,
     yield_unit: data.yield_unit || null,
     health_score: 100,
     status:
@@ -1391,9 +1443,7 @@ export async function cloneMasterInventoryToOutlet(
 
   // 2. Identify target existing item names to prevent duplicates
   const targetExistingNames = new Set(
-    allItems
-      .filter((i) => i.outlet_id === targetOutletId)
-      .map((i) => i.name.trim().toLowerCase()),
+    allItems.filter((i) => i.outlet_id === targetOutletId).map((i) => i.name.trim().toLowerCase()),
   );
 
   let clonedCount = 0;
@@ -1483,7 +1533,10 @@ export async function updateInventoryItem(
       return;
     }
   } catch (apiErr) {
-    console.warn("[inventory.service] POST /api/inventory update-item failed, fallback to client:", apiErr);
+    console.warn(
+      "[inventory.service] POST /api/inventory update-item failed, fallback to client:",
+      apiErr,
+    );
   }
 
   // 2. Client fallback
@@ -1498,7 +1551,9 @@ export async function updateInventoryItem(
   if (data.minimum_stock !== undefined) updatePayload.minimum_stock = Number(data.minimum_stock);
   if (data.cost_price !== undefined) updatePayload.cost_price = Number(data.cost_price);
   if (data.outlet_id !== undefined) updatePayload.outlet_id = data.outlet_id;
-  if (data.yield_per_unit !== undefined) updatePayload.yield_per_unit = data.yield_per_unit !== null ? Number(data.yield_per_unit) : null;
+  if (data.yield_per_unit !== undefined)
+    updatePayload.yield_per_unit =
+      data.yield_per_unit !== null ? Number(data.yield_per_unit) : null;
   if (data.yield_unit !== undefined) updatePayload.yield_unit = data.yield_unit;
 
   const { error } = await supabase
@@ -1534,7 +1589,9 @@ export async function updateInventoryItem(
     ...(data.supplier_id !== undefined ? { supplier_id: data.supplier_id } : {}),
     ...(data.outlet_id !== undefined ? { outlet_id: data.outlet_id } : {}),
     ...(data.outlet_name !== undefined ? { outlet_name: data.outlet_name } : {}),
-    ...(data.yield_per_unit !== undefined ? { yield_per_unit: data.yield_per_unit !== null ? Number(data.yield_per_unit) : null } : {}),
+    ...(data.yield_per_unit !== undefined
+      ? { yield_per_unit: data.yield_per_unit !== null ? Number(data.yield_per_unit) : null }
+      : {}),
     ...(data.yield_unit !== undefined ? { yield_unit: data.yield_unit } : {}),
   };
   await saveProcurementStore(bid, store);
@@ -1583,7 +1640,10 @@ export async function deleteInventoryItem(id: string, businessId?: string): Prom
       return;
     }
   } catch (apiErr) {
-    console.warn("[inventory.service] POST /api/inventory delete-item failed, fallback to client:", apiErr);
+    console.warn(
+      "[inventory.service] POST /api/inventory delete-item failed, fallback to client:",
+      apiErr,
+    );
   }
 
   // 2. Client fallback
@@ -1594,7 +1654,10 @@ export async function deleteInventoryItem(id: string, businessId?: string): Prom
 
   // Also clean up from legacy ingredients table if present
   try {
-    await supabase.from("ingredients" as any).delete().eq("id", id);
+    await supabase
+      .from("ingredients" as any)
+      .delete()
+      .eq("id", id);
   } catch {}
 
   const store = await loadProcurementStore(bid);
@@ -1877,9 +1940,7 @@ export async function getStockMovements(
     const json = res.ok ? await tryParseApiJson(res) : null;
     if (res.ok && json?.success && Array.isArray(json.data)) {
       const movements = json.data.map((m: any) => parseStockMovementSnapshotRow(m));
-      return itemId
-        ? movements.filter((m: any) => m.inventory_item_id === itemId)
-        : movements;
+      return itemId ? movements.filter((m: any) => m.inventory_item_id === itemId) : movements;
     }
   } catch (err) {
     console.warn("[inventory.service] API stock-movements error, fallback:", err);
@@ -2149,7 +2210,9 @@ export async function updatePOStatus(
     if (target) {
       const prevPoStatus = target.status;
       const alreadyReceived =
-        prevPoStatus === "received" || Boolean(target.stock_received) || Boolean(target.received_at);
+        prevPoStatus === "received" ||
+        Boolean(target.stock_received) ||
+        Boolean(target.received_at);
       if (status === "received" && alreadyReceived) {
         return null;
       }
@@ -2462,12 +2525,18 @@ export async function recordWaste(data: {
   const lowerWasteName = itemName.toLowerCase();
   if (lowerWasteName.includes("daging") && (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)) {
     resolvedUnitCost = 120000;
-  } else if (lowerWasteName.includes("tortilla") && (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)) {
+  } else if (
+    lowerWasteName.includes("tortilla") &&
+    (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
+  ) {
     resolvedUnitCost = 25000;
   }
   const computedLoss = Math.round(Number(data.quantity) * resolvedUnitCost);
   const finalCost =
-    Number(data.cost_loss) > 0 && !(Number(data.cost_loss) === Math.round(Number(data.quantity) * 1000) && resolvedUnitCost > 1000)
+    Number(data.cost_loss) > 0 &&
+    !(
+      Number(data.cost_loss) === Math.round(Number(data.quantity) * 1000) && resolvedUnitCost > 1000
+    )
       ? Number(data.cost_loss)
       : computedLoss;
 
@@ -2477,9 +2546,7 @@ export async function recordWaste(data: {
     store.item_meta?.[data.inventory_item_id]?.outlet_id ||
     null;
   const resolvedOutletName =
-    data.outlet_name ||
-    store.item_meta?.[data.inventory_item_id]?.outlet_name ||
-    null;
+    data.outlet_name || store.item_meta?.[data.inventory_item_id]?.outlet_name || null;
 
   const newWaste: WasteRecordDetail = {
     id: `waste-${Date.now()}`,
@@ -2605,8 +2672,9 @@ export async function createStockTransfer(data: {
   const bid = await resolveActiveBusinessId(data.business_id);
   const headers = await getAuthHeader();
 
+  let response: Response | null = null;
   try {
-    const res = await fetch(resolveApiUrl("/api/inventory"), {
+    response = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2615,12 +2683,15 @@ export async function createStockTransfer(data: {
         data,
       }),
     });
-    const json = res.ok ? await tryParseApiJson(res) : null;
-    if (res.ok && json?.success && json.data) {
-      return json.data;
-    }
   } catch (err) {
-    console.warn("[inventory.service] API create-transfer error, fallback:", err);
+    console.warn("[inventory.service] API create-transfer unavailable, using local fallback:", err);
+  }
+  if (response) {
+    const json = await tryParseApiJson(response);
+    if (!response.ok || !json?.success || !json.data) {
+      throw new Error(json?.error || "Gagal menyimpan transfer stok.");
+    }
+    return json.data;
   }
 
   // Fallback
@@ -2652,8 +2723,9 @@ export async function updateStockTransferStatus(
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
 
+  let response: Response | null = null;
   try {
-    const res = await fetch(resolveApiUrl("/api/inventory"), {
+    response = await fetch(resolveApiUrl("/api/inventory"), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2663,16 +2735,30 @@ export async function updateStockTransferStatus(
         status,
       }),
     });
-    if (res.ok && isJsonResponse(res)) {
-      const json = await tryParseApiJson(res);
-      if (!json || json.success !== false) {
-        return;
-      }
-    }
   } catch (err) {
-    console.warn("[inventory.service] API update-transfer-status error, fallback:", err);
+    console.warn(
+      "[inventory.service] API update-transfer-status unavailable, using local fallback:",
+      err,
+    );
+  }
+  if (response) {
+    const json = isJsonResponse(response) ? await tryParseApiJson(response) : null;
+    if (!response.ok || !json?.success) {
+      throw new Error(json?.error || "Gagal mengubah status transfer stok.");
+    }
+    return;
   }
 
+  if (status === "received") {
+    const { error } = await (supabase as any).rpc("receive_stock_transfer", {
+      p_transfer_id: transferId,
+      p_business_id: bid,
+    });
+    if (error) throw new Error(error.message || "Gagal menerima transfer stok.");
+    return;
+  }
+
+  const persistedStatus: string = status;
   const store = await loadProcurementStore(bid);
   let dbTrf: any = null;
   try {
@@ -2686,7 +2772,8 @@ export async function updateStockTransferStatus(
 
   const storeTrf = (store.stock_transfers || []).find(
     (t: any) =>
-      t.id === transferId || (dbTrf?.transfer_number && t.transfer_number === dbTrf.transfer_number),
+      t.id === transferId ||
+      (dbTrf?.transfer_number && t.transfer_number === dbTrf.transfer_number),
   );
   const target = storeTrf || dbTrf;
   const prevStatus = dbTrf?.status || storeTrf?.status || target?.status;
@@ -2699,20 +2786,21 @@ export async function updateStockTransferStatus(
     Boolean(dbTrf?.stock_deducted) ||
     Boolean(target?.stock_deducted);
 
-  if (status === "received" && !alreadyDeducted && transferNum) {
+  if (persistedStatus === "received" && !alreadyDeducted && transferNum) {
     const inStoreMov = (store.stock_movements || []).some(
       (m: any) =>
-        m.movement_type === "transfer_out" &&
-        String(m.notes || "").includes(`(${transferNum})`),
+        m.movement_type === "transfer_out" && String(m.notes || "").includes(`(${transferNum})`),
     );
     if (inStoreMov) {
       alreadyDeducted = true;
     } else {
       try {
-        const { data: existingMovs } = await (supabase
-          .from("stock_movements" as any)
-          .select("id")
-          .eq("movement_type", "transfer_out") as any)
+        const { data: existingMovs } = await (
+          supabase
+            .from("stock_movements" as any)
+            .select("id")
+            .eq("movement_type", "transfer_out") as any
+        )
           .ilike("notes", `%(${transferNum})%`)
           .limit(1);
         if (Array.isArray(existingMovs) && existingMovs.length > 0) {
@@ -2723,12 +2811,14 @@ export async function updateStockTransferStatus(
   }
 
   let claimedInDb = true;
-  if (status === "received" && !alreadyDeducted && dbTrf?.id) {
+  if (persistedStatus === "received" && !alreadyDeducted && dbTrf?.id) {
     try {
-      const claimRes = await (supabase
-        .from("stock_transfers" as any)
-        .update({ status: "received", updated_at: new Date().toISOString() })
-        .eq("id", dbTrf.id) as any)
+      const claimRes = await (
+        supabase
+          .from("stock_transfers" as any)
+          .update({ status: "received", updated_at: new Date().toISOString() })
+          .eq("id", dbTrf.id) as any
+      )
         .neq("status", "received")
         .neq("status", "completed")
         .select("id")
@@ -2740,14 +2830,14 @@ export async function updateStockTransferStatus(
   }
 
   if (target) {
-    target.status = status;
-    if (status === "sent") target.sent_at = new Date().toISOString();
-    if (status === "received") {
+    target.status = persistedStatus;
+    if (persistedStatus === "sent") target.sent_at = new Date().toISOString();
+    if (persistedStatus === "received") {
       target.received_at = new Date().toISOString();
       target.stock_deducted = true;
     }
 
-    if (status === "received" && !alreadyDeducted && claimedInDb) {
+    if (persistedStatus === "received" && !alreadyDeducted && claimedInDb) {
       const originOutletId = target.origin_outlet_id || null;
       const destOutletId = target.destination_outlet_id || null;
       const originName = target.origin_outlet_name || "Gudang Asal";
@@ -2768,11 +2858,12 @@ export async function updateStockTransferStatus(
         }
         if (!originItem && (it.item_name || it.name)) {
           const rawName = String(it.item_name || it.name).trim();
-          const { data: candidates } = await (supabase
-            .from("inventory_items" as any)
-            .select("*")
-            .eq("business_id", bid) as any)
-            .ilike("name", rawName);
+          const { data: candidates } = await (
+            supabase
+              .from("inventory_items" as any)
+              .select("*")
+              .eq("business_id", bid) as any
+          ).ilike("name", rawName);
           if (Array.isArray(candidates) && candidates.length > 0) {
             originItem =
               (originOutletId && candidates.find((c: any) => c.outlet_id === originOutletId)) ||
@@ -2826,10 +2917,12 @@ export async function updateStockTransferStatus(
 
           let destItem: any = null;
           if (destOutletId) {
-            const { data: existingDest } = await (supabase
-              .from("inventory_items" as any)
-              .select("*")
-              .eq("business_id", bid) as any)
+            const { data: existingDest } = await (
+              supabase
+                .from("inventory_items" as any)
+                .select("*")
+                .eq("business_id", bid) as any
+            )
               .eq("outlet_id", destOutletId)
               .ilike("name", resolvedName)
               .maybeSingle();
@@ -2873,9 +2966,8 @@ export async function updateStockTransferStatus(
           } else if (destOutletId) {
             try {
               let createdDest: any = null;
-              const fullRes = await (supabase
-                .from("inventory_items" as any)
-                .insert({
+              const fullRes = await (
+                supabase.from("inventory_items" as any).insert({
                   business_id: bid,
                   outlet_id: destOutletId,
                   name: resolvedName,
@@ -2888,16 +2980,16 @@ export async function updateStockTransferStatus(
                   yield_unit: params.yieldUnit,
                   supplier_id: resolvedSupplierId,
                   health_score: 100,
-                } as any) as any)
+                } as any) as any
+              )
                 .select()
                 .single();
 
               if (!fullRes.error && fullRes.data) {
                 createdDest = fullRes.data;
               } else {
-                const baseRes = await (supabase
-                  .from("inventory_items" as any)
-                  .insert({
+                const baseRes = await (
+                  supabase.from("inventory_items" as any).insert({
                     business_id: bid,
                     outlet_id: destOutletId,
                     name: resolvedName,
@@ -2906,7 +2998,8 @@ export async function updateStockTransferStatus(
                     stock: actualTransferQty,
                     minimum_stock: resolvedMinStock,
                     health_score: 100,
-                  } as any) as any)
+                  } as any) as any
+                )
                   .select()
                   .single();
                 if (!baseRes.error && baseRes.data) {
@@ -2952,9 +3045,9 @@ export async function updateStockTransferStatus(
       await supabase
         .from("stock_transfers" as any)
         .update({
-          status,
-          ...(status === "sent" ? { sent_at: new Date().toISOString() } : {}),
-          ...(status === "received" ? { received_at: new Date().toISOString() } : {}),
+          status: persistedStatus,
+          ...(persistedStatus === "sent" ? { sent_at: new Date().toISOString() } : {}),
+          ...(persistedStatus === "received" ? { received_at: new Date().toISOString() } : {}),
           updated_at: new Date().toISOString(),
         })
         .eq("id", transferId);

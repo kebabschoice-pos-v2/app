@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.86";
+export const APP_RELEASE_VERSION = "2.0.87";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.87",
+    badge: "Fitur Baru",
+    title: "Laporan waste outlet dengan persetujuan HQ",
+    summary:
+      "POS dapat melaporkan waste per menu/BOM atau bahan baku, menambahkan foto bukti, dan melihat status persetujuan. HQ menyetujui atau menolak dengan alasan; stok hanya berkurang sekali setelah persetujuan.",
+    location: "POS → Inventaris → Laporan Waste dan HQ → Barang Terbuang",
+    targetRoute: "/waste",
+  },
   {
     version: "2.0.86",
     badge: "Perbaikan",

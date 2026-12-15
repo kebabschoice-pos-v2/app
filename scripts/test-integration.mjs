@@ -121,6 +121,7 @@ const waOrderStages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
 const pushNotificationPayload = await loadTypeScriptModule("src/lib/push-notification-payload.ts");
 const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
 const notificationAlert = await loadTypeScriptModule("src/lib/notification-alert.ts");
+const wasteFeature = await loadTypeScriptModule("src/lib/waste-feature.ts");
 
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
@@ -15480,8 +15481,7 @@ test("Regression UI rilis 2.0.43 menghubungkan shortcut, sesi chat, sync, dan mo
   );
   const stockTransfer = readSrc("src/pages/inventory/StockTransferPage.tsx");
   assert.ok(
-    stockTransfer.includes("Stok cabang:") &&
-      stockTransfer.includes("Stok Gudang Pusat (HQ)"),
+    stockTransfer.includes("Stok cabang:") && stockTransfer.includes("Stok Gudang Pusat (HQ)"),
     "permintaan cabang menampilkan kedua saldo stok",
   );
 
@@ -16340,7 +16340,7 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   );
   assert.ok(
     app.includes(
-      'hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])',
+      'hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer", "waste"])',
     ) &&
       app.includes(
         'hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["maintenance", "maintenance-chat"])',
@@ -16433,6 +16433,8 @@ test("Push Notification Native 2.0.47: builder payload FCM HTTP v1", () => {
     [
       "stock_request_created",
       "stock_request_updated",
+      "waste_report_created",
+      "waste_report_updated",
       "maintenance_ticket_created",
       "maintenance_ticket_updated",
       "maintenance_chat_message",
@@ -17786,6 +17788,244 @@ test("2.0.56: halaman Perbaikan memakai satu layout POS yang sama dengan halaman
       'page="outlet-maintenance"',
     ),
     "halaman Perbaikan HQ tidak berubah",
+  );
+});
+
+console.log("\n▶ WASTE APPROVAL WORKFLOW");
+test("Waste BOM expands menu quantity into each inventory ingredient quantity", () => {
+  const lines = wasteFeature.expandWasteBom(
+    [
+      {
+        inventory_item_id: "meat",
+        item_name: "Daging",
+        quantity: 400,
+        unit: "gram",
+        inventory_unit: "kg",
+        unit_cost: 120000,
+      },
+      {
+        inventory_item_id: "wrap",
+        item_name: "Tortilla",
+        quantity: 2,
+        unit: "pcs",
+        inventory_unit: "pcs",
+        unit_cost: 25000,
+      },
+    ],
+    3,
+    2,
+  );
+  assert.deepStrictEqual(
+    lines.map((line) => [line.inventory_item_id, line.quantity, line.unit]),
+    [
+      ["meat", 0.6, "kg"],
+      ["wrap", 3, "pcs"],
+    ],
+  );
+});
+
+test("Per-ingredient waste is a single direct BOM line", () => {
+  const [line] = wasteFeature.expandWasteBom(
+    [
+      {
+        inventory_item_id: "milk",
+        item_name: "Susu",
+        quantity: 1.5,
+        unit: "liter",
+        inventory_unit: "liter",
+      },
+    ],
+    2,
+    2,
+  );
+  assert.deepStrictEqual(
+    [line.inventory_item_id, line.quantity, line.unit],
+    ["milk", 1.5, "liter"],
+  );
+});
+
+test("Waste BOM converts recipe units using inventory yield capacity", () => {
+  const [line] = wasteFeature.expandWasteBom(
+    [
+      {
+        inventory_item_id: "meat",
+        item_name: "Daging",
+        quantity: 40,
+        unit: "gram",
+        inventory_unit: "pcs",
+        yield_per_unit: 2000,
+        yield_unit: "gram",
+      },
+    ],
+    2,
+    1,
+  );
+  assert.strictEqual(line.quantity, 0.04);
+});
+
+test("Waste reason filter returns all or the selected reason only", () => {
+  const rows = [{ reason: "Expired" }, { reason: "Makan Karyawan" }];
+  assert.deepStrictEqual(wasteFeature.filterWasteByReason(rows, "Makan Karyawan"), [rows[1]]);
+  assert.deepStrictEqual(wasteFeature.filterWasteByReason(rows, "all"), rows);
+});
+
+test("Pending waste stays in queue and is unread only when newer than last-seen", () => {
+  assert.strictEqual(wasteFeature.isWastePending("pending"), true);
+  assert.strictEqual(wasteFeature.isWastePending("approved"), false);
+  assert.strictEqual(wasteFeature.isWasteUnread("pending", "2026-12-16T00:00:00Z", 0), true);
+  assert.strictEqual(wasteFeature.isWasteUnread("rejected", "2026-12-16T00:00:00Z", 0), false);
+});
+
+test("Waste stock lines only allow shared inventory or the selected outlet", () => {
+  assert.strictEqual(
+    wasteFeature.isWasteInventoryOutletCompatible("outlet-a", "outlet-a"),
+    true,
+  );
+  assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible(null, "outlet-a"), true);
+  assert.strictEqual(
+    wasteFeature.isWasteInventoryOutletCompatible("outlet-b", "outlet-a"),
+    false,
+  );
+  assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible("outlet-a", null), false);
+});
+
+test("Waste form retries reuse the key until the request is confirmed successful", () => {
+  for (const source of ["pos", "hq"]) {
+    const keys = wasteFeature.createWasteIdempotencyKeyStore(source);
+    const firstAttempt = keys.get();
+    assert.ok(firstAttempt.startsWith(`waste_${source}_`));
+    assert.strictEqual(keys.get(), firstAttempt, "ambiguous failure must retain the key");
+    keys.clear();
+    assert.notStrictEqual(keys.get(), firstAttempt, "confirmed success starts a fresh key cycle");
+  }
+  const posForm = readSrc("src/pages/pos/PosWasteReport.tsx");
+  const hqForm = readSrc("src/pages/inventory/WastePage.tsx");
+  assert.match(posForm, /const saved = await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/);
+  assert.match(
+    hqForm,
+    /await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/,
+  );
+});
+
+test("Pending HQ waste is noticed even when there are no stock requests", () => {
+  const pendingWaste = [
+    {
+      id: "waste-1",
+      item_name: "Daging",
+      outlet_name: "Outlet A",
+      status: "pending",
+      created_at: "2026-12-16T00:00:00Z",
+    },
+  ];
+  const stockRequests = [];
+  const notices = wasteFeature.buildPendingWasteNotices(pendingWaste, (record, updatedAt) =>
+    wasteFeature.isWasteUnread(record.status, updatedAt, 0),
+  );
+  assert.strictEqual(stockRequests.length, 0);
+  assert.deepStrictEqual(notices, [
+    {
+      id: "waste-1",
+      feature: "waste",
+      title: "Laporan waste: Daging",
+      description: "Outlet A menunggu persetujuan",
+      updatedAt: "2026-12-16T00:00:00Z",
+      to: "/waste",
+    },
+  ]);
+});
+
+test("Waste approval migration keeps stock deduction atomic and idempotent", () => {
+  const migration = readSrc("supabase/migrations/20261216010000_waste_approval_workflow.sql");
+  assert.ok(migration.includes("FOR UPDATE"), "approval locks report row");
+  assert.ok(
+    migration.includes("IF v_record.stock_deducted THEN RETURN false"),
+    "duplicate approve cannot deduct again",
+  );
+  assert.ok(
+    migration.includes("IF v_status = 'approved' THEN"),
+    "pending creation does not deduct stock",
+  );
+  assert.ok(
+    migration.includes("ELSIF p_decision = 'reject' THEN"),
+    "reject path is separated from stock application",
+  );
+  const rejectionBranch =
+    migration.match(
+      /ELSIF p_decision = 'reject' THEN([\s\S]*?)\r?\n\s*ELSE\r?\n\s*RAISE EXCEPTION 'Keputusan waste tidak valid'/,
+    )?.[1] || "";
+  assert.ok(
+    rejectionBranch.length > 0 && !rejectionBranch.includes("apply_waste_record_stock"),
+    "rejection cannot deduct inventory",
+  );
+  assert.ok(
+    migration.includes("REVOKE ALL ON FUNCTION public.review_waste_record") &&
+      migration.includes("TO service_role"),
+    "only trusted server can call review RPC",
+  );
+  assert.ok(
+    migration.includes("i.outlet_id IS NULL OR i.outlet_id = v_outlet_id"),
+    "submitted ingredient and BOM lines must belong to the report outlet or be shared",
+  );
+  assert.ok(
+    migration.includes("v_id, p_business_id, v_outlet_id"),
+    "submitted waste record is scoped to the validated outlet",
+  );
+  assert.ok(
+    migration.includes("outlet_id IS NULL OR outlet_id = v_record.outlet_id"),
+    "stock RPC revalidates outlet ownership before deducting inventory",
+  );
+});
+
+test("Optional photo upload and HQ red-dot propagation are wired", () => {
+  const api = readSrc("src/routes/api/inventory.ts");
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const pos = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  const push = readSrc("src/lib/push-notification-payload.ts");
+  assert.ok(api.includes("if (input.photo_data_url)"), "photo is optional");
+  assert.ok(
+    api.includes('action === "record-waste"') && api.includes("Client update required"),
+    "legacy non-atomic route is disabled",
+  );
+  assert.ok(api.includes('action === "review-waste"'), "review uses server endpoint");
+  assert.ok(
+    app.includes('["stock-transfer", "waste"]'),
+    "waste unread propagates to parent inventory navigation",
+  );
+  assert.ok(
+    app.includes("buildPendingWasteNotices(wasteRows") &&
+      wasteFeature.buildPendingWasteNotices(
+        [
+          {
+            id: "waste",
+            item_name: "Daging",
+            status: "pending",
+            created_at: "2026-12-16T00:00:00Z",
+          },
+        ],
+        () => true,
+      ).some((notice) => notice.feature === "waste" && notice.to === "/waste"),
+    "pending waste enters HQ notifications independently of stock requests",
+  );
+  assert.ok(
+    api.includes("isWasteInventoryOutletCompatible(item.outlet_id, outletId)") &&
+      api.includes("isWasteInventoryOutletCompatible(ingredient.outlet_id, outletId)"),
+    "ingredient and BOM submissions validate outlet compatibility",
+  );
+  assert.ok(
+    app.includes("buildPendingWasteNotices(wasteRows") &&
+      app.indexOf("buildPendingWasteNotices(wasteRows") >
+        app.indexOf("stockRows.forEach((request)"),
+    "pending waste notices are generated independently after stock requests",
+  );
+  assert.ok(
+    pos.includes("listenForPushDataUpdated") && pos.includes("hasUnreadWaste"),
+    "POS reflects pushed waste status changes in its unread badge",
+  );
+  assert.ok(push.includes('"waste_report_created"'), "FCM waste event exists");
+  assert.deepStrictEqual(
+    pushNotificationPayload.describePushTarget("waste_report_created", "pos", "outlet-a"),
+    { portal: "hq", outletId: null },
+    "waste report notifications fan out to all HQ devices",
   );
 });
 

@@ -212,6 +212,8 @@ import {
   listStockRequestsForOutlet,
 } from "@/services/stock-requests.service";
 import { listOwnerTasks } from "@/services/owner-tasks.service";
+import { getPendingWasteProbes } from "@/services/inventory.service";
+import { buildPendingWasteNotices } from "@/lib/waste-feature";
 import {
   isOnline,
   getNetworkStatus,
@@ -633,7 +635,7 @@ type AppPage =
   | "language-settings";
 type UserProfile = { email: string; displayName: string };
 
-type HqOperationalFeature = "maintenance" | "maintenance-chat" | "stock-transfer" | "owner-tasks";
+type HqOperationalFeature = "maintenance" | "maintenance-chat" | "stock-transfer" | "waste" | "owner-tasks";
 type HqOperationalNotice = {
   id: string;
   feature: HqOperationalFeature;
@@ -646,6 +648,7 @@ type HqOperationalStatus = {
   notices: HqOperationalNotice[];
   maintenanceUnread: number;
   stockUnread: number;
+  wasteUnread: number;
   ownerUnread: number;
   activeShiftCount: number;
   pendingStockCount: number;
@@ -658,6 +661,7 @@ const EMPTY_HQ_OPERATIONAL_STATUS: HqOperationalStatus = {
   notices: [],
   maintenanceUnread: 0,
   stockUnread: 0,
+  wasteUnread: 0,
   ownerUnread: 0,
   activeShiftCount: 0,
   pendingStockCount: 0,
@@ -2422,6 +2426,8 @@ function buildHqNotificationAlert(
       allNotices.some((notice) => notice === changedNotice && /pengajuan/i.test(notice.description));
     if (isPurchase) kind = "maintenance_purchase_created";
     else kind = "maintenance_ticket_created";
+  } else if (changedNotice.feature === "waste") {
+    kind = "generic";
   } else {
     kind = "generic";
   }
@@ -3041,7 +3047,7 @@ function Sidebar({
             icon={Boxes}
             isOpen={productStockOpen}
             isActive={isProductStockActive}
-            hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])}
+            hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer", "waste"])}
             onToggle={() => setProductStockOpen((prev) => !prev)}
           >
             {canSeeMenu && (
@@ -3104,6 +3110,7 @@ function Sidebar({
                     >
                       <Trash2 className="size-3 shrink-0" />
                       <span>Waste</span>
+                      {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[#15803D]" />}
                     </Link>
                   </div>
                 </div>
@@ -3335,7 +3342,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
         const hasHqUnreadForItem = !isPosMode && (
           item.key === "dashboard"
             ? hqOperationalStatus.notices.length > 0
-            : item.key === "inventory" && hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])
+            : item.key === "inventory" && hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer", "waste"])
         );
         return (
           <Link
@@ -3589,7 +3596,7 @@ function MobileHqDrawer({
                 icon={Boxes}
                 isOpen={productStockOpen}
                 isActive={isProductStockActive}
-                hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer"])}
+                hasUnread={hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer", "waste"])}
                 onToggle={() => setProductStockOpen((prev) => !prev)}
               >
                 {canSeeMenu && (
@@ -3648,6 +3655,7 @@ function MobileHqDrawer({
                         >
                           <Trash2 className="size-3 shrink-0" />
                           <span>Waste</span>
+                          {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[#15803D]" />}
                         </Link>
                       </div>
                     </div>
@@ -16929,7 +16937,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       // Poller HQ: semua query memakai proyeksi ringan + limit kecil (rilis 2.0.48).
       // Dulu tiket penuh (foto base64), 200 permintaan stok, dan 150 shift
       // `select('*')` ditarik tiap 20 detik — penyumbang Egress terbesar di HQ.
-      const [maintenanceResult, stockResult, tasksResult, shiftsResult] = await Promise.all([
+      const [maintenanceResult, stockResult, tasksResult, shiftsResult, wasteResult] = await Promise.all([
         listMaintenanceTicketProbesForHq({ businessId, limit: NOTIFICATION_POLL_LIMIT }).catch(() => []),
         listStockRequestsForHq({
           businessId,
@@ -16947,6 +16955,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           if (error) throw error;
           return data || [];
         })().catch(() => []),
+        getPendingWasteProbes(businessId).catch(() => []),
       ]);
       if (cancelled) return;
 
@@ -16958,6 +16967,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const stockRows = stockResult as Awaited<ReturnType<typeof listStockRequestsForHq>>;
       const ownerTasks = tasksResult as Awaited<ReturnType<typeof listOwnerTasks>>;
       const shifts = shiftsResult as any[];
+      const wasteRows = wasteResult as Awaited<ReturnType<typeof getPendingWasteProbes>>;
       const currentNotificationSnapshot: Record<string, number> = {};
       const now = Date.now();
       const wibToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(now));
@@ -17009,8 +17019,17 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             updatedAt,
             to: "/stock-transfer",
           });
+
         }
       });
+      wasteRows.forEach((record) => {
+        currentNotificationSnapshot[`waste:${record.id}`] = notificationTimestampMs(record.created_at);
+      });
+      notices.push(
+        ...buildPendingWasteNotices(wasteRows, (record, updatedAt) =>
+          isUnread("waste", record.id, updatedAt),
+        ),
+      );
 
       ownerTasks.forEach((task) => {
         currentNotificationSnapshot[`owner-tasks:task:${task.id}`] = notificationTimestampMs(task.updated_at || task.due_at);
@@ -17078,6 +17097,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         notices,
         maintenanceUnread: notices.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
         stockUnread: notices.filter((notice) => notice.feature === "stock-transfer").length,
+        wasteUnread: notices.filter((notice) => notice.feature === "waste").length,
         ownerUnread: notices.filter((notice) => notice.feature === "owner-tasks").length,
         activeShiftCount,
         pendingStockCount: stockRows.filter((request) => request.status === "pending").length,
@@ -17097,7 +17117,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               ? `${notice.feature}:${notice.id}`
               : notice.feature === "stock-transfer"
                 ? `stock-transfer:${notice.id}`
-                : `owner-tasks:task:${notice.id}`;
+                : notice.feature === "waste"
+                  ? `waste:${notice.id}`
+                  : `owner-tasks:task:${notice.id}`;
           return (currentNotificationSnapshot[key] || 0) > (previousSnapshot.snapshot[key] || 0);
         });
         const alert = buildHqNotificationAlert(changed[0], notices);
@@ -17133,6 +17155,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           notices: remaining,
           maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
           stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
+          wasteUnread: remaining.filter((notice) => notice.feature === "waste").length,
           ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
         };
       });
@@ -17141,7 +17164,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     const stopListeningForPush = listenForPushDataUpdated(() => void load("push"));
     // Aksi HQ sendiri setelah menjawab permintaan stok: senyap.
     const onLocalStockRequest = () => void load("self");
+    const onLocalWasteUpdate = () => void load("self");
     window.addEventListener("stock-requests:updated", onLocalStockRequest);
+    window.addEventListener("waste:updated", onLocalWasteUpdate);
     window.addEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
     window.addEventListener("focus", onWake);
     window.addEventListener("online", onWake);
@@ -17150,6 +17175,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("stock-requests:updated", onLocalStockRequest);
+      window.removeEventListener("waste:updated", onLocalWasteUpdate);
       window.removeEventListener(NOTIFICATIONS_SEEN_UPDATED_EVENT, onSeenUpdated);
       window.removeEventListener("focus", onWake);
       window.removeEventListener("online", onWake);
@@ -17167,6 +17193,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   useEffect(() => {
     const feature: HqOperationalFeature | null =
       page === "stock-transfer" ? "stock-transfer" :
+      page === "waste" ? "waste" :
       page === "owner-tasks" ? "owner-tasks" : null;
     const businessId = snapshot.businessId;
     if (!feature || !businessId) return;
@@ -17184,6 +17211,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         notices: remaining,
         maintenanceUnread: remaining.filter((notice) => notice.feature === "maintenance" || notice.feature === "maintenance-chat").length,
         stockUnread: remaining.filter((notice) => notice.feature === "stock-transfer").length,
+        wasteUnread: remaining.filter((notice) => notice.feature === "waste").length,
         ownerUnread: remaining.filter((notice) => notice.feature === "owner-tasks").length,
       };
     });

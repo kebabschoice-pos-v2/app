@@ -9,10 +9,7 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
-import {
-  notificationAlertFromPush,
-  type NotificationAlertPortal,
-} from "@/lib/notification-alert";
+import { notificationAlertFromPush, type NotificationAlertPortal } from "@/lib/notification-alert";
 import { dispatchPushDataUpdated } from "@/lib/push-data-updated";
 import {
   DEVICE_PUSH_TOKENS_TABLE,
@@ -161,10 +158,7 @@ function attachListeners(): void {
     (action: ActionPerformed) => {
       const data = (action?.notification?.data || {}) as Record<string, unknown>;
       dispatchPushDataUpdated(data);
-      const route = resolvePushNotificationRoute(
-        data,
-        sessionContext?.portal || "pos",
-      );
+      const route = resolvePushNotificationRoute(data, sessionContext?.portal || "pos");
       navigateToRoute(route);
     },
   );
@@ -320,6 +314,46 @@ export const pushEvents = {
       body: `${data.itemName || "Permintaan stok"} — ${
         rejected ? data.reason?.trim() || "Ditolak HQ" : "Disetujui HQ"
       }`,
+      route: "/pos/inventory",
+      targetPortal: "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  wasteReportCreated(data: {
+    businessId: string;
+    outletId?: string | null;
+    entityId?: string;
+    outletName?: string;
+    itemName?: string;
+    qty?: number | string;
+    unit?: string;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "waste_report_created",
+      title: "Laporan waste baru",
+      body: `${data.outletName || "Cabang"}: ${data.itemName || "Waste"}${data.qty ? ` (${data.qty} ${data.unit || "pcs"})` : ""} menunggu persetujuan`,
+      route: "/waste",
+      targetPortal: "hq",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  wasteReportUpdated(data: {
+    businessId?: string;
+    outletId?: string | null;
+    entityId?: string;
+    itemName?: string;
+    status?: string;
+    reason?: string | null;
+  }): void {
+    const rejected = String(data.status || "").toLowerCase() === "rejected";
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "waste_report_updated",
+      title: rejected ? "Laporan waste ditolak" : "Laporan waste disetujui",
+      body: `${data.itemName || "Laporan waste"} — ${rejected ? data.reason?.trim() || "Ditolak HQ" : "Stok telah dikurangi"}`,
       route: "/pos/inventory",
       targetPortal: "pos",
       outletId: data.outletId || null,

@@ -33,7 +33,9 @@ import { pushEvents } from "@/services/push-notifications.service";
 import {
   getInventoryItems,
   getStockMovements,
+  getWasteRecords,
   type StockMovementRecord,
+  type WasteRecordDetail,
 } from "@/services/inventory.service";
 import {
   cancelStockRequest,
@@ -50,6 +52,7 @@ import { isOnline } from "@/services/offline-sync.service";
 import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
 import { LIST_REFRESH_INTERVAL_MS } from "@/lib/egress-budget";
 import { listenForPushDataUpdated } from "@/lib/push-data-updated";
+import { PosWasteReport } from "@/pages/pos/PosWasteReport";
 
 interface OutletInventoryItem {
   id: string;
@@ -95,7 +98,8 @@ export function PosInventoryPage() {
   });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
-  const [activeTab, setActiveTab] = useState<"inventory" | "requests">("inventory");
+  const [activeTab, setActiveTab] = useState<"inventory" | "requests" | "waste">("inventory");
+  const [wasteReports, setWasteReports] = useState<WasteRecordDetail[]>([]);
   const [seenVersion, setSeenVersion] = useState(0);
 
   // Stock Request Modal & State
@@ -118,31 +122,37 @@ export function PosInventoryPage() {
    * sehingga status Menunggu Respon HQ -> Disetujui/Dikirim/Selesai/Ditolak
    * selalu sama di tablet dan di HQ.
    */
-  const loadStockRequests = useCallback(async (businessId?: string, outletId?: string) => {
-    const bid = businessId || activeBusinessId || (await resolveActiveBusinessId().catch(() => ""));
-    if (!bid) {
-      setRequests([]);
-      setRequestsError("Bisnis aktif belum terdeteksi");
-      return;
-    }
-    setRequestsLoading(true);
-    try {
-      const resolvedOutletId =
-        outletId || activeOutletId || (await resolveStockRequestOutletId({ businessId: bid }));
-      setRequests(await listStockRequestsForOutlet({ businessId: bid, outletId: resolvedOutletId }));
-      setRequestsError(null);
-    } catch (err: any) {
-      const message = String(err?.message || "");
-      setRequests([]);
-      setRequestsError(
-        isStockRequestTableMissingError(message)
-          ? "Tabel permintaan stok belum dibuat di Supabase — jalankan migrasi outlet_stock_requests."
-          : message || "Gagal memuat riwayat permintaan",
-      );
-    } finally {
-      setRequestsLoading(false);
-    }
-  }, [activeBusinessId, activeOutletId]);
+  const loadStockRequests = useCallback(
+    async (businessId?: string, outletId?: string) => {
+      const bid =
+        businessId || activeBusinessId || (await resolveActiveBusinessId().catch(() => ""));
+      if (!bid) {
+        setRequests([]);
+        setRequestsError("Bisnis aktif belum terdeteksi");
+        return;
+      }
+      setRequestsLoading(true);
+      try {
+        const resolvedOutletId =
+          outletId || activeOutletId || (await resolveStockRequestOutletId({ businessId: bid }));
+        setRequests(
+          await listStockRequestsForOutlet({ businessId: bid, outletId: resolvedOutletId }),
+        );
+        setRequestsError(null);
+      } catch (err: any) {
+        const message = String(err?.message || "");
+        setRequests([]);
+        setRequestsError(
+          isStockRequestTableMissingError(message)
+            ? "Tabel permintaan stok belum dibuat di Supabase — jalankan migrasi outlet_stock_requests."
+            : message || "Gagal memuat riwayat permintaan",
+        );
+      } finally {
+        setRequestsLoading(false);
+      }
+    },
+    [activeBusinessId, activeOutletId],
+  );
 
   useEffect(() => {
     loadInventory();
@@ -207,7 +217,11 @@ export function PosInventoryPage() {
       // 2. Fetch authoritative items using getInventoryItems() (serverless admin + multi-business fallback)
       const allItems = await getInventoryItems();
       const filtered = allItems.filter((item) => {
-        if (!staffOutlet?.outletId || staffOutlet.outletId === "default" || staffOutlet.outletId === "all") {
+        if (
+          !staffOutlet?.outletId ||
+          staffOutlet.outletId === "default" ||
+          staffOutlet.outletId === "all"
+        ) {
           return true;
         }
         return !item.outlet_id || item.outlet_id === staffOutlet.outletId;
@@ -256,15 +270,18 @@ export function PosInventoryPage() {
       return mDate === todayStr;
     });
 
-    const map = new Map<string, {
-      itemName: string;
-      unit: string;
-      yield_per_unit?: number | null;
-      yield_unit?: string | null;
-      posSale: number;
-      waste: number;
-      stockIn: number;
-    }>();
+    const map = new Map<
+      string,
+      {
+        itemName: string;
+        unit: string;
+        yield_per_unit?: number | null;
+        yield_unit?: string | null;
+        posSale: number;
+        waste: number;
+        stockIn: number;
+      }
+    >();
 
     for (const m of todayMovs) {
       const itm = items.find((i) => i.id === m.inventory_item_id);
@@ -318,18 +335,65 @@ export function PosInventoryPage() {
       );
     });
   }, [requests, activeBusinessId, seenVersion]);
+  const hasUnreadWaste = useMemo(
+    () =>
+      wasteReports.some(
+        (report) =>
+          ["approved", "rejected"].includes(report.status || "") &&
+          isNotificationUnread(
+            createNotificationSeenId("waste", activeBusinessId, report.id),
+            report.updated_at || report.created_at,
+          ),
+      ),
+    [wasteReports, activeBusinessId, seenVersion],
+  );
 
   useEffect(() => {
     if (activeTab !== "requests" || requests.length === 0) return;
-    markNotificationsSeen(requests
-      .filter((request) => ["approved", "sent", "completed", "rejected"].includes(request.status))
-      .map((request) => ({
-        id: createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
-        latestServerTimestampMs: request.updated_at || request.requested_at,
-      })));
+    markNotificationsSeen(
+      requests
+        .filter((request) => ["approved", "sent", "completed", "rejected"].includes(request.status))
+        .map((request) => ({
+          id: createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
+          latestServerTimestampMs: request.updated_at || request.requested_at,
+        })),
+    );
     window.dispatchEvent(new CustomEvent("stock-requests:seen"));
     setSeenVersion((version) => version + 1);
   }, [activeTab, requests, activeBusinessId]);
+
+  useEffect(() => {
+    if (!activeBusinessId) return;
+    const refreshWaste = () =>
+      void getWasteRecords(activeBusinessId)
+        .then(setWasteReports)
+        .catch(() => {});
+    refreshWaste();
+    const stopPushRefresh = listenForPushDataUpdated(refreshWaste);
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      refreshWaste();
+    }, LIST_REFRESH_INTERVAL_MS);
+    window.addEventListener("waste:updated", refreshWaste);
+    return () => {
+      window.clearInterval(timer);
+      stopPushRefresh();
+      window.removeEventListener("waste:updated", refreshWaste);
+    };
+  }, [activeBusinessId]);
+
+  useEffect(() => {
+    if (activeTab !== "waste" || wasteReports.length === 0 || !activeBusinessId) return;
+    markNotificationsSeen(
+      wasteReports
+        .filter((report) => ["approved", "rejected"].includes(report.status || ""))
+        .map((report) => ({
+          id: createNotificationSeenId("waste", activeBusinessId, report.id),
+          latestServerTimestampMs: report.updated_at || report.created_at,
+        })),
+    );
+    setSeenVersion((version) => version + 1);
+  }, [activeTab, wasteReports, activeBusinessId]);
 
   // Handle Submit Stock Request — tulis langsung ke Supabase (bukan localStorage).
   const handleSubmitRequest = async (e: React.FormEvent) => {
@@ -477,7 +541,9 @@ export function PosInventoryPage() {
             <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
               <Store className="size-3.5 text-primary shrink-0" />
               <span>
-                {t("shift.branch_label", "Cabang")}: <span className="font-bold text-foreground">{outletName}</span> · {t("pos_inv.monitoring_sub", "Monitoring sisa stok real-time")}
+                {t("shift.branch_label", "Cabang")}:{" "}
+                <span className="font-bold text-foreground">{outletName}</span> ·{" "}
+                {t("pos_inv.monitoring_sub", "Monitoring sisa stok real-time")}
               </span>
             </p>
           </div>
@@ -505,7 +571,11 @@ export function PosInventoryPage() {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Bagian persediaan POS" className="flex gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-xs">
+      <div
+        role="tablist"
+        aria-label="Bagian persediaan POS"
+        className="flex gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-xs"
+      >
         <button
           type="button"
           role="tab"
@@ -523,305 +593,352 @@ export function PosInventoryPage() {
           className={`relative min-h-9 flex-1 rounded-xl px-3 text-xs font-black transition-colors ${activeTab === "requests" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
         >
           Permintaan Stok ke HQ
-          {hasUnreadRequests && <span aria-label="Update belum dilihat" className="absolute right-2 top-1.5 size-2 rounded-full bg-red-500" />}
+          {hasUnreadRequests && (
+            <span
+              aria-label="Update belum dilihat"
+              className="absolute right-2 top-1.5 size-2 rounded-full bg-red-500"
+            />
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "waste"}
+          onClick={() => setActiveTab("waste")}
+          className={`relative min-h-9 flex-1 rounded-xl px-3 text-xs font-black transition-colors ${activeTab === "waste" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
+        >
+          Laporan Waste
+          {hasUnreadWaste && (
+            <span
+              aria-label="Update waste belum dilihat"
+              className="absolute right-2 top-1.5 size-2 rounded-full bg-[#15803D]"
+            />
+          )}
         </button>
       </div>
 
       {activeTab === "inventory" ? (
-      <div className="space-y-3">
-      {criticalItems.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <AlertTriangle className="size-4 shrink-0 text-destructive" />
-            <p className="min-w-0 font-bold text-foreground">
-              {criticalItems.length} bahan kritis: {criticalItems.slice(0, 3).map((item) => item.name).join(", ")}{criticalItems.length > 3 ? ` +${criticalItems.length - 3}` : ""}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            onClick={() => {
-              setSelectedItemId(criticalItems[0]!.id);
-              setIsRequestModalOpen(true);
-            }}
-            className="h-8 shrink-0 rounded-xl text-xs font-bold"
-          >
-            Minta Sekarang
-          </Button>
-        </div>
-      )}
-
-      {/* Ringkasan Mutasi Hari Ini di POS Cabang */}
-      {todayMutations.length > 0 && (
-        <div className="rounded-[1.5rem] border border-border bg-card/85 p-4 shadow-soft space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-black text-foreground">
-            <Activity className="size-3.5 text-primary" />
-            <span>Ringkasan Mutasi Bahan Hari Ini (Cabang {outletName})</span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {todayMutations.map((m, idx) => {
-              const hasYield = m.yield_per_unit && m.yield_per_unit > 0;
-              return (
-                <div key={idx} className="rounded-xl border border-border bg-background/80 p-2.5 text-xs space-y-1">
-                  <p className="font-bold text-foreground truncate">{m.itemName}</p>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    {m.posSale > 0 && (
-                      <span className="text-primary font-bold">
-                        Terjual: -{m.posSale.toFixed(2)} {m.unit}
-                        {hasYield && ` (-${(m.posSale * m.yield_per_unit!).toLocaleString("id-ID")} ${m.yield_unit})`}
-                      </span>
-                    )}
-                    {m.stockIn > 0 && (
-                      <span className="text-emerald-600 font-bold">
-                        +Restock: {m.stockIn.toFixed(2)} {m.unit}
-                      </span>
-                    )}
-                    {m.waste > 0 && (
-                      <span className="text-rose-600 font-bold">
-                        Rusak: -{m.waste.toFixed(2)} {m.unit}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between">
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t("pos_inv.search_placeholder", "Cari bahan / kemasan / saus...")}
-            className="h-9 pl-9 rounded-xl text-xs"
-          />
-        </div>
-
-        {/* Category Pills */}
-        <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
-                selectedCategory === cat
-                  ? "bg-primary text-primary-foreground border-primary shadow-brand"
-                  : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
-              }`}
-            >
-              {cat === "all" ? t("pos_inv.all_categories", "Semua Kategori") : cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Inventory Table */}
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-black text-sm sm:text-base text-foreground flex items-center gap-2">
-            <Layers className="size-4.5 text-primary" />
-            {t("pos_inv.table_title", "Daftar Persediaan Bahan di Outlet")}
-          </h2>
-          <span className="text-xs text-muted-foreground font-semibold">
-            {filteredItems.length} {t("pos_inv.items_recorded", "bahan terdata")}
-          </span>
-        </div>
-
-        {loading && items.length === 0 ? (
-          <div className="py-10 space-y-3">
-            <div className="flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground pb-2">
-              <RefreshCw className="size-4 animate-spin text-primary" />
-              <span>Memuat persediaan bahan baku outlet...</span>
+        <div className="space-y-3">
+          {criticalItems.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-2 text-xs">
+                <AlertTriangle className="size-4 shrink-0 text-destructive" />
+                <p className="min-w-0 font-bold text-foreground">
+                  {criticalItems.length} bahan kritis:{" "}
+                  {criticalItems
+                    .slice(0, 3)
+                    .map((item) => item.name)
+                    .join(", ")}
+                  {criticalItems.length > 3 ? ` +${criticalItems.length - 3}` : ""}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setSelectedItemId(criticalItems[0]!.id);
+                  setIsRequestModalOpen(true);
+                }}
+                className="h-8 shrink-0 rounded-xl text-xs font-bold"
+              >
+                Minta Sekarang
+              </Button>
             </div>
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <div
-                key={`pos-inv-skel-${idx}`}
-                className="h-12 w-full rounded-xl bg-muted/50 animate-pulse"
-              />
-            ))}
-          </div>
-        ) : filteredItems.length === 0 ? (
-          <div className="py-12 text-center text-muted-foreground">
-            <Boxes className="size-12 mx-auto mb-3 opacity-30 text-primary" />
-            <p className="font-bold text-sm text-foreground">
-              {t("pos_inv.empty_title", "Tidak Ada Data Bahan Baku")}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-              {searchQuery || selectedCategory !== "all"
-                ? "Tidak ada bahan baku yang cocok dengan pencarian atau filter kategori."
-                : "Belum ada bahan baku di inventaris outlet ini. Tambahkan bahan baku melalui modul Inventory HQ."}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="py-3 font-bold">{t("pos_inv.col_item", "Nama Bahan / Item")}</th>
-                  <th className="py-3 font-bold">{t("pos_inv.col_category", "Kategori")}</th>
-                  <th className="py-3 font-bold text-right">{t("pos_inv.col_stock", "Sisa Stok")}</th>
-                  <th className="py-3 font-bold text-right">{t("pos_inv.col_min", "Batas Minimum")}</th>
-                  <th className="py-3 font-bold text-center">{t("pos_inv.col_status", "Status")}</th>
-                  <th className="py-3 font-bold text-right">{t("pos_inv.col_action", "Aksi")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filteredItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-secondary/40 transition-colors">
-                    <td className="py-3.5 font-bold text-foreground">{item.name}</td>
-                    <td className="py-3.5 text-muted-foreground">{item.category}</td>
-                    <td className="py-3.5 text-right font-black text-sm text-foreground">
-                      <div>
-                        <span>
-                          {Number(item.stock % 1 === 0 ? item.stock : item.stock.toFixed(2)).toLocaleString("id-ID")}{" "}
-                          <span className="text-[10px] font-normal text-muted-foreground">
-                            {item.unit}
+          )}
+
+          {/* Ringkasan Mutasi Hari Ini di POS Cabang */}
+          {todayMutations.length > 0 && (
+            <div className="rounded-[1.5rem] border border-border bg-card/85 p-4 shadow-soft space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-black text-foreground">
+                <Activity className="size-3.5 text-primary" />
+                <span>Ringkasan Mutasi Bahan Hari Ini (Cabang {outletName})</span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {todayMutations.map((m, idx) => {
+                  const hasYield = m.yield_per_unit && m.yield_per_unit > 0;
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-border bg-background/80 p-2.5 text-xs space-y-1"
+                    >
+                      <p className="font-bold text-foreground truncate">{m.itemName}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        {m.posSale > 0 && (
+                          <span className="text-primary font-bold">
+                            Terjual: -{m.posSale.toFixed(2)} {m.unit}
+                            {hasYield &&
+                              ` (-${(m.posSale * m.yield_per_unit!).toLocaleString("id-ID")} ${m.yield_unit})`}
                           </span>
-                        </span>
-                        {Number(item.yield_per_unit) > 0 && item.stock > 0 && (
-                          <p className="text-[10px] font-medium text-muted-foreground mt-0.5">
-                            Setara ±{" "}
-                            <strong className="text-foreground">
-                              {Math.round(item.stock * Number(item.yield_per_unit)).toLocaleString("id-ID")}{" "}
-                              {item.yield_unit || "gram"}
-                            </strong>
-                          </p>
+                        )}
+                        {m.stockIn > 0 && (
+                          <span className="text-emerald-600 font-bold">
+                            +Restock: {m.stockIn.toFixed(2)} {m.unit}
+                          </span>
+                        )}
+                        {m.waste > 0 && (
+                          <span className="text-rose-600 font-bold">
+                            Rusak: -{m.waste.toFixed(2)} {m.unit}
+                          </span>
                         )}
                       </div>
-                    </td>
-                    <td className="py-3.5 text-right text-muted-foreground font-medium">
-                      {item.minimum_stock.toLocaleString("id-ID")} {item.unit}
-                    </td>
-                    <td className="py-3.5 text-center">
-                      {item.status === "aman" && (
-                        <Badge
-                          variant="outline"
-                          className="bg-success-soft text-success border-success/30 font-bold text-[10px]"
-                        >
-                          Aman
-                        </Badge>
-                      )}
-                      {item.status === "menipis" && (
-                        <Badge
-                          variant="outline"
-                          className="bg-primary/10 text-primary border-primary/30 font-bold text-[10px]"
-                        >
-                          Menipis
-                        </Badge>
-                      )}
-                      {item.status === "kritis" && (
-                        <Badge
-                          variant="outline"
-                          className="bg-destructive/10 text-destructive border-destructive/30 font-bold text-[10px]"
-                        >
-                          Kritis
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="py-3.5 text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedItemId(item.id);
-                          setIsRequestModalOpen(true);
-                        }}
-                        className="rounded-lg text-primary hover:text-primary hover:bg-primary/10 text-xs font-bold h-8"
-                      >
-                        Minta Tambah
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Filter and Search Bar */}
+          <div className="flex flex-col sm:flex-row gap-2.5 items-center justify-between">
+            <div className="relative w-full sm:w-72">
+              <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t("pos_inv.search_placeholder", "Cari bahan / kemasan / saus...")}
+                className="h-9 pl-9 rounded-xl text-xs"
+              />
+            </div>
+
+            {/* Category Pills */}
+            <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
+                    selectedCategory === cat
+                      ? "bg-primary text-primary-foreground border-primary shadow-brand"
+                      : "bg-secondary text-muted-foreground border-border hover:bg-secondary/80"
+                  }`}
+                >
+                  {cat === "all" ? t("pos_inv.all_categories", "Semua Kategori") : cat}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
-      </div>
-      </div>
+
+          {/* Inventory Table */}
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-black text-sm sm:text-base text-foreground flex items-center gap-2">
+                <Layers className="size-4.5 text-primary" />
+                {t("pos_inv.table_title", "Daftar Persediaan Bahan di Outlet")}
+              </h2>
+              <span className="text-xs text-muted-foreground font-semibold">
+                {filteredItems.length} {t("pos_inv.items_recorded", "bahan terdata")}
+              </span>
+            </div>
+
+            {loading && items.length === 0 ? (
+              <div className="py-10 space-y-3">
+                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground pb-2">
+                  <RefreshCw className="size-4 animate-spin text-primary" />
+                  <span>Memuat persediaan bahan baku outlet...</span>
+                </div>
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div
+                    key={`pos-inv-skel-${idx}`}
+                    className="h-12 w-full rounded-xl bg-muted/50 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="py-12 text-center text-muted-foreground">
+                <Boxes className="size-12 mx-auto mb-3 opacity-30 text-primary" />
+                <p className="font-bold text-sm text-foreground">
+                  {t("pos_inv.empty_title", "Tidak Ada Data Bahan Baku")}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                  {searchQuery || selectedCategory !== "all"
+                    ? "Tidak ada bahan baku yang cocok dengan pencarian atau filter kategori."
+                    : "Belum ada bahan baku di inventaris outlet ini. Tambahkan bahan baku melalui modul Inventory HQ."}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 font-bold">
+                        {t("pos_inv.col_item", "Nama Bahan / Item")}
+                      </th>
+                      <th className="py-3 font-bold">{t("pos_inv.col_category", "Kategori")}</th>
+                      <th className="py-3 font-bold text-right">
+                        {t("pos_inv.col_stock", "Sisa Stok")}
+                      </th>
+                      <th className="py-3 font-bold text-right">
+                        {t("pos_inv.col_min", "Batas Minimum")}
+                      </th>
+                      <th className="py-3 font-bold text-center">
+                        {t("pos_inv.col_status", "Status")}
+                      </th>
+                      <th className="py-3 font-bold text-right">
+                        {t("pos_inv.col_action", "Aksi")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredItems.map((item) => (
+                      <tr key={item.id} className="hover:bg-secondary/40 transition-colors">
+                        <td className="py-3.5 font-bold text-foreground">{item.name}</td>
+                        <td className="py-3.5 text-muted-foreground">{item.category}</td>
+                        <td className="py-3.5 text-right font-black text-sm text-foreground">
+                          <div>
+                            <span>
+                              {Number(
+                                item.stock % 1 === 0 ? item.stock : item.stock.toFixed(2),
+                              ).toLocaleString("id-ID")}{" "}
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                {item.unit}
+                              </span>
+                            </span>
+                            {Number(item.yield_per_unit) > 0 && item.stock > 0 && (
+                              <p className="text-[10px] font-medium text-muted-foreground mt-0.5">
+                                Setara ±{" "}
+                                <strong className="text-foreground">
+                                  {Math.round(
+                                    item.stock * Number(item.yield_per_unit),
+                                  ).toLocaleString("id-ID")}{" "}
+                                  {item.yield_unit || "gram"}
+                                </strong>
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3.5 text-right text-muted-foreground font-medium">
+                          {item.minimum_stock.toLocaleString("id-ID")} {item.unit}
+                        </td>
+                        <td className="py-3.5 text-center">
+                          {item.status === "aman" && (
+                            <Badge
+                              variant="outline"
+                              className="bg-success-soft text-success border-success/30 font-bold text-[10px]"
+                            >
+                              Aman
+                            </Badge>
+                          )}
+                          {item.status === "menipis" && (
+                            <Badge
+                              variant="outline"
+                              className="bg-primary/10 text-primary border-primary/30 font-bold text-[10px]"
+                            >
+                              Menipis
+                            </Badge>
+                          )}
+                          {item.status === "kritis" && (
+                            <Badge
+                              variant="outline"
+                              className="bg-destructive/10 text-destructive border-destructive/30 font-bold text-[10px]"
+                            >
+                              Kritis
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="py-3.5 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setSelectedItemId(item.id);
+                              setIsRequestModalOpen(true);
+                            }}
+                            className="rounded-lg text-primary hover:text-primary hover:bg-primary/10 text-xs font-bold h-8"
+                          >
+                            Minta Tambah
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       ) : null}
 
       {/* Stock Requests History — dibaca live dari Supabase. */}
       {activeTab === "requests" && (
-      <div className="rounded-3xl border border-border bg-card p-6 shadow-card space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-black text-base text-foreground flex items-center gap-2">
-            <Clock className="size-5 text-primary" />
-            Riwayat Permintaan Stok ke HQ
-          </h3>
-          <span className="text-xs text-muted-foreground">
-            {requestsLoading ? "Memuat…" : `${requests.length} permintaan`}
-          </span>
-        </div>
-
-        {requestsError ? (
-          <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-            {requestsError}
-          </p>
-        ) : requests.length === 0 ? (
-          <p className="py-3 text-xs text-muted-foreground">
-            Belum ada permintaan stok. Tekan "Minta Stok ke HQ" untuk mengirim permintaan pertama.
-          </p>
-        ) : (
-          <div className="divide-y divide-border">
-            {requests.map((req) => (
-              <div key={req.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-foreground">
-                    {req.item_name} ({Number(req.qty)} {req.unit})
-                    {req.urgency === "urgent" && (
-                      <span className="ml-1.5 inline-flex items-center gap-0.5 rounded border border-destructive/40 bg-destructive/10 px-1 py-px text-[10px] font-black text-destructive">
-                        <AlertTriangle className="size-2.5" />
-                        Urgent
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {req.notes || "Tanpa catatan"} ·{" "}
-                    {new Date(req.requested_at).toLocaleString("id-ID", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}{" "}
-                    WIB
-                  </p>
-                  {req.status === "rejected" && req.review_notes && (
-                    <p className="mt-0.5 text-[11px] font-semibold text-destructive">
-                      Alasan HQ: {req.review_notes}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <Badge
-                    variant="outline"
-                    className={`text-[10px] font-bold ${stockRequestBadgeClass(req.status)}`}
-                  >
-                    {STOCK_REQUEST_STATUS_LABEL[req.status]}
-                  </Badge>
-                  {req.status === "pending" && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={cancellingId === req.id}
-                      onClick={() => void cancelRequest(req)}
-                      className="h-7 px-2 text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                    >
-                      Batalkan
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
+        <div className="rounded-3xl border border-border bg-card p-6 shadow-card space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-black text-base text-foreground flex items-center gap-2">
+              <Clock className="size-5 text-primary" />
+              Riwayat Permintaan Stok ke HQ
+            </h3>
+            <span className="text-xs text-muted-foreground">
+              {requestsLoading ? "Memuat…" : `${requests.length} permintaan`}
+            </span>
           </div>
-        )}
-      </div>
+
+          {requestsError ? (
+            <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+              {requestsError}
+            </p>
+          ) : requests.length === 0 ? (
+            <p className="py-3 text-xs text-muted-foreground">
+              Belum ada permintaan stok. Tekan "Minta Stok ke HQ" untuk mengirim permintaan pertama.
+            </p>
+          ) : (
+            <div className="divide-y divide-border">
+              {requests.map((req) => (
+                <div
+                  key={req.id}
+                  className="py-3 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-foreground">
+                      {req.item_name} ({Number(req.qty)} {req.unit})
+                      {req.urgency === "urgent" && (
+                        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded border border-destructive/40 bg-destructive/10 px-1 py-px text-[10px] font-black text-destructive">
+                          <AlertTriangle className="size-2.5" />
+                          Urgent
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {req.notes || "Tanpa catatan"} ·{" "}
+                      {new Date(req.requested_at).toLocaleString("id-ID", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      WIB
+                    </p>
+                    {req.status === "rejected" && req.review_notes && (
+                      <p className="mt-0.5 text-[11px] font-semibold text-destructive">
+                        Alasan HQ: {req.review_notes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-bold ${stockRequestBadgeClass(req.status)}`}
+                    >
+                      {STOCK_REQUEST_STATUS_LABEL[req.status]}
+                    </Badge>
+                    {req.status === "pending" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={cancellingId === req.id}
+                        onClick={() => void cancelRequest(req)}
+                        className="h-7 px-2 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                      >
+                        Batalkan
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
+      {activeTab === "waste" && <PosWasteReport />}
 
       {/* STOCK REQUEST MODAL */}
       {isRequestModalOpen && (

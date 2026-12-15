@@ -212,6 +212,21 @@ export interface WasteRecordDetail {
   notes?: string | null;
   created_by?: string | null;
   created_at: string;
+  status?: "pending" | "approved" | "rejected" | string;
+  waste_mode?: "ingredient" | "menu" | string;
+  menu_item_id?: string | null;
+  photo_url?: string | null;
+  approval_reason?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  updated_at?: string | null;
+  items?: Array<{
+    inventory_item_id: string;
+    item_name: string;
+    quantity: number;
+    unit: string;
+    cost_loss?: number;
+  }>;
 }
 
 export interface StockTransferItemDetail {
@@ -2453,163 +2468,119 @@ export async function createStockOpname(
 export async function getWasteRecords(businessId?: string): Promise<WasteRecordDetail[]> {
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
-
-  try {
-    const res = await fetch(
-      resolveApiUrl(`/api/inventory?type=waste-records&businessId=${encodeURIComponent(bid)}`),
-      {
-        headers,
-      },
-    );
-    const json = res.ok ? await tryParseApiJson(res) : null;
-    if (res.ok && json?.success && Array.isArray(json.data)) {
-      return json.data;
-    }
-  } catch (err) {
-    console.warn("[inventory.service] API waste-records error, fallback:", err);
+  const res = await fetch(
+    resolveApiUrl(`/api/inventory?type=waste-records&businessId=${encodeURIComponent(bid)}`),
+    { headers },
+  );
+  const json = await tryParseApiJson(res);
+  if (!res.ok || !json?.success || !Array.isArray(json.data)) {
+    throw new Error(json?.error || "Gagal memuat laporan waste dari server");
   }
-
-  const store = await loadProcurementStore(bid);
-  return store.waste_records || [];
+  return json.data;
 }
 
+export async function getPendingWasteProbes(businessId?: string): Promise<
+  Array<{
+    id: string;
+    business_id: string;
+    outlet_id?: string | null;
+    outlet_name?: string | null;
+    item_name: string;
+    status: string;
+    created_at: string;
+  }>
+> {
+  const bid = await resolveActiveBusinessId(businessId);
+  const headers = await getAuthHeader();
+  const res = await fetch(
+    resolveApiUrl(`/api/inventory?type=waste-pending&businessId=${encodeURIComponent(bid)}`),
+    { headers },
+  );
+  const json = await tryParseApiJson(res);
+  if (!res.ok || !json?.success || !Array.isArray(json.data)) {
+    throw new Error(json?.error || "Gagal memuat antrean waste");
+  }
+  return json.data;
+}
+
+export async function submitWasteRecord(data: {
+  waste_mode: "ingredient" | "menu";
+  inventory_item_id?: string;
+  menu_item_id?: string;
+  quantity: number;
+  reason: string;
+  notes?: string;
+  outlet_id?: string | null;
+  outlet_name?: string | null;
+  source: "pos" | "hq";
+  photo_data_url?: string | null;
+  idempotency_key: string;
+  business_id?: string;
+}): Promise<WasteRecordDetail> {
+  const bid = await resolveActiveBusinessId(data.business_id);
+  const headers = await getAuthHeader();
+  const res = await fetch(resolveApiUrl("/api/inventory"), {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "submit-waste", business_id: bid, data }),
+  });
+  const json = await tryParseApiJson(res);
+  if (!res.ok || !json?.success || !json.data) {
+    throw new Error(json?.error || "Gagal menyimpan laporan waste");
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("inventory:updated"));
+    window.dispatchEvent(new CustomEvent("pos:menu-updated"));
+    window.dispatchEvent(new CustomEvent("waste:updated"));
+  }
+  return json.data;
+}
+
+export async function reviewWasteRecord(input: {
+  id: string;
+  decision: "approve" | "reject";
+  reason?: string;
+  business_id?: string;
+}): Promise<WasteRecordDetail & { already_processed?: boolean }> {
+  const bid = await resolveActiveBusinessId(input.business_id);
+  const headers = await getAuthHeader();
+  const res = await fetch(resolveApiUrl("/api/inventory"), {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "review-waste",
+      business_id: bid,
+      data: { id: input.id, decision: input.decision, reason: input.reason },
+    }),
+  });
+  const json = await tryParseApiJson(res);
+  if (!res.ok || !json?.success || !json.data) {
+    throw new Error(json?.error || "Gagal memproses laporan waste");
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("inventory:updated"));
+    window.dispatchEvent(new CustomEvent("waste:updated"));
+  }
+  return json.data;
+}
+
+/** Backwards-compatible HQ report entry point, now server-atomic. */
 export async function recordWaste(data: {
   inventory_item_id: string;
   quantity: number;
   reason?: string;
-  cost_loss?: number;
   notes?: string;
   outlet_id?: string | null;
   outlet_name?: string | null;
   business_id?: string;
 }): Promise<WasteRecordDetail> {
-  const bid = await resolveActiveBusinessId(data.business_id);
-  const headers = await getAuthHeader();
-
-  try {
-    const res = await fetch(resolveApiUrl("/api/inventory"), {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "record-waste",
-        business_id: bid,
-        data,
-      }),
-    });
-    const json = res.ok ? await tryParseApiJson(res) : null;
-    if (res.ok && json?.success && json.data) {
-      return json.data;
-    }
-  } catch (err) {
-    console.warn("[inventory.service] API record-waste error, fallback:", err);
-  }
-
-  // Direct client fallback
-  const { data: invItem } = await supabase
-    .from("inventory_items")
-    .select("*")
-    .eq("id", data.inventory_item_id)
-    .single();
-
-  const store = await loadProcurementStore(bid);
-  const itemName = invItem?.name || "Bahan Baku";
-  const unit = invItem?.unit || "pcs";
-  const metaCost = Number(store.item_meta?.[data.inventory_item_id]?.cost_price) || 0;
-  const dbCost = Number(invItem?.cost_price) || 0;
-  let resolvedUnitCost =
-    metaCost > 0 && (dbCost <= 0 || (dbCost === 1000 && metaCost !== 1000))
-      ? metaCost
-      : dbCost > 0
-        ? dbCost
-        : metaCost;
-  const lowerWasteName = itemName.toLowerCase();
-  if (lowerWasteName.includes("daging") && (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)) {
-    resolvedUnitCost = 120000;
-  } else if (
-    lowerWasteName.includes("tortilla") &&
-    (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
-  ) {
-    resolvedUnitCost = 25000;
-  }
-  const computedLoss = Math.round(Number(data.quantity) * resolvedUnitCost);
-  const finalCost =
-    Number(data.cost_loss) > 0 &&
-    !(
-      Number(data.cost_loss) === Math.round(Number(data.quantity) * 1000) && resolvedUnitCost > 1000
-    )
-      ? Number(data.cost_loss)
-      : computedLoss;
-
-  const resolvedOutletId =
-    data.outlet_id ||
-    (invItem as any)?.outlet_id ||
-    store.item_meta?.[data.inventory_item_id]?.outlet_id ||
-    null;
-  const resolvedOutletName =
-    data.outlet_name || store.item_meta?.[data.inventory_item_id]?.outlet_name || null;
-
-  const newWaste: WasteRecordDetail = {
-    id: `waste-${Date.now()}`,
-    business_id: bid,
-    outlet_id: resolvedOutletId,
-    outlet_name: resolvedOutletName,
-    inventory_item_id: data.inventory_item_id,
-    item_name: itemName,
-    quantity: Number(data.quantity),
-    unit,
-    cost_loss: finalCost,
-    reason: (data.reason as any) || "Expired",
-    notes: data.notes || null,
-    created_by: "Supervisor",
-    created_at: new Date().toISOString(),
-  };
-
-  let newStock = 0;
-  if (invItem) {
-    newStock = Math.max(0, Number(invItem.stock) - Number(data.quantity));
-    await supabase
-      .from("inventory_items")
-      .update({ stock: newStock, updated_at: new Date().toISOString() })
-      .eq("id", data.inventory_item_id);
-
-    const movWaste: StockMovementRecord = {
-      id: `mov-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-      business_id: bid,
-      outlet_id: resolvedOutletId,
-      inventory_item_id: data.inventory_item_id,
-      item_name: itemName,
-      movement_type: "waste",
-      quantity: Number(data.quantity),
-      unit,
-      remaining_stock: newStock,
-      notes: `Waste/Rusak (${data.reason || "Expired"}). ${data.notes || ""}`,
-      created_at: new Date().toISOString(),
-    };
-    store.stock_movements = [movWaste, ...(store.stock_movements || [])];
-    try {
-      await supabase.from("stock_movements" as any).insert({
-        business_id: bid,
-        outlet_id: resolvedOutletId,
-        inventory_item_id: data.inventory_item_id,
-        item_name: itemName,
-        movement_type: "waste",
-        quantity: Number(data.quantity),
-        unit,
-        remaining_stock: newStock,
-        notes: `Waste/Rusak (${data.reason || "Expired"}). ${data.notes || ""}`,
-        created_at: new Date().toISOString(),
-      });
-    } catch {}
-
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("inventory:updated"));
-      window.dispatchEvent(new CustomEvent("pos:menu-updated"));
-    }
-  }
-
-  store.waste_records = [newWaste, ...(store.waste_records || [])];
-  await saveProcurementStore(bid, store);
-  return newWaste;
+  return submitWasteRecord({
+    ...data,
+    waste_mode: "ingredient",
+    source: "hq",
+    reason: data.reason || "Lainnya",
+    idempotency_key: `waste_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+  });
 }
 
 /**

@@ -14,6 +14,8 @@ export type PushNotificationPlatform = "android";
 export const PUSH_NOTIFICATION_EVENTS = [
   "stock_request_created",
   "stock_request_updated",
+  "waste_report_created",
+  "waste_report_updated",
   "maintenance_ticket_created",
   "maintenance_ticket_updated",
   "maintenance_chat_message",
@@ -128,6 +130,7 @@ export const PUSH_NOTIFICATION_FALLBACK_ROUTES: Record<PushNotificationPortal, s
 const KNOWN_ROUTE_PREFIXES = [
   "/outlet-maintenance",
   "/stock-transfer",
+  "/waste",
   "/purchase-orders",
   "/owner-tasks",
   "/orders",
@@ -232,7 +235,11 @@ export function describePushTarget(
   portal: PushNotificationPortal,
   outletId: string | null | undefined,
 ): { portal: PushNotificationPortal; outletId: string | null } {
-  if (event === "stock_request_created" || event === "maintenance_ticket_created") {
+  if (
+    event === "stock_request_created" ||
+    event === "waste_report_created" ||
+    event === "maintenance_ticket_created"
+  ) {
     return { portal: "hq", outletId: null };
   }
   if (event === "maintenance_chat_message") {

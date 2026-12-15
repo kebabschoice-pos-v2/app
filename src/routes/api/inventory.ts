@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isWasteInventoryOutletCompatible } from "@/lib/waste-feature";
 
 async function insertStockMovementDb(dbClient: any, mov: Record<string, any>) {
   const { id: _ignoreMovId, ...payloadWithoutId } = mov;
@@ -570,25 +571,34 @@ export const Route = createFileRoute("/api/inventory")({
             return Response.json({ success: true, data: merged });
           }
 
+          if (type === "waste-pending") {
+            const { data, error } = await (supabaseAdmin.from("waste_records" as any) as any)
+              .select("id,business_id,outlet_id,outlet_name,item_name,status,created_at")
+              .in("business_id", allIds)
+              .eq("status", "pending")
+              .order("created_at", { ascending: false })
+              .limit(100);
+            if (error) return Response.json({ error: error.message }, { status: 503 });
+            return Response.json({ success: true, data: data || [] });
+          }
+
           // 5. WASTE RECORDS
           if (type === "waste-records") {
-            let dbWaste: any[] = [];
-            try {
-              const { data } = await supabaseAdmin
-                .from("waste_records" as any)
-                .select("*")
-                .in("business_id", allIds)
-                .order("created_at", { ascending: false });
-              if (data) dbWaste = data;
-            } catch {}
-
-            const merged = mergeAndDeduplicate(
-              dbWaste,
-              store.waste_records || [],
-              "created_at",
-              false,
+            const { data, error } = await (supabaseAdmin.from("waste_records" as any) as any)
+              .select("*, items:waste_record_items(*)")
+              .in("business_id", allIds)
+              .order("created_at", { ascending: false });
+            if (error) return Response.json({ error: error.message }, { status: 503 });
+            const rows = await Promise.all(
+              (data || []).map(async (row: any) => {
+                if (!row.photo_path) return row;
+                const { data: signed } = await supabaseAdmin.storage
+                  .from("waste-evidence")
+                  .createSignedUrl(row.photo_path, 60 * 60 * 24 * 7);
+                return { ...row, photo_url: signed?.signedUrl || null };
+              }),
             );
-            return Response.json({ success: true, data: merged });
+            return Response.json({ success: true, data: rows });
           }
 
           // 6. STOCK MOVEMENTS
@@ -1755,131 +1765,365 @@ export const Route = createFileRoute("/api/inventory")({
             return Response.json({ success: true, data: targetTransfer });
           }
 
-          // 8. RECORD WASTE
-          if (action === "record-waste") {
-            const {
-              inventory_item_id,
-              quantity,
-              reason,
-              cost_loss,
-              notes,
-              outlet_id,
-              outlet_name,
-            } = body.data;
-            const { data: invItem } = await supabaseAdmin
-              .from("inventory_items")
-              .select("*")
-              .eq("id", inventory_item_id)
-              .single();
-
-            const itemName = invItem?.name || "Bahan Baku";
-            const unit = invItem?.unit || "pcs";
-            const resolvedOutletId =
-              outlet_id ||
-              (invItem as any)?.outlet_id ||
-              store.item_meta?.[inventory_item_id]?.outlet_id ||
-              null;
-            let resolvedOutletName =
-              outlet_name || store.item_meta?.[inventory_item_id]?.outlet_name || null;
-            if (!resolvedOutletName && resolvedOutletId) {
-              try {
-                const { data: oRow } = await supabaseAdmin
-                  .from("outlets")
-                  .select("name")
-                  .eq("id", resolvedOutletId)
+          // Waste requests are only persisted through the atomic database RPCs.
+          if (action === "submit-waste") {
+            const input = body.data || {};
+            const mode = input.waste_mode === "menu" ? "menu" : "ingredient";
+            const quantity = Number(input.quantity);
+            if (!["pos", "hq"].includes(input.source)) {
+              return Response.json({ error: "Sumber laporan waste tidak valid" }, { status: 400 });
+            }
+            if (!Number.isFinite(quantity) || quantity <= 0) {
+              return Response.json({ error: "Jumlah waste harus lebih dari 0" }, { status: 400 });
+            }
+            const outletId = input.outlet_id || null;
+            if (input.source === "pos" && !outletId) {
+              return Response.json(
+                { error: "Outlet aktif wajib dipilih untuk laporan POS" },
+                { status: 400 },
+              );
+            }
+            const [{ data: owner }, { data: membership }] = await Promise.all([
+              supabaseAdmin
+                .from("businesses")
+                .select("owner_id")
+                .eq("id", businessId)
+                .maybeSingle(),
+              supabaseAdmin
+                .from("business_members")
+                .select("role")
+                .eq("business_id", businessId)
+                .eq("user_id", auth.user.id)
+                .maybeSingle(),
+            ]);
+            const canUseHq =
+              owner?.owner_id === auth.user.id ||
+              ["owner", "admin", "manager"].includes(String(membership?.role || "").toLowerCase());
+            if (input.source === "hq" && !canUseHq) {
+              return Response.json({ error: "Akses pencatatan waste HQ ditolak" }, { status: 403 });
+            }
+            let outletName = null;
+            if (outletId) {
+              const { data: outlet } = await supabaseAdmin
+                .from("outlets")
+                .select("name,settings")
+                .eq("id", outletId)
+                .eq("business_id", businessId)
+                .maybeSingle();
+              if (!outlet) return Response.json({ error: "Outlet tidak valid" }, { status: 400 });
+              outletName = outlet.name;
+              if (input.source === "pos" && !canUseHq) {
+                const settings = (
+                  outlet.settings && typeof outlet.settings === "object" ? outlet.settings : {}
+                ) as Record<string, any>;
+                const account =
+                  settings.outlet_login_account && typeof settings.outlet_login_account === "object"
+                    ? (settings.outlet_login_account as Record<string, any>)
+                    : {};
+                const assignedIds = Array.isArray(settings.assigned_staff_ids)
+                  ? settings.assigned_staff_ids.map(String)
+                  : [];
+                const outletEmail = String(auth.user.email || "")
+                  .trim()
+                  .toLowerCase();
+                const settingsMatch =
+                  String(settings.manager_user_id || "") === auth.user.id ||
+                  assignedIds.includes(auth.user.id) ||
+                  String(account.user_id || "") === auth.user.id ||
+                  Boolean(
+                    outletEmail &&
+                    (String(settings.outlet_login_email || "")
+                      .trim()
+                      .toLowerCase() === outletEmail ||
+                      String(account.email || "")
+                        .trim()
+                        .toLowerCase() === outletEmail),
+                  );
+                const { data: profile } = await (supabaseAdmin.from("staff_profiles" as any) as any)
+                  .select("outlet_id")
+                  .eq("user_id", auth.user.id)
+                  .eq("business_id", businessId)
                   .maybeSingle();
-                if (oRow?.name) resolvedOutletName = oRow.name;
-              } catch {}
+                if (!settingsMatch && profile?.outlet_id !== outletId) {
+                  return Response.json(
+                    { error: "Akun POS tidak memiliki akses ke outlet laporan ini" },
+                    { status: 403 },
+                  );
+                }
+              }
             }
-            const metaCost = Number(store.item_meta?.[inventory_item_id]?.cost_price) || 0;
-            const dbCost = Number(invItem?.cost_price) || 0;
-            let resolvedUnitCost =
-              metaCost > 0 && (dbCost <= 0 || (dbCost === 1000 && metaCost !== 1000))
-                ? metaCost
-                : dbCost > 0
-                  ? dbCost
-                  : metaCost;
-            const lowerWasteName = itemName.toLowerCase();
-            if (
-              lowerWasteName.includes("daging") &&
-              (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
-            ) {
-              resolvedUnitCost = 120000;
-            } else if (
-              lowerWasteName.includes("tortilla") &&
-              (resolvedUnitCost <= 0 || resolvedUnitCost === 1000)
-            ) {
-              resolvedUnitCost = 25000;
-            }
-            const computedLoss = Math.round(Number(quantity) * resolvedUnitCost);
-            const finalCost =
-              Number(cost_loss) > 0 &&
-              !(
-                Number(cost_loss) === Math.round(Number(quantity) * 1000) && resolvedUnitCost > 1000
-              )
-                ? Number(cost_loss)
-                : computedLoss;
 
-            const newWaste = {
-              id: `waste-${Date.now()}`,
-              business_id: businessId,
-              outlet_id: resolvedOutletId,
-              outlet_name: resolvedOutletName,
-              inventory_item_id,
-              item_name: itemName,
-              quantity: Number(quantity),
-              unit,
-              cost_loss: finalCost,
-              reason: reason || "Expired",
-              notes: notes || null,
-              created_by: "Supervisor",
-              created_at: new Date().toISOString(),
+            let itemName = "";
+            let unit = "pcs";
+            let inventoryItemId: string | null = null;
+            let menuItemId: string | null = null;
+            const items: Array<{
+              inventory_item_id: string;
+              item_name: string;
+              quantity: number;
+              unit: string;
+              unit_cost: number;
+            }> = [];
+            const resolveWasteUnitCost = (item: any): number => {
+              const databaseCost = Number(item?.cost_price) || 0;
+              const metadataCost = Number(store.item_meta?.[item?.id]?.cost_price) || 0;
+              let cost =
+                metadataCost > 0 &&
+                (databaseCost <= 0 || (databaseCost === 1000 && metadataCost !== 1000))
+                  ? metadataCost
+                  : databaseCost;
+              const name = String(item?.name || "").toLowerCase();
+              if (name.includes("daging") && (cost <= 0 || cost === 1000)) cost = 120000;
+              if (name.includes("tortilla") && (cost <= 0 || cost === 1000)) cost = 25000;
+              return cost;
             };
-
-            // Deduct stock in inventory_items
-            if (invItem) {
-              const newStock = Math.max(0, Number(invItem.stock) - Number(quantity));
-              await supabaseAdmin
+            if (mode === "ingredient") {
+              inventoryItemId = String(input.inventory_item_id || "");
+              const { data: item } = await supabaseAdmin
                 .from("inventory_items")
-                .update({ stock: newStock, updated_at: new Date().toISOString() })
-                .eq("id", inventory_item_id);
-
-              // Log stock movement
-              const movRecord = {
-                id: `mov-${Date.now()}-${Math.random()}`,
-                business_id: businessId,
-                outlet_id: resolvedOutletId,
-                inventory_item_id,
-                item_name: itemName,
-                movement_type: "waste",
-                quantity: Number(quantity),
+                .select("id,name,unit,cost_price,outlet_id")
+                .eq("id", inventoryItemId)
+                .eq("business_id", businessId)
+                .maybeSingle();
+              if (!item)
+                return Response.json({ error: "Bahan baku tidak ditemukan" }, { status: 404 });
+              if (!isWasteInventoryOutletCompatible(item.outlet_id, outletId)) {
+                return Response.json(
+                  { error: "Bahan baku tidak tersedia pada outlet laporan" },
+                  { status: 400 },
+                );
+              }
+              itemName = item.name;
+              unit = item.unit || "pcs";
+              items.push({
+                inventory_item_id: item.id,
+                item_name: item.name,
+                quantity,
                 unit,
-                remaining_stock: newStock,
-                notes: `Waste: ${reason} - ${notes || ""}`,
-                created_at: new Date().toISOString(),
-              };
-              store.stock_movements = [movRecord, ...store.stock_movements];
-              try {
-                await supabaseAdmin.from("stock_movements" as any).insert({
-                  business_id: businessId,
-                  outlet_id: resolvedOutletId,
-                  inventory_item_id,
-                  movement_type: "waste",
-                  type: "waste",
-                  quantity: Number(quantity),
-                  unit,
-                  remaining_stock: newStock,
-                  notes: `Waste: ${reason} - ${notes || ""}`,
-                  created_at: movRecord.created_at,
+                unit_cost: resolveWasteUnitCost(item),
+              });
+            } else {
+              menuItemId = String(input.menu_item_id || "");
+              const { data: menu } = await supabaseAdmin
+                .from("menu_items")
+                .select("id,name")
+                .eq("id", menuItemId)
+                .eq("business_id", businessId)
+                .maybeSingle();
+              if (!menu) return Response.json({ error: "Menu tidak ditemukan" }, { status: 404 });
+              itemName = menu.name;
+              unit = "porsi";
+              const { data: recipe } = await supabaseAdmin
+                .from("menu_recipes" as any)
+                .select("id,yield_portions")
+                .eq("business_id", businessId)
+                .eq("menu_item_id", menuItemId)
+                .maybeSingle();
+              if (!recipe)
+                return Response.json({ error: "Menu belum memiliki resep/BOM" }, { status: 400 });
+              const { data: recipeItems, error: recipeError } = await supabaseAdmin
+                .from("recipe_items" as any)
+                .select("inventory_item_id,ingredient_name,quantity,unit")
+                .eq("recipe_id", (recipe as any).id);
+              if (recipeError || !recipeItems?.length)
+                return Response.json(
+                  { error: "BOM menu belum memiliki bahan baku" },
+                  { status: 400 },
+                );
+              const ids = Array.from(
+                new Set(
+                  (recipeItems as any[]).map((line) => line.inventory_item_id).filter(Boolean),
+                ),
+              );
+              const { data: inventory, error: inventoryError } = await supabaseAdmin
+                .from("inventory_items")
+                .select("id,name,unit,cost_price,yield_per_unit,yield_unit,outlet_id")
+                .eq("business_id", businessId)
+                .in("id", ids);
+              if (inventoryError)
+                return Response.json({ error: inventoryError.message }, { status: 503 });
+              const byId = new Map((inventory || []).map((item: any) => [item.id, item]));
+              const scale = quantity / Math.max(1, Number((recipe as any).yield_portions) || 1);
+              for (const recipeLine of recipeItems as any[]) {
+                const ingredient = byId.get(recipeLine.inventory_item_id) as any;
+                if (!ingredient)
+                  return Response.json(
+                    { error: `Bahan BOM tidak ditemukan: ${recipeLine.ingredient_name}` },
+                    { status: 400 },
+                  );
+                if (!isWasteInventoryOutletCompatible(ingredient.outlet_id, outletId)) {
+                  return Response.json(
+                    {
+                      error: `Bahan BOM ${ingredient.name} tidak tersedia pada outlet laporan`,
+                    },
+                    { status: 400 },
+                  );
+                }
+                let lineQuantity = Number(recipeLine.quantity) * scale;
+                const normalizeUnit = (value: string) => {
+                  const unitName = value.toLowerCase().trim();
+                  return (
+                    (
+                      {
+                        g: "gram",
+                        gr: "gram",
+                        kilo: "kg",
+                        kilogram: "kg",
+                        l: "liter",
+                        litre: "liter",
+                        pc: "pcs",
+                      } as Record<string, string>
+                    )[unitName] || unitName
+                  );
+                };
+                const from = normalizeUnit(String(recipeLine.unit || ""));
+                const to = normalizeUnit(String(ingredient.unit || ""));
+                if (from !== to) {
+                  if (from === "gram" && to === "kg") lineQuantity /= 1000;
+                  else if (from === "kg" && to === "gram") lineQuantity *= 1000;
+                  else if (from === "ml" && to === "liter") lineQuantity /= 1000;
+                  else if (from === "liter" && to === "ml") lineQuantity *= 1000;
+                  else {
+                    const capacity = Number(ingredient.yield_per_unit) || 0;
+                    if (capacity <= 0)
+                      return Response.json(
+                        {
+                          error: `Satuan BOM ${recipeLine.ingredient_name} tidak dapat dikonversi`,
+                        },
+                        { status: 400 },
+                      );
+                    const yieldUnit = normalizeUnit(String(ingredient.yield_unit || ""));
+                    if (from === "kg" && (yieldUnit === "gram" || !yieldUnit)) lineQuantity *= 1000;
+                    else if (from === "liter" && (yieldUnit === "ml" || !yieldUnit))
+                      lineQuantity *= 1000;
+                    else if (from === "gram" && yieldUnit === "kg") lineQuantity /= 1000;
+                    else if (from === "ml" && yieldUnit === "liter") lineQuantity /= 1000;
+                    lineQuantity /= capacity;
+                  }
+                }
+                items.push({
+                  inventory_item_id: ingredient.id,
+                  item_name: ingredient.name,
+                  quantity: lineQuantity,
+                  unit: ingredient.unit || "pcs",
+                  unit_cost: resolveWasteUnitCost(ingredient),
                 });
-              } catch {}
+              }
             }
 
-            store.waste_records = [newWaste, ...store.waste_records];
-            await saveProcurementStore(allIds, store);
-            return Response.json({ success: true, data: newWaste });
+            let photoPath: string | null = null;
+            if (input.photo_data_url) {
+              const match = String(input.photo_data_url).match(
+                /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/,
+              );
+              if (!match)
+                return Response.json({ error: "Format foto tidak didukung" }, { status: 400 });
+              const bytes = Buffer.from(match[2]!, "base64");
+              if (bytes.length > 2 * 1024 * 1024)
+                return Response.json(
+                  { error: "Foto maksimal 2 MB setelah kompresi" },
+                  { status: 413 },
+                );
+              const extension = match[1] === "jpeg" ? "jpg" : match[1];
+              photoPath = `${businessId}/${crypto.randomUUID()}.${extension}`;
+              const { error } = await supabaseAdmin.storage
+                .from("waste-evidence")
+                .upload(photoPath, bytes, { contentType: `image/${match[1]}`, upsert: false });
+              if (error)
+                return Response.json(
+                  { error: `Foto gagal disimpan: ${error.message}` },
+                  { status: 503 },
+                );
+            }
+            const payload = {
+              outlet_id: outletId,
+              outlet_name: outletName,
+              inventory_item_id: inventoryItemId,
+              menu_item_id: menuItemId,
+              item_name: itemName,
+              quantity,
+              unit,
+              reason: String(input.reason || "Lainnya"),
+              notes: String(input.notes || "").trim(),
+              created_by: auth.user.email || auth.user.id,
+              waste_mode: mode,
+              photo_path: photoPath,
+              idempotency_key: String(input.idempotency_key || ""),
+              status: input.source === "hq" ? "approved" : "pending",
+              items,
+            };
+            const { data: saved, error } = await (supabaseAdmin as any).rpc("submit_waste_record", {
+              p_business_id: businessId,
+              p_payload: payload,
+            });
+            if (error || !saved) {
+              if (photoPath) await supabaseAdmin.storage.from("waste-evidence").remove([photoPath]);
+              return Response.json(
+                { error: error?.message || "Gagal menyimpan laporan waste" },
+                { status: 503 },
+              );
+            }
+            if (saved.photo_path) {
+              const { data: signed } = await supabaseAdmin.storage
+                .from("waste-evidence")
+                .createSignedUrl(saved.photo_path, 60 * 60 * 24 * 7);
+              saved.photo_url = signed?.signedUrl || null;
+            }
+            return Response.json({ success: true, data: { ...saved, items } });
           }
 
+          if (action === "review-waste") {
+            const input = body.data || {};
+            const [{ data: owner }, { data: membership }] = await Promise.all([
+              supabaseAdmin
+                .from("businesses")
+                .select("owner_id")
+                .eq("id", businessId)
+                .maybeSingle(),
+              supabaseAdmin
+                .from("business_members")
+                .select("role")
+                .eq("business_id", businessId)
+                .eq("user_id", auth.user.id)
+                .maybeSingle(),
+            ]);
+            if (
+              owner?.owner_id !== auth.user.id &&
+              !["owner", "admin", "manager"].includes(String(membership?.role || "").toLowerCase())
+            ) {
+              return Response.json({ error: "Akses persetujuan waste ditolak" }, { status: 403 });
+            }
+            const { data: saved, error } = await (supabaseAdmin as any).rpc("review_waste_record", {
+              p_waste_id: input.id,
+              p_business_id: businessId,
+              p_decision: input.decision,
+              p_actor: auth.user.email || auth.user.id,
+              p_reason: input.reason || null,
+            });
+            if (error || !saved)
+              return Response.json(
+                { error: error?.message || "Gagal memproses laporan" },
+                { status: 409 },
+              );
+            const { data: items } = await (supabaseAdmin.from("waste_record_items" as any) as any)
+              .select("*")
+              .eq("waste_record_id", input.id);
+            if (saved.photo_path) {
+              const { data: signed } = await supabaseAdmin.storage
+                .from("waste-evidence")
+                .createSignedUrl(saved.photo_path, 60 * 60 * 24 * 7);
+              saved.photo_url = signed?.signedUrl || null;
+            }
+            return Response.json({ success: true, data: { ...saved, items: items || [] } });
+          }
+
+          // Legacy clients must upgrade; never fall back to non-atomic stock mutations.
+          if (action === "record-waste") {
+            return Response.json(
+              { error: "Client update required for waste workflow" },
+              { status: 410 },
+            );
+          }
           // 9. CREATE STOCK OPNAME
           if (action === "create-opname") {
             const oData = body.data;

@@ -429,7 +429,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
     <div className="w-full max-w-none space-y-3 xl:max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <CalendarDays className="size-5 text-[#15803D]" />
+          <CalendarDays className="size-5 text-[var(--brand-text)]" />
           <h1 className="text-lg font-black">Tugas Owner</h1>
         </div>
         <div className="flex items-center gap-1.5">
@@ -440,7 +440,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
             className={cn(
               "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors",
               calendarOpen
-                ? "border-[#15803D] bg-[#15803D] text-white"
+                ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                 : "border-border bg-card text-muted-foreground hover:text-foreground",
             )}
           >
@@ -449,7 +449,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           </button>
           <Button
             type="button"
-            className="h-9 bg-[#15803D] font-bold text-white hover:bg-[#166534]"
+            className="h-9 bg-[var(--brand-primary)] font-bold text-white hover:bg-[var(--brand-primary-hover)]"
             onClick={openCreateForm}
           >
             <Plus className="size-4 mr-1" />
@@ -506,7 +506,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
               className={cn(
                 "-mb-px flex shrink-0 items-center gap-1 border-b-2 px-2.5 pb-1.5 pt-1 text-xs font-black transition-colors",
                 active
-                  ? "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]"
+                  ? "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
@@ -514,7 +514,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
               <span
                 className={cn(
                   "rounded-md px-1 tabular-nums text-[0.625rem] font-black",
-                  active ? "bg-[#15803D] text-white" : "bg-muted text-muted-foreground",
+                  active ? "bg-[var(--brand-primary)] text-white" : "bg-muted text-muted-foreground",
                 )}
               >
                 {counts[item.key]}
@@ -596,14 +596,14 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
           aria-expanded={monitorOpen}
           className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
         >
-          <TriangleAlert className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
-          <span className="text-xs font-black text-[#15803D]">
+          <TriangleAlert className="size-3.5 text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" />
+          <span className="text-xs font-black text-[var(--brand-text)]">
             Pantauan Otomatis
           </span>
           <span
             className={cn(
               "rounded-md px-1.5 py-0.5 text-[0.625rem] font-black tabular-nums",
-              monitoringTotals > 0 ? "bg-[#15803D] text-white" : "bg-muted text-muted-foreground",
+              monitoringTotals > 0 ? "bg-[var(--brand-primary)] text-white" : "bg-muted text-muted-foreground",
             )}
           >
             {monitoring ? monitoringTotals : "-"}
@@ -721,7 +721,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
                 className={cn(
                   "h-8 flex-1 rounded-lg border text-xs font-bold",
                   entryType === type
-                    ? "border-[#15803D] bg-[#15803D] text-white"
+                    ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                     : "border-border bg-card text-muted-foreground",
                 )}
               >
@@ -815,7 +815,7 @@ export function OwnerTasksPage({ businessId }: { businessId: string }) {
             <Button
               type="button"
               disabled={saving}
-              className="h-10 font-bold bg-[#15803D] hover:bg-[#166534] text-white"
+              className="h-10 font-bold bg-[var(--brand-primary)] hover:bg-[var(--brand-primary-hover)] text-white"
               onClick={() => void addTask()}
             >
               <Plus className="size-4 mr-1" />
@@ -974,11 +974,11 @@ function CalendarPanel({
               className={cn(
                 "relative flex h-14 flex-col items-center justify-center rounded-lg border text-xs font-bold",
                 isSelected
-                  ? "border-[#15803D] bg-[#15803D] text-white"
+                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                   : day.inMonth
                     ? "border-border bg-background text-foreground hover:bg-muted"
                     : "border-transparent bg-transparent text-muted-foreground/40",
-                isToday && !isSelected && "border-[#15803D]/60",
+                isToday && !isSelected && "border-[var(--brand-primary)]/60",
               )}
             >
               <span className="tabular-nums">{day.day}</span>
@@ -986,13 +986,13 @@ function CalendarPanel({
                 <span
                   className={cn(
                     "mt-1 flex items-center gap-0.5 text-[0.625rem] leading-none",
-                    isSelected ? "text-white" : "text-[#15803D]",
+                    isSelected ? "text-white" : "text-[var(--brand-text)]",
                   )}
                 >
                   <span
                     className={cn(
                       "inline-block h-1.5 w-1.5 rounded-full",
-                      isSelected ? "bg-white" : "bg-[#15803D]",
+                      isSelected ? "bg-white" : "bg-[var(--brand-primary)]",
                     )}
                   />
                   {count}
@@ -1075,7 +1075,7 @@ function AgendaCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="rounded-md bg-[#15803D]/10 px-1.5 py-0.5 text-[0.625rem] font-black text-[#15803D] dark:text-[#A7F3D0]">
+            <span className="rounded-md bg-[var(--brand-primary)]/10 px-1.5 py-0.5 text-[0.625rem] font-black text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]">
               {OWNER_ENTRY_TYPE_LABEL[type]}
             </span>
             {task.recurrence !== "none" && (
@@ -1088,7 +1088,7 @@ function AgendaCard({
           <p
             className={cn(
               "mt-1 text-sm font-bold break-words transition-all duration-300 ease-out",
-              done && "text-muted-foreground line-through decoration-[#15803D]/50 decoration-1",
+              done && "text-muted-foreground line-through decoration-[var(--brand-primary)]/50 decoration-1",
             )}
           >
             {task.title}
@@ -1097,7 +1097,7 @@ function AgendaCard({
         {done ? (
           <span
             aria-label="Selesai"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#15803D] px-2 py-1 text-[0.6875rem] font-black text-white brand-done-check"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--brand-primary)] px-2 py-1 text-[0.6875rem] font-black text-white brand-done-check"
           >
             <CheckCircle2 className="size-3.5" />
             Selesai
@@ -1157,13 +1157,13 @@ function AgendaCard({
       </div>
 
       {done && nextRoutineDueAt && (
-        <p className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D]">
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[0.6875rem] font-bold text-[var(--brand-text)]">
           Muncul lagi {toWibDateLabel(nextRoutineDueAt)}
         </p>
       )}
 
       {locked && (
-        <p className="rounded-lg bg-[#15803D]/8 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D] dark:text-[#A7F3D0]">
+        <p className="rounded-lg bg-[var(--brand-primary)]/8 px-2 py-1 text-[0.6875rem] font-bold text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]">
           Selesai untuk periode ini — aktif lagi {toWibDateLabel(task.due_at)}
           {task.recurrence !== "none" && (
             <span className="ml-1 font-semibold text-muted-foreground">
@@ -1178,7 +1178,7 @@ function AgendaCard({
           href={calendarUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 rounded-lg border border-[#15803D]/40 bg-[#15803D]/5 px-2 py-1 text-[0.6875rem] font-bold text-[#15803D] dark:text-[#A7F3D0] hover:bg-[#15803D]/10"
+          className="inline-flex items-center gap-1 rounded-lg border border-[var(--brand-primary)]/40 bg-[var(--brand-primary)]/5 px-2 py-1 text-[0.6875rem] font-bold text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)] hover:bg-[var(--brand-primary)]/10"
         >
           <ExternalLink className="size-3" />
           Simpan ke Google Calendar
@@ -1211,7 +1211,7 @@ function MonitorCard({
         <span
           className={cn(
             "shrink-0 rounded-md px-1.5 py-0.5 text-[0.625rem] font-black tabular-nums",
-            count > 0 ? "bg-[#15803D] text-white" : "bg-muted text-muted-foreground",
+            count > 0 ? "bg-[var(--brand-primary)] text-white" : "bg-muted text-muted-foreground",
           )}
         >
           {count}
@@ -1220,7 +1220,7 @@ function MonitorCard({
       {children}
       <Link
         to={href}
-        className="inline-flex items-center gap-1 text-[0.6875rem] font-bold text-[#15803D] dark:text-[#A7F3D0] hover:underline"
+        className="inline-flex items-center gap-1 text-[0.6875rem] font-bold text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)] hover:underline"
       >
         Buka halaman
         <ChevronRight className="size-3" />

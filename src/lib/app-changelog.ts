@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.90";
+export const APP_RELEASE_VERSION = "2.0.91";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.91",
+    badge: "Peningkatan",
+    title: "Tema Luxury Gradient & sidebar POS lebih lega",
+    summary:
+      "Warna aksen mengikuti tema aktif dengan gradasi elegan, sidebar kasir dimulai dalam rail ikon dan dapat dibuka dari logo, serta pilihan modifier tampil lebih ringkas tanpa mengurangi validasi wajib.",
+    location: "POS & HQ → Tema, navigasi, dan keranjang",
+    targetRoute: "/settings",
+  },
   {
     version: "2.0.90",
     badge: "Perbaikan",

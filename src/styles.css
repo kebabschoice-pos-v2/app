@@ -61,6 +61,45 @@ body {
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+  --color-brand-text: var(--brand-text);
+  --color-brand-text-on-dark: var(--brand-text-on-dark);
+  --color-green-50: var(--brand-soft);
+  --color-green-100: var(--brand-soft);
+  --color-green-200: var(--brand-border);
+  --color-green-300: var(--brand-border);
+  --color-green-400: var(--brand-primary);
+  --color-green-500: var(--brand-primary);
+  --color-green-600: var(--brand-primary);
+  --color-green-700: var(--brand-text);
+  --color-green-800: var(--brand-text);
+  --color-green-900: var(--brand-text);
+  --color-green-950: var(--brand-text);
+  --color-emerald-50: var(--brand-soft);
+  --color-emerald-100: var(--brand-soft);
+  --color-emerald-200: var(--brand-border);
+  --color-emerald-300: var(--brand-border);
+  --color-emerald-400: var(--brand-primary);
+  --color-emerald-500: var(--brand-primary);
+  --color-emerald-600: var(--brand-primary);
+  --color-emerald-700: var(--brand-text);
+  --color-emerald-800: var(--brand-text);
+  --color-emerald-900: var(--brand-text);
+  --color-emerald-950: var(--brand-text);
+  --color-teal-50: var(--brand-soft);
+  --color-teal-100: var(--brand-soft);
+  --color-teal-200: var(--brand-border);
+  --color-teal-300: var(--brand-border);
+  --color-teal-400: var(--brand-primary);
+  --color-teal-500: var(--brand-primary);
+  --color-teal-600: var(--brand-primary);
+  --color-teal-700: var(--brand-text);
+  --color-teal-800: var(--brand-text);
+  --color-teal-900: var(--brand-text);
+  --color-teal-950: var(--brand-text);
   --font-sans: var(--font-body);
   --font-display: var(--font-body);
   --shadow-soft: var(--shadow-soft);
@@ -71,17 +110,26 @@ body {
 :root {
   --radius: 1rem;
   --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --background: hsl(214 78% 98%);
+  --background: #ffffff;
   --foreground: hsl(218 55% 9%);
   --card: hsl(0 0% 100%);
   --card-foreground: hsl(218 55% 9%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(218 55% 9%);
-  --primary: hsl(142 76% 36%);
-  --primary-foreground: hsl(36 71% 99%);
+  --brand-primary: #0B4D3C;
+  --brand-primary-hover: #083B2E;
+  --brand-gradient-from: #0F5B45;
+  --brand-gradient-mid: #0B4D3C;
+  --brand-gradient-to: #062920;
+  --brand-soft: #ECF6F2;
+  --brand-border: #BFE0D4;
+  --brand-text: #0B4D3C;
+  --brand-text-on-dark: #A7F3D0;
+  --primary: var(--brand-primary);
+  --primary-foreground: #ffffff;
   --secondary: hsl(211 78% 95%);
   --secondary-foreground: hsl(219 39% 15%);
-  --muted: hsl(210 41% 91%);
+  --muted: #F8FAFC;
   --muted-foreground: hsl(217 19% 39%);
   --accent: hsl(210 20% 96%);
   --accent-foreground: hsl(222 47% 11%);
@@ -89,39 +137,39 @@ body {
   --destructive-foreground: hsl(210 40% 98%);
   --border: hsl(211 28% 85% / 78%);
   --input: hsl(211 28% 85% / 86%);
-  --ring: hsl(142 76% 36%);
-  --success: hsl(142 68% 46%);
-  --success-foreground: hsl(139 100% 17%);
-  --success-soft: hsl(135 78% 89%);
+  --ring: var(--brand-primary);
+  --success: var(--brand-primary);
+  --success-foreground: #ffffff;
+  --success-soft: var(--brand-soft);
   --warning: hsl(38 88% 50%);
   --warning-foreground: hsl(27 100% 25%);
   --warning-soft: hsl(43 100% 85%);
   --ai: hsl(271 85% 59%);
   --ai-foreground: hsl(252 100% 99%);
   --ai-soft: hsl(272 100% 95%);
-  --chart-1: hsl(142 76% 36%);
+  --chart-1: var(--brand-primary);
   --chart-2: hsl(271 85% 59%);
-  --chart-3: hsl(142 68% 46%);
+  --chart-3: var(--brand-primary);
   --chart-4: hsl(203 100% 47%);
   --chart-5: hsl(38 88% 50%);
   --sidebar: hsl(210 57% 97% / 84%);
   --sidebar-foreground: hsl(218 55% 9%);
-  --sidebar-primary: hsl(142 76% 36%);
+  --sidebar-primary: var(--brand-primary);
   --sidebar-primary-foreground: hsl(36 71% 99%);
   --sidebar-accent: hsl(211 78% 95%);
   --sidebar-accent-foreground: hsl(219 39% 15%);
   --sidebar-border: hsl(211 28% 85% / 78%);
-  --sidebar-ring: hsl(142 76% 36%);
-  --gradient-brand: linear-gradient(0deg, var(--primary), var(--primary));
+  --sidebar-ring: var(--brand-primary);
+  --gradient-brand: linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to));
   --gradient-ai: linear-gradient(0deg, var(--primary), var(--primary));
-  --gradient-auth: radial-gradient(circle at 16% 10%, hsl(142 76% 36% / 20%), transparent 32%), radial-gradient(circle at 80% 16%, hsl(271 85% 59% / 16%), transparent 34%), linear-gradient(180deg, var(--background), hsl(210 58% 95%));
+  --gradient-auth: radial-gradient(circle at 16% 10%, color-mix(in srgb, var(--brand-primary) 20%, transparent), transparent 32%), radial-gradient(circle at 80% 16%, hsl(271 85% 59% / 16%), transparent 34%), linear-gradient(180deg, var(--background), #F8FAFC);
   --gradient-aurora: none;
   --gradient-app: none;
   --gradient-hero: linear-gradient(0deg, var(--card), var(--card));
   --gradient-product: linear-gradient(0deg, var(--muted), var(--muted));
   --shadow-soft: 0 18px 60px -36px hsl(218 55% 9% / 36%);
   --shadow-float: 0 28px 90px -42px hsl(218 55% 9% / 46%);
-  --shadow-brand: 0 16px 45px -18px hsl(142 76% 36% / 72%);
+  --shadow-brand: 0 16px 45px -18px color-mix(in srgb, var(--brand-primary) 72%, transparent);
 }
 
 .dark {
@@ -131,8 +179,8 @@ body {
   --card-foreground: hsl(210 40% 98%);
   --popover: hsl(219 45% 11%);
   --popover-foreground: hsl(210 40% 98%);
-  --primary: hsl(143 85% 38%);
-  --primary-foreground: hsl(36 71% 99%);
+  --primary: var(--brand-primary);
+  --primary-foreground: #ffffff;
   --secondary: hsl(217 33% 17%);
   --secondary-foreground: hsl(210 40% 98%);
   --muted: hsl(217 33% 17%);
@@ -143,30 +191,30 @@ body {
   --destructive-foreground: hsl(210 40% 98%);
   --border: hsl(0 0% 100% / 12%);
   --input: hsl(0 0% 100% / 16%);
-  --ring: hsl(143 85% 38%);
-  --success: hsl(142 68% 46%);
-  --success-foreground: hsl(133 66% 84%);
-  --success-soft: hsl(142 100% 10%);
+  --ring: var(--brand-primary);
+  --success: var(--brand-primary);
+  --success-foreground: #ffffff;
+  --success-soft: var(--brand-soft);
   --warning: hsl(38 88% 50%);
   --warning-foreground: hsl(39 94% 82%);
   --warning-soft: hsl(32 100% 14%);
   --ai: hsl(274 100% 74%);
   --ai-foreground: hsl(252 100% 99%);
   --ai-soft: hsl(270 43% 21%);
-  --chart-1: hsl(143 85% 38%);
+  --chart-1: var(--brand-primary);
   --chart-2: hsl(274 100% 74%);
-  --chart-3: hsl(142 68% 46%);
+  --chart-3: var(--brand-primary);
   --chart-4: hsl(203 100% 47%);
   --chart-5: hsl(38 88% 50%);
   --sidebar: hsl(218 52% 9% / 82%);
   --sidebar-foreground: hsl(210 40% 98%);
-  --sidebar-primary: hsl(143 85% 38%);
+  --sidebar-primary: var(--brand-primary);
   --sidebar-primary-foreground: hsl(36 71% 99%);
   --sidebar-accent: hsl(217 33% 17%);
   --sidebar-accent-foreground: hsl(210 40% 98%);
   --sidebar-border: hsl(0 0% 100% / 12%);
-  --sidebar-ring: hsl(143 85% 38%);
-  --gradient-brand: linear-gradient(0deg, var(--primary), var(--primary));
+  --sidebar-ring: var(--brand-primary);
+  --gradient-brand: linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to));
   --gradient-ai: linear-gradient(0deg, var(--primary), var(--primary));
   --gradient-product: linear-gradient(0deg, var(--muted), var(--muted));
   --gradient-hero: linear-gradient(0deg, var(--card), var(--card));
@@ -200,8 +248,35 @@ body {
   }
 
   ::selection {
-    background-color: hsl(142 76% 36% / 24%);
+    background-color: color-mix(in srgb, var(--brand-primary) 24%, transparent);
   }
+}
+
+.pos-sidebar-active-tab {
+  isolation: isolate;
+}
+
+.pos-sidebar-active-tab::before,
+.pos-sidebar-active-tab::after {
+  position: absolute;
+  right: 0;
+  width: 0.75rem;
+  height: 0.75rem;
+  background: transparent;
+  content: "";
+  pointer-events: none;
+}
+
+.pos-sidebar-active-tab::before {
+  top: -0.75rem;
+  border-bottom-right-radius: 0.75rem;
+  box-shadow: 0.25rem 0.25rem 0 0.25rem #ffffff;
+}
+
+.pos-sidebar-active-tab::after {
+  bottom: -0.75rem;
+  border-top-right-radius: 0.75rem;
+  box-shadow: 0.25rem -0.25rem 0 0.25rem #ffffff;
 }
 
 #app-scale-shell {

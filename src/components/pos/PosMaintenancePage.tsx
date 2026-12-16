@@ -324,7 +324,7 @@ export function PosMaintenancePage({
   return (
     <div data-testid="pos-maintenance-page" className="w-full max-w-none space-y-3 pb-6">
       <header className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#15803D]">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[var(--brand-text)]">
           <Wrench className="size-4.5" />
         </span>
         <div className="min-w-0 flex-1">
@@ -359,7 +359,7 @@ export function PosMaintenancePage({
             data-testid={`pos-maintenance-tab-${value}`}
             className={cn(
               "inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-black transition-colors duration-200",
-              tab === value ? "bg-[#15803D] text-white shadow-xs" : "text-muted-foreground hover:text-foreground",
+              tab === value ? "bg-[var(--brand-primary)] text-white shadow-xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
             <Icon className="size-3.5" />
@@ -382,7 +382,7 @@ export function PosMaintenancePage({
                   aria-pressed={listStatus === value}
                   className={cn(
                     "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[0.6875rem] font-black",
-                    listStatus === value ? "bg-[#15803D] text-white" : "border border-border bg-card text-muted-foreground",
+                    listStatus === value ? "bg-[var(--brand-primary)] text-white" : "border border-border bg-card text-muted-foreground",
                   )}
                 >
                   <Icon className="size-3" />
@@ -395,7 +395,7 @@ export function PosMaintenancePage({
               type="button"
               onClick={() => startForm(tab)}
               data-testid={tab === "maintenance" ? "pos-maintenance-report-button" : "pos-purchase-request-button"}
-              className="ml-auto h-8 shrink-0 bg-[#15803D] px-3 text-[0.6875rem] font-black text-white hover:bg-[#166534]"
+              className="ml-auto h-8 shrink-0 bg-[var(--brand-primary)] px-3 text-[0.6875rem] font-black text-white hover:bg-[var(--brand-primary-hover)]"
             >
               {tab === "maintenance" ? "+ Lapor Kerusakan" : "+ Ajukan Pembelian"}
             </Button>
@@ -466,7 +466,7 @@ export function PosMaintenancePage({
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 {(["normal", "urgent"] as const).map((value) => (
-                  <button key={value} type="button" onClick={() => setUrgency(value)} className={cn("h-8 rounded-lg text-[0.6875rem] font-black", urgency === value ? value === "urgent" ? "bg-destructive text-white" : "bg-[#15803D] text-white" : "border border-border text-muted-foreground")}>
+                  <button key={value} type="button" onClick={() => setUrgency(value)} className={cn("h-8 rounded-lg text-[0.6875rem] font-black", urgency === value ? value === "urgent" ? "bg-destructive text-white" : "bg-[var(--brand-primary)] text-white" : "border border-border text-muted-foreground")}>
                     {value === "urgent" ? <TriangleAlert className="mr-1 inline size-3" /> : null}{value === "urgent" ? "Urgent" : "Normal"}
                   </button>
                 ))}
@@ -505,7 +505,7 @@ export function PosMaintenancePage({
               <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(event) => void onPhoto(event.target.files?.[0] ?? null)} />
             </label>
           )}
-          <Button type="button" disabled={submitting} onClick={() => void submit()} className="h-10 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]">
+          <Button type="button" disabled={submitting} onClick={() => void submit()} className="h-10 w-full bg-[var(--brand-primary)] text-xs font-black text-white hover:bg-[var(--brand-primary-hover)]">
             {submitting && <Loader2 className="mr-1.5 size-4 animate-spin" />}
             {tab === "purchase" ? "Kirim Pengajuan ke HQ" : "Kirim Laporan"}
           </Button>
@@ -541,10 +541,10 @@ export function PosMaintenancePage({
             </button>
           )}
           <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-            <p className="text-[0.625rem] font-black uppercase tracking-wide text-[#15803D]">Tindak lanjut HQ</p>
+            <p className="text-[0.625rem] font-black uppercase tracking-wide text-[var(--brand-text)]">Tindak lanjut HQ</p>
             <p className="mt-1 whitespace-pre-wrap text-xs">{activeTicket.hq_notes || (activeTicket.status === "resolved" ? "Tiket selesai." : "Belum ada balasan HQ.")}</p>
           </div>
-          <Button type="button" data-testid="pos-maintenance-chat-button" onClick={() => { markChatSeen(activeTicket); setChatOpen(true); }} className="relative h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]">
+          <Button type="button" data-testid="pos-maintenance-chat-button" onClick={() => { markChatSeen(activeTicket); setChatOpen(true); }} className="relative h-9 w-full bg-[var(--brand-primary)] text-xs font-black text-white hover:bg-[var(--brand-primary-hover)]">
             <MessageSquare className="mr-1.5 size-3.5" /> Chat HQ
             {isChatUnread(activeTicket) && <span aria-label="Update dari HQ belum dibaca" className="absolute right-2 size-2 rounded-full bg-red-500" />}
           </Button>
@@ -557,7 +557,7 @@ export function PosMaintenancePage({
                 title: activeTicket.title,
                 description: `Pengajuan pengganti dari tiket kerusakan: ${activeTicket.title}${activeTicket.description ? ` — ${activeTicket.description}` : ""}`,
               })}
-              className="h-9 w-full border-[#15803D]/40 text-xs font-black text-[#15803D] hover:bg-[#F8FAFC]"
+              className="h-9 w-full border-[var(--brand-primary)]/40 text-xs font-black text-[var(--brand-text)] hover:bg-[#F8FAFC]"
             >
               Ajukan Beli Baru
             </Button>

@@ -65,6 +65,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeft,
+  ChevronLeft,
   ShoppingCart,
   Globe2,
   Palette,
@@ -2012,7 +2013,7 @@ function Header({
       >
         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
           {/* Sidebar Buka/Tutup Toggle Button */}
-          {onToggleSidebar && (
+          {onToggleSidebar && !isPosPage && (
             <Button
               variant="outline"
               size="icon"
@@ -2797,33 +2798,54 @@ function Sidebar({
     return (
       <aside
         aria-label="Navigasi Kasir POS 1-Klik"
+        data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-border bg-card transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-white/10 bg-card transition-all duration-150 ease-out min-[680px]:flex flex-col items-stretch justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
           active === "pos" && "min-[680px]:h-full min-[680px]:max-h-full",
-          isCollapsed
-            ? "w-0 px-0 py-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
-            : "w-20 px-2 py-3 opacity-100",
         )}
+        style={{
+          backgroundImage:
+            "linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))",
+          width: isCollapsed ? 68 : 232,
+          padding: isCollapsed ? "0.75rem 0.5rem" : "1rem 0.75rem",
+        }}
       >
-        {/* Top 1-Click Primary POS Rail with Consistent Top-Left Sidebar Toggle + Brand Logo */}
-        <nav className="flex w-full flex-col items-center gap-1">
-          {onToggleCollapse && (
+        <nav
+          className={cn(
+            "flex w-full flex-col gap-1",
+            isCollapsed ? "items-center" : "items-stretch",
+          )}
+        >
+          <div className={cn("mb-2 flex w-full items-center gap-2", isCollapsed && "justify-center")}>
             <button
               type="button"
               onClick={onToggleCollapse}
-              title="Tutup Sidebar (Perluas Layar POS)"
-              aria-label="Tutup Sidebar"
-              className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background hover:bg-secondary text-foreground/80 transition-colors cursor-pointer"
+              title={isCollapsed ? "Buka Sidebar POS" : "Tutup Sidebar POS"}
+              aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}
+              className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-white/15 p-1 text-white transition-colors hover:bg-white/20 cursor-pointer"
             >
-              <PanelLeftClose className="size-4" />
+              <img
+                src={snapshot?.logo || "/logo-brand.png?v=2"}
+                alt="Kebab's Choice"
+                className="size-full rounded-full object-contain"
+              />
             </button>
-          )}
-          <div className="mb-0.5 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-white p-1 shadow-xs">
-            <img
-              src={snapshot?.logo || "/logo-brand.png?v=2"}
-              alt="Kebab's Choice"
-              className="size-full object-contain"
-            />
+            {!isCollapsed && (
+              <>
+                <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">
+                  {snapshot?.businessName || "Kebab's Choice"}
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  title="Tutup Sidebar POS"
+                  aria-label="Tutup Sidebar"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/90 transition-colors hover:bg-white/20 cursor-pointer"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+              </>
+            )}
           </div>
           {posRailItems.map((item) => {
             const IconComp = item.icon;
@@ -2831,13 +2853,23 @@ function Sidebar({
               <Link
                 key={item.key}
                 to={item.to}
-                title={item.title}
+                title={isCollapsed ? item.displayLabel : item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95",
-                  item.isActive
-                    ? "bg-primary text-primary-foreground shadow-brand font-black"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  "relative flex min-h-11 shrink-0 items-center transition-colors duration-150 ease-out active:scale-95",
+                  isCollapsed
+                    ? cn(
+                        "size-11 justify-center rounded-full",
+                        item.isActive
+                          ? "bg-white text-[var(--brand-primary)] shadow-sm"
+                          : "bg-white/10 text-white/85 hover:bg-white/20",
+                      )
+                    : cn(
+                        "w-full justify-start gap-3 rounded-l-full rounded-r-none px-4 text-sm",
+                        item.isActive
+                          ? "pos-sidebar-active-tab bg-white font-black text-[var(--brand-primary)]"
+                          : "bg-white/10 font-semibold text-white/90 hover:bg-white/15",
+                      ),
                 )}
               >
                 <span className="relative">
@@ -2846,14 +2878,19 @@ function Sidebar({
                   {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
                   {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
                 </span>
-                <span className="leading-none">{item.displayLabel}</span>
+                {!isCollapsed && <span className="truncate leading-none">{item.displayLabel}</span>}
               </Link>
             );
           })}
         </nav>
 
         {/* Bottom Utility Stack: Profil + Owner-only 1-Click HQ */}
-        <div className="flex w-full flex-col items-center gap-1 border-t border-border/60 pt-1.5">
+        <div
+          className={cn(
+            "flex w-full flex-col gap-1 border-t border-white/15 pt-2",
+            isCollapsed ? "items-center" : "items-stretch",
+          )}
+        >
           {/* Pintasan Cepat Shopee Partner: 1 tap buka app com.shopeepay.merchant.id (cek mutasi QRIS) */}
           <button
             type="button"
@@ -2867,10 +2904,15 @@ function Sidebar({
                 }
               });
             }}
-            className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer active:scale-95 transition-transform duration-100"
+            className={cn(
+              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
+              isCollapsed
+                ? "size-11 justify-center rounded-full bg-white/10 text-white/85 hover:bg-white/20"
+                : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+            )}
           >
             <Store className="size-4 sm:size-5 shrink-0" />
-            <span className="leading-none">Shopee</span>
+            {!isCollapsed && <span className="leading-none">Shopee</span>}
           </button>
 
           {/* Pintasan Cepat WhatsApp: app WA di Android/iOS, WhatsApp Web di desktop (tab baru, POS tetap terbuka) */}
@@ -2906,34 +2948,54 @@ function Sidebar({
                 window.open("https://web.whatsapp.com/", "_blank", "noopener,noreferrer");
               }
             }}
-            className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-muted-foreground hover:bg-emerald-600/10 hover:text-emerald-700 dark:hover:text-emerald-400 cursor-pointer active:scale-95 transition-transform duration-100"
+            className={cn(
+              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
+              isCollapsed
+                ? "size-11 justify-center rounded-full bg-white/10 text-white/85 hover:bg-white/20"
+                : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+            )}
           >
             <MessageCircle className="size-4 sm:size-5 shrink-0" />
-            <span className="leading-none">{t("rail.whatsapp", "WhatsApp")}</span>
+            {!isCollapsed && <span className="leading-none">{t("rail.whatsapp", "WhatsApp")}</span>}
           </button>
 
           <Link
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95",
-              active === "pos-profile"
-                ? "bg-primary text-primary-foreground shadow-brand font-black"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+              "flex min-h-11 shrink-0 items-center transition-colors duration-150 active:scale-95",
+              isCollapsed
+                ? cn(
+                    "size-11 justify-center rounded-full",
+                    active === "pos-profile"
+                      ? "bg-white text-[var(--brand-primary)] shadow-sm"
+                      : "bg-white/10 text-white/85 hover:bg-white/20",
+                  )
+                : cn(
+                    "w-full justify-start gap-3 rounded-full px-4 text-sm",
+                    active === "pos-profile"
+                      ? "bg-white font-black text-[var(--brand-primary)]"
+                      : "bg-white/10 font-semibold text-white/90 hover:bg-white/15",
+                  ),
             )}
           >
             <UserRound className="size-4 sm:size-5 shrink-0" />
-            <span className="leading-none">{t("rail.profile", "Profil")}</span>
+            {!isCollapsed && <span className="leading-none">{t("rail.profile", "Profil")}</span>}
           </Link>
 
           {isOwner && (
             <Link
               to="/dashboard"
               title={t("rail.hq_title", "Kembali ke Dashboard HQ (1-Klik)")}
-              className="flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl border border-border bg-muted px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold text-foreground hover:bg-secondary transition-all active:scale-95"
+              className={cn(
+                "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
+                isCollapsed
+                  ? "size-11 justify-center rounded-full border border-white/20 bg-white/10 text-white/90 hover:bg-white/20"
+                  : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+              )}
             >
               <Building2 className="size-4 sm:size-5 shrink-0" />
-              <span className="leading-none">{t("rail.hq", "HQ")}</span>
+              {!isCollapsed && <span className="leading-none">{t("rail.hq", "HQ")}</span>}
             </Link>
           )}
         </div>
@@ -3136,7 +3198,7 @@ function Sidebar({
                     >
                       <Trash2 className="size-3 shrink-0" />
                       <span>Waste</span>
-                      {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[#15803D]" />}
+                      {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[var(--brand-primary)]" />}
                     </Link>
                   </div>
                 </div>
@@ -3681,7 +3743,7 @@ function MobileHqDrawer({
                         >
                           <Trash2 className="size-3 shrink-0" />
                           <span>Waste</span>
-                          {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[#15803D]" />}
+                          {hqOperationalStatus.wasteUnread > 0 && <span aria-label="Laporan waste belum dibaca" className="size-2 rounded-full bg-[var(--brand-primary)]" />}
                         </Link>
                       </div>
                     </div>
@@ -12016,23 +12078,17 @@ function PosPage({
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="text-xs font-black text-foreground">
-                                {gIdx + 1}. {group.name}
+                                {group.name}
                               </span>
                               {isGroupRequired ? (
-                                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary whitespace-nowrap">
-                                  Pilihan wajib dipilih
+                                <span
+                                  aria-hidden="true"
+                                  className="text-xs font-semibold text-[var(--brand-primary)]"
+                                >
+                                  *
                                 </span>
-                              ) : (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap">
-                                  Opsional
-                                </span>
-                              )}
+                              ) : null}
                             </div>
-                            {!isSingle && (
-                              <span className="text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap">
-                                Bisa pilih &gt;1
-                              </span>
-                            )}
                           </div>
 
                           <div className="grid grid-cols-3 gap-1.5">
@@ -12074,7 +12130,7 @@ function PosPage({
                                   className={cn(
                                     "flex flex-col items-center justify-center py-1.5 px-2.5 text-xs rounded-lg border text-center cursor-pointer min-h-[34px] active:scale-95 transition-transform duration-100",
                                     isSelected
-                                      ? "border-primary bg-primary text-primary-foreground font-bold shadow-xs"
+                                      ? "border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-text)] font-bold shadow-xs"
                                       : "border-border bg-secondary/40 hover:bg-secondary text-foreground font-semibold",
                                   )}
                                 >
@@ -12085,7 +12141,9 @@ function PosPage({
                                     <span
                                       className={cn(
                                         "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
-                                        isSelected ? "text-primary-foreground/90" : "text-primary",
+                                        isSelected
+                                          ? "text-[var(--brand-text)]"
+                                          : "text-[var(--brand-text)]",
                                       )}
                                     >
                                       +{formatRupiah(optPrice)}
@@ -12106,10 +12164,13 @@ function PosPage({
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-black text-foreground">
-                            1. Pilihan Ukuran / Varian
+                            Varian
                           </span>
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-bold text-primary">
-                            Wajib
+                          <span
+                            aria-hidden="true"
+                            className="text-xs font-semibold text-[var(--brand-primary)]"
+                          >
+                            *
                           </span>
                         </div>
                         <div className="grid grid-cols-3 gap-1.5">
@@ -12126,7 +12187,7 @@ function PosPage({
                                 className={cn(
                                   "flex flex-col items-center justify-center py-1.5 px-2.5 text-xs rounded-lg border text-center cursor-pointer min-h-[34px] active:scale-95 transition-transform duration-100",
                                   isSelected
-                                    ? "border-primary bg-primary text-primary-foreground font-bold shadow-xs"
+                                    ? "border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-text)] font-bold shadow-xs"
                                     : "border-border bg-secondary/40 hover:bg-secondary text-foreground font-semibold",
                                 )}
                               >
@@ -12137,7 +12198,9 @@ function PosPage({
                                   <span
                                     className={cn(
                                       "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
-                                      isSelected ? "text-primary-foreground/90" : "text-primary",
+                                      isSelected
+                                        ? "text-[var(--brand-text)]"
+                                        : "text-[var(--brand-text)]",
                                     )}
                                   >
                                     +{formatRupiah(variant.price_adjustment)}
@@ -12161,7 +12224,7 @@ function PosPage({
                       return (
                         <div className="space-y-1.5 pt-2 border-t border-border/50">
                           <span className="text-xs font-black text-foreground block">
-                            2. Tingkat Pedas
+                            Tingkat Pedas
                           </span>
                           <div className="grid grid-cols-3 gap-1.5">
                             {levelMods.map((mod) => {
@@ -12177,7 +12240,7 @@ function PosPage({
                                   className={cn(
                                     "flex flex-col items-center justify-center py-1.5 px-2.5 text-xs rounded-lg border text-center cursor-pointer min-h-[34px] active:scale-95 transition-transform duration-100",
                                     isSelected
-                                      ? "border-primary bg-primary text-primary-foreground font-bold shadow-xs"
+                                      ? "border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-text)] font-bold shadow-xs"
                                       : "border-border bg-secondary/40 hover:bg-secondary text-foreground font-semibold",
                                   )}
                                 >
@@ -12188,7 +12251,9 @@ function PosPage({
                                     <span
                                       className={cn(
                                         "text-[0.625rem] font-bold leading-tight mt-0.5 whitespace-nowrap",
-                                        isSelected ? "text-primary-foreground/90" : "text-primary",
+                                        isSelected
+                                          ? "text-[var(--brand-text)]"
+                                          : "text-[var(--brand-text)]",
                                       )}
                                     >
                                       +{formatRupiah(mod.price_adjustment)}
@@ -12233,7 +12298,7 @@ function PosPage({
                                   className={cn(
                                     "py-1.5 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer truncate active:scale-95 transition-transform duration-100",
                                     isSelected
-                                      ? "border-primary bg-primary text-primary-foreground font-bold shadow-xs"
+                                      ? "border-[var(--brand-primary)] bg-[var(--brand-soft)] text-[var(--brand-text)] font-bold shadow-xs"
                                       : "border-border bg-secondary/40 hover:bg-secondary text-foreground",
                                   )}
                                 >
@@ -17662,11 +17727,17 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   // Tablet View States: Collapsible Left Sidebar & Fullscreen Focus Mode
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    const startsInPos = typeof window !== "undefined" && /^\/pos(?:\/|$)/.test(window.location.pathname);
     try {
-      return localStorage.getItem("kebabschoicepos_sidebar_collapsed") === "true";
+      const key = startsInPos
+        ? "kebabschoicepos_sidebar_collapsed_pos"
+        : "kebabschoicepos_sidebar_collapsed_hq";
+      const saved = localStorage.getItem(key);
+      if (saved !== null) return saved === "true";
     } catch {
-      return false;
+      return startsInPos;
     }
+    return startsInPos;
   });
 
   const [isMobileHqDrawerOpen, setIsMobileHqDrawerOpen] = useState<boolean>(false);
@@ -17683,7 +17754,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     setIsSidebarCollapsed((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem("kebabschoicepos_sidebar_collapsed", String(next));
+        localStorage.setItem(
+          isPosPageKey(page)
+            ? "kebabschoicepos_sidebar_collapsed_pos"
+            : "kebabschoicepos_sidebar_collapsed_hq",
+          String(next),
+        );
       } catch {}
       return next;
     });
@@ -17695,7 +17771,12 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     setIsSidebarCollapsed(next);
     try {
       localStorage.setItem("kebabschoicepos_tablet_focus_mode", String(next));
-      localStorage.setItem("kebabschoicepos_sidebar_collapsed", String(next));
+      localStorage.setItem(
+        isPosPageKey(page)
+          ? "kebabschoicepos_sidebar_collapsed_pos"
+          : "kebabschoicepos_sidebar_collapsed_hq",
+        String(next),
+      );
       localStorage.setItem("kebabschoicepos_pos_header_collapsed", String(next));
     } catch {}
     window.dispatchEvent(new CustomEvent("pos:collapse-header", { detail: next }));
@@ -17717,6 +17798,20 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   }, [isTabletFocusMode]);
 
   const isPosMode = isPosPageKey(page);
+  const previousIsPosMode = useRef(isPosMode);
+  useEffect(() => {
+    if (previousIsPosMode.current === isPosMode) return;
+    previousIsPosMode.current = isPosMode;
+    const key = isPosMode
+      ? "kebabschoicepos_sidebar_collapsed_pos"
+      : "kebabschoicepos_sidebar_collapsed_hq";
+    try {
+      const saved = localStorage.getItem(key);
+      setIsSidebarCollapsed(saved !== null ? saved === "true" : isPosMode);
+    } catch {
+      setIsSidebarCollapsed(isPosMode);
+    }
+  }, [isPosMode]);
 
   // Saat online di POS (saat boot /pos atau pergantian outlet), selalu sinkronkan receipt_settings terbaru dari HQ Supabase
   useEffect(() => {
@@ -18680,17 +18775,6 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           </div>
         </div>
       )}
-      {isPosMode && isSidebarCollapsed && (
-        <button
-          type="button"
-          onClick={handleToggleSidebar}
-          title="Buka Sidebar Navigasi POS"
-          aria-label="Buka Sidebar"
-          className="fixed top-2.5 left-2.5 z-40 hidden min-[680px]:flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-primary shadow-sm hover:bg-secondary transition-colors cursor-pointer"
-        >
-          <PanelLeftOpen className="size-4.5" />
-        </button>
-      )}
       <Header
         snapshot={snapshot}
         profile={profile}
@@ -18754,7 +18838,6 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
-            isPosMode && isSidebarCollapsed && "min-[680px]:pl-14",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >

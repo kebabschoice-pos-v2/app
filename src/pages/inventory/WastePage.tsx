@@ -625,7 +625,7 @@ export function WastePage() {
                         size="sm"
                         disabled={reviewingId === record.id}
                         onClick={() => void handleReviewWaste(record, "approve")}
-                        className="rounded-xl bg-[#15803D] text-white hover:bg-emerald-800"
+                        className="rounded-xl bg-[var(--brand-primary)] text-white hover:bg-emerald-800"
                       >
                         <CheckCircle2 className="mr-1 size-4" /> Setujui
                       </Button>
@@ -804,14 +804,14 @@ export function WastePage() {
                   <button
                     type="button"
                     onClick={() => setWasteMode("ingredient")}
-                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "ingredient" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "ingredient" ? "bg-white text-[var(--brand-text)] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
                   >
                     Per Bahan Baku
                   </button>
                   <button
                     type="button"
                     onClick={() => setWasteMode("menu")}
-                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "menu" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "menu" ? "bg-white text-[var(--brand-text)] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
                   >
                     Per Menu (BOM)
                   </button>
@@ -855,7 +855,7 @@ export function WastePage() {
                     </select>
                     {menuWasteLines.length > 0 ? (
                       <div className="mt-2 rounded-xl border border-border bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
-                        <p className="font-bold text-[#15803D]">Estimasi pemakaian BOM</p>
+                        <p className="font-bold text-[var(--brand-text)]">Estimasi pemakaian BOM</p>
                         {menuWasteLines.map((line) => (
                           <p key={line.inventory_item_id} className="mt-1 text-muted-foreground">
                             {line.item_name}: {Number(line.quantity).toLocaleString("id-ID")}{" "}

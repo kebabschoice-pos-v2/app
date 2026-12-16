@@ -33,7 +33,7 @@ export function MaintenanceStatusTracker({
                 aria-hidden
                 className={cn(
                   "mt-3 h-[2px] w-2 shrink-0 rounded-full",
-                  idx <= activeIndex ? "bg-[#15803D]" : "bg-border",
+                  idx <= activeIndex ? "bg-[var(--brand-primary)]" : "bg-border",
                 )}
               />
             )}
@@ -42,8 +42,8 @@ export function MaintenanceStatusTracker({
                 className={cn(
                   "flex items-center justify-center rounded-full border-2 font-black tabular-nums",
                   compact ? "size-5 text-[0.5625rem]" : "size-6 text-[0.625rem]",
-                  done && "border-[#15803D] bg-[#15803D] text-white",
-                  active && "border-[#15803D] bg-[#F1F5F9] text-[#15803D]",
+                  done && "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white",
+                  active && "border-[var(--brand-primary)] bg-[#F1F5F9] text-[var(--brand-text)]",
                   !done && !active && "border-border bg-card text-muted-foreground",
                 )}
               >
@@ -54,7 +54,7 @@ export function MaintenanceStatusTracker({
                   "text-center font-bold leading-tight",
                   compact ? "text-[0.5625rem]" : "text-[0.625rem]",
                   active
-                    ? "text-[#15803D] dark:text-[#A7F3D0]"
+                    ? "text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]"
                     : done
                       ? "text-foreground"
                       : "text-muted-foreground",

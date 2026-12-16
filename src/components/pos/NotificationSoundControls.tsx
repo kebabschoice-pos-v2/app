@@ -52,7 +52,7 @@ export function NotificationSoundControls({
         className={cn(
           "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-black transition-colors",
           settings.enabled
-            ? "border-[#15803D]/40 bg-[#15803D]/10 text-[#15803D]"
+            ? "border-[var(--brand-primary)]/40 bg-[var(--brand-primary)]/10 text-[var(--brand-text)]"
             : "border-border bg-muted text-muted-foreground",
         )}
       >

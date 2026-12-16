@@ -76,35 +76,81 @@ export const UI_SCALE_PX_MAP: Record<UiScale, string> = {
 
 export const THEME_COLOR_CONFIG: Record<
   ThemeColor,
-  { label: string; primary: string; hex: string; ring: string; shadow: string }
+  {
+    label: string;
+    primary: string;
+    hex: string;
+    ring: string;
+    shadow: string;
+    primaryHover: string;
+    gradientFrom: string;
+    gradientMid: string;
+    gradientTo: string;
+    soft: string;
+    border: string;
+    text: string;
+    textOnDark: string;
+  }
 > = {
   orange: {
     label: "Orange (Kebabs)",
-    primary: "hsl(25 95% 53%)",
-    hex: "#f97316",
-    ring: "hsl(25 95% 53%)",
-    shadow: "0 16px 45px -18px hsl(25 95% 53% / 72%)",
+    primary: "#733E16",
+    hex: "#733E16",
+    ring: "#733E16",
+    shadow: "0 16px 45px -18px color-mix(in srgb, #733E16 72%, transparent)",
+    primaryHover: "#5A2F10",
+    gradientFrom: "#8A511F",
+    gradientMid: "#733E16",
+    gradientTo: "#351D0A",
+    soft: "#FAF1E8",
+    border: "#EAD1B5",
+    text: "#733E16",
+    textOnDark: "#FDE68A",
   },
   blue: {
-    label: "Blue (Sky)",
-    primary: "hsl(201 96% 39%)",
-    hex: "#0284c7",
-    ring: "hsl(201 96% 39%)",
-    shadow: "0 16px 45px -18px hsl(201 96% 39% / 72%)",
+    label: "Blue (Sapphire)",
+    primary: "#123B6D",
+    hex: "#123B6D",
+    ring: "#123B6D",
+    shadow: "0 16px 45px -18px color-mix(in srgb, #123B6D 72%, transparent)",
+    primaryHover: "#0D2F56",
+    gradientFrom: "#1A4E8A",
+    gradientMid: "#123B6D",
+    gradientTo: "#091E3A",
+    soft: "#EEF4FB",
+    border: "#C8D8EB",
+    text: "#123B6D",
+    textOnDark: "#BFDBFE",
   },
   green: {
-    label: "Green (Kebab's Choice)",
-    primary: "hsl(142 76% 36%)",
-    hex: "#16a34a",
-    ring: "hsl(142 76% 36%)",
-    shadow: "0 16px 45px -18px hsl(142 76% 36% / 72%)",
+    label: "Green (Luxury Emerald)",
+    primary: "#0B4D3C",
+    hex: "#0B4D3C",
+    ring: "#0B4D3C",
+    shadow: "0 16px 45px -18px color-mix(in srgb, #0B4D3C 72%, transparent)",
+    primaryHover: "#083B2E",
+    gradientFrom: "#0F5B45",
+    gradientMid: "#0B4D3C",
+    gradientTo: "#062920",
+    soft: "#ECF6F2",
+    border: "#BFE0D4",
+    text: "#0B4D3C",
+    textOnDark: "#A7F3D0",
   },
   purple: {
-    label: "Purple (Royal)",
-    primary: "hsl(271 81% 56%)",
-    hex: "#9333ea",
-    ring: "hsl(271 81% 56%)",
-    shadow: "0 16px 45px -18px hsl(271 81% 56% / 72%)",
+    label: "Purple (Royal Plum)",
+    primary: "#4C1D6E",
+    hex: "#4C1D6E",
+    ring: "#4C1D6E",
+    shadow: "0 16px 45px -18px color-mix(in srgb, #4C1D6E 72%, transparent)",
+    primaryHover: "#391650",
+    gradientFrom: "#61268C",
+    gradientMid: "#4C1D6E",
+    gradientTo: "#260E3A",
+    soft: "#F5EFFB",
+    border: "#DEC9ED",
+    text: "#4C1D6E",
+    textOnDark: "#E9D5FF",
   },
 };
 
@@ -208,6 +254,15 @@ export function applyTheme(appearance: ThemeAppearance, color: ThemeColor) {
   root.style.setProperty("--ring", colorConfig.ring);
   root.style.setProperty("--sidebar-primary", colorConfig.primary);
   root.style.setProperty("--shadow-brand", colorConfig.shadow);
+  root.style.setProperty("--brand-primary", colorConfig.primary);
+  root.style.setProperty("--brand-primary-hover", colorConfig.primaryHover);
+  root.style.setProperty("--brand-gradient-from", colorConfig.gradientFrom);
+  root.style.setProperty("--brand-gradient-mid", colorConfig.gradientMid);
+  root.style.setProperty("--brand-gradient-to", colorConfig.gradientTo);
+  root.style.setProperty("--brand-soft", colorConfig.soft);
+  root.style.setProperty("--brand-border", colorConfig.border);
+  root.style.setProperty("--brand-text", colorConfig.text);
+  root.style.setProperty("--brand-text-on-dark", colorConfig.textOnDark);
 
   // 3. Global UI Scale (html font-size; auto 75% on tablet unless explicitly saved)
   applyUiScale();

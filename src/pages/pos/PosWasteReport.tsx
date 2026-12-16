@@ -181,7 +181,7 @@ export function PosWasteReport() {
     <div className="space-y-4">
       <section className="rounded-2xl border border-border bg-white p-4 shadow-xs dark:bg-slate-900">
         <div className="mb-3 flex items-center gap-2">
-          <Trash2 className="size-4 text-[#15803D]" />
+          <Trash2 className="size-4 text-[var(--brand-text)]" />
           <div>
             <h2 className="text-sm font-black">Laporkan Waste</h2>
             <p className="text-xs text-muted-foreground">
@@ -199,7 +199,7 @@ export function PosWasteReport() {
                   setMode(nextMode);
                   setSelectedId("");
                 }}
-                className={`rounded-lg px-2 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${mode === nextMode ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                className={`rounded-lg px-2 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${mode === nextMode ? "bg-white text-[var(--brand-text)] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
               >
                 {nextMode === "menu" ? "Per Menu (BOM)" : "Per Bahan Baku"}
               </button>
@@ -250,7 +250,7 @@ export function PosWasteReport() {
           </div>
           {mode === "menu" && (
             <div className="rounded-xl border border-border bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
-              <p className="font-bold text-[#15803D]">Estimasi pengurangan BOM</p>
+              <p className="font-bold text-[var(--brand-text)]">Estimasi pengurangan BOM</p>
               {wasteLines.length ? (
                 wasteLines.map((line) => (
                   <p key={line.inventory_item_id} className="mt-1 text-muted-foreground">
@@ -274,7 +274,7 @@ export function PosWasteReport() {
             className="rounded-xl"
           />
           <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <ImagePlus className="size-4 text-[#15803D]" /> Foto bukti opsional
+            <ImagePlus className="size-4 text-[var(--brand-text)]" /> Foto bukti opsional
             <input
               type="file"
               accept="image/*"
@@ -303,7 +303,7 @@ export function PosWasteReport() {
           <Button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-xl bg-[#15803D] text-white hover:bg-emerald-800"
+            className="w-full rounded-xl bg-[var(--brand-primary)] text-white hover:bg-emerald-800"
           >
             {submitting ? (
               <>
@@ -322,7 +322,7 @@ export function PosWasteReport() {
           {pendingReports.length > 0 && (
             <span
               aria-label="Laporan waste menunggu persetujuan"
-              className="size-2.5 rounded-full bg-[#15803D]"
+              className="size-2.5 rounded-full bg-[var(--brand-primary)]"
             />
           )}
         </div>

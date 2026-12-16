@@ -84,20 +84,20 @@ const STAGE_ICON: Record<WaOrderStage, typeof HandCoins> = {
 
 const STAGE_TONE: Record<WaOrderStage, { chip: string; tab: string }> = {
   awaiting_payment: {
-    chip: "border-[#15803D]/30 bg-[#F8FAFC] text-[#15803D]",
-    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+    chip: "border-[var(--brand-primary)]/30 bg-[#F8FAFC] text-[var(--brand-text)]",
+    tab: "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]",
   },
   paid: {
     chip: "border-border bg-muted text-foreground",
-    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+    tab: "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]",
   },
   ready: {
     chip: "border-border bg-card text-foreground",
-    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+    tab: "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]",
   },
   completed: {
     chip: "border-border bg-card text-muted-foreground",
-    tab: "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]",
+    tab: "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]",
   },
 };
 
@@ -613,7 +613,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                               <Button
                                 type="button"
                                 size="sm"
-                                className="h-8 bg-[#15803D] text-xs font-bold text-white hover:bg-[#166534]"
+                                className="h-8 bg-[var(--brand-primary)] text-xs font-bold text-white hover:bg-[var(--brand-primary-hover)]"
                                 disabled={isBusy}
                                 onClick={() => void confirmPaid(row)}
                               >
@@ -641,7 +641,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                             <Button
                               type="button"
                               size="sm"
-                              className="h-9 flex-1 bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
+                              className="h-9 flex-1 bg-[var(--brand-primary)] text-xs font-black text-white hover:bg-[var(--brand-primary-hover)]"
                               disabled={isBusy}
                               onClick={() => void advanceStage(row)}
                             >
@@ -656,7 +656,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                               <Button
                                 type="button"
                                 size="sm"
-                                className="h-9 flex-1 bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
+                                className="h-9 flex-1 bg-[var(--brand-primary)] text-xs font-black text-white hover:bg-[var(--brand-primary-hover)]"
                                 disabled={isBusy}
                                 onClick={() => void notifyReady(row)}
                                 title={
@@ -701,7 +701,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
               <div className="flex gap-2">
                 <Button
                   type="button"
-                  className="h-10 flex-1 bg-[#15803D] font-bold text-white hover:bg-[#166534]"
+                  className="h-10 flex-1 bg-[var(--brand-primary)] font-bold text-white hover:bg-[var(--brand-primary-hover)]"
                   onClick={async () => {
                     const res = await shareQrisWaBillImage(newBill.bill);
                     if (res !== "failed" && res !== "cancelled") setNewBill(null);
@@ -719,9 +719,9 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
         {uniquePrompt && typeof document !== "undefined" && createPortal(
           <div className="fixed inset-x-0 bottom-4 z-[10030] flex justify-center px-3">
-            <div className="flex w-full max-w-lg flex-col gap-3 rounded-2xl border border-[#15803D]/30 bg-card p-4 shadow-2xl sm:flex-row sm:items-center">
+            <div className="flex w-full max-w-lg flex-col gap-3 rounded-2xl border border-[var(--brand-primary)]/30 bg-card p-4 shadow-2xl sm:flex-row sm:items-center">
               <div className="flex-1">
-                <p className="text-xs font-black text-[#15803D]">{formatRupiah(uniquePrompt.amount)} masuk</p>
+                <p className="text-xs font-black text-[var(--brand-text)]">{formatRupiah(uniquePrompt.amount)} masuk</p>
                 <p className="text-sm font-bold">Konfirmasi Order WA {uniquePrompt.row.customer_name || ""}?</p>
               </div>
               <div className="flex gap-2">
@@ -729,7 +729,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                 <Button
                   type="button"
                   size="sm"
-                  className="bg-[#15803D] font-bold text-white"
+                  className="bg-[var(--brand-primary)] font-bold text-white"
                   disabled={!!busyId}
                   onClick={() => void confirmPaid(uniquePrompt.row)}
                 >
@@ -751,7 +751,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                   <button key={c.id} type="button" className="w-full rounded-xl border p-3 text-left hover:bg-muted/40" onClick={() => void confirmPaid(full)}>
                     <p className="text-sm font-bold">{c.customer_name || "Pelanggan"}</p>
                     <p className="text-xs text-muted-foreground">#{c.order_number} · {formatRupiah(Number(c.grand_total))}</p>
-                    {idx === 0 && <span className="text-[0.625rem] font-bold text-[#15803D] dark:text-[#A7F3D0]">Paling lama menunggu</span>}
+                    {idx === 0 && <span className="text-[0.625rem] font-bold text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]">Paling lama menunggu</span>}
                   </button>
                 );
               })}

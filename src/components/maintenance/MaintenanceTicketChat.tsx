@@ -177,7 +177,7 @@ export function MaintenanceTicketChat({
     <section className={cn("flex min-h-0 flex-col bg-white text-[#0F172A]", !expanded && "gap-2", className)}>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-4">
         <h4 className="inline-flex items-center gap-1.5 text-xs font-black">
-          <Wrench className="size-3.5 text-[#15803D] dark:text-[#A7F3D0]" />
+          <Wrench className="size-3.5 text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" />
           Chat Outlet &amp; HQ
         </h4>
         <span className="shrink-0 whitespace-nowrap text-[0.625rem] font-bold tabular-nums text-muted-foreground">
@@ -219,7 +219,7 @@ export function MaintenanceTicketChat({
                   className={cn(
                     "max-w-[85%] space-y-1 rounded-2xl border px-3.5 py-2.5",
                     mine
-                      ? "rounded-br-sm border-[#15803D] bg-[#15803D] text-white"
+                      ? "rounded-br-sm border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                       : "rounded-bl-sm border-[#E2E8F0] bg-[#F1F5F9] text-[#0F172A]",
                   )}
                 >
@@ -322,7 +322,7 @@ export function MaintenanceTicketChat({
           type="button"
           disabled={sending || loading}
           onClick={() => void submit()}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#15803D] px-3 text-xs font-black text-white hover:bg-[#166534] disabled:opacity-60"
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--brand-primary)] px-3 text-xs font-black text-white hover:bg-[var(--brand-primary-hover)] disabled:opacity-60"
         >
           {sending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
           Kirim

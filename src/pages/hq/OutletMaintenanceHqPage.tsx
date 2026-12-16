@@ -78,7 +78,7 @@ const STATUS_TABS: Array<{ value: MaintenanceFilterStatus; label: string }> = [
 ];
 
 const STATUS_BADGE_CLASS: Record<MaintenanceStatus, string> = {
-  reported: "border-[#15803D]/30 bg-[#F8FAFC] text-[#15803D]",
+  reported: "border-[var(--brand-primary)]/30 bg-[#F8FAFC] text-[var(--brand-text)]",
   in_progress: "border-border bg-muted text-foreground",
   resolved: "border-border bg-card text-muted-foreground",
 };
@@ -267,7 +267,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
   return (
     <div className="w-full max-w-none space-y-3 xl:max-w-5xl">
       <div className="flex items-center gap-2">
-        <Wrench className="size-5 text-[#15803D] dark:text-[#A7F3D0]" />
+        <Wrench className="size-5 text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" />
         <h1 className="text-lg font-black">Perbaikan &amp; Pengajuan</h1>
         <button
           type="button"
@@ -295,7 +295,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
             data-testid={`hq-maintenance-tab-${value}`}
             className={cn(
               "relative -mb-px inline-flex items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-black",
-              tab === value ? "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]" : "border-transparent text-muted-foreground",
+              tab === value ? "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" : "border-transparent text-muted-foreground",
             )}
           >
             <Icon className="size-3.5" />
@@ -340,7 +340,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
               className={cn(
                 "-mb-px shrink-0 border-b-2 px-2.5 pb-1.5 pt-1 text-xs font-black transition-colors",
                 active
-                  ? "border-[#15803D] text-[#15803D] dark:text-[#A7F3D0]"
+                  ? "border-[var(--brand-primary)] text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
@@ -377,7 +377,7 @@ export function OutletMaintenanceHqPage({ businessId }: { businessId: string }) 
             className={cn(
               "h-8 rounded-lg border px-2.5 text-[0.6875rem] font-bold",
               urgentOnly
-                ? "border-[#15803D] bg-[#15803D] text-white"
+                ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                 : "border-border bg-card text-muted-foreground",
             )}
           >
@@ -507,7 +507,7 @@ function TicketRow({ row, unread, onOpen }: { row: MaintenanceTicketWithOutlet; 
           )}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[0.625rem] text-muted-foreground">
-          <span className="inline-flex max-w-[9rem] items-center gap-0.5 truncate rounded bg-[#15803D] px-1 py-px font-black text-white">
+          <span className="inline-flex max-w-[9rem] items-center gap-0.5 truncate rounded bg-[var(--brand-primary)] px-1 py-px font-black text-white">
             <Store className="size-2.5 shrink-0" />
             <span className="truncate">{row.outlet_name}</span>
           </span>
@@ -664,7 +664,7 @@ function TicketDetailDrawer({
 
         <div className="space-y-3 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded bg-[#15803D] px-1.5 py-0.5 text-[0.625rem] font-black text-white">
+            <span className="inline-flex items-center gap-1 rounded bg-[var(--brand-primary)] px-1.5 py-0.5 text-[0.625rem] font-black text-white">
               <Store className="size-2.5" />
               {row.outlet_name}
             </span>
@@ -748,7 +748,7 @@ function TicketDetailDrawer({
                 type="button"
                 size="sm"
                 disabled={busy}
-                className="flex min-h-9 flex-wrap items-center justify-center whitespace-normal px-3 text-center leading-tight bg-[#15803D] text-[0.6875rem] font-bold text-white hover:bg-[#166534]"
+                className="flex min-h-9 flex-wrap items-center justify-center whitespace-normal px-3 text-center leading-tight bg-[var(--brand-primary)] text-[0.6875rem] font-bold text-white hover:bg-[var(--brand-primary-hover)]"
                 onClick={() => void saveUpdate({ status: "resolved", hqNotes: isPurchaseRequestRejected(row) ? null : undefined })}
               >
                 <PackageCheck className="mr-1 size-3 shrink-0" /> Sudah Dibeli
@@ -785,7 +785,7 @@ function TicketDetailDrawer({
                   disabled={busy}
                   className={cn(
                     "h-8 text-[0.6875rem] font-bold",
-                    nextStep === "resolved" && "bg-[#15803D] text-white hover:bg-[#166534]",
+                    nextStep === "resolved" && "bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-primary-hover)]",
                   )}
                   onClick={() => void saveUpdate({ status: nextStep })}
                 >
@@ -844,7 +844,7 @@ function TicketDetailDrawer({
               </Button>
               <Link
                 to="/owner-tasks"
-                className="text-[0.625rem] font-bold text-[#15803D] hover:underline dark:text-[#A7F3D0]"
+                className="text-[0.625rem] font-bold text-[var(--brand-text)] hover:underline dark:text-[var(--brand-text-on-dark)]"
               >
                 Buka Tugas Owner
               </Link>
@@ -855,7 +855,7 @@ function TicketDetailDrawer({
               Ruang chat penuh hanya dibuka lewat tombol "Chat Cabang". */}
           <Button
             type="button"
-            className="h-9 w-full bg-[#15803D] text-xs font-black text-white hover:bg-[#166534]"
+            className="h-9 w-full bg-[var(--brand-primary)] text-xs font-black text-white hover:bg-[var(--brand-primary-hover)]"
             onClick={() => { onChatOpened(); setIsFullChatOpen(true); }}
           >
             <MessageSquare className="mr-1.5 size-3.5" />

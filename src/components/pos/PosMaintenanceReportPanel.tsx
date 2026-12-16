@@ -335,7 +335,7 @@ export function PosMaintenanceReportPanel({
                     {view === "detail" ? "Daftar" : "Form Lapor"}
                   </button>
                 ) : (
-                  <Wrench className="size-4 text-[#15803D] dark:text-[#A7F3D0]" />
+                  <Wrench className="size-4 text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" />
                 )}
                 <h3 className="min-w-0 flex-1 truncate text-xs font-black">
                   {view === "form"
@@ -500,12 +500,12 @@ function ReportForm({
               type="button"
               data-testid={`pos-maintenance-status-${value}`}
               onClick={() => onOpenStatus(value)}
-              className="relative flex flex-col items-center gap-0.5 rounded-xl border border-border bg-background px-1 py-2 font-bold text-muted-foreground hover:border-[#15803D]/40 hover:text-foreground"
+              className="relative flex flex-col items-center gap-0.5 rounded-xl border border-border bg-background px-1 py-2 font-bold text-muted-foreground hover:border-[var(--brand-primary)]/40 hover:text-foreground"
             >
-              <Icon className="size-4 text-[#15803D] dark:text-[#A7F3D0]" />
+              <Icon className="size-4 text-[var(--brand-text)] dark:text-[var(--brand-text-on-dark)]" />
               <span className="text-[0.5625rem] leading-tight">{label}</span>
               {count > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[#15803D] px-1 text-[0.5625rem] font-black tabular-nums text-white">
+                <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--brand-primary)] px-1 text-[0.5625rem] font-black tabular-nums text-white">
                   {count}
                 </span>
               )}
@@ -542,7 +542,7 @@ function ReportForm({
             className={cn(
               "h-8 rounded-lg text-[0.6875rem] font-black",
               urgency === "normal"
-                ? "bg-[#15803D] text-white"
+                ? "bg-[var(--brand-primary)] text-white"
                 : "border border-border text-muted-foreground",
             )}
           >
@@ -611,7 +611,7 @@ function ReportForm({
         type="button"
         disabled={submitting}
         onClick={onSubmit}
-        className="h-10 w-full font-black bg-[#15803D] text-white hover:bg-[#166534]"
+        className="h-10 w-full font-black bg-[var(--brand-primary)] text-white hover:bg-[var(--brand-primary-hover)]"
       >
         {submitting ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
         Kirim Laporan
@@ -648,7 +648,7 @@ function StatusTicketList({
             className={cn(
               "inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-lg text-[0.625rem] font-black",
               status === value
-                ? "bg-[#15803D] text-white"
+                ? "bg-[var(--brand-primary)] text-white"
                 : "border border-border text-muted-foreground",
             )}
           >
@@ -793,7 +793,7 @@ function TicketDetail({
       )}
 
       <div className="space-y-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
-        <p className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-[#15803D]">
+        <p className="inline-flex items-center gap-1 text-[0.625rem] font-black uppercase tracking-wide text-[var(--brand-text)]">
           <Wrench className="size-3" />
           Tindak lanjut HQ
         </p>
@@ -819,7 +819,7 @@ function TicketDetail({
       <button
         type="button"
         onClick={() => { onChatOpened(); setIsFullChatOpen(true); }}
-        className="relative inline-flex h-10 w-full items-center justify-center rounded-lg border border-[#15803D]/40 bg-white text-xs font-black text-[#15803D] hover:bg-[#F8FAFC]"
+        className="relative inline-flex h-10 w-full items-center justify-center rounded-lg border border-[var(--brand-primary)]/40 bg-white text-xs font-black text-[var(--brand-text)] hover:bg-[#F8FAFC]"
       >
         <MessageSquare className="mr-1.5 size-3.5" />
         Chat HQ

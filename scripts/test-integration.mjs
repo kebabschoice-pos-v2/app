@@ -2089,7 +2089,7 @@ test("Enforces validation: Cart blocks addition if any required variant group is
 
 // --- TEST 43: Restaurant UX Terminology Compliance ---
 console.log("\n▶ 43. RESTAURANT UX TERMINOLOGY COMPLIANCE");
-test("Uses restaurant operational terms: 'Pilih satu', 'Bisa pilih lebih dari satu', and 'Pilihan wajib dipilih'", () => {
+test("Keeps operational modifier setup labels in HQ while keeping the POS choice modal concise", () => {
   const menuMgmt = fs.readFileSync(
     path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
     "utf8",
@@ -2111,14 +2111,24 @@ test("Uses restaurant operational terms: 'Pilih satu', 'Bisa pilih lebih dari sa
     "MenuManagement must label required toggle as 'Pilihan wajib dipilih'",
   );
 
-  // Verification in KebabsChoicePOSApp (compact 1-screen POS Variant Modal omits 'Cara Pilih: Pilih satu' clutter)
+  // POS modifier copy stays concise while required-choice validation remains enforced.
+  const modalStart = posApp.indexOf("/* PRODUCT CUSTOMIZATION MODAL KOMPAK");
+  const modalEnd = posApp.indexOf("/* DYNAMIC QRIS REALTIME PAYMENT MODAL", modalStart);
+  const modifierModal = posApp.slice(modalStart, modalEnd);
   assert.ok(
     !posApp.includes("Cara Pilih:"),
     "KebabsChoicePOSApp compact Variant Modal must omit 'Cara Pilih:' label",
   );
   assert.ok(
-    posApp.includes("Pilihan wajib dipilih"),
-    "KebabsChoicePOSApp must badge required groups as 'Pilihan wajib dipilih'",
+    modalStart >= 0 &&
+      modalEnd > modalStart &&
+      !/Pilihan wajib dipilih|>Opsional<|Pilih salah satu|Bisa pilih/.test(modifierModal) &&
+      modifierModal.includes('aria-hidden="true"') &&
+      modifierModal.includes("text-[var(--brand-primary)]") &&
+      modifierModal.includes("bg-[var(--brand-soft)]") &&
+      modifierModal.includes("text-[var(--brand-text)]") &&
+      posApp.includes("Pilihan wajib dipilih:"),
+    "POS modifier groups must use a required asterisk and theme-token selection styling without verbose badges, while required groups remain validated",
   );
 });
 
@@ -5660,7 +5670,7 @@ test("Enforces responsive 1/2/3/5 KPI grids without truncation, >=12px fonts in 
 console.log(
   "\n▶ 109. REDESIGN A (POS TOMORO UX): 1-CLICK ICON RAIL, UNIFIED TOP BAR, PRODUCT QTY BADGES, SPACIOUS CART & PAYMENT MODAL NUMPAD",
 );
-test("Enforces slim w-20 POS 1-click icon rail, unified top bar with search & green online badge, TOMORO product cards with cart qty badge, 1-row pill cart header, and dedicated payment modal with touch numpad", () => {
+test("Enforces a slim POS icon rail, unified top bar with search & online badge, TOMORO product cards with cart qty badge, 1-row pill cart header, and dedicated payment modal", () => {
   const posAppCode = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
@@ -5669,7 +5679,8 @@ test("Enforces slim w-20 POS 1-click icon rail, unified top bar with search & gr
   // 1. Slim w-20 1-Click POS Icon Rail (Kasir, Pesanan, Shift, Stok, Absen, Profil, Owner HQ) — no nested Order Baru folder
   assert.ok(
     posAppCode.includes('aria-label="Navigasi Kasir POS 1-Klik"') &&
-      posAppCode.includes("w-20 px-2 py-3") &&
+      posAppCode.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
+      posAppCode.includes("width: isCollapsed ? 68 : 232") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
       posAppCode.includes('label: "Shift"') &&
@@ -5678,7 +5689,7 @@ test("Enforces slim w-20 POS 1-click icon rail, unified top bar with search & gr
       posAppCode.includes('to="/pos/profile"') &&
       posAppCode.includes('to="/dashboard"') &&
       !posAppCode.includes('t("pos.new_order", "Order Baru")'),
-    "POS sidebar must be a slim w-20 1-click Icon Rail (Kasir, Pesanan, Shift, Stok, Absen, Profil, Owner HQ) without collapsible Order Baru folder",
+    "POS sidebar must use a 68px icon rail with an expandable label state and 1-click links without a nested Order Baru folder",
   );
 
   // 2. Unified POS top bar with search & strict online guard
@@ -14758,8 +14769,8 @@ test("OwnerTasksPage menerapkan optimistic UI + rollback saat gagal", () => {
     "kegagalan harus memunculkan toast error",
   );
   assert.ok(
-    page.includes("line-through") && page.includes("#15803D"),
-    "kartu selesai memakai coretan + hijau brand",
+    page.includes("line-through") && page.includes("decoration-[var(--brand-primary)]"),
+    "kartu selesai memakai coretan + warna brand aktif",
   );
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(page), "halaman tugas tanpa emoji");
 });
@@ -18157,9 +18168,84 @@ test("POS cashier route fills its viewport, POS orders paginate first paint, and
       maintenance.includes(
         'className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card p-1 shadow-xs"',
       ) &&
-      maintenance.includes("bg-[#15803D] text-white shadow-xs") &&
+      maintenance.includes("bg-[var(--brand-primary)] text-white shadow-xs") &&
       maintenance.includes("rounded-2xl border border-border bg-card shadow-xs"),
     "POS maintenance must use full-width spacing, a white header card, green pill tabs, and consistent list cards",
+  );
+});
+
+test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles on the POS brand mark", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    app.includes("const startsInPos = typeof window !== \"undefined\" && /^\\/pos(?:\\/|$)/.test(window.location.pathname);") &&
+      app.includes("return startsInPos;") &&
+      app.includes("setIsSidebarCollapsed(saved !== null ? saved === \"true\" : isPosMode);"),
+    "POS should default to collapsed while HQ defaults expanded, with independent persisted preferences",
+  );
+  assert.ok(
+    app.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
+      app.includes("width: isCollapsed ? 68 : 232") &&
+      app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}') &&
+      app.includes("<ChevronLeft className=\"size-4\" />") &&
+      app.includes("pos-sidebar-active-tab bg-white") &&
+      app.includes("onToggleSidebar && !isPosPage") &&
+      !app.includes("Buka Sidebar Navigasi POS"),
+    "POS logo and expanded-state chevron must toggle the sidebar without a separate POS header/floating toggle",
+  );
+});
+
+test("All active color themes apply luxury tokens and legacy green utilities resolve through those tokens", () => {
+  const theme = readSrc("src/lib/theme.ts");
+  const styles = readSrc("src/styles.css");
+  for (const token of [
+    "--brand-primary",
+    "--brand-primary-hover",
+    "--brand-gradient-from",
+    "--brand-gradient-mid",
+    "--brand-gradient-to",
+    "--brand-soft",
+    "--brand-border",
+    "--brand-text",
+    "--brand-text-on-dark",
+  ]) {
+    assert.ok(theme.includes(`root.style.setProperty("${token}"`), `${token} must follow the active theme`);
+  }
+  assert.ok(
+    theme.includes('primary: "#0B4D3C"') &&
+      theme.includes('gradientFrom: "#0F5B45"') &&
+      theme.includes('gradientTo: "#062920"') &&
+      theme.includes('primary: "#123B6D"') &&
+      theme.includes('gradientFrom: "#1A4E8A"') &&
+      theme.includes('primary: "#4C1D6E"') &&
+      theme.includes('gradientFrom: "#61268C"') &&
+      theme.includes('primary: "#733E16"'),
+    "Every existing theme ID must use its luxury primary and gradient palette",
+  );
+  assert.ok(
+    styles.includes("--brand-primary: #0B4D3C") &&
+      styles.includes("--color-green-600: var(--brand-primary)") &&
+      styles.includes("--color-emerald-500: var(--brand-primary)") &&
+      styles.includes("--color-teal-600: var(--brand-primary)") &&
+      styles.includes("linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))") &&
+      styles.includes("--background: #ffffff"),
+    "Default tokens, gradient sidebars and old green-family utility classes must use centralized tokens on white/slate surfaces",
+  );
+});
+
+test("POS modifier modal removes verbose badges without weakening required-choice validation", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const start = app.indexOf("/* PRODUCT CUSTOMIZATION MODAL KOMPAK");
+  const end = app.indexOf("/* DYNAMIC QRIS REALTIME PAYMENT MODAL", start);
+  const modal = app.slice(start, end);
+  assert.ok(
+    start >= 0 &&
+      end > start &&
+      !/Pilihan wajib dipilih|>Opsional<|Pilih salah satu|Bisa pilih/.test(modal) &&
+      modal.includes('aria-hidden="true"') &&
+      modal.includes("bg-[var(--brand-soft)]") &&
+      modal.includes("border-[var(--brand-primary)]") &&
+      app.includes("Pilihan wajib dipilih:"),
+    "Modifier groups must render concise names and asterisk with token-colored choices, while add-to-cart validation stays active",
   );
 });
 

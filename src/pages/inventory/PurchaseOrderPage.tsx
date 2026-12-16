@@ -989,7 +989,7 @@ export function PurchaseOrderPage() {
                       type="checkbox"
                       checked={deductPocket}
                       onChange={(e) => setDeductPocket(e.target.checked)}
-                      className="size-3.5 accent-[#15803D]"
+                      className="size-3.5 accent-[var(--brand-primary)]"
                     />
                     Aktif saat PO diterima
                   </label>
@@ -1229,7 +1229,7 @@ export function PurchaseOrderPage() {
                     type="checkbox"
                     checked={deductPocket}
                     onChange={(e) => setDeductPocket(e.target.checked)}
-                    className="mt-0.5 size-4 accent-[#15803D]"
+                    className="mt-0.5 size-4 accent-[var(--brand-primary)]"
                   />
                   <span className="text-xs">
                     <span className="font-black text-foreground">

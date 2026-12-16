@@ -611,7 +611,7 @@ export function PosInventoryPage() {
           {hasUnreadWaste && (
             <span
               aria-label="Update waste belum dilihat"
-              className="absolute right-2 top-1.5 size-2 rounded-full bg-[#15803D]"
+              className="absolute right-2 top-1.5 size-2 rounded-full bg-[var(--brand-primary)]"
             />
           )}
         </button>

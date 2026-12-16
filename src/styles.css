@@ -3,6 +3,12 @@
 @import "tw-animate-css";
 @import "./styles/pos-motion.css";
 
+html,
+body {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

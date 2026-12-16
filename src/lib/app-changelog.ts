@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.88";
+export const APP_RELEASE_VERSION = "2.0.89";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,14 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.89",
+    badge: "Peningkatan",
+    title: "Perpindahan halaman POS & HQ lebih halus",
+    summary:
+      "Konten halaman kini masuk dengan transisi ringan tanpa menggerakkan navigasi, tab dan kategori berganti lebih lembut, data tampil bertahap, serta interaksi keranjang dan scroll lebih responsif.",
+    location: "POS & HQ → Navigasi, tab, dan katalog",
+  },
   {
     version: "2.0.88",
     badge: "Peningkatan",

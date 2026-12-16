@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   ArrowRight,
@@ -2834,7 +2834,7 @@ function Sidebar({
                 title={item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all active:scale-95",
+                  "relative flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95",
                   item.isActive
                     ? "bg-primary text-primary-foreground shadow-brand font-black"
                     : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2916,7 +2916,7 @@ function Sidebar({
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all active:scale-95",
+              "flex w-full min-h-[2.625rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[0.625rem] sm:text-[0.6875rem] font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95",
               active === "pos-profile"
                 ? "bg-primary text-primary-foreground shadow-brand font-black"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2944,7 +2944,7 @@ function Sidebar({
   // Helper styling konsisten (1 warna aksen aktif gaya TOMORO, tanpa warna-warni pelangi)
   const hqLinkClass = (selected: boolean) =>
     cn(
-      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap",
+      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
         ? "bg-primary text-primary-foreground font-bold shadow-brand"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2952,7 +2952,7 @@ function Sidebar({
 
   const hqCompactPillClass = (selected: boolean) =>
     cn(
-      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all whitespace-nowrap",
+      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
         ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
         : "bg-background/80 border-border/70 text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -3375,7 +3375,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
             key={item.key}
             to={item.href}
             className={cn(
-              "flex flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[0.68rem] font-bold transition-colors",
+              "flex flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[0.68rem] font-bold transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
               selected ? "bg-primary text-primary-foreground" : "text-muted-foreground",
             )}
           >
@@ -3488,7 +3488,7 @@ function MobileHqDrawer({
 
   const hqLinkClass = (selected: boolean) =>
     cn(
-      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap",
+      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
         ? "bg-primary text-primary-foreground font-bold shadow-brand"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -3496,7 +3496,7 @@ function MobileHqDrawer({
 
   const hqCompactPillClass = (selected: boolean) =>
     cn(
-      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all whitespace-nowrap",
+      "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
         ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
         : "bg-background/80 border-border/70 text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -4398,7 +4398,7 @@ function DashboardPage({
                 aria-pressed={active}
                 onClick={() => setPeriodFilter(opt.key)}
                 className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer",
+                  "px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -10527,7 +10527,7 @@ function PosPage({
               setSelectedCategory("__top_selling__");
             }}
             className={cn(
-              "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
+              "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95 shrink-0 cursor-pointer border",
               selectedCategory === "__top_selling__"
                 ? "bg-primary text-primary-foreground border-primary shadow-xs"
                 : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
@@ -10542,7 +10542,7 @@ function PosPage({
               setSelectedCategory("all");
             }}
             className={cn(
-              "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
+              "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95 shrink-0 cursor-pointer border",
               selectedCategory === "all"
                 ? "bg-primary text-primary-foreground border-primary shadow-xs"
                 : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
@@ -10559,7 +10559,7 @@ function PosPage({
                 setSelectedCategory(cat);
               }}
               className={cn(
-                "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all active:scale-95 shrink-0 cursor-pointer border",
+                "pos-pressable h-7 px-3 rounded-md text-xs font-bold whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-95 shrink-0 cursor-pointer border",
                 selectedCategory === cat
                   ? "bg-primary text-primary-foreground border-primary shadow-xs"
                   : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-secondary",
@@ -10571,7 +10571,11 @@ function PosPage({
         </div>
 
         {/* Katalog Menu Kotak Compact, Proporsional & Lengkungan Rapi (rounded-lg kartu, rounded-md gambar, p-2.5 seragam) */}
-        <div className="flex-1 min-h-0 min-[680px]:overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-2.5">
+        <div
+          key={`${selectedCategory}-${posViewMode}`}
+          data-route-scroll
+          className="ios-tab-panel flex-1 min-h-0 min-[680px]:overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-2.5"
+        >
           {filteredProducts.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border bg-card/80 p-8 text-center">
               <Store className="mx-auto size-9 text-muted-foreground opacity-50 mb-2.5" />
@@ -11001,7 +11005,12 @@ function PosPage({
                       >
                         <Minus className="size-3" />
                       </button>
-                      <span className="w-5 text-center text-xs font-black">{item.quantity}</span>
+                      <span
+                        key={item.quantity}
+                        className="pos-cart-quantity-pop w-5 text-center text-xs font-black"
+                      >
+                        {item.quantity}
+                      </span>
                       <button
                         type="button"
                         className="flex h-6 w-6 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-secondary cursor-pointer active:scale-95 transition-transform duration-100"
@@ -15177,7 +15186,7 @@ function OrdersPage({
               data-active={dateFilter === "all" ? "true" : "false"}
               onClick={() => setDateFilter("all")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "all"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15191,7 +15200,7 @@ function OrdersPage({
               data-active={dateFilter === "today" ? "true" : "false"}
               onClick={() => setDateFilter("today")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "today"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15205,7 +15214,7 @@ function OrdersPage({
               data-active={dateFilter === "yesterday" ? "true" : "false"}
               onClick={() => setDateFilter("yesterday")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "yesterday"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15219,7 +15228,7 @@ function OrdersPage({
               data-active={dateFilter === "7days" ? "true" : "false"}
               onClick={() => setDateFilter("7days")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "7days"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15233,7 +15242,7 @@ function OrdersPage({
               data-active={dateFilter === "30days" ? "true" : "false"}
               onClick={() => setDateFilter("30days")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "30days"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15247,7 +15256,7 @@ function OrdersPage({
               data-active={dateFilter === "custom" ? "true" : "false"}
               onClick={() => setDateFilter("custom")}
               className={cn(
-                "px-3 py-1.5 rounded-xl text-xs font-bold transition-none cursor-pointer focus:outline-none",
+                "px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer focus:outline-none",
                 dateFilter === "custom"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -15328,7 +15337,7 @@ function OrdersPage({
       <div className="grid gap-2.5 grid-cols-2 md:grid-cols-3">
         <div
           className={cn(
-            "bg-card rounded-2xl border border-border/60 shadow-sm",
+            "bg-card rounded-2xl border border-border/60 shadow-sm transition-[transform,box-shadow,background-color,border-color] duration-150 ease-out",
             isPosOrders ? "p-3" : "p-4",
           )}
         >
@@ -15339,8 +15348,9 @@ function OrdersPage({
             <div className="h-7 w-28 rounded-lg bg-muted animate-pulse mt-1" />
           ) : (
             <p
+              key={dateFilter}
               className={cn(
-                "font-bold text-foreground tabular-nums mt-1",
+                "ios-data-enter font-bold text-foreground tabular-nums mt-1",
                 isPosOrders ? "text-base sm:text-lg" : "text-xl",
               )}
             >
@@ -15350,7 +15360,7 @@ function OrdersPage({
         </div>
         <div
           className={cn(
-            "bg-card rounded-2xl border border-border/60 shadow-sm",
+            "bg-card rounded-2xl border border-border/60 shadow-sm transition-[transform,box-shadow,background-color,border-color] duration-150 ease-out",
             isPosOrders ? "p-3" : "p-4",
           )}
         >
@@ -15361,8 +15371,9 @@ function OrdersPage({
             <div className="h-7 w-32 rounded-lg bg-muted animate-pulse mt-1" />
           ) : (
             <p
+              key={dateFilter}
               className={cn(
-                "font-bold text-foreground tabular-nums mt-1",
+                "ios-data-enter font-bold text-foreground tabular-nums mt-1",
                 isPosOrders ? "text-base sm:text-lg" : "text-xl",
               )}
             >
@@ -15372,7 +15383,7 @@ function OrdersPage({
         </div>
         <div
           className={cn(
-            "col-span-2 md:col-span-1 bg-card rounded-2xl border border-border/60 shadow-sm",
+            "col-span-2 md:col-span-1 bg-card rounded-2xl border border-border/60 shadow-sm transition-[transform,box-shadow,background-color,border-color] duration-150 ease-out",
             isPosOrders ? "p-3" : "p-4",
           )}
         >
@@ -15445,7 +15456,7 @@ function OrdersPage({
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div key={dateFilter} className="ios-data-enter space-y-3">
             {filteredOrders.map((order) => {
               const displayMeta = resolveOrderDisplayMeta(order as any);
               const outletName = displayMeta.outletName;
@@ -15459,7 +15470,7 @@ function OrdersPage({
               return (
                 <div
                   key={order.id}
-                  className="flex flex-col gap-3 rounded-2xl bg-secondary/70 p-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-secondary border border-transparent hover:border-primary/30"
+                  className="flex flex-col gap-3 rounded-2xl bg-secondary/70 p-4 sm:flex-row sm:items-center sm:justify-between transition-[transform,box-shadow,background-color,border-color] duration-150 ease-out hover:bg-secondary border border-transparent hover:border-primary/30"
                 >
                   <div
                     className="space-y-1 flex-1 min-w-0 cursor-pointer"
@@ -16886,6 +16897,8 @@ function clearSwrSnapshot() {
 
 export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const routeContentRef = useRef<HTMLElementTagNameMap["section"]>(null);
   const { i18n } = useTranslation();
   const initialSwr = useMemo(() => readSwrSnapshot(), []);
   const [snapshot, setSnapshot] = useState<Snapshot>(() => initialSwr.snapshot);
@@ -16901,6 +16914,18 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const posStockNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const posMaintenanceNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const [, setLangTick] = useState(0);
+
+  useEffect(() => {
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    const content = routeContentRef.current;
+    if (!content) return;
+    content.scrollTop = 0;
+    content.querySelectorAll<HTMLElement>("[data-route-scroll]").forEach((element) => {
+      element.scrollTop = 0;
+    });
+  }, [pathname]);
+
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const openThemeModal = () => {
     setThemeModalOpen(true);
@@ -18687,8 +18712,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           />
         )}
         <section
+          ref={routeContentRef}
           className={cn(
-            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] transition-all duration-300",
+            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] overscroll-y-contain scroll-smooth",
             page === "pos"
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
               : isPosMode
@@ -18698,7 +18724,19 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >
-          <Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>
+          <div data-route-transition-content className="min-w-0">
+            <Suspense
+              fallback={
+                <div key={`${pathname}-fallback`} className="ios-page-transition">
+                  <FeaturePageFallback />
+                </div>
+              }
+            >
+              <div key={pathname} className="ios-page-transition">
+                {content}
+              </div>
+            </Suspense>
+          </div>
         </section>
       </div>
       <MobileNav

@@ -199,7 +199,7 @@ export function PosWasteReport() {
                   setMode(nextMode);
                   setSelectedId("");
                 }}
-                className={`rounded-lg px-2 py-2 text-xs font-bold ${mode === nextMode ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                className={`rounded-lg px-2 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${mode === nextMode ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
               >
                 {nextMode === "menu" ? "Per Menu (BOM)" : "Per Bahan Baku"}
               </button>
@@ -208,10 +208,11 @@ export function PosWasteReport() {
           <label className="block text-xs font-bold text-muted-foreground">
             {mode === "menu" ? "Menu" : "Bahan Baku"}
             <select
+              key={mode}
               value={selectedId}
               onChange={(event) => setSelectedId(event.target.value)}
               required
-              className="mt-1 h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+              className="ios-data-enter mt-1 h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
             >
               <option value="">Pilih...</option>
               {(mode === "menu" ? menus : inventory).map((item) => (

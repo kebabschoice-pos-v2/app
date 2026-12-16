@@ -11160,7 +11160,9 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
       "Chunk prefetch must not trigger Supabase queries",
     );
     assert.ok(
-      appSource.includes("<Suspense fallback={<FeaturePageFallback />}>{content}</Suspense>"),
+      appSource.includes("<Suspense") &&
+        appSource.includes("<FeaturePageFallback />") &&
+        appSource.includes("data-route-transition-content"),
     );
     assert.ok(appSource.includes('"yesterday" | "7days" | "30days" | "custom"'));
     assert.ok(serviceSource.includes('query.gte("created_at", startIso)'));
@@ -18067,6 +18069,57 @@ test("Optional photo upload and HQ red-dot propagation are wired", () => {
     pushNotificationPayload.describePushTarget("waste_report_created", "pos", "outlet-a"),
     { portal: "hq", outletId: null },
     "waste report notifications fan out to all HQ devices",
+  );
+});
+
+test("HQ/POS route content uses accessible, reduced-motion-safe page transitions without moving shared navigation", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const motion = readSrc("src/styles/pos-motion.css");
+  const tabs = readSrc("src/components/ui/tabs.tsx");
+  const routeStart = app.indexOf("export function KebabsChoicePOSApp");
+  const routeCode = app.slice(routeStart);
+  const headerIndex = routeCode.indexOf("<Header");
+  const sidebarIndex = routeCode.indexOf("<Sidebar");
+  const contentIndex = routeCode.indexOf("<section", sidebarIndex);
+  const transitionIndex = routeCode.indexOf("data-route-transition-content", contentIndex);
+  const mobileNavIndex = routeCode.indexOf("<MobileNav", transitionIndex);
+
+  assert.ok(
+    routeCode.includes("useRouterState({ select: (state) => state.location.pathname })") &&
+      routeCode.includes("key={pathname}") &&
+      routeCode.includes("data-route-transition-content") &&
+      routeCode.includes("document.documentElement.scrollTop = 0") &&
+      routeCode.includes("document.body.scrollTop = 0"),
+    "route content must be keyed by pathname and reset the main document scroll position",
+  );
+  assert.ok(
+    headerIndex >= 0 &&
+      sidebarIndex > headerIndex &&
+      contentIndex > sidebarIndex &&
+      transitionIndex > contentIndex &&
+      mobileNavIndex > transitionIndex,
+    "the route transition wrapper must remain inside main content, outside the shared header, sidebar, and mobile navigation",
+  );
+  assert.ok(
+    routeCode.includes("<Suspense") &&
+      routeCode.includes("<FeaturePageFallback />") &&
+      app.includes('role="status"') &&
+      routeCode.includes('page === "pos"'),
+    "lazy page loading, its accessible status fallback, and shared POS/HQ shell routing must remain intact",
+  );
+  assert.ok(
+    motion.includes(".ios-page-transition") &&
+      motion.includes("animation: ios-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1)") &&
+      motion.includes("translateY(8px) translateZ(0)") &&
+      motion.includes(".ios-tab-panel") &&
+      motion.includes(".ios-data-enter") &&
+      motion.includes("prefers-reduced-motion: reduce"),
+    "page, tab, and data reveals must use short transform/opacity animation and honor reduced motion",
+  );
+  assert.ok(
+    tabs.includes("duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]") &&
+      tabs.includes("ios-tab-panel"),
+    "shared tab controls and content must use the native-style transition",
   );
 });
 

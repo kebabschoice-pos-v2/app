@@ -804,14 +804,14 @@ export function WastePage() {
                   <button
                     type="button"
                     onClick={() => setWasteMode("ingredient")}
-                    className={`rounded-xl px-3 py-2 text-xs font-bold ${wasteMode === "ingredient" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "ingredient" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
                   >
                     Per Bahan Baku
                   </button>
                   <button
                     type="button"
                     onClick={() => setWasteMode("menu")}
-                    className={`rounded-xl px-3 py-2 text-xs font-bold ${wasteMode === "menu" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
+                    className={`rounded-xl px-3 py-2 text-xs font-bold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${wasteMode === "menu" ? "bg-white text-[#15803D] shadow-sm dark:bg-slate-700" : "text-muted-foreground"}`}
                   >
                     Per Menu (BOM)
                   </button>

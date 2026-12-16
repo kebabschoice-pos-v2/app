@@ -2801,16 +2801,16 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky top-0 hidden shrink-0 bg-card transition-all duration-150 ease-out min-[680px]:flex min-h-0 flex-col items-stretch overflow-hidden",
+          "sticky top-0 hidden shrink-0 bg-card transition-all duration-150 ease-out min-[680px]:flex min-h-0 flex-col items-stretch",
           isCollapsed
-            ? "my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg"
-            : "rounded-none border-0",
+            ? "overflow-hidden my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg"
+            : "overflow-visible rounded-none border-0",
         )}
         style={{
           backgroundImage:
             "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
           width: isCollapsed ? 60 : 224,
-          height: isCollapsed ? "calc(100dvh - 16px)" : "100dvh",
+          height: isCollapsed ? "calc(100dvh - 16px)" : "100%",
           margin: isCollapsed ? "8px 0 8px 8px" : 0,
           padding: isCollapsed ? "0.5rem" : 0,
           border: isCollapsed ? "1px solid rgba(255,255,255,0.22)" : "none",
@@ -2855,8 +2855,10 @@ function Sidebar({
         </div>
         <nav
           className={cn(
-            "no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-visible overflow-y-auto pr-0 py-2.5",
-            isCollapsed ? "items-center" : "items-stretch",
+            "no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-visible pr-0",
+            isCollapsed
+              ? "items-center overflow-y-auto py-2.5"
+              : "items-stretch overflow-visible py-4",
           )}
         >
           {posRailItems.map((item) => {
@@ -2879,7 +2881,7 @@ function Sidebar({
                     : cn(
                         "justify-start gap-3 text-sm",
                         item.isActive
-                          ? "pos-sidebar-active-tab ml-3 w-[calc(100%-12px)] rounded-l-full rounded-r-none bg-white px-4 font-bold text-[#062920]"
+                          ? "pos-sidebar-active-tab z-20 ml-3 -mr-px w-[calc(100%-11px)] rounded-l-full rounded-r-none bg-white px-3.5 font-bold text-[#062920]"
                           : "pos-sidebar-inactive-tab mx-3 rounded-full px-3.5 py-2 font-semibold text-white hover:bg-white/20",
                       ),
                 )}
@@ -18741,6 +18743,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     <main
       className={cn(
         "min-h-app-screen bg-background text-foreground",
+        isPosMode &&
+          !isSidebarCollapsed &&
+          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col !bg-white",
         // Hanya Kasir yang butuh viewport terkunci penuh (katalog + cart).
         // Halaman POS lain, termasuk Perbaikan, memakai alur scroll normal yang
         // sama agar tidak ada wrapper bertumpuk.
@@ -18812,16 +18817,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       <div
         className={cn(
           "flex w-full min-w-0",
-          page === "pos" && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
+          (page === "pos" || (isPosMode && !isSidebarCollapsed)) &&
+            "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
+          isPosMode && !isSidebarCollapsed && "bg-white",
         )}
-        style={
-          isPosMode && !isSidebarCollapsed
-            ? {
-                backgroundImage:
-                  "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
-              }
-            : undefined
-        }
       >
         <Sidebar
           active={page}
@@ -18862,7 +18861,11 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
-            isPosMode && !isSidebarCollapsed && "!bg-white min-[680px]:rounded-tl-[24px] min-[680px]:rounded-bl-[24px]",
+              isPosMode &&
+                !isSidebarCollapsed &&
+                (page === "pos"
+                  ? "!bg-white"
+                  : "!bg-white min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden"),
           )}
         >
           <div

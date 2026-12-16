@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.92";
+export const APP_RELEASE_VERSION = "2.0.93";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.93",
+    badge: "Perbaikan",
+    title: "Sambungan tab Luxury Sidebar tanpa celah",
+    summary:
+      "Area konten POS kini putih penuh setinggi layar; tab aktif memakai fillet concave yang lebih halus dan ikon menu sejajar rapi tanpa clipping.",
+    location: "POS → Sidebar dan area konten",
+    targetRoute: "/settings",
+  },
   {
     version: "2.0.92",
     badge: "Perbaikan",

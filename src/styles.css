@@ -260,21 +260,21 @@ body {
 .pos-sidebar-active-tab::before,
 .pos-sidebar-active-tab::after {
   position: absolute;
-  right: 0;
-  width: 20px;
-  height: 20px;
-  background: radial-gradient(circle at 0 0, transparent 20px, #FFFFFF 20.5px);
+  right: 1px;
+  width: 16px;
+  height: 16px;
+  background: radial-gradient(circle at 0 0, transparent 16px, #FFFFFF 16.5px);
   content: "";
   pointer-events: none;
 }
 
 .pos-sidebar-active-tab::before {
-  top: -20px;
+  top: -16px;
 }
 
 .pos-sidebar-active-tab::after {
-  bottom: -20px;
-  background: radial-gradient(circle at 0 20px, transparent 20px, #FFFFFF 20.5px);
+  bottom: -16px;
+  background: radial-gradient(circle at 0 16px, transparent 16px, #FFFFFF 16.5px);
 }
 
 .pos-sidebar-inactive-tab {

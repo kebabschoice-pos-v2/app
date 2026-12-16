@@ -5675,6 +5675,7 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
+  const styles = fs.readFileSync(path.join(process.cwd(), "src/styles.css"), "utf8");
 
   // 1. Slim w-20 1-Click POS Icon Rail (Kasir, Pesanan, Shift, Stok, Absen, Profil, Owner HQ) — no nested Order Baru folder
   assert.ok(
@@ -5683,7 +5684,16 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       posAppCode.includes("width: isCollapsed ? 60 : 224") &&
       posAppCode.includes('my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg') &&
       posAppCode.includes("var(--brand-gradient-mid) 46%") &&
+      posAppCode.includes("min-[680px]:h-app-dvh min-[680px]:min-h-0") &&
+      posAppCode.includes("overflow-visible py-4") &&
+      posAppCode.includes("-mr-px w-[calc(100%-11px)]") &&
+      posAppCode.includes("z-20 ml-3") &&
+      posAppCode.includes("px-3.5 font-bold text-[#062920]") &&
       posAppCode.includes("size-9 justify-center rounded-full") &&
+      styles.includes("right: 1px;") &&
+      styles.includes("width: 16px;") &&
+      styles.includes("top: -16px;") &&
+      styles.includes("radial-gradient(circle at 0 16px, transparent 16px, #FFFFFF 16.5px)") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
       posAppCode.includes('label: "Shift"') &&
@@ -18190,8 +18200,8 @@ test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles o
       app.includes("width: isCollapsed ? 60 : 224") &&
       app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}') &&
       app.includes("<ChevronLeft className=\"size-4\" />") &&
-      app.includes("pos-sidebar-active-tab ml-3") &&
-      app.includes("bg-white px-4 font-bold text-[#062920]") &&
+      app.includes("pos-sidebar-active-tab z-20 ml-3") &&
+      app.includes("bg-white px-3.5 font-bold text-[#062920]") &&
       app.includes("onToggleSidebar && !isPosPage") &&
       !app.includes("Buka Sidebar Navigasi POS"),
     "POS logo and expanded-state chevron must toggle the sidebar without a separate POS header/floating toggle",

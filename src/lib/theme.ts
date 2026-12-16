@@ -83,6 +83,7 @@ export const THEME_COLOR_CONFIG: Record<
     ring: string;
     shadow: string;
     primaryHover: string;
+    glow: string;
     gradientFrom: string;
     gradientMid: string;
     gradientTo: string;
@@ -99,9 +100,10 @@ export const THEME_COLOR_CONFIG: Record<
     ring: "#733E16",
     shadow: "0 16px 45px -18px color-mix(in srgb, #733E16 72%, transparent)",
     primaryHover: "#5A2F10",
+    glow: "rgba(251, 191, 36, 0.38)",
     gradientFrom: "#8A511F",
-    gradientMid: "#733E16",
-    gradientTo: "#351D0A",
+    gradientMid: "#60320F",
+    gradientTo: "#281405",
     soft: "#FAF1E8",
     border: "#EAD1B5",
     text: "#733E16",
@@ -114,9 +116,10 @@ export const THEME_COLOR_CONFIG: Record<
     ring: "#123B6D",
     shadow: "0 16px 45px -18px color-mix(in srgb, #123B6D 72%, transparent)",
     primaryHover: "#0D2F56",
-    gradientFrom: "#1A4E8A",
+    glow: "rgba(96, 165, 250, 0.38)",
+    gradientFrom: "#2878C7",
     gradientMid: "#123B6D",
-    gradientTo: "#091E3A",
+    gradientTo: "#07182D",
     soft: "#EEF4FB",
     border: "#C8D8EB",
     text: "#123B6D",
@@ -129,9 +132,10 @@ export const THEME_COLOR_CONFIG: Record<
     ring: "#0B4D3C",
     shadow: "0 16px 45px -18px color-mix(in srgb, #0B4D3C 72%, transparent)",
     primaryHover: "#083B2E",
-    gradientFrom: "#0F5B45",
-    gradientMid: "#0B4D3C",
-    gradientTo: "#062920",
+    glow: "rgba(46, 204, 152, 0.38)",
+    gradientFrom: "#18936D",
+    gradientMid: "#0C5641",
+    gradientTo: "#031912",
     soft: "#ECF6F2",
     border: "#BFE0D4",
     text: "#0B4D3C",
@@ -144,9 +148,10 @@ export const THEME_COLOR_CONFIG: Record<
     ring: "#4C1D6E",
     shadow: "0 16px 45px -18px color-mix(in srgb, #4C1D6E 72%, transparent)",
     primaryHover: "#391650",
-    gradientFrom: "#61268C",
+    glow: "rgba(192, 132, 252, 0.38)",
+    gradientFrom: "#8B45BD",
     gradientMid: "#4C1D6E",
-    gradientTo: "#260E3A",
+    gradientTo: "#1F0B2D",
     soft: "#F5EFFB",
     border: "#DEC9ED",
     text: "#4C1D6E",
@@ -256,6 +261,7 @@ export function applyTheme(appearance: ThemeAppearance, color: ThemeColor) {
   root.style.setProperty("--shadow-brand", colorConfig.shadow);
   root.style.setProperty("--brand-primary", colorConfig.primary);
   root.style.setProperty("--brand-primary-hover", colorConfig.primaryHover);
+  root.style.setProperty("--brand-glow", colorConfig.glow);
   root.style.setProperty("--brand-gradient-from", colorConfig.gradientFrom);
   root.style.setProperty("--brand-gradient-mid", colorConfig.gradientMid);
   root.style.setProperty("--brand-gradient-to", colorConfig.gradientTo);

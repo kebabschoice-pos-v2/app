@@ -99,6 +99,7 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import { useTranslation } from "@/lib/i18n";
+import { APP_RELEASE_VERSION } from "@/lib/app-changelog";
 import {
   Area,
   AreaChart,
@@ -2800,53 +2801,64 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-white/10 bg-card transition-all duration-150 ease-out min-[680px]:flex flex-col items-stretch justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
-          active === "pos" && "min-[680px]:h-full min-[680px]:max-h-full",
+          "sticky top-0 hidden shrink-0 bg-card transition-all duration-150 ease-out min-[680px]:flex min-h-0 flex-col items-stretch overflow-hidden",
+          isCollapsed
+            ? "my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg"
+            : "rounded-none border-0",
         )}
         style={{
           backgroundImage:
-            "linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))",
-          width: isCollapsed ? 68 : 232,
-          padding: isCollapsed ? "0.75rem 0.5rem" : "1rem 0.75rem",
+            "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
+          width: isCollapsed ? 60 : 224,
+          height: isCollapsed ? "calc(100dvh - 16px)" : "100dvh",
+          margin: isCollapsed ? "8px 0 8px 8px" : 0,
+          padding: isCollapsed ? "0.5rem" : 0,
+          border: isCollapsed ? "1px solid rgba(255,255,255,0.22)" : "none",
+          boxShadow: isCollapsed ? "0 12px 32px rgba(0,0,0,0.16)" : "none",
         }}
       >
+        <div className={cn("flex w-full shrink-0 items-center gap-2", isCollapsed ? "mb-1 justify-center py-1" : "mb-2 px-3 pt-4")}>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={isCollapsed ? "Buka Sidebar POS" : "Tutup Sidebar POS"}
+            aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}
+            className={cn(
+              "flex size-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full p-1 text-white transition-colors",
+              isCollapsed
+                ? "border border-white/40 bg-white/20 ring-1 ring-white/40 shadow-[inset_0_2px_6px_rgba(255,255,255,0.35)]"
+                : "border border-white/25 bg-white/15 hover:bg-white/20",
+            )}
+          >
+            <img
+              src={snapshot?.logo || "/logo-brand.png?v=2"}
+              alt="Kebab's Choice"
+              className="size-full rounded-full object-contain"
+            />
+          </button>
+          {!isCollapsed && (
+            <>
+              <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">
+                {snapshot?.businessName || "Kebab's Choice"}
+              </span>
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                title="Tutup Sidebar POS"
+                aria-label="Tutup Sidebar"
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-colors hover:bg-white/20"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+            </>
+          )}
+        </div>
         <nav
           className={cn(
-            "flex w-full flex-col gap-1",
+            "no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-visible overflow-y-auto pr-0 py-2.5",
             isCollapsed ? "items-center" : "items-stretch",
           )}
         >
-          <div className={cn("mb-2 flex w-full items-center gap-2", isCollapsed && "justify-center")}>
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              title={isCollapsed ? "Buka Sidebar POS" : "Tutup Sidebar POS"}
-              aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}
-              className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-white/15 p-1 text-white transition-colors hover:bg-white/20 cursor-pointer"
-            >
-              <img
-                src={snapshot?.logo || "/logo-brand.png?v=2"}
-                alt="Kebab's Choice"
-                className="size-full rounded-full object-contain"
-              />
-            </button>
-            {!isCollapsed && (
-              <>
-                <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">
-                  {snapshot?.businessName || "Kebab's Choice"}
-                </span>
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  title="Tutup Sidebar POS"
-                  aria-label="Tutup Sidebar"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/90 transition-colors hover:bg-white/20 cursor-pointer"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-              </>
-            )}
-          </div>
           {posRailItems.map((item) => {
             const IconComp = item.icon;
             return (
@@ -2856,19 +2868,19 @@ function Sidebar({
                 title={isCollapsed ? item.displayLabel : item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex min-h-11 shrink-0 items-center transition-colors duration-150 ease-out active:scale-95",
+                  "relative flex min-h-9 shrink-0 items-center transition-colors duration-150 ease-out active:scale-95",
                   isCollapsed
                     ? cn(
-                        "size-11 justify-center rounded-full",
+                        "size-9 justify-center rounded-full",
                         item.isActive
-                          ? "bg-white text-[var(--brand-primary)] shadow-sm"
+                          ? "bg-white text-[var(--brand-primary)] shadow-md"
                           : "bg-white/10 text-white/85 hover:bg-white/20",
                       )
                     : cn(
-                        "w-full justify-start gap-3 rounded-l-full rounded-r-none px-4 text-sm",
+                        "justify-start gap-3 text-sm",
                         item.isActive
-                          ? "pos-sidebar-active-tab bg-white font-black text-[var(--brand-primary)]"
-                          : "bg-white/10 font-semibold text-white/90 hover:bg-white/15",
+                          ? "pos-sidebar-active-tab ml-3 w-[calc(100%-12px)] rounded-l-full rounded-r-none bg-white px-4 font-bold text-[#062920]"
+                          : "pos-sidebar-inactive-tab mx-3 rounded-full px-3.5 py-2 font-semibold text-white hover:bg-white/20",
                       ),
                 )}
               >
@@ -2887,8 +2899,8 @@ function Sidebar({
         {/* Bottom Utility Stack: Profil + Owner-only 1-Click HQ */}
         <div
           className={cn(
-            "flex w-full flex-col gap-1 border-t border-white/15 pt-2",
-            isCollapsed ? "items-center" : "items-stretch",
+            "flex w-full shrink-0 flex-col gap-1.5 border-t border-white/15 pt-2",
+            isCollapsed ? "items-center" : "items-stretch px-1 pb-2",
           )}
         >
           {/* Pintasan Cepat Shopee Partner: 1 tap buka app com.shopeepay.merchant.id (cek mutasi QRIS) */}
@@ -2907,8 +2919,8 @@ function Sidebar({
             className={cn(
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
-                ? "size-11 justify-center rounded-full bg-white/10 text-white/85 hover:bg-white/20"
-                : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+                ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
+                : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
             )}
           >
             <Store className="size-4 sm:size-5 shrink-0" />
@@ -2951,8 +2963,8 @@ function Sidebar({
             className={cn(
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
-                ? "size-11 justify-center rounded-full bg-white/10 text-white/85 hover:bg-white/20"
-                : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+                ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
+                : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
             )}
           >
             <MessageCircle className="size-4 sm:size-5 shrink-0" />
@@ -2963,19 +2975,19 @@ function Sidebar({
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex min-h-11 shrink-0 items-center transition-colors duration-150 active:scale-95",
+              "flex min-h-9 shrink-0 items-center transition-colors duration-150 active:scale-95",
               isCollapsed
                 ? cn(
-                    "size-11 justify-center rounded-full",
+                    "size-9 justify-center rounded-full",
                     active === "pos-profile"
                       ? "bg-white text-[var(--brand-primary)] shadow-sm"
                       : "bg-white/10 text-white/85 hover:bg-white/20",
                   )
                 : cn(
-                    "w-full justify-start gap-3 rounded-full px-4 text-sm",
+                    "mx-2 justify-start gap-3 rounded-full px-3.5 text-sm",
                     active === "pos-profile"
-                      ? "bg-white font-black text-[var(--brand-primary)]"
-                      : "bg-white/10 font-semibold text-white/90 hover:bg-white/15",
+                      ? "bg-white font-bold text-[#062920]"
+                      : "bg-white/10 font-semibold text-white hover:bg-white/20",
                   ),
             )}
           >
@@ -2990,8 +3002,8 @@ function Sidebar({
               className={cn(
                 "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
                 isCollapsed
-                  ? "size-11 justify-center rounded-full border border-white/20 bg-white/10 text-white/90 hover:bg-white/20"
-                  : "min-h-11 w-full justify-start gap-3 rounded-full bg-white/10 px-4 text-sm font-semibold text-white/90 hover:bg-white/15",
+                  ? "size-9 justify-center rounded-full border border-white/20 bg-white/10 text-white/90 hover:bg-white/20"
+                  : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
               )}
             >
               <Building2 className="size-4 sm:size-5 shrink-0" />
@@ -16346,6 +16358,9 @@ function ProfilePage({
           ) : undefined
         }
       />
+      <p className="text-center text-[11px] font-medium text-muted-foreground">
+        Versi aplikasi v{APP_RELEASE_VERSION}
+      </p>
     </div>
   );
 }
@@ -18799,6 +18814,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           "flex w-full min-w-0",
           page === "pos" && "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
         )}
+        style={
+          isPosMode && !isSidebarCollapsed
+            ? {
+                backgroundImage:
+                  "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
+              }
+            : undefined
+        }
       >
         <Sidebar
           active={page}
@@ -18839,6 +18862,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
+            isPosMode && !isSidebarCollapsed && "!bg-white min-[680px]:rounded-tl-[24px] min-[680px]:rounded-bl-[24px]",
           )}
         >
           <div

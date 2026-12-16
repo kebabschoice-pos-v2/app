@@ -5680,7 +5680,10 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
   assert.ok(
     posAppCode.includes('aria-label="Navigasi Kasir POS 1-Klik"') &&
       posAppCode.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      posAppCode.includes("width: isCollapsed ? 68 : 232") &&
+      posAppCode.includes("width: isCollapsed ? 60 : 224") &&
+      posAppCode.includes('my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg') &&
+      posAppCode.includes("var(--brand-gradient-mid) 46%") &&
+      posAppCode.includes("size-9 justify-center rounded-full") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
       posAppCode.includes('label: "Shift"') &&
@@ -5689,7 +5692,7 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       posAppCode.includes('to="/pos/profile"') &&
       posAppCode.includes('to="/dashboard"') &&
       !posAppCode.includes('t("pos.new_order", "Order Baru")'),
-    "POS sidebar must use a 68px icon rail with an expandable label state and 1-click links without a nested Order Baru folder",
+    "POS sidebar must use a 60px floating capsule with an expandable label state and 1-click links without a nested Order Baru folder",
   );
 
   // 2. Unified POS top bar with search & strict online guard
@@ -18184,10 +18187,11 @@ test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles o
   );
   assert.ok(
     app.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      app.includes("width: isCollapsed ? 68 : 232") &&
+      app.includes("width: isCollapsed ? 60 : 224") &&
       app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}') &&
       app.includes("<ChevronLeft className=\"size-4\" />") &&
-      app.includes("pos-sidebar-active-tab bg-white") &&
+      app.includes("pos-sidebar-active-tab ml-3") &&
+      app.includes("bg-white px-4 font-bold text-[#062920]") &&
       app.includes("onToggleSidebar && !isPosPage") &&
       !app.includes("Buka Sidebar Navigasi POS"),
     "POS logo and expanded-state chevron must toggle the sidebar without a separate POS header/floating toggle",
@@ -18200,6 +18204,7 @@ test("All active color themes apply luxury tokens and legacy green utilities res
   for (const token of [
     "--brand-primary",
     "--brand-primary-hover",
+    "--brand-glow",
     "--brand-gradient-from",
     "--brand-gradient-mid",
     "--brand-gradient-to",
@@ -18212,12 +18217,14 @@ test("All active color themes apply luxury tokens and legacy green utilities res
   }
   assert.ok(
     theme.includes('primary: "#0B4D3C"') &&
-      theme.includes('gradientFrom: "#0F5B45"') &&
-      theme.includes('gradientTo: "#062920"') &&
+      theme.includes('glow: "rgba(46, 204, 152, 0.38)"') &&
+      theme.includes('gradientFrom: "#18936D"') &&
+      theme.includes('gradientMid: "#0C5641"') &&
+      theme.includes('gradientTo: "#031912"') &&
       theme.includes('primary: "#123B6D"') &&
-      theme.includes('gradientFrom: "#1A4E8A"') &&
+      theme.includes('gradientFrom: "#2878C7"') &&
       theme.includes('primary: "#4C1D6E"') &&
-      theme.includes('gradientFrom: "#61268C"') &&
+      theme.includes('gradientFrom: "#8B45BD"') &&
       theme.includes('primary: "#733E16"'),
     "Every existing theme ID must use its luxury primary and gradient palette",
   );

@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.87";
+export const APP_RELEASE_VERSION = "2.0.88";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.88",
+    badge: "Peningkatan",
+    title: "Notifikasi HQ lebih bersih dengan animasi iOS",
+    summary:
+      "Popover Update Penting kini khusus untuk daftar pemberitahuan; kontrol suara tersedia di Pengaturan HQ. Klik di luar, Escape, tombol lonceng, dan item notifikasi menutup popover dengan animasi keluar halus.",
+    location: "HQ → Pengaturan → Notifikasi & Suara",
+    targetRoute: "/settings",
+  },
   {
     version: "2.0.87",
     badge: "Fitur Baru",

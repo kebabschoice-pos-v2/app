@@ -11,6 +11,7 @@ import {
 import { UiScalePicker } from "@/components/theme/UiScalePicker";
 import { useTranslation } from "@/lib/i18n";
 import { toast } from "sonner";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 
 interface ThemeModalProps {
   isOpen?: boolean;
@@ -22,6 +23,7 @@ export function ThemeModal({ isOpen = true, onClose, inline = false }: ThemeModa
   const { t, isEnglish } = useTranslation();
   const [appearance, setAppearance] = useState<ThemeAppearance>(() => getStoredTheme().appearance);
   const [color, setColor] = useState<ThemeColor>(() => getStoredTheme().color);
+  const isMounted = useAnimatedPresence(!inline && isOpen);
   useEffect(() => {
     if (isOpen || inline) {
       const stored = getStoredTheme();
@@ -30,7 +32,7 @@ export function ThemeModal({ isOpen = true, onClose, inline = false }: ThemeModa
     }
   }, [isOpen, inline]);
 
-  if (!inline && !isOpen) return null;
+  if (!inline && !isMounted) return null;
 
   const handleSelectAppearance = (app: ThemeAppearance) => {
     setAppearance(app);
@@ -150,8 +152,14 @@ export function ThemeModal({ isOpen = true, onClose, inline = false }: ThemeModa
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-      <div className="relative w-full max-w-md rounded-[2rem] border border-border bg-card p-6 shadow-float animate-in zoom-in-95">
+    <div
+      data-state={isOpen ? "open" : "closed"}
+      className="ios-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
+      <div
+        data-state={isOpen ? "open" : "closed"}
+        className="ios-modal-surface relative w-full max-w-md rounded-[2rem] border border-border bg-card p-6 shadow-float"
+      >
         <div className="flex items-center justify-between border-b border-border pb-4">
           <div className="flex items-center gap-2.5">
             <div className="flex size-9 items-center justify-center rounded-xl bg-muted text-foreground/75">

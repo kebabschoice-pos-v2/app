@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import {
   Trash2,
   Plus,
@@ -66,6 +67,7 @@ export function WastePage() {
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const isModalMounted = useAnimatedPresence(modalOpen);
   const [modalOutletId, setModalOutletId] = useState("");
   const [selectedItemId, setSelectedItemId] = useState("");
   const [wasteQty, setWasteQty] = useState<number>(1);
@@ -742,11 +744,17 @@ export function WastePage() {
       </div>
 
       {/* MODAL: Catat Barang Terbuang */}
-      {modalOpen &&
+      {isModalMounted &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-4 animate-in fade-in">
-            <div className="relative z-[9999] w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[2rem] border border-border bg-white dark:bg-slate-900 opacity-100 p-6 shadow-2xl">
+          <div
+            data-state={modalOpen ? "open" : "closed"}
+            className="ios-modal-overlay fixed inset-0 z-[9998] flex items-center justify-center p-4"
+          >
+            <div
+              data-state={modalOpen ? "open" : "closed"}
+              className="ios-modal-surface relative z-[9999] max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[2rem] border border-border bg-white p-6 opacity-100 shadow-2xl dark:bg-slate-900"
+            >
               <div className="flex items-center justify-between border-b border-border pb-4 mb-4">
                 <div className="flex items-center gap-2">
                   <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-700/10 text-emerald-700">

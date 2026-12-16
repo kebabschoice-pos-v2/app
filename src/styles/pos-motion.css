@@ -1,10 +1,338 @@
 .pos-pressable {
-  transition: transform 120ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  transition: transform 150ms ease-out;
   transform: translateZ(0);
 }
 
 .pos-pressable:active {
-  transform: scale(0.97) translateZ(0);
+  scale: 0.97;
+  transform: translateZ(0);
+}
+
+.ios-modal-overlay,
+.ios-sheet-overlay {
+  background-color: rgb(15 23 42 / 28%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation: ios-backdrop-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity;
+}
+
+.ios-modal-overlay[data-state="closed"],
+.ios-sheet-overlay[data-state="closed"] {
+  animation: ios-backdrop-out 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ios-dialog-content {
+  animation: ios-modal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.ios-dialog-content[data-state="closed"] {
+  animation: ios-modal-out 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ios-modal-surface {
+  animation: ios-modal-surface-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.ios-modal-surface[data-state="closed"] {
+  animation: ios-modal-surface-out 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ios-sheet-content {
+  will-change: transform;
+}
+
+.ios-sheet-content[data-side="top"] {
+  animation: ios-sheet-top-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="top"][data-state="closed"] {
+  animation: ios-sheet-top-out 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="bottom"] {
+  animation: ios-sheet-bottom-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="bottom"][data-state="closed"] {
+  animation: ios-sheet-bottom-out 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="left"] {
+  animation: ios-sheet-left-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="left"][data-state="closed"] {
+  animation: ios-sheet-left-out 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="right"] {
+  animation: ios-sheet-right-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-sheet-content[data-side="right"][data-state="closed"] {
+  animation: ios-sheet-right-out 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-popover-content {
+  transform-origin: var(
+    --radix-popover-content-transform-origin,
+    var(
+      --radix-dropdown-menu-content-transform-origin,
+      var(
+        --radix-select-content-transform-origin,
+        var(--radix-context-menu-content-transform-origin, center)
+      )
+    )
+  );
+  box-shadow: 0 12px 36px -18px rgb(15 23 42 / 24%);
+  animation: ios-popover-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.ios-popover-content[data-state="closed"] {
+  animation: ios-popover-out 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-vaul-drawer] {
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1) !important;
+  animation-duration: 280ms !important;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+}
+
+[data-vaul-drawer][data-state="closed"] {
+  animation-duration: 200ms !important;
+}
+
+[data-vaul-overlay] {
+  background-color: rgb(15 23 42 / 28%) !important;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation-duration: 280ms !important;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+}
+
+[data-vaul-overlay][data-state="closed"] {
+  animation-duration: 200ms !important;
+}
+
+.ios-accordion-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+}
+
+.ios-accordion-content[data-state="open"] {
+  animation: ios-accordion-open 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-accordion-content[data-state="closed"] {
+  animation: ios-accordion-close 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-accordion-content > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-sonner-toast].ios-toast {
+  --ios-toast-scale: 0.96;
+  border-radius: 9999px;
+  box-shadow: 0 12px 36px -18px rgb(15 23 42 / 32%);
+  transform: var(--y) scale(var(--ios-toast-scale));
+  transition:
+    transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 200ms ease;
+}
+
+[data-sonner-toast].ios-toast[data-mounted="true"] {
+  --ios-toast-scale: 1;
+}
+
+[data-sonner-toast].ios-toast[data-removed="true"] {
+  --ios-toast-scale: 0.96;
+}
+
+[data-sonner-toast].ios-toast[data-removed="true"] {
+  transition-duration: 170ms, 170ms, 170ms, 170ms;
+}
+
+@keyframes ios-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ios-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ios-modal-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes ios-modal-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px)) scale(0.95);
+  }
+}
+
+@keyframes ios-modal-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ios-modal-surface-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+}
+
+@keyframes ios-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ios-popover-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+}
+
+@keyframes ios-sheet-top-in {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes ios-sheet-top-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes ios-sheet-bottom-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes ios-sheet-bottom-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes ios-sheet-left-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ios-sheet-left-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes ios-sheet-right-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ios-sheet-right-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ios-accordion-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes ios-accordion-close {
+  from {
+    grid-template-rows: 1fr;
+  }
+  to {
+    grid-template-rows: 0fr;
+  }
 }
 
 .pos-cart-badge {
@@ -52,8 +380,14 @@
 }
 
 @keyframes brand-done-check {
-  from { opacity: 0; transform: scale(0.9) translateZ(0); }
-  to { opacity: 1; transform: scale(1) translateZ(0); }
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
 }
 
 .brand-splash-screen {
@@ -118,60 +452,140 @@
 }
 
 @keyframes pos-cart-pop {
-  0% { opacity: 0.75; transform: scale(0.72) translateZ(0); }
-  70% { opacity: 1; transform: scale(1.12) translateZ(0); }
-  100% { opacity: 1; transform: scale(1) translateZ(0); }
+  0% {
+    opacity: 0.75;
+    transform: scale(0.72) translateZ(0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
 }
 
 @keyframes pos-slide-fade {
-  from { opacity: 0; transform: translateY(6px) translateZ(0); }
-  to { opacity: 1; transform: translateY(0) translateZ(0); }
+  from {
+    opacity: 0;
+    transform: translateY(6px) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) translateZ(0);
+  }
 }
 
 @keyframes pos-modal-in {
-  from { opacity: 0; transform: scale(0.97) translateZ(0); }
-  to { opacity: 1; transform: scale(1) translateZ(0); }
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
 }
 
 @keyframes pos-check-pop {
-  from { opacity: 0; transform: scale(0.84) translateZ(0); }
-  to { opacity: 1; transform: scale(1) translateZ(0); }
+  from {
+    opacity: 0;
+    transform: scale(0.84) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
 }
 
 @keyframes pos-check-draw {
-  from { opacity: 0; transform: scaleX(0) translateZ(0); }
-  to { opacity: 1; transform: scaleX(1) translateZ(0); }
+  from {
+    opacity: 0;
+    transform: scaleX(0) translateZ(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1) translateZ(0);
+  }
 }
 
 @keyframes pos-kds-highlight {
-  0% { opacity: 0.8; transform: scale(0.99) translateZ(0); }
-  100% { opacity: 0; transform: scale(1) translateZ(0); }
+  0% {
+    opacity: 0.8;
+    transform: scale(0.99) translateZ(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1) translateZ(0);
+  }
 }
 
 @keyframes brand-splash-pop {
-  0% { opacity: 0; transform: scale(0.65) rotate(-6deg) translateZ(0); }
-  46% { opacity: 1; transform: scale(1.08) rotate(-6deg) translateZ(0); }
-  68% { opacity: 1; transform: scale(0.96) rotate(3deg) translateZ(0); }
-  84% { opacity: 1; transform: scale(1.02) rotate(-1deg) translateZ(0); }
-  100% { opacity: 1; transform: scale(1) rotate(0deg) translateZ(0); }
+  0% {
+    opacity: 0;
+    transform: scale(0.65) rotate(-6deg) translateZ(0);
+  }
+  46% {
+    opacity: 1;
+    transform: scale(1.08) rotate(-6deg) translateZ(0);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(0.96) rotate(3deg) translateZ(0);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1.02) rotate(-1deg) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg) translateZ(0);
+  }
 }
 
 @keyframes brand-splash-wordmark-pop {
-  0% { opacity: 0; transform: translateY(20px) scale(0.82) translateZ(0); }
-  68% { opacity: 1; transform: translateY(-3px) scale(1.06) translateZ(0); }
-  84% { opacity: 1; transform: translateY(1px) scale(0.98) translateZ(0); }
-  100% { opacity: 1; transform: translateY(0) scale(1) translateZ(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.82) translateZ(0);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.06) translateZ(0);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(1px) scale(0.98) translateZ(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) translateZ(0);
+  }
 }
 
 @keyframes brand-splash-shine {
-  0% { opacity: 0; transform: translateX(-130%) skewX(-14deg); }
-  20% { opacity: 0.9; }
-  100% { opacity: 0; transform: translateX(130%) skewX(-14deg); }
+  0% {
+    opacity: 0;
+    transform: translateX(-130%) skewX(-14deg);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(130%) skewX(-14deg);
+  }
 }
 
 @keyframes brand-splash-exit {
-  from { opacity: 1; transform: scale(1) translateZ(0); }
-  to { opacity: 0; transform: scale(1.06) translateZ(0); }
+  from {
+    opacity: 1;
+    transform: scale(1) translateZ(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.06) translateZ(0);
+  }
 }
 
 .reduce-motion *,
@@ -191,5 +605,19 @@
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 679px) {
+  .ios-pos-cart-drawer {
+    will-change: transform;
+  }
+
+  .ios-pos-cart-drawer[data-state="open"] {
+    animation: ios-sheet-bottom-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  .ios-pos-cart-drawer[data-state="closed"] {
+    animation: ios-sheet-bottom-out 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 }

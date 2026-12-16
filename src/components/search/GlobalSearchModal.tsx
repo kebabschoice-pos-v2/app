@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { type Snapshot, type Product, formatRupiah } from "@/components/kebabschoicepos/data";
 import { useTranslation } from "react-i18next";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
@@ -36,6 +37,7 @@ export function GlobalSearchModal({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const isMounted = useAnimatedPresence(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -156,11 +158,17 @@ export function GlobalSearchModal({
     navigate({ to: path as any });
   };
 
-  if (!isOpen) return null;
+  if (!isMounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-16 backdrop-blur-sm animate-in fade-in">
-      <div className="relative w-full max-w-2xl rounded-[2rem] border border-border bg-card p-6 shadow-float animate-in zoom-in-95 max-h-[85vh] flex flex-col">
+    <div
+      data-state={isOpen ? "open" : "closed"}
+      className="ios-modal-overlay fixed inset-0 z-50 flex items-start justify-center p-4 pt-16"
+    >
+      <div
+        data-state={isOpen ? "open" : "closed"}
+        className="ios-modal-surface relative flex max-h-[85vh] w-full max-w-2xl flex-col rounded-[2rem] border border-border bg-card p-6 shadow-float"
+      >
         {/* Search Input Box */}
         <div className="relative flex items-center border-b border-border pb-4">
           <Search className="absolute left-3.5 size-5 text-muted-foreground" />

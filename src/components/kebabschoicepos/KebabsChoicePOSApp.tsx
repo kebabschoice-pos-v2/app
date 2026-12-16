@@ -96,6 +96,7 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import { useTranslation } from "@/lib/i18n";
 import {
   Area,
@@ -472,7 +473,6 @@ import {
 } from "@/lib/theme";
 import { playPosSound } from "@/lib/pos-sound";
 import { playSound } from "@/lib/pos-sound-engine";
-import { NotificationSoundControls } from "@/components/pos/NotificationSoundControls";
 import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
 import {
   buildNotificationAlert,
@@ -2273,7 +2273,7 @@ function Header({
 
               <DropdownMenuItem asChild>
                 <Link
-                  to="/profile"
+                  to={isPosPage ? "/pos/profile" : "/settings"}
                   className="rounded-xl flex items-center gap-2.5 text-xs font-semibold py-2 cursor-pointer"
                 >
                   <UserRound className="size-4 text-primary" />
@@ -2439,7 +2439,30 @@ function buildHqNotificationAlert(
 
 function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; businessId: string }) {
   const [open, setOpen] = useState(false);
+  const isMounted = useAnimatedPresence(open, 150);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const unreadCount = status.notices.length;
+
+  useEffect(() => {
+    if (!open) return;
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !popoverRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
   const markNoticeSeen = (notice: HqOperationalNotice) => markNotificationsSeen([{
     id: createNotificationSeenId(notice.feature, businessId, notice.id),
     latestServerTimestampMs: notice.updatedAt,
@@ -2450,7 +2473,7 @@ function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; bu
   })));
 
   return (
-    <div className="relative shrink-0">
+    <div ref={popoverRef} className="relative shrink-0">
       <Button
         type="button"
         variant="outline"
@@ -2463,8 +2486,12 @@ function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; bu
         <Bell className="size-4" />
         {unreadCount > 0 && <span aria-label={`${unreadCount} update belum dilihat`} className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-card" />}
       </Button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-float">
+      {isMounted && (
+        <div
+          data-state={open ? "open" : "closed"}
+          className="ios-popover-content absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card"
+          style={{ transformOrigin: "top right" }}
+        >
           <div className="flex items-center justify-between border-b border-border px-3.5 py-3">
             <p className="text-xs font-black text-foreground">Update Penting</p>
             <div className="flex items-center gap-2">
@@ -2480,7 +2507,6 @@ function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; bu
               )}
             </div>
           </div>
-          <NotificationSoundControls />
           <div className="max-h-80 overflow-y-auto p-2">
             {status.notices.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs text-muted-foreground">Tidak ada update penting baru.</p>
@@ -2492,7 +2518,7 @@ function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; bu
                   markNoticeSeen(notice);
                   setOpen(false);
                 }}
-                className="block rounded-xl px-2.5 py-2 hover:bg-muted/70"
+                className="block rounded-xl px-2.5 py-2 transition-transform duration-150 ease-out hover:bg-muted/70 active:scale-[0.97]"
               >
                 <p className="text-xs font-bold text-foreground">{notice.title}</p>
                 <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{notice.description}</p>
@@ -3258,7 +3284,7 @@ function Sidebar({
                 </Link>
               )}
               <Link
-                to="/profile"
+                to="/settings"
                 className={hqCompactPillClass(
                   active === "profile" ||
                     active === "change-password" ||
@@ -3266,7 +3292,7 @@ function Sidebar({
                 )}
               >
                 <UserRound className="size-3 shrink-0" />
-                <span>Akun</span>
+                <span>Pengaturan</span>
               </Link>
             </div>
           </div>
@@ -3328,7 +3354,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
           href: "/insight-analytics",
           icon: BarChart3,
         },
-        { key: "profile" as NavKey, label: "Profil", href: "/profile", icon: UserRound },
+        { key: "profile" as NavKey, label: "Pengaturan", href: "/settings", icon: UserRound },
       ];
 
   return (
@@ -3793,7 +3819,7 @@ function MobileHqDrawer({
                     </Link>
                   )}
                   <Link
-                    to="/profile"
+                    to="/settings"
                     className={hqCompactPillClass(
                       active === "profile" ||
                         active === "change-password" ||
@@ -3801,7 +3827,7 @@ function MobileHqDrawer({
                     )}
                   >
                     <UserRound className="size-3 shrink-0" />
-                    <span>Akun</span>
+                    <span>Pengaturan</span>
                   </Link>
                 </div>
               </div>
@@ -6999,6 +7025,7 @@ function PosPage({
   const [customerQueueName, setCustomerQueueName] = useState<string>("");
   const [ojolOrderCode, setOjolOrderCode] = useState<string>("");
   const [isMobileCartDrawerOpen, setIsMobileCartDrawerOpen] = useState(false);
+  const isMobileCartDrawerMounted = useAnimatedPresence(isMobileCartDrawerOpen, 200);
   const [memberSearchQuery, setMemberSearchQuery] = useState("");
 
   // Antrean Tersimpan (Hold Orders) State — persisted globally in localStorage, filtered strictly per branch
@@ -10802,11 +10829,14 @@ function PosPage({
       {/* LANGKAH 1 — SMART CART KANAN BERSIH (HANYA DAFTAR MAKANAN & TOTAL)       */}
       {/* ======================================================================== */}
       <aside
+        data-state={isMobileCartDrawerOpen ? "open" : "closed"}
         className={cn(
-          "w-[270px] md:w-[300px] lg:w-[330px] shrink-0 h-full flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-float min-w-0",
+          "ios-pos-cart-drawer w-[270px] md:w-[300px] lg:w-[330px] shrink-0 h-full flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-float min-w-0",
           isMobileCartDrawerOpen
             ? "fixed inset-0 z-50 flex w-full h-app-dvh rounded-none min-[680px]:static min-[680px]:z-auto min-[680px]:w-[270px] md:w-[300px] lg:w-[330px] min-[680px]:h-full min-[680px]:rounded-xl"
-            : "hidden min-[680px]:flex",
+            : isMobileCartDrawerMounted
+              ? "pointer-events-none fixed inset-0 z-50 flex w-full h-app-dvh rounded-none min-[680px]:pointer-events-auto min-[680px]:static min-[680px]:z-auto min-[680px]:w-[270px] md:w-[300px] lg:w-[330px] min-[680px]:h-full min-[680px]:rounded-xl"
+              : "hidden min-[680px]:flex",
         )}
       >
         {/* Baris 1 Header Smart Cart: Judul + Badge Jumlah Item + Kosongkan Keranjang (selalu 1 baris) */}

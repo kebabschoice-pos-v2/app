@@ -13,9 +13,8 @@ import { cn } from "@/lib/utils";
 /**
  * Toggle suara notifikasi + tombol tes (rilis 2.0.56).
  *
- * Dipasang di popover lonceng "Update Penting" (HQ) dan panel notifikasi POS,
- * supaya owner maupun kasir bisa langsung mencoba kedua profil nada di
- * perangkatnya sendiri tanpa masuk ke halaman pengaturan.
+ * Dipasang di pengaturan HQ dan panel notifikasi POS agar kontrol suara terpisah
+ * dari daftar pemberitahuan dan tetap bisa dicoba di perangkat lokal.
  */
 export function NotificationSoundControls({
   variant = "panel",

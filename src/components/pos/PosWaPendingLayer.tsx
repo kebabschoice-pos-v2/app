@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import {
   X,
   Send,
@@ -167,6 +168,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
   ) {
     const [rows, setRows] = useState<WaPendingOrderRow[]>([]);
     const [listOpen, setListOpen] = useState(false);
+    const isListMounted = useAnimatedPresence(listOpen);
     const [activeStage, setActiveStage] = useState<WaOrderStage>("awaiting_payment");
     const [newBill, setNewBill] = useState<{ row: WaPendingOrderRow; bill: QrisWaBillPayload } | null>(
       null,
@@ -489,9 +491,15 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           )}
         </button>
 
-        {listOpen && typeof document !== "undefined" && createPortal(
-          <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/55 p-2 sm:p-3">
-            <div className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+        {isListMounted && typeof document !== "undefined" && createPortal(
+          <div
+            data-state={listOpen ? "open" : "closed"}
+            className="ios-modal-overlay fixed inset-0 z-[10020] flex items-center justify-center p-2 sm:p-3"
+          >
+            <div
+              data-state={listOpen ? "open" : "closed"}
+              className="ios-modal-surface flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+            >
               <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2.5">
                 <div className="min-w-0">
                   <h3 className="text-sm font-black">Pesanan WhatsApp</h3>

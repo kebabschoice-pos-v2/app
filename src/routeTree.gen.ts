@@ -42,6 +42,7 @@ import { Route as AuthenticatedPurchaseOrdersRouteImport } from './routes/_authe
 import { Route as AuthenticatedReceiptRouteImport } from './routes/_authenticated/receipt'
 import { Route as AuthenticatedReceiptSettingsRouteImport } from './routes/_authenticated/receipt-settings'
 import { Route as AuthenticatedSecurityRouteImport } from './routes/_authenticated/security'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedShiftRouteImport } from './routes/_authenticated/shift'
 import { Route as AuthenticatedStaffRouteImport } from './routes/_authenticated/staff'
 import { Route as AuthenticatedStockOpnameRouteImport } from './routes/_authenticated/stock-opname'
@@ -253,6 +254,11 @@ const AuthenticatedSecurityRoute = AuthenticatedSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedShiftRoute = AuthenticatedShiftRouteImport.update({
   id: '/shift',
   path: '/shift',
@@ -462,6 +468,7 @@ export interface FileRoutesByFullPath {
   '/receipt': typeof AuthenticatedReceiptRoute
   '/receipt-settings': typeof AuthenticatedReceiptSettingsRoute
   '/security': typeof AuthenticatedSecurityRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/shift': typeof AuthenticatedShiftRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/stock-opname': typeof AuthenticatedStockOpnameRoute
@@ -529,6 +536,7 @@ export interface FileRoutesByTo {
   '/receipt': typeof AuthenticatedReceiptRoute
   '/receipt-settings': typeof AuthenticatedReceiptSettingsRoute
   '/security': typeof AuthenticatedSecurityRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/shift': typeof AuthenticatedShiftRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/stock-opname': typeof AuthenticatedStockOpnameRoute
@@ -598,6 +606,7 @@ export interface FileRoutesById {
   '/_authenticated/receipt': typeof AuthenticatedReceiptRoute
   '/_authenticated/receipt-settings': typeof AuthenticatedReceiptSettingsRoute
   '/_authenticated/security': typeof AuthenticatedSecurityRoute
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shift': typeof AuthenticatedShiftRoute
   '/_authenticated/staff': typeof AuthenticatedStaffRoute
   '/_authenticated/stock-opname': typeof AuthenticatedStockOpnameRoute
@@ -667,6 +676,7 @@ export interface FileRouteTypes {
     | '/receipt'
     | '/receipt-settings'
     | '/security'
+    | '/settings'
     | '/shift'
     | '/staff'
     | '/stock-opname'
@@ -734,6 +744,7 @@ export interface FileRouteTypes {
     | '/receipt'
     | '/receipt-settings'
     | '/security'
+    | '/settings'
     | '/shift'
     | '/staff'
     | '/stock-opname'
@@ -802,6 +813,7 @@ export interface FileRouteTypes {
     | '/_authenticated/receipt'
     | '/_authenticated/receipt-settings'
     | '/_authenticated/security'
+    | '/_authenticated/settings'
     | '/_authenticated/shift'
     | '/_authenticated/staff'
     | '/_authenticated/stock-opname'
@@ -1091,6 +1103,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSecurityRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/shift': {
       id: '/_authenticated/shift'
       path: '/shift'
@@ -1354,6 +1373,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedReceiptRoute: typeof AuthenticatedReceiptRoute
   AuthenticatedReceiptSettingsRoute: typeof AuthenticatedReceiptSettingsRoute
   AuthenticatedSecurityRoute: typeof AuthenticatedSecurityRoute
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShiftRoute: typeof AuthenticatedShiftRoute
   AuthenticatedStaffRoute: typeof AuthenticatedStaffRoute
   AuthenticatedStockOpnameRoute: typeof AuthenticatedStockOpnameRoute
@@ -1405,6 +1425,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedReceiptRoute: AuthenticatedReceiptRoute,
   AuthenticatedReceiptSettingsRoute: AuthenticatedReceiptSettingsRoute,
   AuthenticatedSecurityRoute: AuthenticatedSecurityRoute,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShiftRoute: AuthenticatedShiftRoute,
   AuthenticatedStaffRoute: AuthenticatedStaffRoute,
   AuthenticatedStockOpnameRoute: AuthenticatedStockOpnameRoute,

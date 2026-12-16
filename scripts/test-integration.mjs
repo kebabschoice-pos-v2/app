@@ -16385,6 +16385,47 @@ test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => 
   );
 });
 
+test("Regression popover HQ: bersih dari kontrol suara dan menutup dengan dismiss", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const start = app.indexOf("function HqUpdatesBell(");
+  const end = app.indexOf("\nfunction Sidebar(", start);
+  assert.ok(start >= 0 && end > start, "komponen popover Update Penting tersedia");
+  const bell = app.slice(start, end);
+
+  assert.ok(
+    !bell.includes("NotificationSoundControls"),
+    "popover Update Penting tidak merender kontrol suara",
+  );
+  assert.ok(
+    bell.includes('document.addEventListener("pointerdown", closeOnOutsidePointer)') &&
+      bell.includes("popoverRef.current?.contains(event.target)") &&
+      bell.includes("setOpen(false)"),
+    "pointer di luar tombol dan popover menutup popover",
+  );
+  assert.ok(
+    bell.includes('window.addEventListener("keydown", closeOnEscape)') &&
+      bell.includes('event.key === "Escape"'),
+    "Escape menutup popover",
+  );
+  assert.ok(
+    bell.includes("setOpen((value) => !value)") &&
+      bell.includes("setOpen(false)") &&
+      bell.includes("useAnimatedPresence(open, 150)"),
+    "klik ulang lonceng dan item notifikasi menutup dengan exit presence",
+  );
+
+  const settings = readSrc("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
+  assert.ok(
+    settings.includes('id: "notification_sound"') &&
+      settings.includes("<NotificationSoundControls />"),
+    "kontrol suara tersedia di section Pengaturan HQ",
+  );
+  assert.ok(
+    readSrc("src/routes/_authenticated/settings.tsx").includes('page="profile"'),
+    "route /settings membuka pengaturan HQ",
+  );
+});
+
 test("Regression 4: chime WAV in-memory dan suara hanya untuk delta sesudah baseline", () => {
   const wav = posSoundEngine.createNotificationChimeDataUri();
   assert.match(wav, /^data:audio\/wav;base64,/);

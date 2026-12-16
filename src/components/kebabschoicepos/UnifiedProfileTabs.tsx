@@ -72,6 +72,7 @@ import {
 } from "@/lib/theme";
 import { playSound } from "@/lib/pos-sound-engine";
 import { PosExperienceSettings } from "@/components/pos/PosExperienceSettings";
+import { NotificationSoundControls } from "@/components/pos/NotificationSoundControls";
 import { useTranslation } from "@/lib/i18n";
 import { ThemeModal } from "@/components/theme/ThemeModal";
 import { UiScalePicker } from "@/components/theme/UiScalePicker";
@@ -103,6 +104,7 @@ export type ProfileMenuSection =
   | "display"
   | "printer"
   | "theme"
+  | "notification_sound"
   | "language"
   | "security"
   | "login_history"
@@ -670,6 +672,12 @@ export function UnifiedProfileTabs({
       title: t("profile.menu_theme_title", "Tema Warna & Mode"),
       subtitle: t("profile.menu_theme_sub", "Light / Dark / System & Warna Tema"),
       badge: storedTheme.appearance.toUpperCase(),
+    },
+    {
+      id: "notification_sound",
+      icon: BellRing,
+      title: "Notifikasi & Suara",
+      subtitle: "Atur suara pemberitahuan HQ dan uji nada notifikasi.",
     },
     {
       id: "language",
@@ -1830,6 +1838,18 @@ export function UnifiedProfileTabs({
 
           {/* 3. TEMA WARNA & MODE */}
           {activeSection === "theme" && <ThemeModal isOpen inline onClose={() => {}} />}
+
+          {activeSection === "notification_sound" && (
+            <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <div>
+                <h2 className="text-sm font-black text-foreground">Notifikasi &amp; Suara</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Atur suara notifikasi dan uji nada pesanan maupun pemberitahuan umum.
+                </p>
+              </div>
+              <NotificationSoundControls />
+            </section>
+          )}
 
           {/* 4. BAHASA APLIKASI */}
           {activeSection === "language" && <LanguageSettingsPage compact />}

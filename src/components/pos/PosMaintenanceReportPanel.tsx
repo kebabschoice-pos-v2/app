@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -87,6 +88,7 @@ export function PosMaintenanceReportPanel({
   compactLabel?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const isOpenMounted = useAnimatedPresence(open);
   const [view, setView] = useState<PosView>("form");
   const [listStatus, setListStatus] = useState<Exclude<MaintenanceFilterStatus, "all">>("reported");
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
@@ -307,14 +309,18 @@ export function PosMaintenanceReportPanel({
         {hasUnreadUpdates && <span aria-label="Update dari HQ belum dilihat" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-background" />}
       </button>
 
-      {open &&
+      {isOpenMounted &&
         typeof document !== "undefined" &&
         createPortal(
           <div
+            data-state={open ? "open" : "closed"}
             data-backdrop-locked="true"
-            className="fixed inset-0 z-[10015] flex items-center justify-center bg-black/55 p-2 sm:p-3"
+            className="ios-modal-overlay fixed inset-0 z-[10015] flex items-center justify-center p-2 sm:p-3"
           >
-            <div className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card">
+            <div
+              data-state={open ? "open" : "closed"}
+              className="ios-modal-surface flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-card"
+            >
               <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
                 {view !== "form" ? (
                   <button

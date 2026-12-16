@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.89";
+export const APP_RELEASE_VERSION = "2.0.90";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.90",
+    badge: "Perbaikan",
+    title: "Kasir POS penuh, navigasi ringan, dan Perbaikan seragam",
+    summary:
+      "Tampilan Kasir kembali mengisi tinggi viewport, daftar transaksi POS dimuat bertahap, perpindahan halaman memakai micro-fade ringan, dan halaman Perbaikan kini selaras dengan Inventaris.",
+    location: "POS → Kasir, Pesanan, dan Perbaikan",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.89",
     badge: "Peningkatan",

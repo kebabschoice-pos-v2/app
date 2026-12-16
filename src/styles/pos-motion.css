@@ -353,28 +353,23 @@
 }
 
 .ios-page-transition {
-  animation: ios-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: ios-page-enter 120ms ease-out both;
 }
 
 .ios-tab-panel {
   animation: ios-tab-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
 }
 
 .ios-data-enter {
   animation: ios-data-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
 }
 
 @keyframes ios-page-enter {
   from {
-    opacity: 0;
-    transform: translateY(8px) translateZ(0);
+    opacity: 0.92;
   }
   to {
     opacity: 1;
-    transform: translateY(0) translateZ(0);
   }
 }
 
@@ -385,7 +380,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) translateZ(0);
+    transform: none;
   }
 }
 
@@ -396,7 +391,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) translateZ(0);
+    transform: none;
   }
 }
 

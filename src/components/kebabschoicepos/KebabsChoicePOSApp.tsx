@@ -1999,7 +1999,7 @@ function Header({
   return (
     <header
       className={cn(
-        "sticky top-0 z-30 border-b border-border bg-background/86 backdrop-blur-2xl transition-all duration-300",
+        "sticky top-0 z-30 border-b border-border bg-background transition-all duration-300",
         isPosPage && "min-[680px]:hidden",
         isTabletFocusMode ? "py-0.5" : "py-0",
       )}
@@ -2798,7 +2798,7 @@ function Sidebar({
       <aside
         aria-label="Navigasi Kasir POS 1-Klik"
         className={cn(
-          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-border bg-card/90 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+          "sticky min-[680px]:top-0 min-[680px]:h-app-dvh hidden shrink-0 border-r border-border bg-card transition-all duration-300 ease-in-out min-[680px]:flex flex-col items-center justify-between overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
           active === "pos" && "min-[680px]:h-full min-[680px]:max-h-full",
           isCollapsed
             ? "w-0 px-0 py-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
@@ -2972,7 +2972,7 @@ function Sidebar({
     <aside
       aria-label="Navigasi Utama HQ"
       className={cn(
-        "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 border-r border-border bg-card/80 backdrop-blur-xl transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+        "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 border-r border-border bg-card transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
         isCollapsed
           ? "w-0 p-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
           : "w-64 p-3.5 opacity-100",
@@ -3359,7 +3359,7 @@ function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceU
 
   return (
     <nav
-      className={cn("fixed inset-x-3 bottom-3 z-40 grid rounded-[1.75rem] border border-border bg-card/90 p-2 shadow-float backdrop-blur-2xl min-[680px]:hidden", items.length > 5 ? "grid-cols-6" : "grid-cols-5")}
+      className={cn("fixed inset-x-3 bottom-3 z-40 grid rounded-[1.75rem] border border-border bg-card p-2 shadow-float min-[680px]:hidden", items.length > 5 ? "grid-cols-6" : "grid-cols-5")}
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -13742,6 +13742,20 @@ function OrdersPage({
   >("all");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
+  const [expandedOrderList, setExpandedOrderList] = useState<{ filterKey: string; limit: number }>({
+    filterKey: "",
+    limit: 25,
+  });
+  const orderDisplayFilterKey = JSON.stringify([
+    isPosOrders,
+    selectedOutletFilter,
+    dateFilter,
+    customStartDate,
+    customEndDate,
+    searchQuery,
+  ]);
+  const orderDisplayLimit =
+    expandedOrderList.filterKey === orderDisplayFilterKey ? expandedOrderList.limit : 25;
   const ordersFetchRequestId = useRef(0);
 
   const orderDateQueryFilter = useMemo<SalesOrderQueryFilter | undefined>(() => {
@@ -14131,6 +14145,9 @@ function OrdersPage({
     activeOutlets,
     orderDateQueryFilter,
   ]);
+  const visibleOrders = isPosOrders
+    ? filteredOrders.slice(0, orderDisplayLimit)
+    : filteredOrders;
 
   const validFilteredOrders = useMemo(
     () =>
@@ -15113,7 +15130,7 @@ function OrdersPage({
     <div className={cn(isPosOrders ? "space-y-3 pb-6" : "space-y-4 md:space-y-5", "w-full max-w-none")}>
       <div
         className={cn(
-          "flex flex-col md:flex-row md:items-center md:justify-between border border-border bg-card/82 shadow-soft backdrop-blur-2xl",
+          "flex flex-col md:flex-row md:items-center md:justify-between border border-border bg-card shadow-soft",
           isPosOrders ? "gap-2.5 rounded-2xl px-4 py-3" : "gap-3 rounded-2xl p-4 md:p-5",
         )}
       >
@@ -15457,7 +15474,7 @@ function OrdersPage({
           </div>
         ) : (
           <div key={dateFilter} className="ios-data-enter space-y-3">
-            {filteredOrders.map((order) => {
+            {visibleOrders.map((order) => {
               const displayMeta = resolveOrderDisplayMeta(order as any);
               const outletName = displayMeta.outletName;
               const staffName = displayMeta.staffName;
@@ -15602,6 +15619,23 @@ function OrdersPage({
                 </div>
               );
             })}
+            {isPosOrders && visibleOrders.length < filteredOrders.length && (
+              <div className="flex justify-center pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setExpandedOrderList({
+                      filterKey: orderDisplayFilterKey,
+                      limit: Math.min(orderDisplayLimit + 25, filteredOrders.length),
+                    })
+                  }
+                  className="h-9 rounded-xl border-border bg-card px-4 text-xs font-bold shadow-xs hover:bg-secondary"
+                >
+                  Tampilkan lebih banyak ({visibleOrders.length} dari {filteredOrders.length})
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
@@ -18724,15 +18758,30 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >
-          <div data-route-transition-content className="min-w-0">
+          <div
+            data-route-transition-content
+            className={cn("min-w-0", page === "pos" && "h-full min-h-0 flex-1 flex flex-col")}
+          >
             <Suspense
               fallback={
-                <div key={`${pathname}-fallback`} className="ios-page-transition">
+                <div
+                  key={`${pathname}-fallback`}
+                  className={cn(
+                    "ios-page-transition",
+                    page === "pos" && "h-full min-h-0 flex-1 flex flex-col",
+                  )}
+                >
                   <FeaturePageFallback />
                 </div>
               }
             >
-              <div key={pathname} className="ios-page-transition">
+              <div
+                key={pathname}
+                className={cn(
+                  "ios-page-transition",
+                  page === "pos" && "h-full min-h-0 flex-1 flex flex-col",
+                )}
+              >
                 {content}
               </div>
             </Suspense>

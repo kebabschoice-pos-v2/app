@@ -322,8 +322,8 @@ export function PosMaintenancePage({
       : MAINTENANCE_STATUS_LABEL[row.status];
 
   return (
-    <div data-testid="pos-maintenance-page" className="mx-auto w-full max-w-5xl space-y-3 pb-4">
-      <header className="flex items-center gap-2">
+    <div data-testid="pos-maintenance-page" className="w-full max-w-none space-y-3 pb-6">
+      <header className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#15803D]">
           <Wrench className="size-4.5" />
         </span>
@@ -341,7 +341,11 @@ export function PosMaintenancePage({
         </button>
       </header>
 
-      <div role="tablist" aria-label="Perbaikan dan pengajuan barang" className="grid grid-cols-2 border-b border-border">
+      <div
+        role="tablist"
+        aria-label="Perbaikan dan pengajuan barang"
+        className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card p-1 shadow-xs"
+      >
         {([
           ["maintenance", "Kerusakan", Wrench],
           ["purchase", "Pengajuan Barang", Store],
@@ -354,8 +358,8 @@ export function PosMaintenancePage({
             onClick={() => openTab(value)}
             data-testid={`pos-maintenance-tab-${value}`}
             className={cn(
-              "relative -mb-px inline-flex items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-xs font-black",
-              tab === value ? "border-[#15803D] text-[#15803D]" : "border-transparent text-muted-foreground",
+              "inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-black transition-colors duration-200",
+              tab === value ? "bg-[#15803D] text-white shadow-xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
             <Icon className="size-3.5" />
@@ -397,7 +401,7 @@ export function PosMaintenancePage({
             </Button>
           </div>
 
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
             {loading && statusRows.length === 0 ? (
               <p className="p-5 text-center text-xs text-muted-foreground">Memuat data…</p>
             ) : statusRows.length === 0 ? (
@@ -444,7 +448,7 @@ export function PosMaintenancePage({
       )}
 
       {view === "form" && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-3">
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-3 shadow-xs">
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setView("list")} className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-bold text-muted-foreground hover:bg-muted">
               <ArrowLeft className="size-3.5" /> Kembali
@@ -509,7 +513,7 @@ export function PosMaintenancePage({
       )}
 
       {view === "detail" && activeTicket && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-3" data-testid="pos-maintenance-detail">
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-3 shadow-xs" data-testid="pos-maintenance-detail">
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setView("list")} className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-bold text-muted-foreground hover:bg-muted"><ArrowLeft className="size-3.5" /> Daftar</button>
             <h2 className="min-w-0 flex-1 truncate text-sm font-black">Detail {activeTicket.request_type === "purchase" ? "Pengajuan" : "Tiket Kerusakan"}</h2>

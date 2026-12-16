@@ -18109,17 +18109,57 @@ test("HQ/POS route content uses accessible, reduced-motion-safe page transitions
   );
   assert.ok(
     motion.includes(".ios-page-transition") &&
-      motion.includes("animation: ios-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1)") &&
-      motion.includes("translateY(8px) translateZ(0)") &&
+      motion.includes("animation: ios-page-enter 120ms ease-out both") &&
+      motion.includes("opacity: 0.92") &&
+      !motion.match(/\.ios-page-transition\s*\{[^}]*\b(?:transform|will-change)\s*:/s) &&
       motion.includes(".ios-tab-panel") &&
       motion.includes(".ios-data-enter") &&
       motion.includes("prefers-reduced-motion: reduce"),
-    "page, tab, and data reveals must use short transform/opacity animation and honor reduced motion",
+    "page transitions must use a micro-fade without a persistent transform layer and honor reduced motion",
   );
   assert.ok(
     tabs.includes("duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]") &&
       tabs.includes("ios-tab-panel"),
     "shared tab controls and content must use the native-style transition",
+  );
+});
+
+test("POS cashier route fills its viewport, POS orders paginate first paint, and maintenance uses the shared full-width card layout", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const motion = readSrc("src/styles/pos-motion.css");
+  const maintenance = readSrc("src/components/pos/PosMaintenancePage.tsx");
+
+  assert.ok(
+    app.includes(
+      'className={cn("min-w-0", page === "pos" && "h-full min-h-0 flex-1 flex flex-col")}',
+    ) &&
+      app.includes('page === "pos" && "h-full min-h-0 flex-1 flex flex-col"'),
+    "POS page and transition wrappers must preserve full-height flex sizing",
+  );
+  const pageTransitionRule = motion.match(/\.ios-page-transition\s*\{([^}]*)\}/)?.[1] || "";
+  assert.ok(
+    pageTransitionRule.includes("animation: ios-page-enter 120ms ease-out both") &&
+      !/\b(?:transform|will-change)\s*:/.test(pageTransitionRule) &&
+      motion.includes("opacity: 0.92"),
+    "route changes must micro-fade with opacity only and avoid a permanent compositor layer",
+  );
+  assert.ok(
+    app.includes("filteredOrders.slice(0, orderDisplayLimit)") &&
+      app.includes("{visibleOrders.map((order) => {") &&
+      app.includes("Tampilkan lebih banyak ("),
+    "POS order history must initially render a limited set and reveal more on demand",
+  );
+  assert.ok(
+    maintenance.includes('className="w-full max-w-none space-y-3 pb-6"') &&
+      maintenance.includes(
+        'className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-xs"',
+      ) &&
+      maintenance.includes(
+        'className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card p-1 shadow-xs"',
+      ) &&
+      maintenance.includes("bg-[#15803D] text-white shadow-xs") &&
+      maintenance.includes("rounded-2xl border border-border bg-card shadow-xs"),
+    "POS maintenance must use full-width spacing, a white header card, green pill tabs, and consistent list cards",
   );
 });
 

@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.96";
+export const APP_RELEASE_VERSION = "2.0.97";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.97",
+    badge: "Peningkatan",
+    title: "Pembaruan aplikasi tablet",
+    summary:
+      "Versi APK dinaikkan ke 2.0.97 agar tablet yang memakai versi 2.0.96 dapat mendeteksi pembaruan terbaru. Metadata versi web, changelog, dan Android diselaraskan.",
+    location: "POS → Pembaruan Aplikasi",
+    targetRoute: "/settings",
+  },
   {
     version: "2.0.96",
     badge: "Peningkatan",

@@ -118,10 +118,10 @@ body {
   --popover-foreground: hsl(218 55% 9%);
   --brand-primary: #0B4D3C;
   --brand-primary-hover: #083B2E;
-  --brand-glow: rgba(46, 204, 152, 0.38);
-  --brand-gradient-from: #18936D;
-  --brand-gradient-mid: #0C5641;
-  --brand-gradient-to: #031912;
+  --brand-glow: rgba(52, 211, 153, 0.36);
+  --brand-gradient-from: #189670;
+  --brand-gradient-mid: #0C5842;
+  --brand-gradient-to: #031A13;
   --brand-soft: #ECF6F2;
   --brand-border: #BFE0D4;
   --brand-text: #0B4D3C;
@@ -260,21 +260,21 @@ body {
 .pos-sidebar-active-tab::before,
 .pos-sidebar-active-tab::after {
   position: absolute;
-  right: 1px;
-  width: 16px;
-  height: 16px;
-  background: radial-gradient(circle at 0 0, transparent 16px, #FFFFFF 16.5px);
+  right: 0;
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle at 0 0, transparent 18px, #FFFFFF 18.5px);
   content: "";
   pointer-events: none;
 }
 
 .pos-sidebar-active-tab::before {
-  top: -16px;
+  top: -18px;
 }
 
 .pos-sidebar-active-tab::after {
-  bottom: -16px;
-  background: radial-gradient(circle at 0 16px, transparent 16px, #FFFFFF 16.5px);
+  bottom: -18px;
+  background: radial-gradient(circle at 0 18px, transparent 18px, #FFFFFF 18.5px);
 }
 
 .pos-sidebar-inactive-tab {

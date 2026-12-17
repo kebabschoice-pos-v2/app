@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.93";
+export const APP_RELEASE_VERSION = "2.0.94";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.94",
+    badge: "Perbaikan",
+    title: "Luxury Sidebar presisi: zero seam & rail kompak",
+    summary:
+      "Tab aktif sidebar terbuka menyatu 100% ke konten putih dengan lengkungan concave 18px, padding menu/utilitas dirapikan agar semua ikon utuh di layar 720–768px, dan token Luxury Emerald diselaraskan.",
+    location: "POS → Sidebar dan area konten",
+    targetRoute: "/settings",
+  },
   {
     version: "2.0.93",
     badge: "Perbaikan",

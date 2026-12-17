@@ -2801,16 +2801,16 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky top-0 hidden shrink-0 bg-card transition-all duration-150 ease-out min-[680px]:flex min-h-0 flex-col items-stretch",
+          "sticky top-0 hidden shrink-0 transition-all duration-[180ms] ease-out min-[680px]:flex min-h-0 flex-col items-stretch",
           isCollapsed
-            ? "overflow-hidden my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg"
-            : "overflow-visible rounded-none border-0",
+            ? "overflow-hidden my-2 ml-2 rounded-[30px] border border-white/20 bg-card shadow-lg"
+            : "min-[680px]:h-app-dvh overflow-visible rounded-none border-0 bg-transparent",
         )}
         style={{
           backgroundImage:
             "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
           width: isCollapsed ? 60 : 224,
-          height: isCollapsed ? "calc(100dvh - 16px)" : "100%",
+          height: isCollapsed ? "calc(100dvh - 16px)" : "100dvh",
           margin: isCollapsed ? "8px 0 8px 8px" : 0,
           padding: isCollapsed ? "0.5rem" : 0,
           border: isCollapsed ? "1px solid rgba(255,255,255,0.22)" : "none",
@@ -2857,8 +2857,8 @@ function Sidebar({
           className={cn(
             "no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-visible pr-0",
             isCollapsed
-              ? "items-center overflow-y-auto py-2.5"
-              : "items-stretch overflow-visible py-4",
+              ? "items-center overflow-y-auto py-2"
+              : "items-stretch overflow-visible py-2",
           )}
         >
           {posRailItems.map((item) => {
@@ -2881,8 +2881,8 @@ function Sidebar({
                     : cn(
                         "justify-start gap-3 text-sm",
                         item.isActive
-                          ? "pos-sidebar-active-tab z-20 ml-3 -mr-px w-[calc(100%-11px)] rounded-l-full rounded-r-none bg-white px-3.5 font-bold text-[#062920]"
-                          : "pos-sidebar-inactive-tab mx-3 rounded-full px-3.5 py-2 font-semibold text-white hover:bg-white/20",
+                          ? "pos-sidebar-active-tab z-20 ml-3 mr-0 w-[calc(100%-12px)] rounded-l-full rounded-r-none bg-white py-2 pl-3.5 pr-3.5 font-bold text-[#062920]"
+                          : "pos-sidebar-inactive-tab ml-3 mr-3 rounded-full py-2 pl-3.5 pr-3.5 font-semibold text-white",
                       ),
                 )}
               >
@@ -2901,8 +2901,8 @@ function Sidebar({
         {/* Bottom Utility Stack: Profil + Owner-only 1-Click HQ */}
         <div
           className={cn(
-            "flex w-full shrink-0 flex-col gap-1.5 border-t border-white/15 pt-2",
-            isCollapsed ? "items-center" : "items-stretch px-1 pb-2",
+            "flex w-full shrink-0 flex-col border-t border-white/15",
+            isCollapsed ? "items-center gap-1 py-1.5" : "items-stretch gap-1 px-0 py-1.5 pb-2",
           )}
         >
           {/* Pintasan Cepat Shopee Partner: 1 tap buka app com.shopeepay.merchant.id (cek mutasi QRIS) */}
@@ -2922,7 +2922,7 @@ function Sidebar({
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
                 ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
-                : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
             )}
           >
             <Store className="size-4 sm:size-5 shrink-0" />
@@ -2966,7 +2966,7 @@ function Sidebar({
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
                 ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
-                : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
             )}
           >
             <MessageCircle className="size-4 sm:size-5 shrink-0" />
@@ -2986,7 +2986,7 @@ function Sidebar({
                       : "bg-white/10 text-white/85 hover:bg-white/20",
                   )
                 : cn(
-                    "mx-2 justify-start gap-3 rounded-full px-3.5 text-sm",
+                    "ml-3 mr-3 justify-start gap-3 rounded-full py-1.5 pl-3.5 pr-3.5 text-sm",
                     active === "pos-profile"
                       ? "bg-white font-bold text-[#062920]"
                       : "bg-white/10 font-semibold text-white hover:bg-white/20",
@@ -3005,7 +3005,7 @@ function Sidebar({
                 "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
                 isCollapsed
                   ? "size-9 justify-center rounded-full border border-white/20 bg-white/10 text-white/90 hover:bg-white/20"
-                  : "mx-2 min-h-9 justify-start gap-3 rounded-full bg-white/10 px-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                  : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
               )}
             >
               <Building2 className="size-4 sm:size-5 shrink-0" />
@@ -18854,7 +18854,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         <section
           ref={routeContentRef}
           className={cn(
-            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] bg-muted/30 min-h-[calc(100dvh-5rem)] overscroll-y-contain scroll-smooth",
+            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)] overscroll-y-contain scroll-smooth",
+            isPosMode ? "!bg-white" : "bg-muted/30",
             page === "pos"
               ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
               : isPosMode

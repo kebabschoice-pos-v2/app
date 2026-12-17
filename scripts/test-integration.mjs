@@ -5685,15 +5685,15 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       posAppCode.includes('my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg') &&
       posAppCode.includes("var(--brand-gradient-mid) 46%") &&
       posAppCode.includes("min-[680px]:h-app-dvh min-[680px]:min-h-0") &&
-      posAppCode.includes("overflow-visible py-4") &&
-      posAppCode.includes("-mr-px w-[calc(100%-11px)]") &&
+      posAppCode.includes("overflow-visible py-2") &&
+      posAppCode.includes("mr-0 w-[calc(100%-12px)]") &&
       posAppCode.includes("z-20 ml-3") &&
       posAppCode.includes("px-3.5 font-bold text-[#062920]") &&
       posAppCode.includes("size-9 justify-center rounded-full") &&
-      styles.includes("right: 1px;") &&
-      styles.includes("width: 16px;") &&
-      styles.includes("top: -16px;") &&
-      styles.includes("radial-gradient(circle at 0 16px, transparent 16px, #FFFFFF 16.5px)") &&
+      styles.includes("right: 0;") &&
+      styles.includes("width: 18px;") &&
+      styles.includes("top: -18px;") &&
+      styles.includes("radial-gradient(circle at 0 18px, transparent 18px, #FFFFFF 18.5px)") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
       posAppCode.includes('label: "Shift"') &&
@@ -18227,10 +18227,10 @@ test("All active color themes apply luxury tokens and legacy green utilities res
   }
   assert.ok(
     theme.includes('primary: "#0B4D3C"') &&
-      theme.includes('glow: "rgba(46, 204, 152, 0.38)"') &&
-      theme.includes('gradientFrom: "#18936D"') &&
-      theme.includes('gradientMid: "#0C5641"') &&
-      theme.includes('gradientTo: "#031912"') &&
+      theme.includes('glow: "rgba(52, 211, 153, 0.36)"') &&
+      theme.includes('gradientFrom: "#189670"') &&
+      theme.includes('gradientMid: "#0C5842"') &&
+      theme.includes('gradientTo: "#031A13"') &&
       theme.includes('primary: "#123B6D"') &&
       theme.includes('gradientFrom: "#2878C7"') &&
       theme.includes('primary: "#4C1D6E"') &&

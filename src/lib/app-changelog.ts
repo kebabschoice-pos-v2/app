@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.97";
+export const APP_RELEASE_VERSION = "2.0.98";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.98",
+    badge: "Peningkatan",
+    title: "Pembuka Forest Noir Luxury",
+    summary:
+      "Animasi pembuka tablet diperbarui menjadi Forest Noir Luxury Opening (~3,3 detik) dengan logo asli, partikel ringan, dan transisi native Android tanpa kedip putih. Splash tetap sekali per sesi cold-launch.",
+    location: "POS → Pembuka aplikasi",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.97",
     badge: "Peningkatan",

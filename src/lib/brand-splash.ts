@@ -1,22 +1,19 @@
 export const BRAND_SPLASH_SESSION_KEY = "kebabschoice_brand_splash_seen";
-export const BRAND_SPLASH_PREVIEW_EVENT = "kebabschoice:preview-brand-splash";
+
+/** Logo sidebar putih asli — bentuk tidak diubah. */
+export const BRAND_SPLASH_LOGO_SRC = "/logo-sidebar-white.png";
 
 /**
- * Logo khusus splash: glyph putih di atas latar transparan.
- * Versi berwarna (public/logo-brand.png) tidak terbaca di atas hijau #15803D.
+ * Warna anchor Forest Noir — dipakai native Android windowBackground
+ * (gradien penuh hanya di overlay web).
  */
-export const BRAND_SPLASH_LOGO_SRC = "/logo-brand-splash.png?v=1";
+export const BRAND_SPLASH_BACKGROUND = "#01420F";
 
-/**
- * Latar splash web dan windowBackground native Android WAJIB sama persis,
- * supaya transisi native → web tidak berkedip.
- */
-export const BRAND_SPLASH_BACKGROUND = "#15803D";
+/** Durasi total Forest Noir Luxury Opening (~3.35s termasuk fade keluar). */
+export const BRAND_SPLASH_DURATION_MS = 3350;
 
-/**
- * Durasi total reveal logo: spring, wordmark, kilau, hold 1.5 detik, dan fade-out.
- */
-export const BRAND_SPLASH_DURATION_MS = 4300;
+/** Tap-to-skip diizinkan setelah fase mutiara selesai. */
+export const BRAND_SPLASH_SKIP_AFTER_MS = 1200;
 
 export interface BrandSplashSessionStorage {
   getItem(key: string): string | null;

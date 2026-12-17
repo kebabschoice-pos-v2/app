@@ -14570,7 +14570,7 @@ test("POS: form lapor terpisah dari daftar, ikon status Shopee, detail + chat", 
 console.log("\n▶ SPLASH SEKALI-TAMPIL, ROLLOVER TUGAS RUTIN, MENU UTAMA");
 
 test("Splash guard menulis penanda saat DIMULAI sehingga tidak bisa tampil dua kali", () => {
-  // claimBrandSplash = guard yang dipakai BrandSplashScreen. Penanda ditulis
+  // claimBrandSplash = guard yang dipakai LuxurySplashScreen. Penanda ditulis
   // segera, jadi remount / pindah rute / re-render tidak memicu animasi ulang.
   const values = new Map();
   const storage = {
@@ -14599,78 +14599,66 @@ test("Splash guard tetap sekali-tampil walau sessionStorage diblokir", () => {
   assert.strictEqual(second, false, "splash tidak boleh tampil dua kali tanpa storage");
 });
 
-test("Durasi splash mencakup animasi dan hold logo 1.5 detik", () => {
-  assert.strictEqual(brandSplash.BRAND_SPLASH_DURATION_MS, 4300);
+test("Durasi Forest Noir Luxury Opening ~3.35 detik dengan tap-to-skip", () => {
+  assert.strictEqual(brandSplash.BRAND_SPLASH_DURATION_MS, 3350);
+  assert.strictEqual(brandSplash.BRAND_SPLASH_SKIP_AFTER_MS, 1200);
   const component = fs.readFileSync(
-    path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
+    path.join(process.cwd(), "src/components/ui/LuxurySplashScreen.tsx"),
     "utf8",
   );
   assert.ok(component.includes("claimBrandSplash"), "komponen splash wajib memakai guard sesi");
+  assert.ok(component.includes("requestAnimationFrame"), "animasi berbasis rAF");
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(component), "splash tanpa emoji");
 });
 
-test("Motion splash menampilkan logo, wordmark, kilau, dan suara tanpa dekorasi", () => {
+test("Luxury splash: logo asli, 4 fase, Forest Noir tanpa kontrol preview", () => {
   const component = fs.readFileSync(
-    path.join(process.cwd(), "src/components/ui/BrandSplashScreen.tsx"),
+    path.join(process.cwd(), "src/components/ui/LuxurySplashScreen.tsx"),
     "utf8",
   );
-  assert.ok(component.includes("brand-splash-logo"), "logo splash harus dirender");
-  assert.ok(component.includes("brand-splash-wordmark"), "wordmark harus dirender");
-  assert.ok(component.includes("Kebab's Choice"), "wordmark harus memakai nama brand");
-  assert.ok(
-    component.includes("playBrandSplashSound"),
-    "suara splash harus dimainkan bila diizinkan",
-  );
-  assert.ok(!component.includes("brand-splash-tagline"), "tagline tidak boleh dirender");
-  assert.ok(!component.includes("brand-splash-progress"), "garis loading tidak boleh dirender");
-  assert.ok(!component.includes("<p"), "splash tidak boleh memuat paragraf teks");
+  const root = fs.readFileSync(path.join(process.cwd(), "src/routes/__root.tsx"), "utf8");
+  assert.ok(root.includes("LuxurySplashScreen"), "splash dipasang di root App");
+  assert.ok(component.includes("luxury-splash-logo"), "logo splash harus dirender");
+  assert.ok(component.includes('alt="Kebab\'s Choice"'), "alt logo brand");
+  assert.ok(component.includes("POS SYSTEM"), "wordmark POS SYSTEM");
+  assert.ok(component.includes("SMART OUTLET EDITION"), "sublabel edition");
+  assert.ok(component.includes("luxury-splash-gooey"), "filter gooey fase mutiara");
+  assert.ok(component.includes('stdDeviation="9"'), "feGaussianBlur gooey");
+  assert.ok(!component.includes("BRAND_SPLASH_PREVIEW_EVENT"), "tanpa event preview");
+  assert.ok(!component.includes("playBrandSplashSound"), "tanpa suara splash");
   assert.ok(
     component.includes("BRAND_SPLASH_LOGO_SRC"),
-    "logo diambil dari konstanta bersama (aset transparan)",
+    "logo diambil dari konstanta bersama",
   );
-  // Latar hijau brand penuh + animasi spring pop-in.
-  assert.strictEqual(brandSplash.BRAND_SPLASH_BACKGROUND, "#15803D");
+  assert.strictEqual(brandSplash.BRAND_SPLASH_BACKGROUND, "#01420F");
   const css = fs.readFileSync(path.join(process.cwd(), "src/styles/pos-motion.css"), "utf8");
   assert.ok(
-    /\.brand-splash-screen\s*\{[^}]*background:\s*#15803d/i.test(css),
-    "latar splash hijau penuh",
+    /\.luxury-splash-screen\s*\{[^}]*linear-gradient\(155deg/i.test(css),
+    "latar Forest Noir gradien",
   );
-  assert.ok(/\.brand-splash-logo\s*\{/.test(css), "kelas logo splash wajib ada");
-  assert.ok(/\.brand-splash-wordmark\s*\{/.test(css), "kelas wordmark splash wajib ada");
-  const popStart = css.indexOf("@keyframes brand-splash-pop");
-  assert.ok(popStart >= 0, "keyframe spring logo wajib ada");
-  const popEnd = css.indexOf("@keyframes brand-splash-wordmark-pop", popStart);
-  const popBody = css.slice(popStart, popEnd > popStart ? popEnd : popStart + 600);
-  for (const token of ["scale(0.65)", "scale(1.08)", "-6deg", "scale(0.96)", "3deg"]) {
-    assert.ok(popBody.includes(token), `motion logo harus memuat ${token}`);
-  }
-  assert.ok(/@keyframes brand-splash-wordmark-pop/.test(css), "wordmark harus masuk dengan spring");
-  assert.ok(/@keyframes brand-splash-shine/.test(css), "kilau logo wajib ada");
-  assert.ok(
-    /brand-splash-exit\s+300ms[^;]*4000ms/.test(css),
-    "logo harus diam 1.5 detik sebelum fade",
+  assert.ok(/#01420f/i.test(css), "gradien memuat hijau gelap Forest Noir");
+  assert.ok(/\.luxury-splash-logo\s*\{/.test(css), "kelas logo luxury wajib ada");
+  assert.ok(/\.luxury-splash-aurora/.test(css), "aurora mesh wajib ada");
+  assert.ok(!/\.brand-splash-screen\s*\{/.test(css), "splash lama tidak dipakai");
+
+  const settings = fs.readFileSync(
+    path.join(process.cwd(), "src/components/pos/PosExperienceSettings.tsx"),
+    "utf8",
   );
-  assert.ok(
-    /@keyframes brand-splash-exit\s*\{[\s\S]*?scale\(1\.06\)/.test(css),
-    "keluar dengan scale-up tipis + fade-out",
-  );
-  assert.ok(
-    !/brand-splash-(tagline|progress|badge|content|dot)/.test(css),
-    "dekorasi splash harus tetap minimal",
-  );
+  assert.ok(!settings.includes("Pratinjau Animasi Pembuka"), "tanpa tombol preview di settings");
 });
 
-test("Logo splash transparan tersedia sebagai aset publik", () => {
-  const asset = fs.readFileSync(path.join(process.cwd(), "public/logo-brand-splash.png"));
-  assert.ok(asset.length > 1000, "aset logo splash harus ada");
-  // PNG signature + color type 6 (RGBA) = latar transparan, glyph putih.
+test("Logo sidebar putih asli tersedia sebagai aset publik splash", () => {
+  const asset = fs.readFileSync(path.join(process.cwd(), "public/logo-sidebar-white.png"));
+  assert.ok(asset.length > 500, "aset logo sidebar putih harus ada");
   assert.strictEqual(asset.readUInt32BE(0), 0x89504e47);
-  assert.strictEqual(asset.toString("ascii", 12, 16), "IHDR");
-  assert.strictEqual(asset[25], 6, "aset splash wajib RGBA (transparan)");
   assert.ok(
-    brandSplash.BRAND_SPLASH_LOGO_SRC.startsWith("/logo-brand-splash.png"),
-    "komponen memakai aset splash transparan",
+    brandSplash.BRAND_SPLASH_LOGO_SRC === "/logo-sidebar-white.png",
+    "komponen memakai logo-sidebar-white.png",
   );
+
+  const capConfig = fs.readFileSync(path.join(process.cwd(), "capacitor.config.ts"), "utf8");
+  assert.ok(capConfig.includes('backgroundColor: "#01420F"'), "capacitor splash selaras Forest Noir");
 });
 
 test("Splash native polos: tanpa Theme.SplashScreen agar tidak dobel dengan splash web", () => {
@@ -14689,8 +14677,8 @@ test("Splash native polos: tanpa Theme.SplashScreen agar tidak dobel dengan spla
     "utf8",
   );
   assert.ok(
-    /#15803D/i.test(colors),
-    "latar launch harus hijau brand #15803D agar transisi native -> web mulus",
+    /#01420F/i.test(colors),
+    "latar launch harus Forest Noir #01420F agar transisi native -> web mulus",
   );
   assert.ok(
     !/#F5F0DC/i.test(colors),

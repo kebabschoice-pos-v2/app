@@ -17,9 +17,9 @@
 
 
     <!--
-        Layar pembuka native sengaja dibuat POLOS: hanya latar hijau brand
-        (#15803D) tanpa ikon/animasi. Warna ini WAJIB sama persis dengan latar
-        .brand-splash-screen di src/styles/pos-motion.css, sehingga transisi
+        Layar pembuka native sengaja dibuat POLOS: latar Forest Noir
+        (#01420F) tanpa ikon/animasi. Warna ini selaras dengan anchor
+        .luxury-splash-screen di src/styles/pos-motion.css, sehingga transisi
         native Android -> motion logo web terasa 100% mulus (tanpa kedipan atau
         splash yang terlihat dobel).
     -->

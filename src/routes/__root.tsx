@@ -25,7 +25,7 @@ import { applyUiScale, hasExplicitUiScale } from "@/lib/theme";
 import { initializeReduceMotionPreference } from "@/lib/pos-motion";
 import { preloadCustomPosSounds } from "@/lib/pos-sound-engine";
 import { UI_SCALE_BOOTSTRAP_INLINE } from "@/lib/ui-scale-bootstrap-inline";
-import { BrandSplashScreen } from "@/components/ui/BrandSplashScreen";
+import { LuxurySplashScreen } from "@/components/ui/LuxurySplashScreen";
 import { toast } from "sonner";
 import {
   ANDROID_BACK_EXIT_CONFIRMATION_MS,
@@ -350,7 +350,7 @@ function RootComponent() {
             <Outlet />
             <Toaster richColors position="top-center" offset={16} style={{ zIndex: 100 }} />
           </div>
-          <BrandSplashScreen />
+          <LuxurySplashScreen />
         </>
       </I18nextProvider>
     </QueryClientProvider>

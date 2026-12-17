@@ -223,6 +223,7 @@ import {
   getNetworkStatus,
   subscribeNetworkStatus,
   queueOfflineTransaction,
+  registerOfflineTransactionSyncedHandler,
   syncPendingTransactions,
   startOfflineAutoSync,
   cacheOutletCatalog,
@@ -2826,13 +2827,13 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky top-0 z-10 hidden shrink-0 transition-all duration-[200ms] ease-out min-[680px]:flex min-h-0 flex-col items-stretch bg-transparent",
+          "sticky top-0 z-10 hidden shrink-0 transition-none min-[680px]:flex min-h-0 flex-col items-stretch bg-transparent",
           isCollapsed
             ? "pos-luxury-gradient-shell pos-luxury-sidebar-float my-2.5 ml-2.5 mr-2.5 overflow-visible rounded-[26px] border-0"
             : "min-[680px]:h-app-dvh overflow-visible rounded-none border-0 bg-transparent",
         )}
         style={{
-          width: isCollapsed ? 52 : 236,
+          width: isCollapsed ? 52 : 172,
           height: isCollapsed ? "calc(100dvh - 20px)" : "100dvh",
           margin: isCollapsed ? "10px" : 0,
           padding: isCollapsed ? "0.75rem 0.5rem 0.625rem" : 0,
@@ -2932,7 +2933,7 @@ function Sidebar({
                 title={isCollapsed ? item.displayLabel : item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex shrink-0 items-center transition-[transform,background-color] duration-150 ease-out active:scale-[0.97]",
+                  "relative flex shrink-0 items-center transition-colors duration-150",
                   isCollapsed
                     ? cn(
                         "h-9 w-9 justify-center",
@@ -2956,13 +2957,13 @@ function Sidebar({
                 ) : item.isActive ? (
                   <>
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center text-[#062920]">{iconNode}</span>
-                    <span className="truncate leading-none">{item.displayLabel}</span>
+                    <span className="pos-sidebar-label truncate leading-none">{item.displayLabel}</span>
                     {expandedUnreadDot}
                   </>
                 ) : (
                   <>
                     {iconNode}
-                    <span className="truncate leading-none">{item.displayLabel}</span>
+                    <span className="pos-sidebar-label truncate leading-none">{item.displayLabel}</span>
                     {expandedUnreadDot}
                   </>
                 )}
@@ -2992,7 +2993,7 @@ function Sidebar({
               });
             }}
             className={cn(
-              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
+              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer",
               isCollapsed
                 ? "h-9 w-9 justify-center text-white/80 hover:text-white"
                 : "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white",
@@ -3036,7 +3037,7 @@ function Sidebar({
               }
             }}
             className={cn(
-              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
+              "flex shrink-0 items-center transition-colors duration-150 cursor-pointer",
               isCollapsed
                 ? "h-9 w-9 justify-center text-white/80 hover:text-white"
                 : "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white",
@@ -3050,7 +3051,7 @@ function Sidebar({
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
+              "flex shrink-0 items-center transition-colors duration-150",
               isCollapsed
                 ? cn(
                     "h-9 w-9 justify-center text-white/80 hover:text-white",
@@ -6892,6 +6893,14 @@ function PosPage({
           });
           if (kitchenRes.printed) toast.success("Tiket dapur otomatis dicetak.");
         }
+      }).catch((printErr) => {
+        console.warn("[POS] Receipt auto-print warning:", printErr);
+        toast.info("Struk belum berhasil dicetak", {
+          action: {
+            label: "Cetak Ulang",
+            onClick: () => setCompletedReceipt(receiptPayload),
+          },
+        });
       });
     }
 
@@ -6980,6 +6989,7 @@ function PosPage({
   const [isCustomerStepModalOpen, setIsCustomerStepModalOpen] = useState(false);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
+  const checkoutInFlightRef = useRef(false);
 
   const productCategories = useMemo(() => {
     const cats = new Set<string>();
@@ -8907,12 +8917,12 @@ function PosPage({
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
     }
 
-    // SEGERA tampilkan struk & kosongkan keranjang (< 0.5 detik ala POS profesional)
+    // Close the payment flow immediately so the cashier can take the next order.
     setIsQrisModalOpen(false);
     setQrisModalData(null);
     setQrisPendingOrder(null);
     setQrisStatus("PENDING");
-    setCompletedReceipt(receiptData);
+    setCompletedReceipt(null);
     setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
 
     // Auto-print struk otomatis setelah QRIS lunas (Manual maupun Auto-Lunas Shopee Partner)
@@ -9215,7 +9225,7 @@ function PosPage({
   ]);
 
   // Checkout transaction
-  async function checkout() {
+  async function runCheckout() {
     if (activeShift?.status !== "open") {
       playSound("error_alert");
       toast.error("Kasir belum buka shift. Buka shift terlebih dahulu sebelum menerima transaksi.", {
@@ -9237,6 +9247,10 @@ function PosPage({
     }
 
     const orderNumber = generateUniqueOrderNumber();
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `offline-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const chosenOutletId =
       selectedOutletId && selectedOutletId !== "all"
         ? selectedOutletId
@@ -9254,27 +9268,7 @@ function PosPage({
       return;
     }
 
-    // `sales_orders.business_id` must match `outlets.business_id` in the database. A stale
-    // business_id from localStorage / the SWR snapshot (an archived or deleted business)
-    // used to be written straight into the order, orphaning the sale from the active tenant.
     let orderBusinessId = snapshot.businessId || "";
-    try {
-      const scope = await resolveTenantScope({
-        businessId: snapshot.businessId,
-        outletId: chosenOutletId,
-      });
-      if (isValidUuid(scope.businessId)) {
-        if (orderBusinessId && orderBusinessId !== scope.businessId) {
-          console.warn(
-            `[POS] business_id ${orderBusinessId} tidak cocok dengan outlet ${chosenOutletId}; memakai ${scope.businessId}.`,
-          );
-        }
-        orderBusinessId = scope.businessId;
-      }
-    } catch (scopeErr) {
-      console.warn("[POS] Verifikasi tenant scope gagal, memakai businessId snapshot:", scopeErr);
-    }
-
     if (!orderBusinessId) {
       playSound("error_alert");
       toast.error("Bisnis aktif tidak terdeteksi. Muat ulang halaman lalu coba lagi.");
@@ -9317,6 +9311,7 @@ function PosPage({
     const orderChannel: string = orderType || "dine_in";
     let effectiveCustomerId: string | null = null;
     let effectiveCustomerName = "Pelanggan Umum";
+    let shouldCreateCustomer = false;
 
     if (selectedCustomerId) {
       effectiveCustomerId = selectedCustomerId;
@@ -9335,24 +9330,8 @@ function PosPage({
         );
         if (existingByNameOrPhone) {
           effectiveCustomerId = existingByNameOrPhone.id;
-        } else if (isOnline()) {
-          const { data: createdCust } = await supabase
-            .from("customers")
-            .insert({
-              business_id: orderBusinessId,
-              name: effectiveCustomerName,
-              phone: trimmedCustomerPhone || null,
-              visits: 1,
-              total_spend: checkoutTotal,
-              favorite_product: cart[0]?.name || null,
-              ai_insight: `Pelanggan POS: Transaksi ${formatRupiah(checkoutTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
-            })
-            .select("id, name, phone, visits, total_spend, loyalty_points, favorite_product, ai_insight")
-            .maybeSingle();
-          if (createdCust) {
-            effectiveCustomerId = (createdCust as any).id;
-            snapshot.customers = [customerFromRow(createdCust as any), ...(snapshot.customers || [])];
-          }
+        } else {
+          shouldCreateCustomer = true;
         }
       } catch (err) {
         console.warn("[CRM] Auto customer record warning (non-blocking):", err);
@@ -9601,12 +9580,6 @@ function PosPage({
       }
     }
 
-    // Generate unique UUID idempotency key for this transaction
-    const idempotencyKey =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `offline-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
     const cashReceived =
       paymentMethod === "cash"
         ? safeCashTendered > 0
@@ -9675,133 +9648,7 @@ function PosPage({
       };
     });
 
-    let order: { id: string } | null = null;
-    let isQueuedOffline = !isOnline();
-
-    if (!isQueuedOffline) {
-      try {
-        let res = await supabase.from("sales_orders").insert(orderPayload).select("id").single();
-
-        if (res.error) {
-          console.warn("[POS] Initial sales_orders insert failed (possible 400 Bad Request), retrying with core columns:", res.error);
-
-          // Core columns strictly matching public.sales_orders schema in database
-          const corePayload: any = {
-            business_id: orderBusinessId,
-            order_number: orderNumber,
-            total: checkoutTotal,
-            payment_method: paymentMethod.toLowerCase(),
-            status: "paid",
-            channel: orderChannel,
-            paid_at: paidAtIso,
-            bom_deducted: checkoutExtras?.bomDeduct !== false,
-          };
-          if (chosenOutletId && isValidUuid(chosenOutletId)) corePayload.outlet_id = chosenOutletId;
-          if (effectiveCustomerId && isValidUuid(effectiveCustomerId)) {
-            corePayload.customer_id = effectiveCustomerId;
-          }
-
-          let retryRes = await supabase.from("sales_orders").insert(corePayload).select("id").single();
-
-          if (retryRes.error) {
-            delete corePayload.outlet_id;
-            retryRes = await supabase.from("sales_orders").insert(corePayload).select("id").single();
-          }
-
-          if (retryRes.error) {
-            if (isLikelyNetworkError(retryRes.error)) {
-              console.warn("[POS] Network failure during order insert, routing to offline queue:", retryRes.error);
-              isQueuedOffline = true;
-            } else {
-              // Real DB rejection (constraint / RLS / schema): stop — never print a receipt or clear the cart
-              console.error("[POS] sales_orders insert rejected by database:", retryRes.error);
-              toast.error("Transaksi GAGAL disimpan ke database", {
-                description: `Order #${orderNumber} tidak tersimpan (${retryRes.error.message}). Keranjang tidak dikosongkan — periksa koneksi/izin lalu coba lagi.`,
-                duration: 10000,
-              });
-              return;
-            }
-          } else {
-            order = retryRes.data;
-          }
-        } else {
-          order = res.data;
-        }
-      } catch (networkErr) {
-        console.warn("[POS] Network exception during checkout, routing to offline queue:", networkErr);
-        isQueuedOffline = true;
-      }
-    }
-
-    if (!isQueuedOffline && !order?.id) {
-      toast.error("Transaksi GAGAL disimpan ke database", {
-        description: `Order #${orderNumber} tidak mengembalikan ID. Keranjang tidak dikosongkan — silakan coba lagi.`,
-      });
-      return;
-    }
-
-    if (!isQueuedOffline && order && order.id) {
-      // Insert sales order items FIRST — if this fails, roll back the order and stop the checkout
-      const orderId = order.id;
-      const itemsToInsert = orderItemsPayload.map((it) => ({
-        ...it,
-        order_id: orderId,
-      }));
-      const { error: itemsErr } = await supabase.from("sales_order_items").insert(itemsToInsert as any);
-      if (itemsErr) {
-        console.warn("[POS] sales_order_items insert warning, retrying with core fields:", itemsErr.message);
-        const coreItems = itemsToInsert.map((it: any) => ({
-          order_id: it.order_id,
-          product_id: it.product_id,
-          name: it.name,
-          variant_name: it.variant_name || null,
-          notes: it.notes || null,
-          quantity: it.quantity,
-          unit_price: it.unit_price,
-          subtotal: it.subtotal,
-        }));
-        const { error: coreItemsErr } = await supabase.from("sales_order_items").insert(coreItems as any);
-        if (coreItemsErr) {
-          console.error("[POS] sales_order_items insert failed:", coreItemsErr);
-          const { error: rollbackErr } = await supabase
-            .from("sales_orders")
-            .delete()
-            .eq("id", orderId)
-            .eq("business_id", orderBusinessId);
-          if (rollbackErr) {
-            console.error("[POS] Rollback order tanpa item gagal:", rollbackErr.message);
-          }
-          toast.error("Item pesanan GAGAL disimpan ke database", {
-            description: `Order #${orderNumber} dibatalkan otomatis (${coreItemsErr.message}). Struk tidak dicetak & keranjang tidak dikosongkan — silakan coba lagi.`,
-            duration: 10000,
-          });
-          return;
-        }
-      }
-
-      if (
-        kdsEnabled &&
-        !checkoutExtras?.openBillId &&
-        chosenOutletId &&
-        orderBusinessId
-      ) {
-        void pushKdsTicketsFromLines({
-          businessId: orderBusinessId,
-          outletId: chosenOutletId,
-          orderNumber,
-          orderChannel,
-          tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : null,
-          cashierName: effectiveCashierName,
-          orderId: order.id,
-          lines: cartItemsToKdsLines(cart),
-          lookup: kdsStationLookupRef.current,
-        });
-      }
-
-      if (loyaltyVouchersEnabled && appliedVoucher?.code) {
-        void incrementVoucherUsedCountByCode(appliedVoucher.code, orderBusinessId || undefined);
-      }
-    }
+    const isQueuedOffline = !isOnline();
 
     // Automated Recipe / BOM Inventory Depletion WITH UNIT CONVERSION
     const deductedInventory: Record<string, number> = {};
@@ -9963,39 +9810,65 @@ function PosPage({
       }
     }
 
-    if (isQueuedOffline) {
-      // Mode Offline: simpan transaksi ke IndexedDB pending_transactions dengan idempotency_key
-      const offlineTx: OfflineTransaction = {
-        idempotency_key: idempotencyKey,
-        order_number: orderNumber,
-        business_id: orderBusinessId,
-        outlet_id: chosenOutletId || "all",
-        shift_id: activeShift?.id || null,
-        cash_amount: paymentMethod === "cash" ? safeTotal : 0,
-        cashier_name: profile?.displayName || "Kasir",
-        customer_id: effectiveCustomerId,
-        customer_name: effectiveCustomerName,
-        payment_method: paymentMethod,
-        total: checkoutTotal,
-        created_at: new Date().toISOString(),
-        items: cart,
-        status: "pending",
-        retry_count: 0,
-        raw_order_payload: orderPayload,
-        raw_order_items_payload: orderItemsPayload,
-        stock_depletions: offlineStockDepletions,
-        product_depletions: offlineProductDepletions,
-      };
+    const offlineTx: OfflineTransaction = {
+      idempotency_key: idempotencyKey,
+      order_number: orderNumber,
+      business_id: orderBusinessId,
+      outlet_id: chosenOutletId || "all",
+      shift_id: activeShift?.id || null,
+      cash_amount: paymentMethod === "cash" ? checkoutTotal : 0,
+      cashier_name: profile?.displayName || "Kasir",
+      customer_id: effectiveCustomerId,
+      customer_name: effectiveCustomerName,
+      payment_method: paymentMethod,
+      total: checkoutTotal,
+      created_at: new Date().toISOString(),
+      items: cart,
+      status: "pending",
+      retry_count: 0,
+      raw_order_payload: orderPayload,
+      raw_order_items_payload: orderItemsPayload,
+      stock_depletions:
+        checkoutExtras?.bomDeduct === false ? [] : offlineStockDepletions,
+      product_depletions:
+        checkoutExtras?.bomDeduct === false ? [] : offlineProductDepletions,
+    };
 
+    let resolvePostSyncTasksReady = () => {};
+    const postSyncTasksReady = new Promise<void>((resolve) => {
+      resolvePostSyncTasksReady = resolve;
+    });
+    const unregisterSyncHandler = registerOfflineTransactionSyncedHandler(
+      idempotencyKey,
+      async (syncedTransaction, persistedOrderId) => {
+        if (syncedTransaction.business_id) {
+          orderBusinessId = syncedTransaction.business_id;
+        }
+        await postSyncTasksReady;
+        runPostSyncTasks(persistedOrderId);
+      },
+    );
+    try {
       await queueOfflineTransaction(offlineTx);
+    } catch (queueErr) {
+      unregisterSyncHandler();
+      console.error("[POS] Durable checkout queue write failed:", queueErr);
+      toast.error("Transaksi belum tersimpan", {
+        description:
+          "Antrean lokal tidak dapat menyimpan transaksi. Keranjang tetap utuh; periksa ruang penyimpanan perangkat lalu coba lagi.",
+        duration: 10000,
+      });
+      return;
+    }
 
+    if (isQueuedOffline) {
       toast.warning("Transaksi Disimpan Offline", {
-        description: `Order #${orderNumber} tersimpan di IndexedDB & akan otomatis disinkronkan ke Supabase saat online.`,
+        description: `Order #${orderNumber} tersimpan di antrean lokal & akan otomatis disinkronkan saat online.`,
       });
     }
 
     // Immediately update local snapshot inventory & products in place (0 latency)
-    if (Object.keys(deductedInventory).length > 0) {
+    if (checkoutExtras?.bomDeduct !== false && Object.keys(deductedInventory).length > 0) {
       for (const inv of snapshot.inventory) {
         const dec = deductedInventory[inv.id];
         if (dec) {
@@ -10003,7 +9876,7 @@ function PosPage({
         }
       }
     }
-    if (Object.keys(deductedProducts).length > 0) {
+    if (checkoutExtras?.bomDeduct !== false && Object.keys(deductedProducts).length > 0) {
       for (const prod of snapshot.products) {
         const decProd = deductedProducts[prod.id];
         if (decProd) {
@@ -10013,7 +9886,6 @@ function PosPage({
     }
 
     // Update active shift cash sales in localStorage immediately if cash payment
-    let updatedShiftObj: any = null;
     {
       // Every paid order needs the shift object — not only cash ones — because
       // `cash_sales` is not revenue: `total_sales`/`total_orders` are.
@@ -10036,14 +9908,13 @@ function PosPage({
             (Number(shiftObj.totalSales) || 0) + (Number(total) || 0);
           shiftObj.totalOrders = (Number(shiftObj.totalOrders) || 0) + 1;
           localStorage.setItem(outletShiftKey, JSON.stringify(shiftObj));
-          updatedShiftObj = shiftObj;
         }
       } catch (shiftErr) {
         console.warn("[POS] Shift sales sync warning:", shiftErr);
       }
     }
 
-    const localOrderId = order?.id || idempotencyKey || `ord-${Date.now()}`;
+    const localOrderId = idempotencyKey;
     const resolvedCheckoutOutletName =
       chosenOutlet?.name ||
       resolveActivePosOutletName(activeShift?.outletName, chosenOutletId) ||
@@ -10137,38 +10008,11 @@ function PosPage({
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
     }
 
-    // SEGERA tampilkan struk & kosongkan keranjang (< 0.5 detik ala POS profesional)
-    setCompletedReceipt(receiptData);
+    // Return to the cashier screen immediately; printing continues in the background.
+    setCompletedReceipt(null);
     setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
 
-    // Auto-print struk otomatis setelah pembayaran Tunai / Non-QRIS lunas
-    triggerAutoPrintAfterCheckout(localOrderId, receiptData);
-
-    // Otomatis kick cash drawer jika pembayaran tunai & tidak sedang auto-print (karena auto-print sudah menyertakan ESC p 0)
-    if (
-      paymentMethod.toLowerCase() === "cash" &&
-      !(getAutoPrintReceipt() && isThermalPrinterConnected())
-    ) {
-      kickCashDrawer().catch(() => {});
-    }
-
     playSound("payment_success");
-    if (checkoutExtras?.onCheckoutSuccess) {
-      try {
-        await checkoutExtras.onCheckoutSuccess({
-          paidAmount: checkoutTotal,
-          orderNumber: receiptOrderNumber,
-        });
-      } catch (obErr) {
-        console.warn("[POS] open bill post-checkout:", obErr);
-      }
-    } else if (activeOpenBill?.id) {
-      const settled = await applyOpenBillPayment(activeOpenBill, checkoutTotal, []);
-      if (settled?.status === "settled") {
-        setActiveOpenBill(null);
-        toast.success("Tagihan meja lunas");
-      }
-    }
     posCheckoutExtrasRef.current = null;
     setCart([]);
     setIsCustomerStepModalOpen(false);
@@ -10199,6 +10043,18 @@ function PosPage({
       });
     }
 
+    window.setTimeout(() => {
+      triggerAutoPrintAfterCheckout(localOrderId, receiptData);
+      if (
+        paymentMethod.toLowerCase() === "cash" &&
+        !(getAutoPrintReceipt() && isThermalPrinterConnected())
+      ) {
+        void kickCashDrawer().catch((drawerErr) => {
+          console.warn("[POS] Cash drawer kick warning:", drawerErr);
+        });
+      }
+    }, 0);
+
     // Bahan yang stoknya TIDAK terpotong karena satuan resep tidak sepadan dan
     // yield belum diisi. Kasir harus tahu sekarang, bukan bulan depan saat stok
     // fisik dan sistem sudah berbeda jauh.
@@ -10214,10 +10070,95 @@ function PosPage({
       });
     }
 
-    // Jalankan tugas pasca-transaksi secara asinkron di latar belakang tanpa menghambat kasir
-    if (!isQueuedOffline && order && order.id) {
-      const persistedOrderId = order.id;
+    // Server persistence and integrations run only after the durable local queue write.
+    function runPostSyncTasks(persistedOrderId: string) {
+      newSalesOrder.id = persistedOrderId;
+      if (snapshot.orders) {
+        snapshot.orders = snapshot.orders.map((savedOrder) =>
+          savedOrder.order_number === receiptOrderNumber ? newSalesOrder : savedOrder,
+        );
+      }
       void Promise.allSettled([
+        // Open-bill state and newly registered customer are secondary to the recorded sale.
+        (async () => {
+          try {
+            if (checkoutExtras?.onCheckoutSuccess) {
+              await checkoutExtras.onCheckoutSuccess({
+                paidAmount: checkoutTotal,
+                orderNumber: receiptOrderNumber,
+              });
+            } else if (activeOpenBill?.id) {
+              const settled = await applyOpenBillPayment(activeOpenBill, checkoutTotal, []);
+              if (settled?.status === "settled") {
+                setActiveOpenBill(null);
+                toast.success("Tagihan meja lunas");
+              }
+            }
+          } catch (billErr) {
+            console.warn("[Background POS] Open-bill update warning:", billErr);
+          }
+        })(),
+        (async () => {
+          if (!shouldCreateCustomer) return;
+          try {
+            const { data: createdCust, error: createError } = await supabase
+              .from("customers")
+              .insert({
+                business_id: orderBusinessId,
+                name: effectiveCustomerName,
+                phone: trimmedCustomerPhone || null,
+                visits: 1,
+                total_spend: checkoutTotal,
+                favorite_product: cart[0]?.name || null,
+                ai_insight: `Pelanggan POS: Transaksi ${formatRupiah(checkoutTotal)} pada ${new Date().toLocaleDateString("id-ID")}`,
+              })
+              .select("id, name, phone, visits, total_spend, favorite_product, ai_insight")
+              .maybeSingle();
+            if (createError) throw createError;
+            if (!createdCust) return;
+            effectiveCustomerId = createdCust.id;
+            snapshot.customers = [
+              customerFromRow(createdCust as any),
+              ...(snapshot.customers || []),
+            ];
+            const { error: customerLinkError } = await supabase
+              .from("sales_orders")
+              .update({ customer_id: createdCust.id })
+              .eq("id", persistedOrderId)
+              .eq("business_id", orderBusinessId);
+            if (customerLinkError) throw customerLinkError;
+            newSalesOrder.customer_id = createdCust.id;
+          } catch (customerErr) {
+            console.warn("[Background CRM] New customer record warning:", customerErr);
+          }
+        })(),
+        (async () => {
+          if (!kdsEnabled || checkoutExtras?.openBillId || !chosenOutletId) return;
+          try {
+            await pushKdsTicketsFromLines({
+              businessId: orderBusinessId,
+              outletId: chosenOutletId,
+              orderNumber,
+              orderChannel,
+              tableNumber: orderType === "dine_in" && tableNumber ? tableNumber : null,
+              cashierName: effectiveCashierName,
+              orderId: persistedOrderId,
+              lines: cartItemsToKdsLines(cart),
+              lookup: kdsStationLookupRef.current,
+            });
+          } catch (kdsErr) {
+            console.warn("[Background POS] KDS ticket warning:", kdsErr);
+          }
+        })(),
+        (async () => {
+          if (loyaltyVouchersEnabled && appliedVoucher?.code) {
+            try {
+              await incrementVoucherUsedCountByCode(appliedVoucher.code, orderBusinessId);
+            } catch (voucherErr) {
+              console.warn("[Background POS] Voucher usage warning:", voucherErr);
+            }
+          }
+        })(),
         // 1. Rekam metadata order outlet
         (async () => {
           if (chosenOutletId && persistedOrderId) {
@@ -10297,6 +10238,19 @@ function PosPage({
         (async () => {
           if (checkoutExtras?.bomDeduct === false) return;
           const unresolvedDepletion: string[] = [];
+          const queuedInventoryIds = new Set(
+            offlineStockDepletions.map((depletion) => depletion.inventory_item_id),
+          );
+          const queuedInventoryNames = new Set(
+            offlineStockDepletions
+              .map((depletion) =>
+                snapshot.inventory
+                  .find((item) => item.id === depletion.inventory_item_id)
+                  ?.name.trim()
+                  .toLowerCase(),
+              )
+              .filter((name): name is string => Boolean(name)),
+          );
           try {
             let outletRecsQuery = supabase.from("outlets").select("settings");
             if (chosenOutletId) {
@@ -10318,6 +10272,17 @@ function PosPage({
               if (recipe && Array.isArray(recipe.items)) {
                 for (const ing of recipe.items) {
                   if (ing.inventory_item_id || (ing as any).ingredient_name) {
+                    const localTarget = resolveLocalTargetInv(ing);
+                    const ingredientName = String((ing as any).ingredient_name || "")
+                      .trim()
+                      .toLowerCase();
+                    if (
+                      (ing.inventory_item_id && queuedInventoryIds.has(ing.inventory_item_id)) ||
+                      (localTarget && queuedInventoryIds.has(localTarget.id)) ||
+                      (ingredientName && queuedInventoryNames.has(ingredientName))
+                    ) {
+                      continue;
+                    }
                     const result = await depleteIngredientStock({
                       ingredient: ing,
                       cartItemQuantity: cartItem.quantity,
@@ -10343,28 +10308,6 @@ function PosPage({
                   }
                 }
               }
-              // Deplete add-ons / toppings with POS Addon note
-              await depleteCartItemAddons(cartItem, {
-                chosenOutletId: chosenOutletId || null,
-                businessId: orderBusinessId,
-                orderId: persistedOrderId,
-                orderNumber,
-                prefixNote: "POS Addon",
-              });
-            }
-
-            // Deduct stock directly from products table
-            for (const cartItem of cart) {
-              if (cartItem.id && !cartItem.id.startsWith("demo-")) {
-                const currentProd = snapshot.products.find((p) => p.id === cartItem.id);
-                if (currentProd) {
-                  const newProdStock = Math.max(0, (Number(currentProd.stock) || 0) - cartItem.quantity);
-                  await supabase
-                    .from("products")
-                    .update({ stock: newProdStock, updated_at: new Date().toISOString() })
-                    .eq("id", cartItem.id);
-                }
-              }
             }
           } catch (bomErr) {
             console.warn("[Background BOM] Depletion warning:", bomErr);
@@ -10382,70 +10325,36 @@ function PosPage({
           }
         })(),
 
-        // 4. Sync pos_shifts sales totals.
-        // `cash_sales` alone made shift reports disagree with reality:
-        // `total_sales`/`total_orders` stayed 0 for every shift, so the DB
-        // showed a shift with Rp 0 revenue while orders existed. Every paid
-        // order (cash or not) must move `total_sales`.
-        //
-        // The increment is read-modify-write against the DB, never against
-        // localStorage: a tablet restart or a second terminal must not reset
-        // or double-count the shift's running totals.
-        (async () => {
-          if (!updatedShiftObj || !isValidUuid(updatedShiftObj.id)) return;
-          const shiftId = updatedShiftObj.id;
-          try {
-            const { data: current, error: readErr } = await supabase
-              .from("pos_shifts" as any)
-              .select("total_sales, total_orders")
-              .eq("id", shiftId)
-              .eq("business_id", orderBusinessId)
-              .eq("status", "open")
-              .maybeSingle();
-            if (readErr) {
-              console.warn("[Background POS] pos_shifts totals read warning:", readErr.message);
-              return;
-            }
-            if (!current) return; // shift already closed — do not resurrect totals
-
-            const nextSales = (Number((current as any).total_sales) || 0) + (Number(total) || 0);
-            const nextOrders = (Number((current as any).total_orders) || 0) + 1;
-
-            const update: Record<string, unknown> = {
-              total_sales: nextSales,
-              total_orders: nextOrders,
-              updated_at: new Date().toISOString(),
-            };
-            if (paymentMethod === "cash") {
-              update.cash_sales = updatedShiftObj.cashSales;
-              update.expected_ending_cash = updatedShiftObj.expectedEndingCash;
-            }
-
-            const { error: shiftUpdErr } = await supabase
-              .from("pos_shifts" as any)
-              .update(update)
-              .eq("id", shiftId)
-              .eq("business_id", orderBusinessId)
-              .eq("status", "open");
-            if (shiftUpdErr) {
-              console.warn("[Background POS] pos_shifts totals update warning:", shiftUpdErr.message);
-            }
-            shiftTotalsRef.current.set(shiftId, {
-              totalSales: nextSales,
-              totalOrders: nextOrders,
-            });
-          } catch (shiftErr) {
-            console.warn("[Background POS] Shift totals sync warning:", shiftErr);
-          }
-        })(),
-
-        // 5. Background silent snapshot refresh
+        // 4. Background silent snapshot refresh
         (async () => {
           if (isOnline()) {
             await onRefresh().catch(() => {});
           }
         })(),
       ]);
+    }
+
+    resolvePostSyncTasksReady();
+    void syncPendingTransactions()
+      .then((syncResult) => {
+        if (syncResult.failed > 0) {
+          toast.warning("Transaksi tersimpan, sinkronisasi tertunda", {
+            description: `${syncResult.failed} transaksi tetap aman di antrean lokal dan akan dicoba ulang.`,
+          });
+        }
+      })
+      .catch((syncErr) => {
+        console.warn("[POS] Background checkout sync warning:", syncErr);
+      });
+  }
+
+  async function checkout() {
+    if (checkoutInFlightRef.current) return;
+    checkoutInFlightRef.current = true;
+    try {
+      await runCheckout();
+    } finally {
+      checkoutInFlightRef.current = false;
     }
   }
 
@@ -18922,6 +18831,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     <main
       className={cn(
         "min-h-app-screen text-foreground",
+        isPosMode && "pos-main-contained",
         isPosMode
           ? "bg-background min-[680px]:!bg-transparent"
           : "bg-background",
@@ -18938,7 +18848,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       <div
         className={cn(
           "fixed inset-0 -z-10",
-          isPosMode
+          isPosMode && !isSidebarCollapsed
             ? "bg-background min-[680px]:pos-luxury-gradient-shell"
             : "bg-background",
         )}

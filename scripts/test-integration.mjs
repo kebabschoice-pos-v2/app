@@ -3218,7 +3218,39 @@ test("IndexedDB stores, idempotency keys, offline queueing, sequential synchroni
   // 6. POS Cashier Network Badge & Offline Queueing
   assert.ok(
     posApp.includes("queueOfflineTransaction"),
-    "POS checkout must queue offline transaction when disconnected",
+    "POS checkout must durably queue every paid transaction before server sync",
+  );
+  const checkoutStart = posApp.indexOf("async function runCheckout()");
+  const checkoutEnd = posApp.indexOf("async function checkout()", checkoutStart);
+  const checkoutCode = posApp.slice(checkoutStart, checkoutEnd);
+  const queuedAt = checkoutCode.indexOf("await queueOfflineTransaction(offlineTx)");
+  const receiptAt = checkoutCode.indexOf(
+    "setLastReceiptNotice({ ...receiptData, autoPrintEligible: false })",
+    queuedAt,
+  );
+  const cartClearAt = checkoutCode.indexOf("setCart([])", receiptAt);
+  assert.ok(
+    posApp.includes("if (checkoutInFlightRef.current) return;") &&
+      queuedAt >= 0 &&
+      receiptAt > queuedAt &&
+      cartClearAt > receiptAt &&
+      checkoutCode.includes("setCompletedReceipt(null)") &&
+      checkoutCode.includes("registerOfflineTransactionSyncedHandler") &&
+      checkoutCode.includes("(syncedTransaction, persistedOrderId)") &&
+      !checkoutCode.includes('await supabase.from("sales_orders").insert(orderPayload)'),
+    "checkout must guard duplicate taps, persist locally before clearing the cart, and sync server-side in the background",
+  );
+  assert.ok(
+    serviceContent.includes("reject(new Error") &&
+      serviceContent.includes("transactionSyncedHandlers") &&
+      serviceContent.includes("resolveTenantScope") &&
+      serviceContent.includes('.select("id", { count: "exact", head: true })') &&
+      serviceContent.includes("stock_depletion_progress") &&
+      serviceContent.includes("product_depletion_progress") &&
+      serviceContent.includes("shift_totals_synced") &&
+      serviceContent.includes("if (stockUpdateErr) throw stockUpdateErr") &&
+      serviceContent.includes("if (shiftUpdateError) throw shiftUpdateError"),
+    "durable queue failures must surface; retries must repair order items and track retryable stock/shift stages",
   );
   assert.ok(
     posApp.includes("syncPendingTransactions"),
@@ -3557,6 +3589,10 @@ test("Zero hardcoded addons in variant modal (Bug #4), Cash Tendered & Change br
     path.join(process.cwd(), "src/pages/pos/PosReceiptPage.tsx"),
     "utf8",
   );
+  const offlineSync = fs.readFileSync(
+    path.join(process.cwd(), "src/services/offline-sync.service.ts"),
+    "utf8",
+  );
 
   // 1. BUG #4: Zero hardcoded toppings / addons in POS customization modal
   assert.ok(
@@ -3621,16 +3657,16 @@ test("Zero hardcoded addons in variant modal (Bug #4), Cash Tendered & Change br
     "PosReceiptPage printReceipt call must pass change",
   );
 
-  // 5. BUG #6: Checkout & QRIS retry sales_orders with core columns on 400 Bad Request
+  // 5. BUG #6: Background queue sync retries sales_orders with core columns on schema errors
   assert.ok(
-    posApp.includes(
-      "Initial sales_orders insert failed (possible 400 Bad Request), retrying with core columns",
-    ),
-    "KebabsChoicePOSApp checkout must catch 400 / missing column errors and retry with core columns",
+    offlineSync.includes("const schemaSafePayload") &&
+      offlineSync.includes(".insert(schemaSafePayload as any)") &&
+      offlineSync.includes("retrying with core fields:"),
+    "Offline sync must retry schema-limited order and item inserts without blocking checkout",
   );
   assert.ok(
     posApp.includes("order_number: orderNumber,"),
-    "KebabsChoicePOSApp checkout must execute core-only fallback insert",
+    "KebabsChoicePOSApp must preserve the order number in the durable queue payload",
   );
 
   // 6. BUG #6: Immediate local persistence and real-time order:created event dispatch
@@ -3803,10 +3839,10 @@ test("Validates codebase integrity for Add-ons, Fast Cash Tender, and Strict Iso
   );
 
   // 2. Add-on stock depletion
-  assert.ok(posCode.includes("addOnList"), "POS checkout must collect add-on list");
   assert.ok(
-    posCode.includes('prefixNote: "POS Addon"'),
-    "POS checkout must deplete add-ons with POS Addon note",
+    posCode.includes("// Also include add-ons / toppings for offline BOM depletion") &&
+      posCode.includes("label: `${cartItem.quantity}x ${cartItem.name} (+${rawName})`"),
+    "POS checkout must queue add-on stock depletion with its transaction",
   );
 
   // 3. Strict branch isolation in depleteIngredientStock
@@ -5166,12 +5202,13 @@ test("Enforces unique order numbers, DB insert guards, free cash input, strict v
     "Legacy collision-prone KP-timestamp-only order number generator must be removed",
   );
 
-  // 2. Order & item insert error guards + QRIS real channel & add-on depletion
+  // 2. Durable local queue failure guard + QRIS real channel & add-on depletion
   assert.ok(
     posAppCode.includes("failQrisPersist") &&
-      posAppCode.includes("Transaksi GAGAL disimpan ke database") &&
-      posAppCode.includes("Item pesanan GAGAL disimpan ke database"),
-    "POS checkout (Cash & QRIS) must halt receipt printing and cart clearing when sales_orders or sales_order_items insert fails",
+      posAppCode.includes("Durable checkout queue write failed") &&
+      posAppCode.includes("setCart([])") &&
+      posAppCode.includes("await queueOfflineTransaction(offlineTx)"),
+    "Checkout must retain the cart if durable queue storage fails; QRIS persistence keeps its own failure guard",
   );
   assert.ok(
     !posAppCode.includes('channel: "store"') &&
@@ -5180,8 +5217,8 @@ test("Enforces unique order numbers, DB insert guards, free cash input, strict v
   );
   assert.ok(
     posAppCode.includes('prefixNote: "POS QRIS Addon"') &&
-      posAppCode.includes('prefixNote: "POS Addon"'),
-    "Both QRIS and Cash checkouts must deplete add-on / topping inventory stock",
+      posAppCode.includes("// Also include add-ons / toppings for offline BOM depletion"),
+    "QRIS and queue-first checkouts must both deplete add-on / topping inventory stock",
   );
 
   // 3. Free cash tendered input using formatRupiahInput (anti leading-zero, Indonesian thousand dots)
@@ -5681,7 +5718,7 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
   assert.ok(
     posAppCode.includes('aria-label="Navigasi Kasir POS 1-Klik"') &&
       posAppCode.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      posAppCode.includes("width: isCollapsed ? 52 : 236") &&
+      posAppCode.includes("width: isCollapsed ? 52 : 172") &&
       posAppCode.includes("rounded-[26px] border-0") &&
       posAppCode.includes("h-9 w-9 justify-center") &&
       posAppCode.includes("pos-luxury-gradient-shell pos-luxury-sidebar-float") &&
@@ -5693,6 +5730,11 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       styles.includes("right: 0;") &&
       styles.includes("width: 24px;") &&
       styles.includes("top: -24px;") &&
+      styles.includes("contain: layout style;") &&
+      styles.includes("animation: pos-luxury-ambient 12s ease-in-out infinite alternate;") &&
+      styles.includes("animation: pos-primary-sheen 12s ease-in-out infinite alternate;") &&
+      styles.includes("@media (prefers-reduced-motion: reduce)") &&
+      !styles.includes("backdrop-filter: blur(") &&
       styles.includes("radial-gradient(circle at 0 24px, transparent 24px, #ffffff 24.5px)") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
@@ -6358,15 +6400,17 @@ test("Enforces mandatory open shift before checkout, offline BOM/product/shift s
 
   // 2. Full offline sync (stock_depletions, product_depletions, shift_id, cash_amount) & accurate online status expression
   assert.ok(
-    posAppCode.includes("stock_depletions: offlineStockDepletions") &&
-      posAppCode.includes("product_depletions: offlineProductDepletions") &&
+    posAppCode.includes("stock_depletions:") &&
+      posAppCode.includes("offlineStockDepletions") &&
+      posAppCode.includes("product_depletions:") &&
+      posAppCode.includes("offlineProductDepletions") &&
       posAppCode.includes("shift_id: activeShift?.id || null") &&
-      posAppCode.includes('cash_amount: paymentMethod === "cash" ? safeTotal : 0') &&
+      posAppCode.includes('cash_amount: paymentMethod === "cash" ? checkoutTotal : 0') &&
       posAppCode.includes(
         'browserOnline && (typeof window === "undefined" || window.navigator.onLine !== false)',
       ) &&
-      offlineSyncCode.includes("cash_sales: newCashSales") &&
-      offlineSyncCode.includes("expected_ending_cash: newExpected"),
+      offlineSyncCode.includes("shiftUpdate.cash_sales = newCashSales") &&
+      offlineSyncCode.includes("shiftUpdate.expected_ending_cash = newExpected"),
     "Offline checkout must persist BOM stock_depletions, product_depletions, shift_id, and cash_amount, and syncPendingTransactions must update pos_shifts idempotently",
   );
 
@@ -12241,10 +12285,19 @@ test("business_id arsip tidak boleh masuk pos_shifts / sales_orders", async () =
     path.join(process.cwd(), "src/lib/pos-shift-context.ts"),
     "utf8",
   );
+  const offlineSyncSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/offline-sync.service.ts"),
+    "utf8",
+  );
 
   assert.ok(
     posAppSrc.includes('import { resolveTenantScope } from "@/lib/tenant-scope"'),
     "KebabsChoicePOSApp harus memakai resolver tenant scope bersama",
+  );
+  assert.ok(
+    offlineSyncSrc.includes('import { resolveTenantScope } from "@/lib/tenant-scope"') &&
+      offlineSyncSrc.includes("const scope = await resolveTenantScope({"),
+    "Antrean transaksi harus memvalidasi tenant/outlet sebelum write Supabase",
   );
   // `business_id: snapshot.businessId` legitimately appears elsewhere (open bills,
   // KDS); what matters is that the sales_orders payload never uses it.
@@ -12629,12 +12682,16 @@ test("Checkout increments shift totals from the DB, not from a stale cache", () 
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
+  const offlineSyncSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/services/offline-sync.service.ts"),
+    "utf8",
+  );
   assert.ok(
-    posAppSrc.includes('.select("total_sales, total_orders")'),
+    offlineSyncSrc.includes("total_sales, total_orders"),
     "checkout harus membaca total_sales terbaru dari DB sebelum menambah",
   );
   assert.ok(
-    posAppSrc.includes("nextSales = (Number((current as any).total_sales) || 0)"),
+    offlineSyncSrc.includes("newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal"),
     "total_sales harus read-modify-write terhadap DB (bukan mulai dari 0)",
   );
   assert.ok(
@@ -15744,7 +15801,11 @@ test("Versi APK, changelog, dan workflow rilis konsisten", () => {
     releaseVersion,
     "versi package harus sama dengan changelog",
   );
-  assert.strictEqual(lockMetadata.version, releaseVersion, "versi lockfile harus sama dengan changelog");
+  assert.strictEqual(
+    lockMetadata.version,
+    releaseVersion,
+    "versi lockfile harus sama dengan changelog",
+  );
   assert.strictEqual(
     lockMetadata.packages[""].version,
     releaseVersion,
@@ -18012,15 +18073,9 @@ test("Pending waste stays in queue and is unread only when newer than last-seen"
 });
 
 test("Waste stock lines only allow shared inventory or the selected outlet", () => {
-  assert.strictEqual(
-    wasteFeature.isWasteInventoryOutletCompatible("outlet-a", "outlet-a"),
-    true,
-  );
+  assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible("outlet-a", "outlet-a"), true);
   assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible(null, "outlet-a"), true);
-  assert.strictEqual(
-    wasteFeature.isWasteInventoryOutletCompatible("outlet-b", "outlet-a"),
-    false,
-  );
+  assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible("outlet-b", "outlet-a"), false);
   assert.strictEqual(wasteFeature.isWasteInventoryOutletCompatible("outlet-a", null), false);
 });
 
@@ -18035,11 +18090,11 @@ test("Waste form retries reuse the key until the request is confirmed successful
   }
   const posForm = readSrc("src/pages/pos/PosWasteReport.tsx");
   const hqForm = readSrc("src/pages/inventory/WastePage.tsx");
-  assert.match(posForm, /const saved = await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/);
   assert.match(
-    hqForm,
-    /await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/,
+    posForm,
+    /const saved = await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/,
   );
+  assert.match(hqForm, /await submitWasteRecord\([\s\S]*?\);\s*wasteIdempotency\.clear\(\);/);
 });
 
 test("Pending HQ waste is noticed even when there are no stock requests", () => {
@@ -18128,17 +18183,19 @@ test("Optional photo upload and HQ red-dot propagation are wired", () => {
   );
   assert.ok(
     app.includes("buildPendingWasteNotices(wasteRows") &&
-      wasteFeature.buildPendingWasteNotices(
-        [
-          {
-            id: "waste",
-            item_name: "Daging",
-            status: "pending",
-            created_at: "2026-12-16T00:00:00Z",
-          },
-        ],
-        () => true,
-      ).some((notice) => notice.feature === "waste" && notice.to === "/waste"),
+      wasteFeature
+        .buildPendingWasteNotices(
+          [
+            {
+              id: "waste",
+              item_name: "Daging",
+              status: "pending",
+              created_at: "2026-12-16T00:00:00Z",
+            },
+          ],
+          () => true,
+        )
+        .some((notice) => notice.feature === "waste" && notice.to === "/waste"),
     "pending waste enters HQ notifications independently of stock requests",
   );
   assert.ok(
@@ -18224,8 +18281,7 @@ test("POS cashier route fills its viewport, POS orders paginate first paint, and
   assert.ok(
     app.includes(
       'className={cn("min-w-0", page === "pos" && "h-full min-h-0 flex-1 flex flex-col")}',
-    ) &&
-      app.includes('page === "pos" && "h-full min-h-0 flex-1 flex flex-col"'),
+    ) && app.includes('page === "pos" && "h-full min-h-0 flex-1 flex flex-col"'),
     "POS page and transition wrappers must preserve full-height flex sizing",
   );
   const pageTransitionRule = motion.match(/\.ios-page-transition\s*\{([^}]*)\}/)?.[1] || "";
@@ -18258,17 +18314,21 @@ test("POS cashier route fills its viewport, POS orders paginate first paint, and
 test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles on the POS brand mark", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(
-    app.includes("const startsInPos = typeof window !== \"undefined\" && /^\\/pos(?:\\/|$)/.test(window.location.pathname);") &&
+    app.includes(
+      'const startsInPos = typeof window !== "undefined" && /^\\/pos(?:\\/|$)/.test(window.location.pathname);',
+    ) &&
       app.includes("return startsInPos;") &&
-      app.includes("setIsSidebarCollapsed(saved !== null ? saved === \"true\" : isPosMode);"),
+      app.includes('setIsSidebarCollapsed(saved !== null ? saved === "true" : isPosMode);'),
     "POS should default to collapsed while HQ defaults expanded, with independent persisted preferences",
   );
   assert.ok(
     app.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      app.includes("width: isCollapsed ? 52 : 236") &&
+      app.includes("width: isCollapsed ? 52 : 172") &&
+      app.includes("transition-none") &&
+      app.includes("pos-main-contained") &&
       app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Logo bisnis"}') &&
-      app.includes("<ChevronLeft className=\"size-4\" />") &&
-      app.includes("className=\"pos-selector-active\"") &&
+      app.includes('<ChevronLeft className="size-4" />') &&
+      app.includes('className="pos-selector-active"') &&
       app.includes("z-[2] ml-3 mr-0 w-[calc(100%-12px)]") &&
       app.includes("font-bold text-[#062920]") &&
       app.includes("onToggleSidebar && !isPosPage") &&
@@ -18279,9 +18339,7 @@ test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles o
 
 test("POS sidebar uses the transparent white logo asset without image filters", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  const logo = fs.readFileSync(
-    path.join(process.cwd(), "public/logo-sidebar-white.png"),
-  );
+  const logo = fs.readFileSync(path.join(process.cwd(), "public/logo-sidebar-white.png"));
   const logoImageStart = app.indexOf('<img\n              src="/logo-sidebar-white.png');
   const logoImageEnd = app.indexOf("/>", logoImageStart);
   const logoImage = logoImageStart >= 0 ? app.slice(logoImageStart, logoImageEnd) : "";
@@ -18314,7 +18372,10 @@ test("All active color themes apply luxury tokens and legacy green utilities res
     "--brand-text",
     "--brand-text-on-dark",
   ]) {
-    assert.ok(theme.includes(`root.style.setProperty("${token}"`), `${token} must follow the active theme`);
+    assert.ok(
+      theme.includes(`root.style.setProperty("${token}"`),
+      `${token} must follow the active theme`,
+    );
   }
   assert.ok(
     theme.includes('label: "Forest Noir"') &&
@@ -18343,7 +18404,9 @@ test("All active color themes apply luxury tokens and legacy green utilities res
       styles.includes("--color-green-600: var(--brand-primary)") &&
       styles.includes("--color-emerald-500: var(--brand-primary)") &&
       styles.includes("--color-teal-600: var(--brand-primary)") &&
-      styles.includes("linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))") &&
+      styles.includes(
+        "linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))",
+      ) &&
       styles.includes("--background: #ffffff"),
     "Forest Noir default tokens, gradient sidebars and old green-family utility classes must use centralized tokens on white/slate surfaces",
   );

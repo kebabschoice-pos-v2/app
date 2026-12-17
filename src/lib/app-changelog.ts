@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.95";
+export const APP_RELEASE_VERSION = "2.0.96";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.96",
+    badge: "Peningkatan",
+    title: "Checkout instan dan sidebar lebih ringan",
+    summary:
+      "Transaksi dicatat durable ke antrean lokal sebelum layar kasir dibuka kembali; sinkronisasi, stok, shift, KDS, dan integrasi berjalan di latar belakang. Sidebar terbuka dirampingkan ke 172px dengan animasi GPU-friendly.",
+    location: "POS → Kasir dan Sidebar",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.95",
     badge: "Perbaikan",

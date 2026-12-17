@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { resolveTenantScope } from "@/lib/tenant-scope";
 
 export interface CachedCatalogData {
   outlet_id: string;
@@ -38,6 +39,12 @@ export interface OfflineTransaction {
     product_id: string;
     quantity: number;
   }>;
+  stock_depletion_progress?: Record<
+    string,
+    { remaining_stock: number; notes: string; created_at: string; movement_synced?: boolean }
+  >;
+  product_depletion_progress?: string[];
+  shift_totals_synced?: boolean;
 }
 
 export interface NetworkSyncStatus {
@@ -48,9 +55,29 @@ export interface NetworkSyncStatus {
   lastSyncedAt: string | null;
 }
 
+type TransactionSyncedHandler = (
+  transaction: OfflineTransaction,
+  orderId: string,
+) => void | Promise<void>;
+
 const DB_NAME = "kebabschoicepos_offline_db";
 const DB_VERSION = 2;
 const FALLBACK_TX_STORAGE_KEY = "kebabschoicepos_pending_transactions_fallback";
+const transactionSyncedHandlers = new Map<string, TransactionSyncedHandler>();
+let syncRequestedWhileRunning = false;
+let offlineDatabasePromise: Promise<IDBDatabase | null> | null = null;
+
+export function registerOfflineTransactionSyncedHandler(
+  idempotencyKey: string,
+  handler: TransactionSyncedHandler,
+): () => void {
+  transactionSyncedHandlers.set(idempotencyKey, handler);
+  return () => {
+    if (transactionSyncedHandlers.get(idempotencyKey) === handler) {
+      transactionSyncedHandlers.delete(idempotencyKey);
+    }
+  };
+}
 
 // Check SSR safety
 export function isClient(): boolean {
@@ -80,7 +107,11 @@ export function reportNetworkSuccess(): void {
 export function reportNetworkFailure(error?: any): void {
   // STRICT RULE: Only mark offline if the browser's navigator.onLine is explicitly false!
   // Never mark offline due to Supabase query, schema, RLS, 400, or 404 errors.
-  if (typeof window !== "undefined" && typeof navigator !== "undefined" && navigator.onLine === false) {
+  if (
+    typeof window !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    navigator.onLine === false
+  ) {
     lastServerRequestSuccess = false;
     if (currentNetworkStatus.isOnline || currentNetworkStatus.online) {
       currentNetworkStatus.isOnline = false;
@@ -129,7 +160,9 @@ export function openOfflineDatabase(): Promise<IDBDatabase | null> {
     return Promise.resolve(null);
   }
 
-  return new Promise((resolve) => {
+  if (offlineDatabasePromise) return offlineDatabasePromise;
+
+  offlineDatabasePromise = new Promise((resolve) => {
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -154,16 +187,25 @@ export function openOfflineDatabase(): Promise<IDBDatabase | null> {
         }
       };
 
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onversionchange = () => {
+          request.result.close();
+          offlineDatabasePromise = null;
+        };
+        resolve(request.result);
+      };
       request.onerror = () => {
         console.warn("[OfflineDB] Open request error:", request.error);
+        offlineDatabasePromise = null;
         resolve(null);
       };
     } catch (err) {
       console.warn("[OfflineDB] Exception opening IndexedDB:", err);
+      offlineDatabasePromise = null;
       resolve(null);
     }
   });
+  return offlineDatabasePromise;
 }
 
 /**
@@ -256,36 +298,43 @@ export async function queueOfflineTransaction(transaction: OfflineTransaction): 
 
   if (!db) {
     try {
-      if (typeof localStorage !== "undefined") {
-        const existing: OfflineTransaction[] = JSON.parse(
-          localStorage.getItem(FALLBACK_TX_STORAGE_KEY) || "[]",
-        );
-        const deduped = existing.filter((t) => t.idempotency_key !== transaction.idempotency_key);
-        deduped.push(transaction);
-        localStorage.setItem(FALLBACK_TX_STORAGE_KEY, JSON.stringify(deduped));
+      if (typeof localStorage === "undefined") {
+        throw new Error("Local storage is unavailable");
       }
-    } catch {}
-    await refreshPendingCount();
+      const existing: OfflineTransaction[] = JSON.parse(
+        localStorage.getItem(FALLBACK_TX_STORAGE_KEY) || "[]",
+      );
+      const deduped = existing.filter((t) => t.idempotency_key !== transaction.idempotency_key);
+      deduped.push(transaction);
+      localStorage.setItem(FALLBACK_TX_STORAGE_KEY, JSON.stringify(deduped));
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : "";
+      throw new Error(`Unable to persist checkout in local storage${detail}`);
+    }
+    void refreshPendingCount();
     return;
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction("pending_transactions", "readwrite");
       const store = tx.objectStore("pending_transactions");
       // put() is an upsert on the idempotency_key primary key, so the same
       // transaction can never be stored twice.
       store.put(transaction);
-      tx.oncomplete = async () => {
-        await refreshPendingCount();
+      tx.oncomplete = () => {
+        void refreshPendingCount();
         resolve();
       };
-      tx.onerror = async () => {
-        await refreshPendingCount();
-        resolve();
+      tx.onerror = () => {
+        reject(new Error(tx.error?.message || "Unable to persist checkout in IndexedDB"));
       };
-    } catch (e) {
-      resolve();
+      tx.onabort = () => {
+        reject(new Error(tx.error?.message || "Checkout queue transaction was aborted"));
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : "";
+      reject(new Error(`Unable to write checkout to IndexedDB${detail}`));
     }
   });
 }
@@ -472,12 +521,21 @@ export async function refreshPendingCount(): Promise<number> {
  */
 export async function syncPendingTransactions(
   onProgress?: (synced: number, total: number) => void,
+  onTransactionSynced?: {
+    idempotencyKey: string;
+    handler: TransactionSyncedHandler;
+  },
 ): Promise<{ success: number; failed: number }> {
+  if (onTransactionSynced) {
+    transactionSyncedHandlers.set(onTransactionSynced.idempotencyKey, onTransactionSynced.handler);
+  }
+
   if (!isOnline()) {
     return { success: 0, failed: 0 };
   }
 
   if (currentNetworkStatus.isSyncing) {
+    syncRequestedWhileRunning = true;
     return { success: 0, failed: 0 };
   }
 
@@ -496,6 +554,10 @@ export async function syncPendingTransactions(
     currentNetworkStatus.isSyncing = false;
     currentNetworkStatus.lastSyncedAt = new Date().toISOString();
     notifyStatusSubscribers();
+    if (syncRequestedWhileRunning && isOnline()) {
+      syncRequestedWhileRunning = false;
+      return syncPendingTransactions();
+    }
     return { success: 0, failed: 0 };
   }
 
@@ -513,11 +575,25 @@ export async function syncPendingTransactions(
     tx = opsHelpers.patchOfflineTransactionShiftIds(tx);
 
     try {
+      if (tx.outlet_id && tx.outlet_id !== "all") {
+        const scope = await resolveTenantScope({
+          businessId: tx.business_id,
+          outletId: tx.outlet_id,
+        });
+        if (scope.businessId && scope.businessId !== tx.business_id) {
+          tx = {
+            ...tx,
+            business_id: scope.businessId,
+            raw_order_payload: {
+              ...(tx.raw_order_payload || {}),
+              business_id: scope.businessId,
+            },
+          };
+        }
+      }
+
       // 1. Idempotency Check: Verify if order_number already exists in Supabase strictly within this business
-      let dupQuery = supabase
-        .from("sales_orders")
-        .select("id")
-        .eq("order_number", tx.order_number);
+      let dupQuery = supabase.from("sales_orders").select("id").eq("order_number", tx.order_number);
       if (tx.business_id) {
         dupQuery = dupQuery.eq("business_id", tx.business_id);
       }
@@ -573,215 +649,276 @@ export async function syncPendingTransactions(
           throw new Error(orderErr?.message || "Gagal insert sales_order");
         }
         orderId = newOrder.id;
+      }
 
-        // 3. Insert sales_order_items
-        if (Array.isArray(tx.raw_order_items_payload) && tx.raw_order_items_payload.length > 0) {
+      if (
+        orderId &&
+        Array.isArray(tx.raw_order_items_payload) &&
+        tx.raw_order_items_payload.length > 0
+      ) {
+        const { count, error: countErr } = await supabase
+          .from("sales_order_items")
+          .select("id", { count: "exact", head: true })
+          .eq("order_id", orderId);
+        if (countErr) throw countErr;
+        if (!count) {
           const itemsToInsert = tx.raw_order_items_payload.map((item) => ({
             ...item,
             order_id: orderId,
           }));
-          const { error: itemsErr } = await supabase.from("sales_order_items").insert(itemsToInsert as any);
+          const { error: itemsErr } = await supabase
+            .from("sales_order_items")
+            .insert(itemsToInsert as any);
           if (itemsErr) {
-            console.warn("[offline-sync] sales_order_items insert warning, retrying with core fields:", itemsErr.message);
-            const coreItems = itemsToInsert.map((it: any) => ({
-              order_id: it.order_id,
-              product_id: it.product_id,
-              name: it.name,
-              variant_name: it.variant_name || null,
-              notes: it.notes || null,
-              quantity: it.quantity,
-              unit_price: it.unit_price,
-              subtotal: it.subtotal,
+            console.warn(
+              "[offline-sync] sales_order_items insert warning, retrying with core fields:",
+              itemsErr.message,
+            );
+            const coreItems = itemsToInsert.map((item: any) => ({
+              order_id: item.order_id,
+              product_id: item.product_id,
+              name: item.name,
+              variant_name: item.variant_name || null,
+              notes: item.notes || null,
+              quantity: item.quantity,
+              unit_price: item.unit_price,
+              subtotal: item.subtotal,
             }));
-            await supabase.from("sales_order_items").insert(coreItems as any);
+            const { error: coreItemsErr } = await supabase
+              .from("sales_order_items")
+              .insert(coreItems as any);
+            if (coreItemsErr) throw coreItemsErr;
           }
         }
+      }
 
-        // 4. Record stock movements if available
-        if (Array.isArray(tx.stock_depletions) && tx.stock_depletions.length > 0) {
-          for (const dep of tx.stock_depletions) {
-            try {
-              let invQuery = (supabase.from("inventory_items") as any)
+      // 4. Record stock movements if available. Persist progress after each
+      // stock update so a later retry can finish the movement without deducting twice.
+      if (Array.isArray(tx.stock_depletions) && tx.stock_depletions.length > 0) {
+        for (let depIndex = 0; depIndex < tx.stock_depletions.length; depIndex++) {
+          const dep = tx.stock_depletions[depIndex];
+          if (!dep) continue;
+          const progressKey = String(depIndex);
+          let progress = tx.stock_depletion_progress?.[progressKey];
+
+          if (!progress) {
+            let invQuery = (supabase.from("inventory_items") as any)
+              .select("id, stock, name, unit, cost_price, yield_per_unit, yield_unit")
+              .eq("id", dep.inventory_item_id)
+              .eq("business_id", tx.business_id);
+            if (tx.outlet_id && tx.outlet_id !== "all") {
+              invQuery = invQuery.eq("outlet_id", tx.outlet_id);
+            }
+            let { data: currentInv, error: invLookupErr } = await invQuery.maybeSingle();
+            if (!currentInv && !invLookupErr && tx.outlet_id && tx.outlet_id !== "all") {
+              const fallbackInv = await (supabase.from("inventory_items") as any)
                 .select("id, stock, name, unit, cost_price, yield_per_unit, yield_unit")
                 .eq("id", dep.inventory_item_id)
-                .eq("business_id", tx.business_id);
-              if (tx.outlet_id && tx.outlet_id !== "all") {
-                invQuery = invQuery.eq("outlet_id", tx.outlet_id);
-              }
-              let { data: currentInv, error: invLookupErr } = await invQuery.maybeSingle();
-              if (!currentInv && !invLookupErr && tx.outlet_id && tx.outlet_id !== "all") {
-                // Fallback if ingredient is central/shared without outlet_id match
-                const fallbackInv = await (supabase.from("inventory_items") as any)
-                  .select("id, stock, name, unit, cost_price, yield_per_unit, yield_unit")
-                  .eq("id", dep.inventory_item_id)
-                  .eq("business_id", tx.business_id)
-                  .maybeSingle();
-                currentInv = fallbackInv.data;
-                invLookupErr = fallbackInv.error;
-              }
-              if (invLookupErr) {
-                console.error("[OfflineSync] Inventory lookup failed:", invLookupErr.message);
-                continue;
-              }
-
-              if (currentInv) {
-                const invRow = currentInv as any;
-                const updatedStock = Math.max(0, (Number(invRow.stock) || 0) - dep.quantity);
-
-                const { error: stockUpdateErr } = await supabase
-                  .from("inventory_items")
-                  .update({ stock: updatedStock, updated_at: new Date().toISOString() })
-                  .eq("id", dep.inventory_item_id);
-                if (stockUpdateErr) {
-                  console.error("[OfflineSync] Inventory stock update failed:", stockUpdateErr.message);
-                  continue;
-                }
-
-                const movementNote = `Offline Sync POS #${tx.order_number}: ${dep.product_name}`;
-                const historicUnitCost = Number(invRow.cost_price) || 0;
-                const movementCreatedAt = new Date().toISOString();
-                const snapshotNotes = JSON.stringify({
-                  note: movementNote,
-                  item_name: invRow.name || null,
-                  unit_cost: historicUnitCost,
-                  cost_per_unit: historicUnitCost,
-                  cost_price: historicUnitCost,
-                  yield_per_unit: Number(invRow.yield_per_unit) || null,
-                  yield_unit: invRow.yield_unit || null,
-                  product_name: dep.product_name,
-                  order_number: tx.order_number,
-                });
-
-                const { error: movementError } = await supabase.from("stock_movements" as any).insert({
-                  business_id: tx.business_id,
-                  inventory_item_id: dep.inventory_item_id,
-                  outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
-                  order_id: orderId,
-                  reference_id: orderId,
-                  reference_type: "pos_order",
-                  type: "pos_sale",
-                  movement_type: "pos_sale",
-                  quantity: dep.quantity,
-                  unit: dep.unit,
-                  remaining_stock: updatedStock,
-                  notes: snapshotNotes,
-                  created_at: movementCreatedAt,
-                });
-                if (movementError) {
-                  console.error(
-                    "[OfflineSync] stock_movements insert failed:",
-                    movementError.message,
-                    movementError.details || "",
-                  );
-                  const { error: retryError } = await supabase.from("stock_movements" as any).insert({
-                    business_id: tx.business_id,
-                    inventory_item_id: dep.inventory_item_id,
-                    outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
-                    reference_id: orderId,
-                    reference_type: "pos_order",
-                    type: "pos_sale",
-                    quantity: dep.quantity,
-                    notes: snapshotNotes,
-                    created_at: movementCreatedAt,
-                  });
-                  if (retryError) {
-                    console.error("[OfflineSync] stock_movements retry failed:", retryError.message);
-                  }
-                }
-              }
-            } catch (invErr) {
-              console.warn("[OfflineSync] Inventory stock depletion warning:", invErr);
-            }
-          }
-        }
-
-        // 5. Update products stock
-        if (Array.isArray(tx.product_depletions) && tx.product_depletions.length > 0) {
-          for (const pDep of tx.product_depletions) {
-            try {
-              const { data: pRow } = await supabase
-                .from("products")
-                .select("id, stock")
-                .eq("id", pDep.product_id)
+                .eq("business_id", tx.business_id)
                 .maybeSingle();
-              if (pRow) {
-                const newPStock = Math.max(0, (Number(pRow.stock) || 0) - pDep.quantity);
-                await supabase
-                  .from("products")
-                  .update({ stock: newPStock, updated_at: new Date().toISOString() })
-                  .eq("id", pDep.product_id);
-              }
-            } catch {}
-          }
-        }
+              currentInv = fallbackInv.data;
+              invLookupErr = fallbackInv.error;
+            }
+            if (invLookupErr) throw invLookupErr;
+            if (!currentInv) {
+              throw new Error(
+                `Inventory item ${dep.inventory_item_id} for order ${tx.order_number} was not found`,
+              );
+            }
 
-        // 6. Idempotent update of pos_shifts cash_sales & expected_ending_cash for offline cash orders
-        // Runs strictly inside `if (!orderId)` (newly inserted order only) to guarantee zero double-counting.
+            const invRow = currentInv as any;
+            const remainingStock = Math.max(0, (Number(invRow.stock) || 0) - dep.quantity);
+            const { error: stockUpdateErr } = await supabase
+              .from("inventory_items")
+              .update({ stock: remainingStock, updated_at: new Date().toISOString() })
+              .eq("id", dep.inventory_item_id);
+            if (stockUpdateErr) throw stockUpdateErr;
+
+            const movementNote = `Offline Sync POS #${tx.order_number}: ${dep.product_name}`;
+            const historicUnitCost = Number(invRow.cost_price) || 0;
+            progress = {
+              remaining_stock: remainingStock,
+              created_at: new Date().toISOString(),
+              notes: JSON.stringify({
+                note: movementNote,
+                item_name: invRow.name || null,
+                unit_cost: historicUnitCost,
+                cost_per_unit: historicUnitCost,
+                cost_price: historicUnitCost,
+                yield_per_unit: Number(invRow.yield_per_unit) || null,
+                yield_unit: invRow.yield_unit || null,
+                product_name: dep.product_name,
+                order_number: tx.order_number,
+              }),
+            };
+            tx.stock_depletion_progress = {
+              ...tx.stock_depletion_progress,
+              [progressKey]: progress,
+            };
+            await queueOfflineTransaction(tx);
+          }
+
+          if (progress.movement_synced) continue;
+          const movementPayload = {
+            business_id: tx.business_id,
+            inventory_item_id: dep.inventory_item_id,
+            outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
+            order_id: orderId,
+            reference_id: orderId,
+            reference_type: "pos_order",
+            type: "pos_sale",
+            movement_type: "pos_sale",
+            quantity: dep.quantity,
+            unit: dep.unit,
+            remaining_stock: progress.remaining_stock,
+            notes: progress.notes,
+            created_at: progress.created_at,
+          };
+          const { error: movementError } = await supabase
+            .from("stock_movements" as any)
+            .insert(movementPayload);
+          if (movementError) {
+            const { error: retryError } = await supabase.from("stock_movements" as any).insert({
+              business_id: tx.business_id,
+              inventory_item_id: dep.inventory_item_id,
+              outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
+              reference_id: orderId,
+              reference_type: "pos_order",
+              type: "pos_sale",
+              quantity: dep.quantity,
+              notes: progress.notes,
+              created_at: progress.created_at,
+            });
+            if (retryError) throw retryError;
+          }
+          progress = { ...progress, movement_synced: true };
+          tx.stock_depletion_progress = {
+            ...tx.stock_depletion_progress,
+            [progressKey]: progress,
+          };
+          await queueOfflineTransaction(tx);
+        }
+      }
+
+      // 5. Update products stock
+      if (Array.isArray(tx.product_depletions) && tx.product_depletions.length > 0) {
+        const completedProductDepletions = new Set(tx.product_depletion_progress || []);
+        for (let productIndex = 0; productIndex < tx.product_depletions.length; productIndex++) {
+          const productDep = tx.product_depletions[productIndex];
+          if (!productDep) continue;
+          const progressKey = String(productIndex);
+          if (completedProductDepletions.has(progressKey)) continue;
+
+          const { data: productRow, error: productLookupError } = await supabase
+            .from("products")
+            .select("id, stock")
+            .eq("id", productDep.product_id)
+            .maybeSingle();
+          if (productLookupError) throw productLookupError;
+          if (productRow) {
+            const newProductStock = Math.max(
+              0,
+              (Number(productRow.stock) || 0) - productDep.quantity,
+            );
+            const { error: productUpdateError } = await supabase
+              .from("products")
+              .update({ stock: newProductStock, updated_at: new Date().toISOString() })
+              .eq("id", productDep.product_id);
+            if (productUpdateError) throw productUpdateError;
+          }
+          completedProductDepletions.add(progressKey);
+          tx.product_depletion_progress = Array.from(completedProductDepletions);
+          await queueOfflineTransaction(tx);
+        }
+      }
+
+      // 6. Update shift totals once for this queued transaction.
+      if (tx.business_id && !tx.shift_totals_synced) {
         const isCashTx =
           String(tx.payment_method || "").toLowerCase() === "cash" ||
           String(tx.payment_method || "").toLowerCase() === "tunai";
-        const cashToAdd = Number(tx.cash_amount ?? tx.total) || 0;
-        if (isCashTx && cashToAdd > 0 && tx.business_id) {
-          try {
-            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-            const validShiftUuid = tx.shift_id && uuidRegex.test(tx.shift_id) ? tx.shift_id : null;
-            const validOutletUuid = tx.outlet_id && uuidRegex.test(tx.outlet_id) ? tx.outlet_id : null;
+        const cashToAdd = isCashTx ? Number(tx.cash_amount ?? tx.total) || 0 : 0;
+        try {
+          const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+          const validShiftUuid = tx.shift_id && uuidRegex.test(tx.shift_id) ? tx.shift_id : null;
+          const validOutletUuid =
+            tx.outlet_id && uuidRegex.test(tx.outlet_id) ? tx.outlet_id : null;
 
-            let shiftRow: any = null;
-            if (validShiftUuid) {
-              const { data: byId } = await supabase
-                .from("pos_shifts" as any)
-                .select("id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash")
-                .eq("id", validShiftUuid)
-                .eq("business_id", tx.business_id)
-                .maybeSingle();
-              shiftRow = byId;
-            }
-            if (!shiftRow && validOutletUuid) {
-              const { data: byOutlet } = await supabase
-                .from("pos_shifts" as any)
-                .select("id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash")
-                .eq("business_id", tx.business_id)
-                .eq("outlet_id", validOutletUuid)
-                .eq("status", "open")
-                .order("created_at", { ascending: false })
-                .limit(1);
-              shiftRow = byOutlet?.[0] || null;
-            }
-
-            if (shiftRow?.id) {
-              const baseStartCash = Number(shiftRow.starting_cash ?? shiftRow.opening_cash) || 0;
-              const newCashSales = (Number(shiftRow.cash_sales) || 0) + cashToAdd;
-              const totalCashIn = Number(shiftRow.total_cash_in) || 0;
-              const totalCashOut = Number(shiftRow.total_cash_out) || 0;
-              const newExpected = baseStartCash + newCashSales + totalCashIn - totalCashOut;
-
-              // Revenue totals, not just cash: a shift that took QRIS/transfer
-              // used to keep `total_sales = 0` forever.
-              const orderTotal = Number(tx.total) || 0;
-              const newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal;
-              const newTotalOrders = (Number(shiftRow.total_orders) || 0) + 1;
-
-              await supabase
-                .from("pos_shifts" as any)
-                .update({
-                  cash_sales: newCashSales,
-                  expected_ending_cash: newExpected,
-                  total_sales: newTotalSales,
-                  total_orders: newTotalOrders,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("id", shiftRow.id)
-                .eq("business_id", tx.business_id);
-            }
-          } catch (shiftSyncErr) {
-            console.warn("[OfflineSync] pos_shifts cash_sales sync warning:", shiftSyncErr);
+          let shiftRow: any = null;
+          if (validShiftUuid) {
+            const { data: byId, error: byIdError } = await supabase
+              .from("pos_shifts" as any)
+              .select(
+                "id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash, total_sales, total_orders",
+              )
+              .eq("id", validShiftUuid)
+              .eq("business_id", tx.business_id)
+              .maybeSingle();
+            if (byIdError) throw byIdError;
+            shiftRow = byId;
           }
+          if (!shiftRow && validOutletUuid) {
+            const { data: byOutlet, error: byOutletError } = await supabase
+              .from("pos_shifts" as any)
+              .select(
+                "id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash, total_sales, total_orders",
+              )
+              .eq("business_id", tx.business_id)
+              .eq("outlet_id", validOutletUuid)
+              .eq("status", "open")
+              .order("created_at", { ascending: false })
+              .limit(1);
+            if (byOutletError) throw byOutletError;
+            shiftRow = byOutlet?.[0] || null;
+          }
+
+          if (shiftRow?.id) {
+            const baseStartCash = Number(shiftRow.starting_cash ?? shiftRow.opening_cash) || 0;
+            const newCashSales = (Number(shiftRow.cash_sales) || 0) + cashToAdd;
+            const totalCashIn = Number(shiftRow.total_cash_in) || 0;
+            const totalCashOut = Number(shiftRow.total_cash_out) || 0;
+            const newExpected = baseStartCash + newCashSales + totalCashIn - totalCashOut;
+
+            // Revenue totals, not just cash: a shift that took QRIS/transfer
+            // used to keep `total_sales = 0` forever.
+            const orderTotal = Number(tx.total) || 0;
+            const newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal;
+            const newTotalOrders = (Number(shiftRow.total_orders) || 0) + 1;
+
+            const shiftUpdate: Record<string, unknown> = {
+              total_sales: newTotalSales,
+              total_orders: newTotalOrders,
+              updated_at: new Date().toISOString(),
+            };
+            if (cashToAdd > 0) {
+              shiftUpdate.cash_sales = newCashSales;
+              shiftUpdate.expected_ending_cash = newExpected;
+            }
+
+            const { error: shiftUpdateError } = await supabase
+              .from("pos_shifts" as any)
+              .update(shiftUpdate)
+              .eq("id", shiftRow.id)
+              .eq("business_id", tx.business_id);
+            if (shiftUpdateError) throw shiftUpdateError;
+          }
+          tx.shift_totals_synced = true;
+          await queueOfflineTransaction(tx);
+        } catch (shiftSyncErr) {
+          console.warn("[OfflineSync] pos_shifts cash_sales sync warning:", shiftSyncErr);
+          throw shiftSyncErr;
         }
       }
 
       // Order successfully synced to Supabase (or already existed) -> remove from IndexedDB
       await removePendingTransaction(tx.idempotency_key);
+      const syncedHandler = transactionSyncedHandlers.get(tx.idempotency_key);
+      if (syncedHandler && orderId) {
+        transactionSyncedHandlers.delete(tx.idempotency_key);
+        void Promise.resolve(syncedHandler(tx, orderId)).catch((handlerErr) => {
+          console.warn("[OfflineSync] Post-sync checkout task warning:", handlerErr);
+        });
+      }
       successCount++;
       reportNetworkSuccess();
     } catch (err: any) {
@@ -804,6 +941,15 @@ export async function syncPendingTransactions(
   currentNetworkStatus.isSyncing = false;
   currentNetworkStatus.lastSyncedAt = new Date().toISOString();
   await refreshPendingCount();
+
+  if (syncRequestedWhileRunning && isOnline()) {
+    syncRequestedWhileRunning = false;
+    const rerunResult = await syncPendingTransactions();
+    return {
+      success: successCount + rerunResult.success,
+      failed: failedCount + rerunResult.failed,
+    };
+  }
 
   return { success: successCount, failed: failedCount };
 }

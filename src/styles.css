@@ -274,12 +274,63 @@ body {
     ) !important;
 }
 
+.pos-luxury-gradient-shell {
+  position: relative;
+  isolation: isolate;
+}
+
+.pos-luxury-gradient-shell::before {
+  position: absolute;
+  z-index: 0;
+  inset: -28%;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(42% 42% at 42% 48%, var(--brand-glow) 0%, transparent 100%),
+    radial-gradient(
+      42% 42% at 68% 58%,
+      color-mix(in srgb, var(--brand-gradient-from) 38%, transparent) 0%,
+      transparent 100%
+    );
+  transform: translate3d(-4%, 0, 0) scale(0.94);
+  animation: pos-luxury-ambient 12s ease-in-out infinite alternate;
+}
+
+.pos-luxury-gradient-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes pos-luxury-ambient {
+  to {
+    transform: translate3d(4%, 2%, 0) scale(1.08);
+  }
+}
+
+.pos-sidebar-label {
+  animation: pos-sidebar-label-enter 160ms ease-out both;
+}
+
+@keyframes pos-sidebar-label-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.pos-main-contained {
+  contain: layout style;
+}
+
 .pos-luxury-sidebar-float {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -12px 24px rgba(0, 0, 0, 0.12),
     0 14px 40px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(14px) saturate(1.15);
 }
 
 .pos-selector-active {
@@ -329,10 +380,41 @@ body {
     var(--brand-gradient-to) 100%
   ) !important;
   border-color: var(--brand-primary) !important;
+  position: relative;
+  isolation: isolate;
   transition:
     filter 180ms ease,
     transform 180ms ease,
     box-shadow 180ms ease !important;
+}
+
+.luxury-primary::after,
+:is(button, a, [role="tab"]).bg-primary::after,
+:is(button, a, [role="tab"])[class*="bg-[var(--brand-primary)]"]::after,
+:is(button, a, [role="tab"])[class*="bg-[#006B0E]"]::after,
+:is(button, a, [role="tab"])[class*="bg-[#0B4D3C]"]::after,
+:is(button, a, [role="tab"])[class*="bg-emerald-"]::after,
+:is(button, a, [role="tab"])[class*="bg-green-"]::after {
+  position: absolute;
+  z-index: -1;
+  inset: -60%;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(40% 40% at 35% 50%, var(--brand-glow) 0%, transparent 100%),
+    radial-gradient(
+      34% 34% at 60% 48%,
+      color-mix(in srgb, var(--brand-gradient-from) 34%, transparent) 0%,
+      transparent 100%
+    );
+  transform: translate3d(-8%, 0, 0) scale(0.82);
+  animation: pos-primary-sheen 12s ease-in-out infinite alternate;
+}
+
+@keyframes pos-primary-sheen {
+  to {
+    transform: translate3d(8%, 2%, 0) scale(1.08);
+  }
 }
 
 .luxury-primary:hover,
@@ -343,6 +425,20 @@ body {
 :is(button, a, [role="tab"])[class*="bg-emerald-"]:hover,
 :is(button, a, [role="tab"])[class*="bg-green-"]:hover {
   filter: brightness(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-luxury-gradient-shell::before,
+  .luxury-primary::after,
+  :is(button, a, [role="tab"]).bg-primary::after,
+  :is(button, a, [role="tab"])[class*="bg-[var(--brand-primary)]"]::after,
+  :is(button, a, [role="tab"])[class*="bg-[#006B0E]"]::after,
+  :is(button, a, [role="tab"])[class*="bg-[#0B4D3C]"]::after,
+  :is(button, a, [role="tab"])[class*="bg-emerald-"]::after,
+  :is(button, a, [role="tab"])[class*="bg-green-"]::after,
+  .pos-sidebar-label {
+    animation: none;
+  }
 }
 
 #app-scale-shell {

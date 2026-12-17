@@ -5721,7 +5721,9 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       posAppCode.includes("width: isCollapsed ? 52 : 172") &&
       posAppCode.includes("rounded-[26px] border-0") &&
       posAppCode.includes("h-9 w-9 justify-center") &&
-      posAppCode.includes("pos-luxury-gradient-shell pos-luxury-sidebar-float") &&
+      posAppCode.includes("pos-luxury-gradient-shell sticky") &&
+      posAppCode.includes("pos-luxury-sidebar-float") &&
+      !posAppCode.includes("min-[680px]:pos-luxury-gradient-shell") &&
       posAppCode.includes("absolute right-1 top-1 size-2 rounded-full bg-red-500") &&
       posAppCode.includes("ml-auto mr-3 size-2 shrink-0 rounded-full bg-red-500") &&
       posAppCode.includes("mr-0 w-[calc(100%-12px)]") &&
@@ -5732,7 +5734,12 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       styles.includes("top: -24px;") &&
       styles.includes("contain: layout style;") &&
       styles.includes("animation: pos-luxury-ambient 12s ease-in-out infinite alternate;") &&
-      styles.includes("animation: pos-primary-sheen 12s ease-in-out infinite alternate;") &&
+      !styles.includes("pos-primary-sheen") &&
+      !styles.includes(".luxury-primary::after") &&
+      styles.includes("box-shadow: none !important;") &&
+      styles.includes("overflow: hidden;") &&
+      posAppCode.includes("useLayoutEffect(() => {") &&
+      styles.includes("transition: top 0.25s cubic-bezier(0.4, 0, 0.2, 1);") &&
       styles.includes("@media (prefers-reduced-motion: reduce)") &&
       !styles.includes("backdrop-filter: blur(") &&
       styles.includes("radial-gradient(circle at 0 24px, transparent 24px, #ffffff 24.5px)") &&

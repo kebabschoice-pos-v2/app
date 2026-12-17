@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
@@ -2602,9 +2611,14 @@ function Sidebar({
   const isPosMode = isCashier || isPosPage;
   const posSelectorRef = useRef<HTMLDivElement>(null);
   const posMenuRefs = useRef(new Map<string, HTMLAnchorElement>());
+  const posSelectorWasExpandedRef = useRef(false);
 
-  useEffect(() => {
-    if (!isPosMode || isCollapsed || !posSelectorRef.current) return;
+  useLayoutEffect(() => {
+    const selector = posSelectorRef.current;
+    if (!isPosMode || isCollapsed || !selector) {
+      posSelectorWasExpandedRef.current = false;
+      return;
+    }
 
     const activeElement = Array.from(posMenuRefs.current.entries()).find(([key]) => {
       if (key === "pos-orders") return active === "pos-orders" || active === "pos-receipt";
@@ -2615,8 +2629,15 @@ function Sidebar({
     })?.[1];
 
     if (!activeElement) return;
-    posSelectorRef.current.style.top = `${activeElement.offsetTop}px`;
-    posSelectorRef.current.style.height = `${activeElement.offsetHeight}px`;
+
+    if (!posSelectorWasExpandedRef.current) {
+      selector.style.transition = "none";
+      posSelectorWasExpandedRef.current = true;
+    } else {
+      selector.style.removeProperty("transition");
+    }
+    selector.style.top = `${activeElement.offsetTop}px`;
+    selector.style.height = `${activeElement.offsetHeight}px`;
   }, [active, isCollapsed, isPosMode]);
 
   // Active shift state for POS banner (resolved strictly per active outlet)
@@ -2827,10 +2848,10 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky top-0 z-10 hidden shrink-0 transition-none min-[680px]:flex min-h-0 flex-col items-stretch bg-transparent",
+          "pos-luxury-gradient-shell sticky top-0 z-10 hidden shrink-0 transition-none min-[680px]:flex min-h-0 flex-col items-stretch",
           isCollapsed
-            ? "pos-luxury-gradient-shell pos-luxury-sidebar-float my-2.5 ml-2.5 mr-2.5 overflow-visible rounded-[26px] border-0"
-            : "min-[680px]:h-app-dvh overflow-visible rounded-none border-0 bg-transparent",
+            ? "pos-luxury-sidebar-float my-2.5 ml-2.5 mr-2.5 overflow-hidden rounded-[26px] border-0"
+            : "min-[680px]:h-app-dvh overflow-hidden rounded-none border-0",
         )}
         style={{
           width: isCollapsed ? 52 : 172,
@@ -3093,7 +3114,7 @@ function Sidebar({
     cn(
       "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
-        ? "bg-primary text-primary-foreground font-bold shadow-brand"
+        ? "bg-primary text-primary-foreground font-bold"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground",
     );
 
@@ -3101,7 +3122,7 @@ function Sidebar({
     cn(
       "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
-        ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
+        ? "bg-primary text-primary-foreground border-primary font-bold"
         : "bg-background/80 border-border/70 text-muted-foreground hover:bg-secondary hover:text-foreground",
     );
 
@@ -3637,7 +3658,7 @@ function MobileHqDrawer({
     cn(
       "flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] whitespace-nowrap",
       selected
-        ? "bg-primary text-primary-foreground font-bold shadow-brand"
+        ? "bg-primary text-primary-foreground font-bold"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground",
     );
 
@@ -5448,7 +5469,7 @@ function ReceiptModal({
             <Button
               type="button"
               disabled={isPrintBusy}
-              className="flex-1 rounded-xl text-xs font-bold gap-1.5 shadow-brand bg-primary hover:bg-primary/90 text-primary-foreground"
+              className="flex-1 rounded-xl text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
               onClick={async () => {
                 if (isPrintingRef.current || isPrintMutexLocked()) return;
                 isPrintingRef.current = true;
@@ -5735,7 +5756,7 @@ function SwitchCashierModal({
                     onClose();
                   }
                 }}
-                className="rounded-xl font-bold text-xs shrink-0 shadow-brand"
+                className="rounded-xl font-bold text-xs shrink-0"
               >
                 Ganti
               </Button>
@@ -11368,7 +11389,7 @@ function PosPage({
                 setActiveCartPopover(null);
                 setIsCustomerStepModalOpen(true);
               }}
-              className="pos-pressable h-10 flex-1 rounded-md text-xs sm:text-sm shadow-brand font-bold whitespace-nowrap gap-1 active:scale-95 transition-transform duration-100"
+              className="pos-pressable h-10 flex-1 rounded-md text-xs sm:text-sm font-bold whitespace-nowrap gap-1 active:scale-95 transition-transform duration-100"
             >
               {language === "en" ? (
                 <span>
@@ -11628,7 +11649,7 @@ function PosPage({
                     setIsCustomerStepModalOpen(false);
                     setIsPaymentModalOpen(true);
                   }}
-                  className="pos-pressable flex-1 min-w-0 h-11 rounded-xl text-sm font-black shadow-brand gap-1.5 active:scale-95 transition-transform duration-100"
+                  className="pos-pressable flex-1 min-w-0 h-11 rounded-xl text-sm font-black gap-1.5 active:scale-95 transition-transform duration-100"
                 >
                   {language === "en" ? (
                     <span>
@@ -11742,10 +11763,7 @@ function PosPage({
                         key={String(key)}
                         type="button"
                         variant={paymentMethod === key ? "default" : "outline"}
-                        className={cn(
-                          "min-h-[48px] rounded-2xl font-bold text-xs sm:text-sm gap-1.5 active:scale-95 transition-transform duration-100",
-                          paymentMethod === key && "shadow-brand",
-                        )}
+                        className="min-h-[48px] rounded-2xl font-bold text-xs sm:text-sm gap-1.5 active:scale-95 transition-transform duration-100"
                         onClick={() => {
                           playPosSound("option");
                           setPaymentMethod(key as "cash" | "qris" | "ewallet" | "card");
@@ -11927,7 +11945,7 @@ function PosPage({
                             to="/payment"
                             data-route="/settings/payment"
                             onClick={() => setIsPaymentModalOpen(false)}
-                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-brand hover:opacity-95 transition-all"
+                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground hover:opacity-95 transition-colors"
                           >
                             <SlidersHorizontal className="size-3.5" />
                             <span>Buka Pengaturan Pembayaran</span>
@@ -11992,7 +12010,7 @@ function PosPage({
                     setIsSubmittingCheckout(false);
                   }
                 }}
-                className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black shadow-brand gap-2 active:scale-95 transition-transform duration-100"
+                className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black gap-2 active:scale-95 transition-transform duration-100"
               >
                 {isSubmittingCheckout ? (
                   <>
@@ -12373,7 +12391,7 @@ function PosPage({
                 <Button
                   type="button"
                   variant="hero"
-                  className="flex-1 h-10 px-4 rounded-xl text-xs sm:text-sm font-bold shadow-brand gap-1.5 whitespace-nowrap active:scale-95 transition-transform duration-100"
+                  className="flex-1 h-10 px-4 rounded-xl text-xs sm:text-sm font-bold gap-1.5 whitespace-nowrap active:scale-95 transition-transform duration-100"
                   onClick={handleConfirmVariant}
                 >
                   <span>{t("pos.add_to_cart", "Tambah ke Keranjang")}</span>
@@ -12493,7 +12511,7 @@ function PosPage({
                 )}
                 <Button
                   variant="hero"
-                  className="w-full h-12 rounded-2xl font-bold shadow-brand"
+                  className="w-full h-12 rounded-2xl font-bold"
                   disabled={isRetryingQrisPersist}
                   onClick={() => {
                     if (
@@ -12593,7 +12611,7 @@ function PosPage({
                   <div className={cn("grid gap-2 pt-1", "grid-cols-1")}>
                     <Button
                       type="button"
-                      className="h-11 rounded-xl text-xs font-bold gap-1.5 shadow-brand"
+                      className="h-11 rounded-xl text-xs font-bold gap-1.5"
                       disabled={isCheckingQris || isSettlingQris}
                       onClick={handleConfirmStaticQrisPayment}
                     >
@@ -16345,7 +16363,7 @@ function ProfilePage({
                       className={cn(
                         "flex flex-col items-start rounded-2xl border p-3 text-left transition-all cursor-pointer",
                         isActive
-                          ? "border-primary bg-primary text-primary-foreground font-bold shadow-brand ring-1 ring-primary"
+                          ? "border-primary bg-primary text-primary-foreground font-bold"
                           : "border-border bg-secondary/50 text-foreground hover:bg-secondary",
                       )}
                     >
@@ -16785,7 +16803,7 @@ function ApkUpdateModal({
                   toast.success("Unduhan selesai (100%)! Ketuk Update pada dialog Android.");
                 }
               }}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-black text-primary-foreground shadow-brand transition-colors hover:bg-primary/90 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-70 cursor-pointer"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-black text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-70 cursor-pointer"
             >
               {downloading ? (
                 <>
@@ -18832,9 +18850,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       className={cn(
         "min-h-app-screen text-foreground",
         isPosMode && "pos-main-contained",
-        isPosMode
-          ? "bg-background min-[680px]:!bg-transparent"
-          : "bg-background",
+        "bg-background",
         isPosMode &&
           !isSidebarCollapsed &&
           "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
@@ -18845,14 +18861,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
-      <div
-        className={cn(
-          "fixed inset-0 -z-10",
-          isPosMode && !isSidebarCollapsed
-            ? "bg-background min-[680px]:pos-luxury-gradient-shell"
-            : "bg-background",
-        )}
-      />
+      <div className="fixed inset-0 -z-10 bg-background" />
       {showApkUpdatePopup && (
         <ApkUpdateModal
           state={apkUpdateState}
@@ -18918,9 +18927,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           "flex w-full min-w-0",
           (page === "pos" || (isPosMode && !isSidebarCollapsed)) &&
             "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
-          isPosMode && isSidebarCollapsed
-            ? "min-[680px]:bg-white"
-            : isPosMode && "min-[680px]:pos-luxury-gradient-shell",
+          isPosMode && "min-[680px]:bg-background",
         )}
       >
         <Sidebar

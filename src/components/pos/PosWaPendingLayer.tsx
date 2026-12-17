@@ -29,6 +29,7 @@ import {
 import { formatWaitingDuration } from "@/lib/pos-operational-shortcuts";
 import {
   createNotificationSeenId,
+  createNotificationScopeId,
   createNotificationSnapshot,
   hasNewNotificationDelta,
   isNotificationUnread,
@@ -69,6 +70,7 @@ export type PosWaPendingLayerHandle = {
 export type PosWaPendingLayerProps = {
   businessId: string;
   outletId: string | null;
+  notificationUserId: string;
   isQrisModalOpen: boolean;
   qrisModalAmount: number;
   /** Dipanggil saat kasir mengonfirmasi dana pembayaran sudah masuk. */
@@ -163,11 +165,13 @@ function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
  */
 export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendingLayerProps>(
   function PosWaPendingLayer(
-    { businessId, outletId, isQrisModalOpen, qrisModalAmount, onConfirmPaid },
+    { businessId, outletId, notificationUserId, isQrisModalOpen, qrisModalAmount, onConfirmPaid },
     ref,
   ) {
     const [rows, setRows] = useState<WaPendingOrderRow[]>([]);
     const [listOpen, setListOpen] = useState(false);
+    const listOpenRef = useRef(listOpen);
+    listOpenRef.current = listOpen;
     const isListMounted = useAnimatedPresence(listOpen);
     const [activeStage, setActiveStage] = useState<WaOrderStage>("awaiting_payment");
     const [newBill, setNewBill] = useState<{ row: WaPendingOrderRow; bill: QrisWaBillPayload } | null>(
@@ -181,16 +185,18 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     );
     const [busyId, setBusyId] = useState<string | null>(null);
     const [clockNow, setClockNow] = useState(() => Date.now());
+    const loadSequence = useRef(0);
     const previousPendingIds = useRef<Set<string> | null>(null);
     const previousNotificationSnapshot = useRef<Record<string, number> | null>(null);
     const [, setSeenVersion] = useState(0);
+    const notificationScopeId = createNotificationScopeId(businessId, outletId, notificationUserId);
 
     const hasUnreadOrder = useCallback((orderRows: WaPendingOrderRow[]) => orderRows.some((order) =>
       isWaOrderStage(order.status) && order.status !== "completed" && isNotificationUnread(
-        createNotificationSeenId("wa-order", businessId, order.id),
+        createNotificationSeenId("wa-order", notificationScopeId, order.id),
         order.updated_at || order.created_at,
       ),
-    ), [businessId]);
+    ), [notificationScopeId]);
 
     const dispatchUnreadState = useCallback((orderRows: WaPendingOrderRow[]) => {
       window.dispatchEvent(new CustomEvent(POS_WA_UNREAD_UPDATED_EVENT, {
@@ -200,12 +206,12 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
 
     const markOrderSeen = useCallback((row: WaPendingOrderRow) => {
       markNotificationsSeen([{
-        id: createNotificationSeenId("wa-order", businessId, row.id),
+        id: createNotificationSeenId("wa-order", notificationScopeId, row.id),
         latestServerTimestampMs: row.updated_at || row.created_at,
       }]);
       setSeenVersion((version) => version + 1);
       dispatchUnreadState(rows);
-    }, [businessId, dispatchUnreadState, rows]);
+    }, [dispatchUnreadState, notificationScopeId, rows]);
 
     const openPendingList = useCallback(() => {
       setActiveStage("awaiting_payment");
@@ -213,6 +219,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     }, []);
 
     const load = useCallback(async (source: NotificationAlertSource = "poller", markSeenOrderIds: readonly string[] = []) => {
+      const sequence = ++loadSequence.current;
       if (!businessId || !outletId) {
         setRows([]);
         dispatchUnreadState([]);
@@ -220,10 +227,12 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       }
       try {
         await expireStaleWaPendingOrders(businessId, outletId);
+        if (sequence !== loadSequence.current) return;
         const nextRows = await listActiveWaPendingOrders(businessId, outletId);
+        if (sequence !== loadSequence.current) return;
         const currentSnapshot = createNotificationSnapshot(
           nextRows,
-          (row) => createNotificationSeenId("wa-order", businessId, row.id),
+          (row) => createNotificationSeenId("wa-order", notificationScopeId, row.id),
           (row) => row.updated_at || row.created_at,
         );
         const previousSnapshot = previousNotificationSnapshot.current;
@@ -234,7 +243,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           // perangkat ini sendiri, jadi sengaja senyap.
           const newAwaitingPaymentRows = nextRows.filter((row) => {
             if (row.status !== "awaiting_payment") return false;
-            const id = createNotificationSeenId("wa-order", businessId, row.id);
+            const id = createNotificationSeenId("wa-order", notificationScopeId, row.id);
             return !previousSnapshot?.[id];
           });
           if (newAwaitingPaymentRows.length > 0) {
@@ -255,10 +264,17 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           nextRows.filter((row) => row.status === "awaiting_payment").map((row) => row.id),
         );
 
-        const rowsMarkedSeen = nextRows.filter((row) => markSeenOrderIds.includes(row.id));
+        if (sequence !== loadSequence.current) return;
+        const rowsMarkedSeen = nextRows.filter((row) =>
+          ((listOpenRef.current && row.status !== "completed") || markSeenOrderIds.includes(row.id)) &&
+          isNotificationUnread(
+            createNotificationSeenId("wa-order", notificationScopeId, row.id),
+            row.updated_at || row.created_at,
+          ),
+        );
         if (rowsMarkedSeen.length > 0) {
           markNotificationsSeen(rowsMarkedSeen.map((row) => ({
-            id: createNotificationSeenId("wa-order", businessId, row.id),
+            id: createNotificationSeenId("wa-order", notificationScopeId, row.id),
             latestServerTimestampMs: row.updated_at || row.created_at,
           })));
           setSeenVersion((version) => version + 1);
@@ -268,7 +284,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       } catch (err) {
         console.warn("[WA Pending] load:", err);
       }
-    }, [businessId, dispatchUnreadState, outletId, openPendingList]);
+    }, [businessId, dispatchUnreadState, notificationScopeId, outletId, openPendingList]);
 
     useImperativeHandle(ref, () => ({
       refresh: () => load("poller"),
@@ -277,7 +293,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         // Pesanan ini baru dibuat oleh perangkat INI: senyap (tanpa nada),
         // dan snapshot langsung diperbarui supaya poller berikutnya tidak
         // menganggapnya sebagai pesanan baru.
-        const notificationId = createNotificationSeenId("wa-order", businessId, row.id);
+        const notificationId = createNotificationSeenId("wa-order", notificationScopeId, row.id);
         markNotificationsSeen([{
           id: notificationId,
           latestServerTimestampMs: row.updated_at || row.created_at,
@@ -291,7 +307,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         dispatchUnreadState(rows);
         void load("self");
       },
-    }), [businessId, load, openPendingList, rows]);
+    }), [businessId, load, notificationScopeId, openPendingList, rows]);
 
     useEffect(() => {
       // Muatan pertama = baseline: tidak pernah berbunyi.
@@ -305,6 +321,10 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       }, LIST_REFRESH_INTERVAL_MS);
       return () => window.clearInterval(t);
     }, [load]);
+
+    useEffect(() => {
+      if (listOpen) void load("self");
+    }, [listOpen, load]);
 
     useEffect(() => {
       const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
@@ -448,7 +468,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
     const unreadIds = rows.filter((row) => {
       if (!isWaOrderStage(row.status) || row.status === "completed") return false;
       return isNotificationUnread(
-        createNotificationSeenId("wa-order", businessId, row.id),
+        createNotificationSeenId("wa-order", notificationScopeId, row.id),
         row.updated_at || row.created_at,
       );
     });

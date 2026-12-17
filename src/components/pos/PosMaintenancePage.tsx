@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -45,6 +45,7 @@ import { useMaintenanceTicketPhoto } from "@/hooks/useMaintenanceTicketPhoto";
 import type { MaintenanceFilterStatus } from "@/lib/maintenance-agenda";
 import { filterMaintenanceRequests } from "@/lib/maintenance-agenda";
 import {
+  createNotificationScopeId,
   createNotificationSeenId,
   isNotificationUnread,
   markNotificationsSeen,
@@ -76,15 +77,18 @@ export function PosMaintenancePage({
   businessId,
   outletId,
   reporterName,
+  notificationUserId,
 }: {
   businessId: string;
   outletId: string | null;
   reporterName: string;
+  notificationUserId: string;
 }) {
   const [rows, setRows] = useState<MaintenanceTicketWithOutlet[]>([]);
   const [resolvedOutletId, setResolvedOutletId] = useState<string | null>(null);
   const [latestHqMessageAt, setLatestHqMessageAt] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [loadedNotificationScope, setLoadedNotificationScope] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useState<MaintenanceTab>("maintenance");
   const [view, setView] = useState<TicketView>("list");
@@ -100,10 +104,19 @@ export function PosMaintenancePage({
   const [quantity, setQuantity] = useState("1");
   const [estimatedPrice, setEstimatedPrice] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
+  const notificationScopeId = createNotificationScopeId(
+    businessId,
+    resolvedOutletId || outletId,
+    notificationUserId,
+  );
+  const notificationScopeKey = resolvedOutletId || outletId
+    ? `${businessId}:${resolvedOutletId || outletId}`
+    : null;
 
   const reload = useCallback(async () => {
     if (!businessId) {
       setRows([]);
+      setLoadedNotificationScope(null);
       return;
     }
     setLoading(true);
@@ -112,6 +125,7 @@ export function PosMaintenancePage({
       if (!resolvedOutletId) {
         setResolvedOutletId(null);
         setRows([]);
+        setLoadedNotificationScope(null);
         return;
       }
       setResolvedOutletId(resolvedOutletId);
@@ -122,9 +136,11 @@ export function PosMaintenancePage({
       }).catch(() => ({ latestByTicket: {} as Record<string, string>, available: false }));
       setRows(nextRows);
       setLatestHqMessageAt(messages.latestByTicket);
+      setLoadedNotificationScope(`${businessId}:${resolvedOutletId}`);
     } catch {
       toast.error("Gagal memuat tiket perbaikan dan pengajuan");
       setRows([]);
+      setLoadedNotificationScope(null);
     } finally {
       setLoading(false);
     }
@@ -173,10 +189,10 @@ export function PosMaintenancePage({
   const unreadByTab = useMemo(() => {
     const hasUnread = (tickets: MaintenanceTicketWithOutlet[]) => tickets.some((row) =>
       isNotificationUnread(
-        createNotificationSeenId("maintenance", businessId, row.id),
+        createNotificationSeenId("maintenance", notificationScopeId, row.id),
         row.updated_at || row.created_at,
       ) || isNotificationUnread(
-        createNotificationSeenId("maintenance-chat", businessId, row.id),
+        createNotificationSeenId("maintenance-chat", notificationScopeId, row.id),
         latestHqMessageAt[row.id] || 0,
       ),
     );
@@ -184,37 +200,70 @@ export function PosMaintenancePage({
       maintenance: hasUnread(maintenanceRows),
       purchase: hasUnread(purchaseRows),
     };
-  }, [maintenanceRows, purchaseRows, latestHqMessageAt, businessId, seenVersion]);
+  }, [maintenanceRows, purchaseRows, latestHqMessageAt, notificationScopeId, seenVersion]);
+
+  const markTabSeen = useCallback((targetTab: MaintenanceTab) => {
+    const tickets = targetTab === "maintenance" ? maintenanceRows : purchaseRows;
+    const seenEntries = tickets.flatMap((ticket) => {
+      const entries = [
+        {
+          id: createNotificationSeenId("maintenance", notificationScopeId, ticket.id),
+          latestServerTimestampMs: ticket.updated_at || ticket.created_at,
+        },
+        {
+          id: createNotificationSeenId("maintenance-chat", notificationScopeId, ticket.id),
+          latestServerTimestampMs: latestHqMessageAt[ticket.id] || 0,
+        },
+      ];
+      return entries.filter((entry) =>
+        isNotificationUnread(entry.id, entry.latestServerTimestampMs),
+      );
+    });
+    if (seenEntries.length === 0) return;
+    markNotificationsSeen(seenEntries);
+    setSeenVersion((value) => value + 1);
+  }, [latestHqMessageAt, maintenanceRows, notificationScopeId, purchaseRows]);
+
+  const initialTabSeenScope = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !notificationScopeKey ||
+      loadedNotificationScope !== notificationScopeKey ||
+      initialTabSeenScope.current === notificationScopeKey
+    ) return;
+    initialTabSeenScope.current = notificationScopeKey;
+    markTabSeen(tab);
+  }, [loadedNotificationScope, markTabSeen, notificationScopeKey, tab]);
 
   const markTicketSeen = useCallback((ticket: MaintenanceTicketWithOutlet) => {
     markNotificationsSeen([{
-      id: createNotificationSeenId("maintenance", businessId, ticket.id),
+      id: createNotificationSeenId("maintenance", notificationScopeId, ticket.id),
       latestServerTimestampMs: ticket.updated_at || ticket.created_at,
     }]);
     setSeenVersion((value) => value + 1);
-  }, [businessId]);
+  }, [notificationScopeId]);
 
   const markChatSeen = useCallback((ticket: MaintenanceTicketWithOutlet) => {
     markNotificationsSeen([{
-      id: createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      id: createNotificationSeenId("maintenance-chat", notificationScopeId, ticket.id),
       latestServerTimestampMs: latestHqMessageAt[ticket.id] || 0,
     }]);
     setSeenVersion((value) => value + 1);
-  }, [businessId, latestHqMessageAt]);
+  }, [latestHqMessageAt, notificationScopeId]);
 
   const isTicketUnread = (ticket: MaintenanceTicketWithOutlet) => {
     return isNotificationUnread(
-      createNotificationSeenId("maintenance", businessId, ticket.id),
+      createNotificationSeenId("maintenance", notificationScopeId, ticket.id),
       ticket.updated_at || ticket.created_at,
     ) || isNotificationUnread(
-      createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      createNotificationSeenId("maintenance-chat", notificationScopeId, ticket.id),
       latestHqMessageAt[ticket.id] || 0,
     );
   };
 
   const isChatUnread = (ticket: MaintenanceTicketWithOutlet) => {
     return isNotificationUnread(
-      createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+      createNotificationSeenId("maintenance-chat", notificationScopeId, ticket.id),
       latestHqMessageAt[ticket.id] || 0,
     );
   };
@@ -229,6 +278,7 @@ export function PosMaintenancePage({
 
   const openTab = (nextTab: MaintenanceTab) => {
     setTab(nextTab);
+    markTabSeen(nextTab);
     setView("list");
     setActiveTicketId(null);
     setChatOpen(false);
@@ -292,7 +342,7 @@ export function PosMaintenancePage({
         photoDataUrl: photo,
       });
       markNotificationsSeen([{
-        id: createNotificationSeenId("maintenance", businessId, createdTicket.id),
+        id: createNotificationSeenId("maintenance", notificationScopeId, createdTicket.id),
         latestServerTimestampMs: createdTicket.updated_at || createdTicket.created_at,
       }]);
       setSeenVersion((value) => value + 1);

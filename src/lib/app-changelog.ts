@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.94";
+export const APP_RELEASE_VERSION = "2.0.95";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.95",
+    badge: "Perbaikan",
+    title: "Notifikasi Perbaikan lebih jelas dan konsisten",
+    summary:
+      "Rail POS tertutup menjadi kapsul 52px dengan logo PNG transparan dan titik merah yang tidak menutupi ikon. Tab Kerusakan dan Pengajuan Barang kini menyimpan status dibaca per outlet/pengguna; tema Forest Noir menjadi hijau default.",
+    location: "POS → Sidebar, Perbaikan, dan Tema",
+    targetRoute: "/pos/maintenance",
+  },
   {
     version: "2.0.94",
     badge: "Perbaikan",

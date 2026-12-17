@@ -116,16 +116,16 @@ body {
   --card-foreground: hsl(218 55% 9%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(218 55% 9%);
-  --brand-primary: #0B4D3C;
-  --brand-primary-hover: #083B2E;
-  --brand-glow: rgba(52, 211, 153, 0.36);
-  --brand-gradient-from: #189670;
-  --brand-gradient-mid: #0C5842;
-  --brand-gradient-to: #031A13;
-  --brand-soft: #ECF6F2;
-  --brand-border: #BFE0D4;
-  --brand-text: #0B4D3C;
-  --brand-text-on-dark: #A7F3D0;
+  --brand-primary: #006B0E;
+  --brand-primary-hover: #00540B;
+  --brand-glow: rgba(0, 125, 16, 0.35);
+  --brand-gradient-from: #007D10;
+  --brand-gradient-mid: #01420F;
+  --brand-gradient-to: #02060E;
+  --brand-soft: #ECF7EE;
+  --brand-border: #B8DFBE;
+  --brand-text: #006B0E;
+  --brand-text-on-dark: #B8DFBE;
   --primary: var(--brand-primary);
   --primary-foreground: #ffffff;
   --secondary: hsl(211 78% 95%);
@@ -253,36 +253,96 @@ body {
   }
 }
 
-.pos-sidebar-active-tab {
-  isolation: isolate;
+@utility pos-luxury-gradient-shell {
+  background-color: var(--brand-gradient-to, #031a13) !important;
+  background-image:
+    radial-gradient(
+      95% 38% at 50% -4%,
+      var(--brand-glow, rgba(52, 211, 153, 0.42)) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      80% 55% at 18% 100%,
+      color-mix(in srgb, var(--brand-gradient-from, #189670) 28%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      var(--brand-gradient-from, #189670) 0%,
+      var(--brand-gradient-mid, #0c5842) 44%,
+      var(--brand-gradient-to, #031a13) 100%
+    ) !important;
 }
 
-.pos-sidebar-active-tab::before,
-.pos-sidebar-active-tab::after {
+.pos-luxury-sidebar-float {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -12px 24px rgba(0, 0, 0, 0.12),
+    0 14px 40px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(14px) saturate(1.15);
+}
+
+.pos-selector-active {
+  position: absolute;
+  left: 12px;
+  right: 0;
+  background: #ffffff;
+  border-radius: 9999px 0 0 9999px;
+  transition:
+    top 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+    height 0.28s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pos-selector-active::before,
+.pos-selector-active::after {
   position: absolute;
   right: 0;
-  width: 18px;
-  height: 18px;
-  background: radial-gradient(circle at 0 0, transparent 18px, #FFFFFF 18.5px);
   content: "";
+  width: 24px;
+  height: 24px;
   pointer-events: none;
 }
 
-.pos-sidebar-active-tab::before {
-  top: -18px;
+.pos-selector-active::before {
+  top: -24px;
+  background: radial-gradient(circle at 0 0, transparent 24px, #ffffff 24.5px);
 }
 
-.pos-sidebar-active-tab::after {
-  bottom: -18px;
-  background: radial-gradient(circle at 0 18px, transparent 18px, #FFFFFF 18.5px);
+.pos-selector-active::after {
+  bottom: -24px;
+  background: radial-gradient(circle at 0 24px, transparent 24px, #ffffff 24.5px);
 }
 
-.pos-sidebar-inactive-tab {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 100%);
+.luxury-primary,
+:is(button, a, [role="tab"]).bg-primary,
+:is(button, a, [role="tab"])[class*="bg-[var(--brand-primary)]"],
+:is(button, a, [role="tab"])[class*="bg-[#006B0E]"],
+:is(button, a, [role="tab"])[class*="bg-[#0B4D3C]"],
+:is(button, a, [role="tab"])[class*="bg-emerald-"],
+:is(button, a, [role="tab"])[class*="bg-green-"] {
+  background-image: linear-gradient(
+    135deg,
+    var(--brand-gradient-from) 0%,
+    var(--brand-gradient-mid) 65%,
+    var(--brand-gradient-to) 100%
+  ) !important;
+  border-color: var(--brand-primary) !important;
+  transition:
+    filter 180ms ease,
+    transform 180ms ease,
+    box-shadow 180ms ease !important;
 }
 
-.pos-sidebar-inactive-tab:hover {
-  background: rgba(255, 255, 255, 0.2);
+.luxury-primary:hover,
+:is(button, a, [role="tab"]).bg-primary:hover,
+:is(button, a, [role="tab"])[class*="bg-[var(--brand-primary)]"]:hover,
+:is(button, a, [role="tab"])[class*="bg-[#006B0E]"]:hover,
+:is(button, a, [role="tab"])[class*="bg-[#0B4D3C]"]:hover,
+:is(button, a, [role="tab"])[class*="bg-emerald-"]:hover,
+:is(button, a, [role="tab"])[class*="bg-green-"]:hover {
+  filter: brightness(1.08);
 }
 
 #app-scale-shell {

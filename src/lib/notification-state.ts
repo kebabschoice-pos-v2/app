@@ -26,8 +26,25 @@ function getStorage(storage?: NotificationStorage): NotificationStorage | null {
 }
 
 export function notificationTimestampMs(value: number | string | Date | null | undefined): number {
-  const timestamp = value instanceof Date ? value.getTime() : typeof value === "number" ? value : new Date(value || 0).getTime();
+  const timestamp =
+    value instanceof Date
+      ? value.getTime()
+      : typeof value === "number"
+        ? value
+        : typeof value === "string"
+          ? Date.parse(value)
+          : 0;
   return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+export function createNotificationScopeId(
+  businessId: string,
+  outletId: string | null | undefined,
+  userId: string | null | undefined,
+): string {
+  const outletScope = outletId?.trim() || "all";
+  const userScope = userId?.trim().toLowerCase() || "unknown";
+  return `${businessId}:${outletScope}:${userScope}`;
 }
 
 export function createNotificationSeenId(feature: string, businessId: string, itemId: string): string {
@@ -87,14 +104,18 @@ export function markNotificationsSeen(
 ): NotificationSeenState {
   const state = readNotificationSeenState(options.storage);
   const now = options.now ?? Date.now();
+  let changed = false;
   for (const entry of entries) {
     const latestServerTimestampMs = notificationTimestampMs(entry.latestServerTimestampMs);
-    state.last_seen_at[entry.id] = Math.max(
-      state.last_seen_at[entry.id] || 0,
-      now,
-      latestServerTimestampMs,
-    );
+    const previous = state.last_seen_at[entry.id] || 0;
+    if (latestServerTimestampMs <= previous) continue;
+    const next = Math.max(previous, now, latestServerTimestampMs);
+    if (next > previous) {
+      state.last_seen_at[entry.id] = next;
+      changed = true;
+    }
   }
+  if (!changed) return state;
   const target = getStorage(options.storage);
   try {
     target?.setItem(NOTIFICATION_SEEN_STORAGE_KEY, JSON.stringify(state));

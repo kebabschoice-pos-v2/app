@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import {
+  createNotificationScopeId,
   createNotificationSeenId,
   isNotificationUnread,
   markNotificationsSeen,
@@ -80,7 +81,7 @@ function stockRequestBadgeClass(status: StockRequestStatus): string {
   return "bg-primary/10 text-primary border-primary/30";
 }
 
-export function PosInventoryPage() {
+export function PosInventoryPage({ notificationUserId }: { notificationUserId: string }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<OutletInventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -135,6 +136,9 @@ export function PosInventoryPage() {
       try {
         const resolvedOutletId =
           outletId || activeOutletId || (await resolveStockRequestOutletId({ businessId: bid }));
+        if (resolvedOutletId && resolvedOutletId !== activeOutletId) {
+          setActiveOutletId(resolvedOutletId);
+        }
         setRequests(
           await listStockRequestsForOutlet({ businessId: bid, outletId: resolvedOutletId }),
         );
@@ -326,41 +330,52 @@ export function PosInventoryPage() {
   }, [items, selectedCategory, searchQuery]);
 
   const criticalItems = useMemo(() => items.filter((item) => item.status === "kritis"), [items]);
+  const notificationScopeId = createNotificationScopeId(
+    activeBusinessId,
+    activeOutletId,
+    notificationUserId,
+  );
   const hasUnreadRequests = useMemo(() => {
     return requests.some((request) => {
       if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
       return isNotificationUnread(
-        createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
+        createNotificationSeenId("stock-transfer", notificationScopeId, request.id),
         request.updated_at || request.requested_at,
       );
     });
-  }, [requests, activeBusinessId, seenVersion]);
+  }, [requests, notificationScopeId, seenVersion]);
   const hasUnreadWaste = useMemo(
     () =>
       wasteReports.some(
         (report) =>
           ["approved", "rejected"].includes(report.status || "") &&
           isNotificationUnread(
-            createNotificationSeenId("waste", activeBusinessId, report.id),
+            createNotificationSeenId("waste", notificationScopeId, report.id),
             report.updated_at || report.created_at,
           ),
       ),
-    [wasteReports, activeBusinessId, seenVersion],
+    [wasteReports, notificationScopeId, seenVersion],
   );
 
   useEffect(() => {
     if (activeTab !== "requests" || requests.length === 0) return;
-    markNotificationsSeen(
-      requests
-        .filter((request) => ["approved", "sent", "completed", "rejected"].includes(request.status))
-        .map((request) => ({
-          id: createNotificationSeenId("stock-transfer", activeBusinessId, request.id),
-          latestServerTimestampMs: request.updated_at || request.requested_at,
-        })),
-    );
+    const seenEntries = requests
+      .filter((request) =>
+        ["approved", "sent", "completed", "rejected"].includes(request.status) &&
+        isNotificationUnread(
+          createNotificationSeenId("stock-transfer", notificationScopeId, request.id),
+          request.updated_at || request.requested_at,
+        ),
+      )
+      .map((request) => ({
+        id: createNotificationSeenId("stock-transfer", notificationScopeId, request.id),
+        latestServerTimestampMs: request.updated_at || request.requested_at,
+      }));
+    if (seenEntries.length === 0) return;
+    markNotificationsSeen(seenEntries);
     window.dispatchEvent(new CustomEvent("stock-requests:seen"));
     setSeenVersion((version) => version + 1);
-  }, [activeTab, requests, activeBusinessId]);
+  }, [activeTab, requests, notificationScopeId]);
 
   useEffect(() => {
     if (!activeBusinessId) return;
@@ -384,16 +399,22 @@ export function PosInventoryPage() {
 
   useEffect(() => {
     if (activeTab !== "waste" || wasteReports.length === 0 || !activeBusinessId) return;
-    markNotificationsSeen(
-      wasteReports
-        .filter((report) => ["approved", "rejected"].includes(report.status || ""))
-        .map((report) => ({
-          id: createNotificationSeenId("waste", activeBusinessId, report.id),
-          latestServerTimestampMs: report.updated_at || report.created_at,
-        })),
-    );
+    const seenEntries = wasteReports
+      .filter((report) =>
+        ["approved", "rejected"].includes(report.status || "") &&
+        isNotificationUnread(
+          createNotificationSeenId("waste", notificationScopeId, report.id),
+          report.updated_at || report.created_at,
+        ),
+      )
+      .map((report) => ({
+        id: createNotificationSeenId("waste", notificationScopeId, report.id),
+        latestServerTimestampMs: report.updated_at || report.created_at,
+      }));
+    if (seenEntries.length === 0) return;
+    markNotificationsSeen(seenEntries);
     setSeenVersion((version) => version + 1);
-  }, [activeTab, wasteReports, activeBusinessId]);
+  }, [activeTab, wasteReports, notificationScopeId]);
 
   // Handle Submit Stock Request — tulis langsung ke Supabase (bukan localStorage).
   const handleSubmitRequest = async (e: React.FormEvent) => {

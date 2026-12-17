@@ -213,6 +213,7 @@ import {
   listStockRequestProbesForOutlet,
   listStockRequestsForHq,
   listStockRequestsForOutlet,
+  resolveStockRequestOutletId,
 } from "@/services/stock-requests.service";
 import { listOwnerTasks } from "@/services/owner-tasks.service";
 import { getPendingWasteProbes } from "@/services/inventory.service";
@@ -484,6 +485,7 @@ import {
 } from "@/lib/notification-alert";
 import {
   createNotificationSeenId,
+  createNotificationScopeId,
   hasUnreadNotificationInGroup,
   hasNewNotificationDelta,
   isNotificationUnread,
@@ -502,8 +504,13 @@ import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { PosWaPendingLayer, type PosWaPendingLayerHandle } from "@/components/pos/PosWaPendingLayer";
-import { POS_WA_UNREAD_UPDATED_EVENT } from "@/lib/wa-order-stages";
-import { createWaPendingOrder, markWaPendingPaid, type WaPendingOrderRow } from "@/services/wa-pending-orders.service";
+import { isWaOrderStage, POS_WA_UNREAD_UPDATED_EVENT } from "@/lib/wa-order-stages";
+import {
+  createWaPendingOrder,
+  listActiveWaPendingOrders,
+  markWaPendingPaid,
+  type WaPendingOrderRow,
+} from "@/services/wa-pending-orders.service";
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
 import {
@@ -2592,6 +2599,24 @@ function Sidebar({
   // Show POS OUTLET SYSTEM if cashier, or if an user is on any POS page
   const isPosPage = isPosPageKey(active);
   const isPosMode = isCashier || isPosPage;
+  const posSelectorRef = useRef<HTMLDivElement>(null);
+  const posMenuRefs = useRef(new Map<string, HTMLAnchorElement>());
+
+  useEffect(() => {
+    if (!isPosMode || isCollapsed || !posSelectorRef.current) return;
+
+    const activeElement = Array.from(posMenuRefs.current.entries()).find(([key]) => {
+      if (key === "pos-orders") return active === "pos-orders" || active === "pos-receipt";
+      if (key === "pos-attendance") {
+        return ["pos-attendance-in", "pos-attendance-out", "pos-attendance-history", "pos-attendance-shifts"].includes(active);
+      }
+      return key === active;
+    })?.[1];
+
+    if (!activeElement) return;
+    posSelectorRef.current.style.top = `${activeElement.offsetTop}px`;
+    posSelectorRef.current.style.height = `${activeElement.offsetHeight}px`;
+  }, [active, isCollapsed, isPosMode]);
 
   // Active shift state for POS banner (resolved strictly per active outlet)
   const [hasActiveShift, setHasActiveShift] = useState(false);
@@ -2801,98 +2826,146 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "sticky top-0 hidden shrink-0 transition-all duration-[180ms] ease-out min-[680px]:flex min-h-0 flex-col items-stretch",
+          "sticky top-0 z-10 hidden shrink-0 transition-all duration-[200ms] ease-out min-[680px]:flex min-h-0 flex-col items-stretch bg-transparent",
           isCollapsed
-            ? "overflow-hidden my-2 ml-2 rounded-[30px] border border-white/20 bg-card shadow-lg"
+            ? "pos-luxury-gradient-shell pos-luxury-sidebar-float my-2.5 ml-2.5 mr-2.5 overflow-visible rounded-[26px] border-0"
             : "min-[680px]:h-app-dvh overflow-visible rounded-none border-0 bg-transparent",
         )}
         style={{
-          backgroundImage:
-            "radial-gradient(120% 42% at 50% 0%, var(--brand-glow) 0%, transparent 68%), linear-gradient(180deg, var(--brand-gradient-from) 0%, var(--brand-gradient-mid) 46%, var(--brand-gradient-to) 100%)",
-          width: isCollapsed ? 60 : 224,
-          height: isCollapsed ? "calc(100dvh - 16px)" : "100dvh",
-          margin: isCollapsed ? "8px 0 8px 8px" : 0,
-          padding: isCollapsed ? "0.5rem" : 0,
-          border: isCollapsed ? "1px solid rgba(255,255,255,0.22)" : "none",
-          boxShadow: isCollapsed ? "0 12px 32px rgba(0,0,0,0.16)" : "none",
+          width: isCollapsed ? 52 : 236,
+          height: isCollapsed ? "calc(100dvh - 20px)" : "100dvh",
+          margin: isCollapsed ? "10px" : 0,
+          padding: isCollapsed ? "0.75rem 0.5rem 0.625rem" : 0,
         }}
       >
-        <div className={cn("flex w-full shrink-0 items-center gap-2", isCollapsed ? "mb-1 justify-center py-1" : "mb-2 px-3 pt-4")}>
+        <div
+          className={cn(
+            "flex w-full shrink-0 items-center",
+            isCollapsed ? "mb-1 justify-center py-1" : "mb-1 justify-between px-3 pt-4",
+          )}
+        >
           <button
             type="button"
             onClick={onToggleCollapse}
-            title={isCollapsed ? "Buka Sidebar POS" : "Tutup Sidebar POS"}
-            aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}
+            title={isCollapsed ? "Buka Sidebar POS" : "Logo bisnis"}
+            aria-label={isCollapsed ? "Buka Sidebar" : "Logo bisnis"}
             className={cn(
-              "flex size-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full p-1 text-white transition-colors",
-              isCollapsed
-                ? "border border-white/40 bg-white/20 ring-1 ring-white/40 shadow-[inset_0_2px_6px_rgba(255,255,255,0.35)]"
-                : "border border-white/25 bg-white/15 hover:bg-white/20",
+              "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center overflow-visible border-0 bg-transparent p-0 text-white shadow-none ring-0 transition-colors",
+              isCollapsed && "h-9 w-9",
+              !isCollapsed && "pointer-events-none",
             )}
           >
             <img
-              src={snapshot?.logo || "/logo-brand.png?v=2"}
-              alt="Kebab's Choice"
-              className="size-full rounded-full object-contain"
+              src="/logo-sidebar-white.png?v=2"
+              alt="Logo bisnis"
+              className="size-full object-contain"
             />
           </button>
           {!isCollapsed && (
-            <>
-              <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">
-                {snapshot?.businessName || "Kebab's Choice"}
-              </span>
-              <button
-                type="button"
-                onClick={onToggleCollapse}
-                title="Tutup Sidebar POS"
-                aria-label="Tutup Sidebar"
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-colors hover:bg-white/20"
-              >
-                <ChevronLeft className="size-4" />
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Tutup Sidebar POS"
+              aria-label="Tutup Sidebar"
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/15 text-white transition-colors hover:bg-white/20"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
           )}
         </div>
         <nav
           className={cn(
-            "no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-x-visible pr-0",
+            "no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-x-visible pr-0",
             isCollapsed
-              ? "items-center overflow-y-auto py-2"
-              : "items-stretch overflow-visible py-2",
+              ? "items-center gap-1.5 overflow-y-auto py-1.5"
+              : "items-stretch gap-1 overflow-visible pb-4 pt-5",
           )}
         >
+          {!isCollapsed && (
+            <div ref={posSelectorRef} aria-hidden="true" className="pos-selector-active" />
+          )}
           {posRailItems.map((item) => {
             const IconComp = item.icon;
+            const hasUnread =
+              (item.key === "pos-inventory" && hasPosStockUnread) ||
+              (item.key === "pos-maintenance" && hasPosMaintenanceUnread) ||
+              (item.key === "pos-orders" && hasPosWaUnread);
+            const unreadLabel =
+              item.key === "pos-inventory"
+                ? "Update stok belum dilihat"
+                : item.key === "pos-maintenance"
+                  ? "Update perbaikan belum dilihat"
+                  : "Pesanan WhatsApp belum dibaca";
+            const collapsedUnreadDot = hasUnread ? (
+              <span
+                aria-label={unreadLabel}
+                className={cn(
+                  "absolute right-1 top-1 size-2 rounded-full bg-red-500 ring-2",
+                  item.isActive ? "ring-white" : "ring-[var(--brand-gradient-mid,#01420f)]",
+                )}
+              />
+            ) : null;
+            const expandedUnreadDot = hasUnread ? (
+              <span
+                aria-label={unreadLabel}
+                className={cn(
+                  "ml-auto mr-3 size-2 shrink-0 rounded-full bg-red-500 ring-2",
+                  item.isActive ? "ring-white" : "ring-[var(--brand-gradient-mid,#01420f)]",
+                )}
+              />
+            ) : null;
+
+            const iconNode = (
+              <span className="relative inline-flex items-center justify-center">
+                <IconComp className="size-[18px] shrink-0" />
+              </span>
+            );
+
             return (
               <Link
                 key={item.key}
                 to={item.to}
+                ref={(element) => {
+                  if (element) posMenuRefs.current.set(item.key, element);
+                  else posMenuRefs.current.delete(item.key);
+                }}
                 title={isCollapsed ? item.displayLabel : item.title}
                 onClick={() => playPosSound("option")}
                 className={cn(
-                  "relative flex min-h-9 shrink-0 items-center transition-colors duration-150 ease-out active:scale-95",
+                  "relative flex shrink-0 items-center transition-[transform,background-color] duration-150 ease-out active:scale-[0.97]",
                   isCollapsed
                     ? cn(
-                        "size-9 justify-center rounded-full",
+                        "h-9 w-9 justify-center",
                         item.isActive
-                          ? "bg-white text-[var(--brand-primary)] shadow-md"
-                          : "bg-white/10 text-white/85 hover:bg-white/20",
+                          ? "rounded-full bg-white text-[var(--brand-primary)] shadow-[0_6px_18px_rgba(0,0,0,0.18)]"
+                          : "text-white/90",
                       )
                     : cn(
-                        "justify-start gap-3 text-sm",
+                        "min-h-10 text-sm",
                         item.isActive
-                          ? "pos-sidebar-active-tab z-20 ml-3 mr-0 w-[calc(100%-12px)] rounded-l-full rounded-r-none bg-white py-2 pl-3.5 pr-3.5 font-bold text-[#062920]"
-                          : "pos-sidebar-inactive-tab ml-3 mr-3 rounded-full py-2 pl-3.5 pr-3.5 font-semibold text-white",
+                        ? "z-[2] ml-3 mr-0 w-[calc(100%-12px)] justify-start gap-3 bg-transparent py-2 pl-2 pr-4 font-bold text-[#062920]"
+                        : "pos-sidebar-inactive-tab z-[2] ml-3 mr-0 justify-start gap-3 bg-transparent py-1 pl-0 pr-3 font-semibold text-white",
                       ),
                 )}
               >
-                <span className="relative">
-                  <IconComp className="size-4 sm:size-5 shrink-0" />
-                  {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-                  {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-                  {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-                </span>
-                {!isCollapsed && <span className="truncate leading-none">{item.displayLabel}</span>}
+                {isCollapsed ? (
+                  <>
+                    {iconNode}
+                    {collapsedUnreadDot}
+                  </>
+                ) : item.isActive ? (
+                  <>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center text-[#062920]">{iconNode}</span>
+                    <span className="truncate leading-none">{item.displayLabel}</span>
+                    {expandedUnreadDot}
+                  </>
+                ) : (
+                  <>
+                    {iconNode}
+                    <span className="truncate leading-none">{item.displayLabel}</span>
+                    {expandedUnreadDot}
+                  </>
+                )}
               </Link>
             );
           })}
@@ -2901,8 +2974,8 @@ function Sidebar({
         {/* Bottom Utility Stack: Profil + Owner-only 1-Click HQ */}
         <div
           className={cn(
-            "flex w-full shrink-0 flex-col border-t border-white/15",
-            isCollapsed ? "items-center gap-1 py-1.5" : "items-stretch gap-1 px-0 py-1.5 pb-2",
+            "flex w-full shrink-0 flex-col",
+            isCollapsed ? "items-center gap-0.5 py-1" : "items-stretch gap-0.5 px-3 pb-3 pt-1",
           )}
         >
           {/* Pintasan Cepat Shopee Partner: 1 tap buka app com.shopeepay.merchant.id (cek mutasi QRIS) */}
@@ -2921,11 +2994,11 @@ function Sidebar({
             className={cn(
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
-                ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
-                : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                ? "h-9 w-9 justify-center text-white/80 hover:text-white"
+                : "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white",
             )}
           >
-            <Store className="size-4 sm:size-5 shrink-0" />
+            <Store className="size-[18px] shrink-0" />
             {!isCollapsed && <span className="leading-none">Shopee</span>}
           </button>
 
@@ -2965,11 +3038,11 @@ function Sidebar({
             className={cn(
               "flex shrink-0 items-center transition-colors duration-150 cursor-pointer active:scale-95",
               isCollapsed
-                ? "size-9 justify-center rounded-full bg-white/10 text-white/90 hover:bg-white/20"
-                : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                ? "h-9 w-9 justify-center text-white/80 hover:text-white"
+                : "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white",
             )}
           >
-            <MessageCircle className="size-4 sm:size-5 shrink-0" />
+            <MessageCircle className="size-[18px] shrink-0" />
             {!isCollapsed && <span className="leading-none">{t("rail.whatsapp", "WhatsApp")}</span>}
           </button>
 
@@ -2977,23 +3050,20 @@ function Sidebar({
             to="/pos/profile"
             title={t("rail.profile_title", "Profil Kasir & Pengaturan Akun")}
             className={cn(
-              "flex min-h-9 shrink-0 items-center transition-colors duration-150 active:scale-95",
+              "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
               isCollapsed
                 ? cn(
-                    "size-9 justify-center rounded-full",
-                    active === "pos-profile"
-                      ? "bg-white text-[var(--brand-primary)] shadow-sm"
-                      : "bg-white/10 text-white/85 hover:bg-white/20",
+                    "h-9 w-9 justify-center text-white/80 hover:text-white",
                   )
                 : cn(
-                    "ml-3 mr-3 justify-start gap-3 rounded-full py-1.5 pl-3.5 pr-3.5 text-sm",
+                    "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs",
                     active === "pos-profile"
-                      ? "bg-white font-bold text-[#062920]"
-                      : "bg-white/10 font-semibold text-white hover:bg-white/20",
+                      ? "font-semibold text-white"
+                      : "font-medium text-white/75 hover:bg-white/10 hover:text-white",
                   ),
             )}
           >
-            <UserRound className="size-4 sm:size-5 shrink-0" />
+            <UserRound className="size-[18px] shrink-0" />
             {!isCollapsed && <span className="leading-none">{t("rail.profile", "Profil")}</span>}
           </Link>
 
@@ -3004,11 +3074,11 @@ function Sidebar({
               className={cn(
                 "flex shrink-0 items-center transition-colors duration-150 active:scale-95",
                 isCollapsed
-                  ? "size-9 justify-center rounded-full border border-white/20 bg-white/10 text-white/90 hover:bg-white/20"
-                  : "ml-3 mr-3 min-h-9 justify-start gap-3 rounded-full bg-white/10 py-1.5 pl-3.5 pr-3.5 text-sm font-semibold text-white hover:bg-white/20",
+                  ? "h-9 w-9 justify-center text-white/80 hover:text-white"
+                  : "min-h-8 justify-start gap-2 rounded-md py-1 pl-1 pr-2 text-xs font-medium text-white/75 hover:bg-white/10 hover:text-white",
               )}
             >
-              <Building2 className="size-4 sm:size-5 shrink-0" />
+              <Building2 className="size-[18px] shrink-0" />
               {!isCollapsed && <span className="leading-none">{t("rail.hq", "HQ")}</span>}
             </Link>
           )}
@@ -10447,12 +10517,25 @@ function PosPage({
     );
   }, [snapshot.customers, memberSearchQuery]);
 
+  const posDesktopLuxurySheet = Boolean(isSidebarCollapsed === false);
+
   return (
-    <div className="flex-1 w-full flex flex-col min-[680px]:flex-row min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-2">
+    <div
+      className={cn(
+        "flex-1 w-full flex flex-col min-[680px]:flex-row min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-2",
+        posDesktopLuxurySheet && "min-[680px]:gap-3",
+      )}
+    >
       {/* TENGAH: TOOLBAR BERSIH + KATEGORI + KATALOG MENU KOTAK PROPORSIONAL */}
       <section className="flex-1 min-w-0 w-full flex flex-col min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden gap-1.5">
         {/* Toolbar Atas Bersih: Status Online + Cabang/Shift + Cari Menu Lebar. */}
-        <div className="shrink-0 h-11 px-2.5 flex items-center gap-1.5 rounded-lg border border-border/60 bg-card shadow-xs overflow-hidden">
+        <div
+          className={cn(
+            "shrink-0 h-11 px-2.5 flex items-center gap-1.5 rounded-lg border border-border/60 bg-card shadow-xs overflow-hidden",
+            posDesktopLuxurySheet &&
+              "min-[680px]:rounded-md min-[680px]:border-0 min-[680px]:bg-muted/30 min-[680px]:shadow-none",
+          )}
+        >
           {/* Badge Status Online Ringkas */}
           {isPosBrowserOnline ? (
             <span
@@ -10650,7 +10733,11 @@ function PosPage({
         <div
           key={`${selectedCategory}-${posViewMode}`}
           data-route-scroll
-          className="ios-tab-panel flex-1 min-h-0 min-[680px]:overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-2.5"
+          className={cn(
+            "ios-tab-panel flex-1 min-h-0 min-[680px]:overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-2.5",
+            posDesktopLuxurySheet &&
+              "min-[680px]:rounded-lg min-[680px]:border-0 min-[680px]:bg-muted/25",
+          )}
         >
           {filteredProducts.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border bg-card/80 p-8 text-center">
@@ -10912,6 +10999,8 @@ function PosPage({
         data-state={isMobileCartDrawerOpen ? "open" : "closed"}
         className={cn(
           "ios-pos-cart-drawer w-[270px] md:w-[300px] lg:w-[330px] shrink-0 h-full flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-float min-w-0",
+          posDesktopLuxurySheet && "min-[680px]:border-border/50 min-[680px]:shadow-sm",
+
           isMobileCartDrawerOpen
             ? "fixed inset-0 z-50 flex w-full h-app-dvh rounded-none min-[680px]:static min-[680px]:z-auto min-[680px]:w-[270px] md:w-[300px] lg:w-[330px] min-[680px]:h-full min-[680px]:rounded-xl"
             : isMobileCartDrawerMounted
@@ -10997,6 +11086,7 @@ function PosPage({
             ref={waPendingLayerRef}
             businessId={snapshot.businessId || ""}
             outletId={selectedOutletId}
+            notificationUserId={profile?.email || "unknown"}
             isQrisModalOpen={isQrisModalOpen}
             qrisModalAmount={Math.round(
               Number(qrisPendingOrder?.total ?? qrisModalData?.amount ?? 0) || 0,
@@ -17087,6 +17177,63 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return () => window.removeEventListener(POS_WA_UNREAD_UPDATED_EVENT, onWaUnreadUpdated);
   }, []);
 
+  useEffect(() => {
+    if (page !== "pos-orders") return;
+    let cancelled = false;
+    setPosWaUnread(false);
+    const markVisibleWaOrdersSeen = async () => {
+      const businessId =
+        snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
+      if (!businessId) return;
+      const staffOutlet = await resolveActiveStaffOutlet().catch(() => null);
+      const outletId =
+        staffOutlet?.outletId ||
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+        snapshot.assignedOutletId ||
+        snapshot.outlets?.find((outlet) => outlet.active !== false)?.id ||
+        "";
+      if (!outletId) return;
+      try {
+        const orders = await listActiveWaPendingOrders(businessId, outletId);
+        if (cancelled) return;
+        const scopeId = createNotificationScopeId(
+          businessId,
+          outletId,
+          profile.email || "unknown",
+        );
+        const visibleOrders = orders.filter(
+          (order) =>
+            order.status !== "completed" &&
+            isWaOrderStage(order.status) &&
+            isNotificationUnread(
+              createNotificationSeenId("wa-order", scopeId, order.id),
+              order.updated_at || order.created_at,
+            ),
+        );
+        if (visibleOrders.length > 0) {
+          markNotificationsSeen(visibleOrders.map((order) => ({
+            id: createNotificationSeenId("wa-order", scopeId, order.id),
+            latestServerTimestampMs: order.updated_at || order.created_at,
+          })));
+        }
+        setPosWaUnread(false);
+      } catch (error) {
+        console.warn("[POS notifications] Gagal menandai pesanan WA sudah dilihat:", error);
+      }
+    };
+    void markVisibleWaOrdersSeen();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    page,
+    profile.email,
+    snapshot.assignedOutletId,
+    snapshot.businessId,
+    snapshot.outlets,
+  ]);
+
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const toggleAiChat = () => {
     setAiChatOpen((open) => !open);
@@ -17394,40 +17541,60 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return;
     }
     let cancelled = false;
+    let refreshSequence = 0;
     const refresh = async (source: NotificationAlertSource = "poller") => {
+      const sequence = ++refreshSequence;
       const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
       if (!businessId) {
-        setPosStockUnread(false);
+        if (!cancelled && sequence === refreshSequence) setPosStockUnread(false);
         return;
       }
       const staffOutlet = await resolveActiveStaffOutlet().catch(() => null);
-      const outletId = staffOutlet?.outletId ||
+      const requestedOutletId = staffOutlet?.outletId ||
         localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
         localStorage.getItem("kebabschoicepos_active_outlet_id") || "";
+      const outletId = await resolveStockRequestOutletId({
+        businessId,
+        outletId: requestedOutletId,
+      });
+      if (cancelled || sequence !== refreshSequence) return;
+      const seenScopeId = createNotificationScopeId(businessId, outletId, profile.email);
       // Probe ringan: hanya baris yang sudah dijawab HQ, tanpa notes/review.
       const requests = await listStockRequestProbesForOutlet({
         businessId,
         outletId,
         limit: NOTIFICATION_POLL_LIMIT,
       });
-      if (cancelled) return;
+      if (cancelled || sequence !== refreshSequence) return;
       const unreadRequests = requests.filter((request) => {
         if (!["approved", "sent", "completed", "rejected"].includes(request.status)) return false;
         return isNotificationUnread(
-          createNotificationSeenId("stock-transfer", businessId, request.id),
+          createNotificationSeenId("stock-transfer", seenScopeId, request.id),
           request.updated_at || request.requested_at,
         );
       });
-      const scope = `${businessId}_${outletId}`;
+      if (page === "pos-inventory" && unreadRequests.length > 0) {
+        markNotificationsSeen(unreadRequests.map((request) => ({
+          id: createNotificationSeenId("stock-transfer", seenScopeId, request.id),
+          latestServerTimestampMs: request.updated_at || request.requested_at,
+        })));
+      }
+      const remainingUnreadRequests = unreadRequests.filter((request) =>
+        isNotificationUnread(
+          createNotificationSeenId("stock-transfer", seenScopeId, request.id),
+          request.updated_at || request.requested_at,
+        ),
+      );
+      const scope = `${businessId}_${outletId}_${profile.email || "unknown"}`;
       const previous = previousPosStockNotice.current;
       const currentSnapshot = Object.fromEntries(requests.map((request) => [
-        createNotificationSeenId("stock-transfer", businessId, request.id),
+        createNotificationSeenId("stock-transfer", seenScopeId, request.id),
         notificationTimestampMs(request.updated_at || request.requested_at),
       ]));
       if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
         const changedRequest = requests.find((request) =>
           notificationTimestampMs(request.updated_at || request.requested_at) >
-          (previous.snapshot[createNotificationSeenId("stock-transfer", businessId, request.id)] || 0),
+          (previous.snapshot[createNotificationSeenId("stock-transfer", seenScopeId, request.id)] || 0),
         );
         emitNotificationAlert(
           buildNotificationAlert("stock_request_updated", {
@@ -17440,11 +17607,11 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         );
       }
       previousPosStockNotice.current = { scope, snapshot: currentSnapshot };
-      posStockNotifications.current = unreadRequests.map((request) => ({
-        id: createNotificationSeenId("stock-transfer", businessId, request.id),
+      posStockNotifications.current = remainingUnreadRequests.map((request) => ({
+        id: createNotificationSeenId("stock-transfer", seenScopeId, request.id),
         timestamp: notificationTimestampMs(request.updated_at || request.requested_at),
       }));
-      setPosStockUnread(unreadRequests.length > 0);
+      setPosStockUnread(remainingUnreadRequests.length > 0);
     };
     void refresh("baseline");
     // 60 detik + skip saat layar mati: FCM Push sudah real-time (rilis 2.0.48).
@@ -17492,7 +17659,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       window.removeEventListener("outlet:changed", onLocalStockRequest);
       stopListeningForPush();
     };
-  }, [page, snapshot.businessId]);
+  }, [page, profile.email, snapshot.businessId]);
 
   useEffect(() => {
     if (!isPosPageKey(page)) {
@@ -17500,21 +17667,26 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return;
     }
     let cancelled = false;
+    let refreshSequence = 0;
     const refresh = async (source: NotificationAlertSource = "poller") => {
+      const sequence = ++refreshSequence;
       const businessId = snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
       if (!businessId) {
-        setPosMaintenanceUnread(false);
+        if (!cancelled && sequence === refreshSequence) setPosMaintenanceUnread(false);
         return;
       }
-      const staffOutlet = await resolveActiveStaffOutlet().catch(() => null);
-      const requestedOutletId = staffOutlet?.outletId ||
+      const requestedOutletId =
+        snapshot.assignedOutletId ||
         localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
-        localStorage.getItem("kebabschoicepos_active_outlet_id") || "";
+        localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+        snapshot.outlets?.find((outlet) => outlet.active !== false)?.id ||
+        "";
       const outletId = await resolveTicketOutletId({ businessId, outletId: requestedOutletId }).catch(() => null);
       if (!outletId) {
-        if (!cancelled) setPosMaintenanceUnread(false);
+        if (!cancelled && sequence === refreshSequence) setPosMaintenanceUnread(false);
         return;
       }
+      const seenScopeId = createNotificationScopeId(businessId, outletId, profile.email);
       // Probe ringan (tanpa foto base64 / nama cabang / hitung pesan) — cukup
       // untuk titik merah & suara. Daftar penuh hanya dimuat di halaman fitur.
       const tickets = await listMaintenanceTicketProbes({
@@ -17526,10 +17698,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         businessId,
         ticketIds: tickets.map((ticket) => ticket.id),
       }).then((result) => result.latestByTicket).catch(() => ({} as Record<string, string>));
-      if (cancelled) return;
+      if (cancelled || sequence !== refreshSequence) return;
       const currentNotifications = tickets.flatMap((ticket) => {
         const statusNotification = {
-          id: createNotificationSeenId("maintenance", businessId, ticket.id),
+          id: createNotificationSeenId("maintenance", seenScopeId, ticket.id),
           timestamp: notificationTimestampMs(ticket.updated_at || ticket.created_at),
         };
         const latestMessageAt = latestMessages[ticket.id];
@@ -17537,14 +17709,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           ? [
               statusNotification,
               {
-                id: createNotificationSeenId("maintenance-chat", businessId, ticket.id),
+                id: createNotificationSeenId("maintenance-chat", seenScopeId, ticket.id),
                 timestamp: notificationTimestampMs(latestMessageAt),
               },
             ]
           : [statusNotification];
       });
       const currentSnapshot = Object.fromEntries(currentNotifications.map((notice) => [notice.id, notice.timestamp]));
-      const scope = `${businessId}_${outletId}`;
+      const scope = `${businessId}_${outletId}_${profile.email || "unknown"}`;
       const previous = previousPosMaintenanceNotice.current;
       if (previous?.scope === scope && hasNewNotificationDelta(previous.snapshot, currentSnapshot)) {
         const changed = currentNotifications.find(
@@ -17552,8 +17724,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         );
         const changedTicket = changed
           ? tickets.find((ticket) =>
-              createNotificationSeenId("maintenance", businessId, ticket.id) === changed.id ||
-              createNotificationSeenId("maintenance-chat", businessId, ticket.id) === changed.id,
+              createNotificationSeenId("maintenance", seenScopeId, ticket.id) === changed.id ||
+              createNotificationSeenId("maintenance-chat", seenScopeId, ticket.id) === changed.id,
             )
           : undefined;
         const hasNewMessage = Boolean(changed?.id.startsWith("maintenance-chat:"));
@@ -17606,7 +17778,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       document.removeEventListener("visibilitychange", onWake);
       stopListeningForPush();
     };
-  }, [page, snapshot.businessId]);
+  }, [
+    page,
+    profile.email,
+    snapshot.assignedOutletId,
+    snapshot.businessId,
+    snapshot.outlets,
+  ]);
 
   useEffect(() => {
     if (!aiChatOpen) return;
@@ -18570,6 +18748,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           businessId={snapshot.businessId || ""}
           outletId={posOutletId}
           reporterName={activeCashierName || profile.displayName || "Kasir"}
+          notificationUserId={profile.email || "unknown"}
         />
       );
     }
@@ -18580,7 +18759,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return <PosShiftCashPage snapshot={snapshot} />;
     }
     if (page === "pos-inventory") {
-      return <PosInventoryPage />;
+      return <PosInventoryPage notificationUserId={profile.email || "unknown"} />;
     }
     if (page === "pos-profile") {
       return (
@@ -18742,10 +18921,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   return (
     <main
       className={cn(
-        "min-h-app-screen bg-background text-foreground",
+        "min-h-app-screen text-foreground",
+        isPosMode
+          ? "bg-background min-[680px]:!bg-transparent"
+          : "bg-background",
         isPosMode &&
           !isSidebarCollapsed &&
-          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col !bg-white",
+          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
         // Hanya Kasir yang butuh viewport terkunci penuh (katalog + cart).
         // Halaman POS lain, termasuk Perbaikan, memakai alur scroll normal yang
         // sama agar tidak ada wrapper bertumpuk.
@@ -18753,7 +18935,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
-      <div className="fixed inset-0 -z-10 bg-background" />
+      <div
+        className={cn(
+          "fixed inset-0 -z-10",
+          isPosMode
+            ? "bg-background min-[680px]:pos-luxury-gradient-shell"
+            : "bg-background",
+        )}
+      />
       {showApkUpdatePopup && (
         <ApkUpdateModal
           state={apkUpdateState}
@@ -18819,7 +19008,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           "flex w-full min-w-0",
           (page === "pos" || (isPosMode && !isSidebarCollapsed)) &&
             "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
-          isPosMode && !isSidebarCollapsed && "bg-white",
+          isPosMode && isSidebarCollapsed
+            ? "min-[680px]:bg-white"
+            : isPosMode && "min-[680px]:pos-luxury-gradient-shell",
         )}
       >
         <Sidebar
@@ -18856,17 +19047,23 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           className={cn(
             "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)] overscroll-y-contain scroll-smooth",
             isPosMode ? "!bg-white" : "bg-muted/30",
+            isPosMode && "border-0 border-l-0",
             page === "pos"
-              ? "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:p-2"
+              ? cn(
+                  "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:bg-white",
+                  !isSidebarCollapsed
+                    ? "min-[680px]:rounded-l-[28px] min-[680px]:p-3 min-[680px]:pl-4 min-[680px]:pr-3 min-[680px]:py-3"
+                    : "min-[680px]:p-2",
+                )
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
-              isPosMode &&
-                !isSidebarCollapsed &&
-                (page === "pos"
-                  ? "!bg-white"
-                  : "!bg-white min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden"),
+            isPosMode &&
+              !isSidebarCollapsed &&
+              (page === "pos"
+                ? "min-[680px]:!bg-white"
+                : "min-[680px]:rounded-l-[24px] min-[680px]:!bg-white min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden"),
           )}
         >
           <div

@@ -5677,23 +5677,23 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
   );
   const styles = fs.readFileSync(path.join(process.cwd(), "src/styles.css"), "utf8");
 
-  // 1. Slim w-20 1-Click POS Icon Rail (Kasir, Pesanan, Shift, Stok, Absen, Profil, Owner HQ) — no nested Order Baru folder
+  // 1. Slim 52px 1-Click POS Icon Rail with the floating active circle — no nested Order Baru folder
   assert.ok(
     posAppCode.includes('aria-label="Navigasi Kasir POS 1-Klik"') &&
       posAppCode.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      posAppCode.includes("width: isCollapsed ? 60 : 224") &&
-      posAppCode.includes('my-2 ml-2 rounded-[30px] border border-white/20 shadow-lg') &&
-      posAppCode.includes("var(--brand-gradient-mid) 46%") &&
-      posAppCode.includes("min-[680px]:h-app-dvh min-[680px]:min-h-0") &&
-      posAppCode.includes("overflow-visible py-2") &&
+      posAppCode.includes("width: isCollapsed ? 52 : 236") &&
+      posAppCode.includes("rounded-[26px] border-0") &&
+      posAppCode.includes("h-9 w-9 justify-center") &&
+      posAppCode.includes("pos-luxury-gradient-shell pos-luxury-sidebar-float") &&
+      posAppCode.includes("absolute right-1 top-1 size-2 rounded-full bg-red-500") &&
+      posAppCode.includes("ml-auto mr-3 size-2 shrink-0 rounded-full bg-red-500") &&
       posAppCode.includes("mr-0 w-[calc(100%-12px)]") &&
-      posAppCode.includes("z-20 ml-3") &&
-      posAppCode.includes("px-3.5 font-bold text-[#062920]") &&
-      posAppCode.includes("size-9 justify-center rounded-full") &&
+      posAppCode.includes("z-[2] ml-3") &&
+      posAppCode.includes("font-bold text-[#062920]") &&
       styles.includes("right: 0;") &&
-      styles.includes("width: 18px;") &&
-      styles.includes("top: -18px;") &&
-      styles.includes("radial-gradient(circle at 0 18px, transparent 18px, #FFFFFF 18.5px)") &&
+      styles.includes("width: 24px;") &&
+      styles.includes("top: -24px;") &&
+      styles.includes("radial-gradient(circle at 0 24px, transparent 24px, #ffffff 24.5px)") &&
       posAppCode.includes('label: "Kasir"') &&
       posAppCode.includes('label: "Pesanan"') &&
       posAppCode.includes('label: "Shift"') &&
@@ -5702,7 +5702,7 @@ test("Enforces a slim POS icon rail, unified top bar with search & online badge,
       posAppCode.includes('to="/pos/profile"') &&
       posAppCode.includes('to="/dashboard"') &&
       !posAppCode.includes('t("pos.new_order", "Order Baru")'),
-    "POS sidebar must use a 60px floating capsule with an expandable label state and 1-click links without a nested Order Baru folder",
+    "POS sidebar must use a 52px floating capsule with spaced unread dots and 1-click links without a nested Order Baru folder",
   );
 
   // 2. Unified POS top bar with search & strict online guard
@@ -5774,7 +5774,8 @@ test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by defau
 
   // 2. Unified non-rainbow TOMORO KPI card surfaces, bg-muted/30 soft canvas & responsive grids (no cramped xl:grid-cols-6 or truncated KPI titles)
   assert.ok(
-    posAppCode.includes("min-h-[calc(100vh-5rem)] bg-muted/30") &&
+    posAppCode.includes("min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)]") &&
+      posAppCode.includes('isPosMode ? "!bg-white" : "bg-muted/30"') &&
       posAppCode.includes(
         "bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden",
       ) &&
@@ -13453,6 +13454,21 @@ test("POS and HQ maintenance tabs show unread dots and open full two-way chats",
       posSrc.includes('data-testid="pos-maintenance-full-chat"'),
   );
   assert.ok(
+    posSrc.includes("markTabSeen(nextTab)") &&
+      posSrc.includes("initialTabSeenScope.current") &&
+      posSrc.includes("markNotificationsSeen(seenEntries)"),
+    "membuka masing-masing tab POS harus menyimpan seen-state untuk tiket dan chat",
+  );
+  const appSrc = fs.readFileSync(
+    path.join(root, "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    appSrc.includes("right-1 top-1 size-2 rounded-full bg-red-500") &&
+      appSrc.includes("ml-auto mr-3 size-2 shrink-0 rounded-full bg-red-500"),
+    "dot sidebar POS tidak menutupi garis ikon pada mode tertutup maupun terbuka",
+  );
+  assert.ok(
     posSrc.includes("MaintenanceTicketChat") &&
       posSrc.includes('data-testid="pos-maintenance-chat-button"'),
   );
@@ -15712,6 +15728,7 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
 test("Versi APK, changelog, dan workflow rilis konsisten", () => {
   const releaseVersion = appChangelog.APP_RELEASE_VERSION;
   const packageMetadata = JSON.parse(readSrc("package.json"));
+  const lockMetadata = JSON.parse(readSrc("package-lock.json"));
   const [, major, minor, patch] = releaseVersion.match(/^(\d+)\.(\d+)\.(\d+)$/) || [];
   assert.ok(major && minor && patch, "versi rilis harus berupa MAJOR.MINOR.PATCH numerik");
   const expectedVersionCode = Number(major) * 10000 + Number(minor) * 1000 + Number(patch);
@@ -15727,6 +15744,12 @@ test("Versi APK, changelog, dan workflow rilis konsisten", () => {
     releaseVersion,
     "versi package harus sama dengan changelog",
   );
+  assert.strictEqual(lockMetadata.version, releaseVersion, "versi lockfile harus sama dengan changelog");
+  assert.strictEqual(
+    lockMetadata.packages[""].version,
+    releaseVersion,
+    "versi package root di lockfile harus sama dengan changelog",
+  );
   assert.ok(
     gradle.includes(`: ${expectedVersionCode}`),
     "versionCode Gradle harus dapat memasang update di atas APK lama",
@@ -15740,6 +15763,11 @@ test("Versi APK, changelog, dan workflow rilis konsisten", () => {
     "workflow memakai versi package, bukan nomor run",
   );
   assert.ok(
+    /branches:\s+- main/.test(workflow) &&
+      workflow.includes('RELEASE_TAG="apk-v${APP_VERSION_NAME}"'),
+    "push ke main otomatis membangun APK dan menetapkan tag apk-v<versi>",
+  );
+  assert.ok(
     workflow.includes("releases/latest/download/KebabsChoicePOS.apk"),
     "manifest rilis memakai tautan APK latest",
   );
@@ -15750,6 +15778,12 @@ test("Versi APK, changelog, dan workflow rilis konsisten", () => {
   assert.ok(
     nativePlugin.includes("new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))"),
     "fallback membuka URL lewat aplikasi/browser sistem",
+  );
+  assert.ok(
+    readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx").includes(
+      "Versi aplikasi v{APP_RELEASE_VERSION}",
+    ) && readSrc("src/routes/_authenticated/settings.tsx").includes('page="profile"'),
+    "route /settings menampilkan versi rilis dari changelog aktif",
   );
 });
 
@@ -16168,6 +16202,40 @@ test("Regression 3: seen timestamp memakai max server/client dan event langsung 
   assert.equal(
     notificationState.isNotificationUnread("maintenance:business:ticket", 1200, seen),
     false,
+  );
+
+  const repeated = notificationState.markNotificationsSeen(
+    [{ id: "maintenance:business:ticket", latestServerTimestampMs: 1200 }],
+    {
+      storage,
+      now: 2000,
+      dispatch: () => {
+        eventCount += 1;
+      },
+    },
+  );
+  assert.equal(repeated.last_seen_at["maintenance:business:ticket"], 1200);
+  assert.equal(eventCount, 1, "refetch item lama tidak menulis ulang seen-state");
+
+  const updated = notificationState.markNotificationsSeen(
+    [{ id: "maintenance:business:ticket", latestServerTimestampMs: 1600 }],
+    {
+      storage,
+      now: 1500,
+      dispatch: () => {
+        eventCount += 1;
+      },
+    },
+  );
+  assert.equal(updated.last_seen_at["maintenance:business:ticket"], 1600);
+  assert.equal(eventCount, 2);
+  assert.equal(
+    notificationState.isNotificationUnread("maintenance:business:ticket", 1600, updated),
+    false,
+  );
+  assert.equal(
+    notificationState.isNotificationUnread("maintenance:business:ticket", 1601, updated),
+    true,
   );
 
   const clientAhead = notificationState.markNotificationsSeen(
@@ -18197,14 +18265,37 @@ test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles o
   );
   assert.ok(
     app.includes('data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}') &&
-      app.includes("width: isCollapsed ? 60 : 224") &&
-      app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Tutup Sidebar"}') &&
+      app.includes("width: isCollapsed ? 52 : 236") &&
+      app.includes('aria-label={isCollapsed ? "Buka Sidebar" : "Logo bisnis"}') &&
       app.includes("<ChevronLeft className=\"size-4\" />") &&
-      app.includes("pos-sidebar-active-tab z-20 ml-3") &&
-      app.includes("bg-white px-3.5 font-bold text-[#062920]") &&
+      app.includes("className=\"pos-selector-active\"") &&
+      app.includes("z-[2] ml-3 mr-0 w-[calc(100%-12px)]") &&
+      app.includes("font-bold text-[#062920]") &&
       app.includes("onToggleSidebar && !isPosPage") &&
       !app.includes("Buka Sidebar Navigasi POS"),
-    "POS logo and expanded-state chevron must toggle the sidebar without a separate POS header/floating toggle",
+    "transparent POS logo and expanded-state chevron must toggle the sidebar without a separate POS header/floating toggle",
+  );
+});
+
+test("POS sidebar uses the transparent white logo asset without image filters", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const logo = fs.readFileSync(
+    path.join(process.cwd(), "public/logo-sidebar-white.png"),
+  );
+  const logoImageStart = app.indexOf('<img\n              src="/logo-sidebar-white.png');
+  const logoImageEnd = app.indexOf("/>", logoImageStart);
+  const logoImage = logoImageStart >= 0 ? app.slice(logoImageStart, logoImageEnd) : "";
+
+  assert.deepStrictEqual(
+    Array.from(logo.subarray(0, 8)),
+    [137, 80, 78, 71, 13, 10, 26, 10],
+    "sidebar logo must be a PNG",
+  );
+  assert.equal(logo.readUInt8(25), 6, "sidebar PNG must include an alpha channel");
+  assert.ok(
+    logoImage.includes('className="size-full object-contain"') &&
+      !/brightness-0|grayscale|contrast-200|invert|mix-blend-screen/.test(logoImage),
+    "sidebar displays the transparent asset directly without filters or a solid-background treatment",
   );
 });
 
@@ -18226,11 +18317,12 @@ test("All active color themes apply luxury tokens and legacy green utilities res
     assert.ok(theme.includes(`root.style.setProperty("${token}"`), `${token} must follow the active theme`);
   }
   assert.ok(
-    theme.includes('primary: "#0B4D3C"') &&
-      theme.includes('glow: "rgba(52, 211, 153, 0.36)"') &&
-      theme.includes('gradientFrom: "#189670"') &&
-      theme.includes('gradientMid: "#0C5842"') &&
-      theme.includes('gradientTo: "#031A13"') &&
+    theme.includes('label: "Forest Noir"') &&
+      theme.includes('primary: "#006B0E"') &&
+      theme.includes('glow: "rgba(0, 125, 16, 0.35)"') &&
+      theme.includes('gradientFrom: "#007D10"') &&
+      theme.includes('gradientMid: "#01420F"') &&
+      theme.includes('gradientTo: "#02060E"') &&
       theme.includes('primary: "#123B6D"') &&
       theme.includes('gradientFrom: "#2878C7"') &&
       theme.includes('primary: "#4C1D6E"') &&
@@ -18239,13 +18331,21 @@ test("All active color themes apply luxury tokens and legacy green utilities res
     "Every existing theme ID must use its luxury primary and gradient palette",
   );
   assert.ok(
-    styles.includes("--brand-primary: #0B4D3C") &&
+    styles.includes("--brand-primary: #006B0E") &&
+      styles.includes("--brand-primary-hover: #00540B") &&
+      styles.includes("--brand-glow: rgba(0, 125, 16, 0.35)") &&
+      styles.includes("--brand-gradient-from: #007D10") &&
+      styles.includes("--brand-gradient-mid: #01420F") &&
+      styles.includes("--brand-gradient-to: #02060E") &&
+      styles.includes("--brand-soft: #ECF7EE") &&
+      styles.includes("--brand-border: #B8DFBE") &&
+      styles.includes("--brand-text: #006B0E") &&
       styles.includes("--color-green-600: var(--brand-primary)") &&
       styles.includes("--color-emerald-500: var(--brand-primary)") &&
       styles.includes("--color-teal-600: var(--brand-primary)") &&
       styles.includes("linear-gradient(180deg, var(--brand-gradient-from), var(--brand-gradient-to))") &&
       styles.includes("--background: #ffffff"),
-    "Default tokens, gradient sidebars and old green-family utility classes must use centralized tokens on white/slate surfaces",
+    "Forest Noir default tokens, gradient sidebars and old green-family utility classes must use centralized tokens on white/slate surfaces",
   );
 });
 

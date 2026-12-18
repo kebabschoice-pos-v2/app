@@ -15223,7 +15223,7 @@ test("Menu Tugas Owner ada di grup UTAMA kedua sidebar HQ, bukan CABANG & TIM", 
   assert.strictEqual(ownerTaskLinks.length, 2, "harus ada tepat 2 link (desktop + drawer mobile)");
 
   // Setiap label grup "Utama" harus memuat Tugas Owner tepat setelah Alokasi & Celengan.
-  const utamaLabels = app.split(/[\s>]Utama\n\s*<\/p>/);
+  const utamaLabels = app.split(/[\s>]Utama\r?\n\s*<\/p>/);
   assert.strictEqual(
     utamaLabels.length - 1,
     2,
@@ -17365,8 +17365,8 @@ test("Inventory list & snapshot revalidate: SWR persisten + kolom eksplisit", ()
   assert.ok(app.includes("createSnapshotRevalidator"));
   assert.ok(app.includes("findOutletDeviceAccount"));
   assert.ok(
-    !/from\(\"products\"\)[\s\S]{0,200}?image_url/.test(app),
-    "loadSnapshot products tidak boleh menarik image_url",
+    /from\(\"products\"\)[\s\S]{0,400}?image_url/.test(app),
+    "loadSnapshot products wajib menarik image_url untuk thumbnail katalog POS",
   );
   assert.ok(
     /from\(\"customers\"\)[\s\S]{0,220}?\.limit\(100\)/.test(app),
@@ -18427,7 +18427,7 @@ test("POS defaults to an icon rail and keeps HQ expanded, with sidebar toggles o
 test("POS sidebar uses the transparent white logo asset without image filters", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   const logo = fs.readFileSync(path.join(process.cwd(), "public/logo-sidebar-white.png"));
-  const logoImageStart = app.indexOf('<img\n              src="/logo-sidebar-white.png');
+  const logoImageStart = app.indexOf('src="/logo-sidebar-white.png');
   const logoImageEnd = app.indexOf("/>", logoImageStart);
   const logoImage = logoImageStart >= 0 ? app.slice(logoImageStart, logoImageEnd) : "";
 

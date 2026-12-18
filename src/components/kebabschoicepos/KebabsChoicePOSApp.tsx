@@ -1332,7 +1332,9 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   ] = await Promise.all([
     supabase
       .from("products")
-      .select("id, business_id, name, category, price, cost_price, stock, ai_badge, active")
+      .select(
+        "id, business_id, name, category, price, cost_price, stock, ai_badge, active, image_url",
+      )
       .in("business_id", allUserBusinessIds)
       .eq("active", true)
       .order("created_at", { ascending: true }),
@@ -1373,7 +1375,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .in("business_id", allUserBusinessIds),
     Promise.resolve(
       (supabase.from("menu_items" as any) as any)
-        .select("id, name, price, selling_price, cost_price, category")
+        .select("id, name, price, selling_price, cost_price, category, image_url")
         .in("business_id", allUserBusinessIds),
     ).catch(() => ({ data: null })),
     loadReceiptSettingsInBackground(business.id, targetReceiptOutletId),
@@ -1514,7 +1516,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         code: o.code || "",
         address: o.address || "",
         active: !isOutletDeletedOrArchived(o),
-        settings: {},
+        settings: outletSettingsById.get(o.id) || {},
         ...operational,
       };
     });
@@ -1561,6 +1563,10 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         (typeof row.category === "string" && row.category.trim()) ||
         (typeof mi?.category === "string" && mi.category.trim()) ||
         "",
+      image_url:
+        (typeof row.image_url === "string" && row.image_url.trim()) ||
+        (typeof mi?.image_url === "string" && mi.image_url.trim()) ||
+        null,
     };
     const mapped = productFromRow(
       mergedRow,
@@ -2854,7 +2860,7 @@ function Sidebar({
         aria-label="Navigasi Kasir POS 1-Klik"
         data-pos-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={cn(
-          "pos-luxury-gradient-shell sticky top-0 z-10 hidden shrink-0 transition-none min-[680px]:flex min-h-0 flex-col items-stretch",
+          "pos-luxury-gradient-shell sticky top-0 z-10 hidden shrink-0 self-start transition-none min-[680px]:flex min-h-0 flex-col items-stretch",
           isCollapsed
             ? "pos-luxury-sidebar-float my-2.5 ml-2.5 mr-2.5 overflow-hidden rounded-[26px] border-0"
             : "min-[680px]:h-app-dvh overflow-hidden rounded-none border-0",
@@ -3146,7 +3152,7 @@ function Sidebar({
     <aside
       aria-label="Navigasi Utama HQ"
       className={cn(
-        "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 border-r border-border bg-card transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
+        "sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] h-[calc(100dvh-3.5rem)] shrink-0 self-start border-r border-border bg-card transition-all duration-300 ease-in-out min-[680px]:block overflow-y-auto no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]",
         isCollapsed
           ? "w-0 p-0 border-r-0 opacity-0 overflow-hidden pointer-events-none min-[680px]:w-0"
           : "w-64 p-3.5 opacity-100",
@@ -11685,10 +11691,10 @@ function PosPage({
       {/* LANGKAH 3 — MODAL METODE PEMBAYARAN + REKOMENDASI TUNAI PINTAR (ALA LOYVERSE)   */}
       {/* ======================================================================== */}
       {isPaymentModalOpen && cart.length > 0 && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-3 sm:p-4 animate-in fade-in">
-          <div className="pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+        <div className="pos-dialog-scrim fixed inset-0 z-[9998] flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+          <div className="pos-dialog-panel pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl overflow-hidden">
             {/* Header Modal Pembayaran */}
-            <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-muted/25">
+            <div className="pos-dialog-header flex items-center justify-between px-4 py-3">
               <div>
                 <div className="flex items-center gap-2">
                   <button
@@ -11697,7 +11703,7 @@ function PosPage({
                       setIsPaymentModalOpen(false);
                       setIsCustomerStepModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[0.6875rem] font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/30 bg-white/10 px-2 py-0.5 text-[0.6875rem] font-bold text-white/90 hover:bg-white/20 cursor-pointer"
                   >
                     <ArrowLeft className="size-3" />
                     <span>{t("pos.edit_details", "Ubah Data")}</span>
@@ -12059,10 +12065,10 @@ function PosPage({
       {customizingProduct &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-2.5 sm:p-4 animate-in fade-in">
-            <div className="pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl border border-border bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+          <div className="pos-dialog-scrim fixed inset-0 z-[9998] flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in">
+            <div className="pos-dialog-panel pos-modal-enter relative z-[9999] flex max-h-[94dvh] w-[calc(100vw-2rem)] max-w-lg flex-col rounded-2xl overflow-hidden">
               {/* Modal Header Kompak (h-11, thumbnail w-9 h-9, judul text-sm font-bold + harga dasar inline) */}
-              <div className="flex h-11 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-muted/50 px-3.5">
+              <div className="pos-dialog-header flex h-11 shrink-0 items-center justify-between gap-2.5 px-3.5">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div className="relative w-9 h-9 overflow-hidden rounded-lg bg-primary/10 flex items-center justify-center text-primary font-black shrink-0 border border-border/50">
                     {customizingProduct.image_url ? (
@@ -12099,7 +12105,7 @@ function PosPage({
                   type="button"
                   onClick={() => setCustomizingProduct(null)}
                   aria-label="Tutup modal varian"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25 cursor-pointer"
                 >
                   <X className="size-4" />
                 </button>
@@ -12421,12 +12427,12 @@ function PosPage({
 
       {/* DYNAMIC QRIS REALTIME PAYMENT MODAL (TAHAP 4) */}
       {isQrisModalOpen && qrisModalData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in">
-          <div className="relative flex max-h-[95vh] w-full max-w-md flex-col rounded-[2.5rem] border border-border bg-card shadow-float overflow-hidden">
+        <div className="pos-dialog-scrim fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in">
+          <div className="pos-dialog-panel pos-modal-enter relative flex max-h-[95vh] w-full max-w-md flex-col rounded-2xl overflow-hidden">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-border/80 px-6 py-4 bg-muted/40">
+            <div className="pos-dialog-header flex items-center justify-between px-6 py-4">
               <div className="flex items-center gap-2">
-                <div className="rounded-lg bg-red-600 px-2 py-0.5 text-white font-black text-xs tracking-wider">
+                <div className="rounded-lg border border-white/25 bg-white/15 px-2 py-0.5 font-black text-xs tracking-wider text-white">
                   QRIS
                 </div>
                 <span className="text-xs font-semibold text-muted-foreground">
@@ -12463,11 +12469,11 @@ function PosPage({
             {qrisStatus === "PAID" ? (
               /* Success / LUNAS State */
               <div className="p-6 text-center space-y-4 animate-in zoom-in-95 duration-300">
-                <div className="mx-auto flex size-20 items-center justify-center rounded-full bg-emerald-500/15 border-2 border-emerald-500 text-emerald-500 shadow-xl shadow-emerald-500/20 animate-bounce">
+                <div className="mx-auto flex size-20 items-center justify-center rounded-full border-2 border-[#007D10] bg-[#007D10]/10 text-[#01420F]">
                   <CheckCircle2 className="size-12" />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
+                  <h2 className="text-2xl font-black text-[#01420F] tracking-tight">
                     PEMBAYARAN QRIS LUNAS
                   </h2>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -18911,17 +18917,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   return (
     <main
       className={cn(
-        "min-h-app-screen text-foreground",
+        "min-h-app-screen text-foreground bg-background",
         isPosMode && "pos-main-contained",
-        "bg-background",
-        isPosMode &&
-          !isSidebarCollapsed &&
-          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
-        // Hanya Kasir yang butuh viewport terkunci penuh (katalog + cart).
-        // Halaman POS lain, termasuk Perbaikan, memakai alur scroll normal yang
-        // sama agar tidak ada wrapper bertumpuk.
-        page === "pos" &&
-          "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
+        // Desktop: kunci tinggi viewport; hanya kolom konten yang scroll — sidebar tetap.
+        "min-[680px]:h-app-dvh min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:flex min-[680px]:flex-col",
       )}
     >
       <div className="fixed inset-0 -z-10 bg-background" />
@@ -18987,9 +18986,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       />
       <div
         className={cn(
-          "flex w-full min-w-0",
-          (page === "pos" || (isPosMode && !isSidebarCollapsed)) &&
-            "min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
+          "flex w-full min-w-0 min-[680px]:flex-1 min-[680px]:min-h-0 min-[680px]:overflow-hidden",
           isPosMode && "min-[680px]:bg-background",
         )}
       >
@@ -19025,25 +19022,21 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         <section
           ref={routeContentRef}
           className={cn(
-            "min-w-0 flex-1 w-full min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)] overscroll-y-contain scroll-smooth",
+            "min-w-0 flex-1 w-full overscroll-y-contain scroll-smooth min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)]",
+            "min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden",
             isPosMode ? "!bg-white" : "bg-muted/30",
             isPosMode && "border-0 border-l-0",
             page === "pos"
               ? cn(
-                  "px-2.5 py-2.5 pb-36 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-hidden min-[680px]:bg-white",
+                  "px-2.5 py-2.5 pb-36 min-[680px]:overflow-hidden min-[680px]:bg-white",
                   !isSidebarCollapsed
                     ? "min-[680px]:rounded-l-[28px] min-[680px]:p-3 min-[680px]:pl-4 min-[680px]:pr-3 min-[680px]:py-3"
                     : "min-[680px]:p-2",
                 )
               : isPosMode
-                ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6"
+                ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6 min-[680px]:rounded-l-[24px]"
                 : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
-            isPosMode &&
-              !isSidebarCollapsed &&
-              (page === "pos"
-                ? "min-[680px]:!bg-white"
-                : "min-[680px]:rounded-l-[24px] min-[680px]:!bg-white min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden"),
           )}
         >
           <div

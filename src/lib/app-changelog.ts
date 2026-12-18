@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.103";
+export const APP_RELEASE_VERSION = "2.0.104";
+
+export const APP_RELEASE_NOTES_v2_0_104 = {
+  version: "2.0.104",
+  title: "Foto menu, QRIS & shell POS/HQ",
+  bullets: [
+    "Gambar menu POS kembali tampil (image_url dari products & menu_items)",
+    "Pembayaran QRIS membaca payment_settings outlet dari DB",
+    "Sidebar POS/HQ tetap; konten scroll; modal kasir Forest Noir",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_103 = {
   version: "2.0.103",
@@ -54,6 +64,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.104",
+    badge: "Perbaikan",
+    title: "Foto menu, QRIS & layout kasir/HQ",
+    summary:
+      "loadSnapshot mengambil image_url dan menggabungkan settings outlet untuk QRIS. Shell desktop mengunci sidebar; modal varian/pembayaran/QRIS memakai panel putih + header Forest Noir.",
+    location: "POS & HQ",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.103",
     badge: "Perbaikan",

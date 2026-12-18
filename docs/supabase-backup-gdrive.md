@@ -50,7 +50,7 @@ Di Supabase Dashboard → Project Settings → Database → **Connection string*
 Format:
 
 ```
-postgresql://postgres.[ref]:[PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres
+postgresql://postgres.[ref]:[PASSWORD]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres
 ```
 
 Gunakan secret `SUPABASE_DB_URL` di GitHub (jangan commit ke repo).

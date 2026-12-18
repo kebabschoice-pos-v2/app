@@ -312,7 +312,7 @@ async function runTest() {
         localStorage.setItem("kebabschoicepos_user_role", "cashier");
         localStorage.setItem("kebabschoicepos_active_outlet_id", "outlet-1");
         localStorage.setItem("kebabschoicepos_selected_outlet_id", "outlet-1");
-        localStorage.setItem("sb-adnsqnzbtvqycpqizlso-auth-token", JSON.stringify({
+        localStorage.setItem("sb-xivhtjwylpitulecylrh-auth-token", JSON.stringify({
           access_token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.offline_valid_token",
           refresh_token: "offline_valid_refresh_token",
           expires_in: 3600,

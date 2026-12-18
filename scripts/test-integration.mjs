@@ -9445,7 +9445,7 @@ console.log(
     // Scenario 4: Valid saved cashier session + offline -> lands on /pos and stays on /pos
     const validOfflineStorage = {
       ...staleStorage,
-      "sb-adnsqnzbtvqycpqizlso-auth-token": JSON.stringify({
+      "sb-xivhtjwylpitulecylrh-auth-token": JSON.stringify({
         access_token: "valid-jwt-access-token",
         refresh_token: "valid-refresh-token",
         expires_at: Math.floor(Date.now() / 1000) - 3600, // even after 1h access_token expiry while offline!

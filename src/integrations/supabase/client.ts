@@ -29,8 +29,8 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-const FALLBACK_SUPABASE_URL = "https://adnsqnzbtvqycpqizlso.supabase.co";
-const FALLBACK_SUPABASE_KEY = "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq";
+const FALLBACK_SUPABASE_URL = "https://xivhtjwylpitulecylrh.supabase.co";
+const FALLBACK_SUPABASE_KEY = "sb_publishable_nFBXvZ7w_pqQ2n4-z-FBcQ_JQ_nCesX";
 
 function getSupabaseConfig() {
   const SUPABASE_URL =

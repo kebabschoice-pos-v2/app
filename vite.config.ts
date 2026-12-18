@@ -185,17 +185,17 @@ export default defineConfig({
     base: "/",
     define: {
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(
-        process.env.VITE_SUPABASE_URL || "https://adnsqnzbtvqycpqizlso.supabase.co"
+        process.env.VITE_SUPABASE_URL || "https://xivhtjwylpitulecylrh.supabase.co"
       ),
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
         process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
         process.env.VITE_SUPABASE_ANON_KEY ||
-        "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+        "sb_publishable_nFBXvZ7w_pqQ2n4-z-FBcQ_JQ_nCesX"
       ),
       "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(
         process.env.VITE_SUPABASE_ANON_KEY ||
         process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-        "sb_publishable_ex4aOpM9iTHg68y9wRReyQ_lNMYHWhq"
+        "sb_publishable_nFBXvZ7w_pqQ2n4-z-FBcQ_JQ_nCesX"
       ),
     },
     build: {

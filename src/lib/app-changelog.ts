@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.100";
+export const APP_RELEASE_VERSION = "2.0.101";
+
+export const APP_RELEASE_NOTES_v2_0_101 = {
+  version: "2.0.101",
+  title: "Migrasi Supabase Singapore",
+  bullets: [
+    "Project backend dipindah ke region ap-southeast-1 (Singapore)",
+    "URL & anon key baru untuk web, APK, dan CI",
+    "Skema, RLS, storage, dan seed bisnis Kebab's Choice bersih",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_100 = {
   version: "2.0.100",
@@ -24,6 +34,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.101",
+    badge: "Peningkatan",
+    title: "Backend Supabase region Singapore",
+    summary:
+      "Infrastruktur database dan auth dialihkan ke project Supabase baru di Singapore dengan skema produksi, isolasi tenant, dan akun HQ/POS siap pakai.",
+    location: "Sistem → Infrastruktur",
+    targetRoute: "/auth",
+  },
   {
     version: "2.0.100",
     badge: "Perbaikan",

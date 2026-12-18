@@ -2,6 +2,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { resolveWibRangeBounds, type WibRangePreset } from "@/lib/indonesia-date";
 import {
+  isoDaysAgo,
+  UNBOUNDED_REPORT_MAX_DAYS,
+  UNBOUNDED_REPORT_MAX_ROWS,
+} from "@/lib/egress-budget";
+import {
   fetchInChunks,
   supabaseFetchAll,
   type SupabaseFetchAllResult,
@@ -175,15 +180,29 @@ export interface FetchSalesOrdersOptions {
   includeFinancialMetadata?: boolean;
 }
 
+export type FetchSalesOrdersForBusinessResult = SupabaseFetchAllResult<any> & {
+  egressCapped?: boolean;
+  egressCapNotice?: string;
+};
+
 const SALES_ORDER_FINANCIAL_SELECT =
   "id, total, tax_amount, discount_amount, service_amount, metadata, platform_commission_rate, platform_commission_amount";
 
-function resolveSalesOrderQueryBounds(filter?: SalesOrderQueryFilter) {
+export const SALES_ORDER_EGRESS_CAP_NOTICE =
+  `Rentang "Semua" dibatasi ${UNBOUNDED_REPORT_MAX_DAYS} hari terakhir dan maks. ${UNBOUNDED_REPORT_MAX_ROWS.toLocaleString("id-ID")} pesanan agar egress tetap aman.`;
+
+function resolveSalesOrderQueryBounds(filter?: SalesOrderQueryFilter): {
+  startIso: string | null;
+  endIso: string | null;
+  egressCapped: boolean;
+} {
   if (!filter || (!filter.dateRange && !filter.startDate && !filter.endDate)) {
-    return { startIso: null, endIso: null };
+    return { startIso: null, endIso: null, egressCapped: false };
   }
 
   const dateRange = (filter.dateRange || "custom") as WibRangePreset;
+  let egressCapped = dateRange === "all";
+
   const bounds = {
     startDate: filter.startDate,
     endDate: filter.endDate,
@@ -194,18 +213,38 @@ function resolveSalesOrderQueryBounds(filter?: SalesOrderQueryFilter) {
     serverLookbackDays: exactBounds.startIso ? filter.serverLookbackDays ?? 3 : 0,
   });
 
-  return {
-    startIso: prefetchBounds.startIso ?? exactBounds.startIso,
-    endIso: exactBounds.endIso,
-  };
+  let startIso = prefetchBounds.startIso ?? exactBounds.startIso;
+  let endIso = exactBounds.endIso;
+
+  if (dateRange === "all") {
+    startIso = isoDaysAgo(UNBOUNDED_REPORT_MAX_DAYS);
+    endIso = endIso ?? new Date().toISOString();
+  } else if (startIso && endIso) {
+    const spanMs = new Date(endIso).getTime() - new Date(startIso).getTime();
+    const maxSpanMs = UNBOUNDED_REPORT_MAX_DAYS * 24 * 60 * 60 * 1000;
+    if (spanMs > maxSpanMs) {
+      startIso = isoDaysAgo(UNBOUNDED_REPORT_MAX_DAYS, new Date(endIso));
+      egressCapped = true;
+    }
+  }
+
+  return { startIso, endIso, egressCapped };
 }
 
 export async function fetchSalesOrdersForBusiness(
   businessId: string,
   options: FetchSalesOrdersOptions = {},
-): Promise<SupabaseFetchAllResult<any>> {
+): Promise<FetchSalesOrdersForBusinessResult> {
+  const { startIso, endIso, egressCapped } = resolveSalesOrderQueryBounds(options.filter);
+  const capNotice = egressCapped ? SALES_ORDER_EGRESS_CAP_NOTICE : undefined;
+  const wrap = (result: SupabaseFetchAllResult<any>): FetchSalesOrdersForBusinessResult => ({
+    ...result,
+    egressCapped: egressCapped || result.truncated || undefined,
+    egressCapNotice: egressCapped || result.truncated ? capNotice : undefined,
+  });
+
   if (!businessId) {
-    return { data: [], error: null, pages: 0, truncated: false };
+    return wrap({ data: [], error: null, pages: 0, truncated: false });
   }
 
   const enrichFinancialMetadata = async (result: SupabaseFetchAllResult<any>) => {
@@ -237,7 +276,6 @@ export async function fetchSalesOrdersForBusiness(
     }
   };
 
-  const { startIso, endIso } = resolveSalesOrderQueryBounds(options.filter);
   const buildQuery = () => {
     let query = supabase
       .from("sales_orders")
@@ -254,11 +292,18 @@ export async function fetchSalesOrdersForBusiness(
     if (error) {
       console.error("[sales-orders.service] Limit query error:", error);
     }
-    return enrichFinancialMetadata({ data: data || [], error, pages: 1, truncated: false });
+    return wrap(enrichFinancialMetadata({ data: data || [], error, pages: 1, truncated: false }) as any);
   }
 
-  const paged = await supabaseFetchAll<any>((from, to) => buildQuery().range(from, to));
-  if (!paged.error && !paged.truncated) return enrichFinancialMetadata(paged);
+  const maxRowsCap = options.filter?.dateRange === "all" ? UNBOUNDED_REPORT_MAX_ROWS : undefined;
+  const maxPages = maxRowsCap
+    ? Math.max(1, Math.ceil(maxRowsCap / 1000))
+    : undefined;
+  const paged = await supabaseFetchAll<any>(
+    (from, to) => buildQuery().range(from, to),
+    maxPages ? { maxPages } : undefined,
+  );
+  if (!paged.error && !paged.truncated) return wrap(enrichFinancialMetadata(paged) as any);
 
   if (paged.error) {
     console.error("[sales-orders.service] Paginated query warning, retrying with limit(1000):", paged.error);
@@ -266,7 +311,7 @@ export async function fetchSalesOrdersForBusiness(
 
   const { data, error } = await buildQuery().limit(1000);
   if (!error) {
-    return enrichFinancialMetadata({ data: data || [], error: null, pages: 1, truncated: false });
+    return wrap(enrichFinancialMetadata({ data: data || [], error: null, pages: 1, truncated: false }) as any);
   }
   console.error("[sales-orders.service] Fallback limit(1000) query error:", error);
   return { ...paged, error: error || paged.error };

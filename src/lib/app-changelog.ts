@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.99";
+export const APP_RELEASE_VERSION = "2.0.100";
+
+export const APP_RELEASE_NOTES_v2_0_100 = {
+  version: "2.0.100",
+  title: "Egress HQ & Realtime",
+  bullets: [
+    "Default filter tanggal hemat (Dashboard: hari ini, laporan: 30 hari)",
+    "Realtime sales_orders ringan tanpa loadSnapshot penuh",
+    "Guardrail query shift/kas & cap pesanan rentang panjang",
+  ],
+};
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +24,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.100",
+    badge: "Perbaikan",
+    title: "Egress HQ hemat & Realtime ringan",
+    summary:
+      "Filter tanggal default Dashboard hari ini dan laporan 30 hari terakhir, Realtime sales_orders menyegarkan pesanan tanpa loadSnapshot penuh, serta query shift/kas dan cap rentang panjang mencegah unduhan tak terbatas.",
+    location: "HQ → Dashboard & laporan",
+    targetRoute: "/dashboard",
+  },
   {
     version: "2.0.99",
     badge: "Perbaikan",

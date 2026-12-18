@@ -49,6 +49,21 @@ export const NOTIFICATION_POLL_LIMIT = 30;
  */
 export const DEFAULT_HISTORY_WINDOW_DAYS = 31;
 
+/** Default periode laporan performa / alokasi dana (bukan seumur hidup). */
+export const ANALYTICS_DEFAULT_DATE_RANGE = "last_30_days" as const;
+
+/** Default filter Dashboard HQ (hindari fetch order tanpa batas saat buka). */
+export const DASHBOARD_DEFAULT_DATE_RANGE = "today" as const;
+
+/** Batas aman saat pengguna memilih "Semua" / rentang panjang (rolling WIB). */
+export const UNBOUNDED_REPORT_MAX_DAYS = 90;
+
+/** Batas baris server-side untuk preset "all" / custom lebar (anti puluhan MB sekali klik). */
+export const UNBOUNDED_REPORT_MAX_ROWS = 10_000;
+
+/** Segarkan snapshot dari Realtime `sales_orders` tanpa `loadSnapshot()` penuh. */
+export const SNAPSHOT_ORDERS_REALTIME_LIMIT = 100;
+
 /** TTL cache master (produk, stok, outlet) — stale-while-revalidate di tablet. */
 export const MASTER_DATA_CACHE_TTL_MS = 3 * 60 * 1000;
 

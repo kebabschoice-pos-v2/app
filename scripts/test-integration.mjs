@@ -11606,7 +11606,11 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   );
 
   assert.ok(dashboardSource.includes("filterRevenueOrders"));
-  assert.ok(dashboardSource.includes('useState<AnalyticsFilter["dateRange"]>("all")'));
+  assert.ok(
+    dashboardSource.includes('DASHBOARD_DEFAULT_DATE_RANGE') &&
+      dashboardSource.includes('useState<AnalyticsFilter["dateRange"]>'),
+    "Dashboard default period must not be unbounded \"all\"",
+  );
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
   assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
   assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId, {"));
@@ -17122,6 +17126,64 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
 // ===========================================================================
 
 const egressBudget = await loadTypeScriptModule("src/lib/egress-budget.ts");
+
+
+test("Egress guardrail v2.0.100: default periods, capped orders, shifts tanpa select('*')", () => {
+  const egressSrc = fs.readFileSync(path.resolve(process.cwd(), "src/lib/egress-budget.ts"), "utf8");
+  assert.ok(egressSrc.includes('DASHBOARD_DEFAULT_DATE_RANGE = "today"'));
+  assert.ok(egressSrc.includes('ANALYTICS_DEFAULT_DATE_RANGE = "last_30_days"'));
+  assert.ok(egressSrc.includes("UNBOUNDED_REPORT_MAX_DAYS"));
+  assert.ok(egressSrc.includes("UNBOUNDED_REPORT_MAX_ROWS"));
+
+  const salesSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/sales-orders.service.ts"),
+    "utf8",
+  );
+  assert.ok(salesSrc.includes("UNBOUNDED_REPORT_MAX_DAYS"));
+  assert.ok(salesSrc.includes("UNBOUNDED_REPORT_MAX_ROWS"));
+  assert.ok(salesSrc.includes("egressCapped"));
+
+  const reportsSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/services/reports.service.ts"),
+    "utf8",
+  );
+  assert.ok(reportsSrc.includes("normalizeAnalyticsFilter"));
+  assert.ok(reportsSrc.includes("POS_SHIFT_REPORT_SELECT"));
+  assert.ok(reportsSrc.includes("CASH_MOVEMENT_REPORT_SELECT"));
+  assert.ok(!/from\("pos_shifts"[^)]*\)\s*[^;]*\.select\("\*"/.test(reportsSrc));
+
+  const menuSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/reports/PerformanceMenuPage.tsx"),
+    "utf8",
+  );
+  const outletSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/reports/PerformanceOutletPage.tsx"),
+    "utf8",
+  );
+  const moneySrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
+    "utf8",
+  );
+  assert.ok(menuSrc.includes('useState<DateRangePreset>("last_30_days")'));
+  assert.ok(outletSrc.includes('useState<DateRangePreset>("last_30_days")'));
+  assert.ok(moneySrc.includes('useState<DateRangePreset>("last_30_days")'));
+
+  const appSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+  assert.ok(appSrc.includes("scheduleOrdersLight"));
+  assert.ok(appSrc.includes("SNAPSHOT_ORDERS_REALTIME_LIMIT"));
+  assert.ok(
+    !/table: "sales_orders",[\s\S]{0,200}?scheduleFull\(\)/.test(appSrc),
+    "sales_orders realtime must not trigger full loadSnapshot",
+  );
+  const snapReval = fs.readFileSync(
+    path.resolve(process.cwd(), "src/lib/snapshot-revalidate.ts"),
+    "utf8",
+  );
+  assert.ok(snapReval.includes("scheduleOrdersLight"));
+});
 
 test("Kontrak interval Egress: notifikasi 60 dtk, wake throttle 15 dtk", () => {
   assert.ok(

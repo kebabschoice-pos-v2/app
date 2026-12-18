@@ -204,7 +204,7 @@ export function MoneyAllocationPage({
   onRefresh?: () => Promise<void> | void;
 }) {
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<DateRangePreset>("all");
+  const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
   const [managerPermissions, setManagerPermissions] = useState<ManagerPermissions | null>(null);
   const [userRole, setUserRole] = useState<string>("owner");
   const [loading, setLoading] = useState(true);

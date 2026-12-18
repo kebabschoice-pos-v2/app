@@ -58,7 +58,7 @@ export function PerformanceOutletPage() {
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<BusinessAnalyticsSummary | null>(null);
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<DateRangePreset>("all");
+  const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [allOutletsList, setAllOutletsList] = useState<{ id: string; name: string }[]>([]);

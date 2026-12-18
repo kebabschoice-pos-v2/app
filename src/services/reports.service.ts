@@ -20,7 +20,16 @@ import {
 } from "@/lib/indonesia-date";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
-import { fetchSalesOrdersForBusiness } from "@/services/sales-orders.service";
+import {
+  fetchSalesOrdersForBusiness,
+  SALES_ORDER_EGRESS_CAP_NOTICE,
+} from "@/services/sales-orders.service";
+import { isOutletDeletedOrArchived } from "@/services/outlet.service";
+import {
+  ANALYTICS_DEFAULT_DATE_RANGE,
+  isoDaysAgo,
+  UNBOUNDED_REPORT_MAX_DAYS,
+} from "@/lib/egress-budget";
 
 export interface OutletMetric {
   id: string;
@@ -143,6 +152,7 @@ export interface BusinessAnalyticsSummary {
   dailyTrends: DailyTrendMetric[];
   recommendations: AiRecommendation[];
   filterApplied?: AnalyticsFilter;
+  egressCapNotice?: string;
 }
 
 /**
@@ -221,6 +231,34 @@ export function exportToCSV(
   }
 }
 
+
+export function normalizeAnalyticsFilter(filter?: AnalyticsFilter): {
+  filter: AnalyticsFilter;
+  egressCapped: boolean;
+} {
+  const merged: AnalyticsFilter = {
+    dateRange: filter?.dateRange ?? ANALYTICS_DEFAULT_DATE_RANGE,
+    startDate: filter?.startDate,
+    endDate: filter?.endDate,
+    outletId: filter?.outletId,
+  };
+  let egressCapped = merged.dateRange === "all";
+  if (merged.dateRange === "custom" && merged.startDate && merged.endDate) {
+    const spanMs =
+      new Date(merged.endDate).getTime() - new Date(merged.startDate).getTime();
+    if (spanMs > UNBOUNDED_REPORT_MAX_DAYS * 24 * 60 * 60 * 1000) egressCapped = true;
+  }
+  return { filter: merged, egressCapped };
+}
+
+const POS_SHIFT_REPORT_SELECT =
+  "id, business_id, outlet_id, shift_id, starting_cash, opening_cash, opened_at, start_time, closed_at, end_time, total_cash_out, cash_difference, created_at";
+const CASH_MOVEMENT_REPORT_SELECT =
+  "id, business_id, outlet_id, shift_id, type, amount, reason, description, created_at";
+
+const OUTLET_ANALYTICS_SELECT =
+  "id, name, code, address, active, is_active, status, business_id, created_at";
+
 export async function resolveAllReportBusinessIds(initialBusinessId?: string): Promise<string[]> {
   const ids = new Set<string>();
   if (initialBusinessId) ids.add(initialBusinessId);
@@ -248,19 +286,31 @@ export async function getComprehensiveAnalytics(
   filter?: AnalyticsFilter,
 ): Promise<BusinessAnalyticsSummary> {
   try {
+    const { filter: effectiveFilter, egressCapped: presetCapped } =
+      normalizeAnalyticsFilter(filter);
     const targetBizIds = [businessId];
+    const { startIso: shiftStartIso, endIso: shiftEndIso } =
+      resolveFilterDateBounds(effectiveFilter);
+    let shiftQueryStart = shiftStartIso;
+    let shiftQueryEnd = shiftEndIso;
+    if (effectiveFilter.dateRange === "all" || (!shiftQueryStart && !shiftQueryEnd)) {
+      shiftQueryStart = isoDaysAgo(UNBOUNDED_REPORT_MAX_DAYS);
+      shiftQueryEnd = new Date().toISOString();
+    }
+    let ordersEgressCapNotice: string | undefined = presetCapped
+      ? SALES_ORDER_EGRESS_CAP_NOTICE
+      : undefined;
 
     const fetchOrdersPromise = fetchSalesOrdersForBusiness(businessId, {
-      filter,
+      filter: effectiveFilter,
       includeFinancialMetadata: true,
-    }).then(
-      ({ data, error }) => {
-        if (error) {
-          throw new Error(error.message || "Sales orders could not be loaded.");
-        }
-        return data;
-      },
-    );
+    }).then(({ data, error, egressCapNotice }) => {
+      if (egressCapNotice) ordersEgressCapNotice = egressCapNotice;
+      if (error) {
+        throw new Error(error.message || "Sales orders could not be loaded.");
+      }
+      return data;
+    });
 
     // Wave 1: Execute all independent Supabase queries concurrently (~1 round-trip instead of 14 sequential)
     const [
@@ -278,7 +328,7 @@ export async function getComprehensiveAnalytics(
       Promise.resolve(
         supabase
           .from("outlets")
-          .select("id, name, code, address, active, settings, created_at")
+          .select(OUTLET_ANALYTICS_SELECT)
           .in("business_id", targetBizIds)
           .order("created_at", { ascending: true }),
       ).catch(() => ({ data: null, error: true as any })),
@@ -303,16 +353,26 @@ export async function getComprehensiveAnalytics(
       ).catch(() => ({ data: null })),
       fetchOrdersPromise,
       Promise.resolve(
-        supabase
-          .from("pos_shifts" as any)
-          .select("*")
-          .in("business_id", targetBizIds),
+        (() => {
+          let query = supabase
+            .from("pos_shifts" as any)
+            .select(POS_SHIFT_REPORT_SELECT)
+            .in("business_id", targetBizIds);
+          if (shiftQueryStart) query = query.gte("created_at", shiftQueryStart);
+          if (shiftQueryEnd) query = query.lte("created_at", shiftQueryEnd);
+          return query.order("created_at", { ascending: false });
+        })(),
       ).catch(() => ({ data: null })),
       Promise.resolve(
-        supabase
-          .from("cash_movements" as any)
-          .select("*")
-          .in("business_id", targetBizIds),
+        (() => {
+          let query = supabase
+            .from("cash_movements" as any)
+            .select(CASH_MOVEMENT_REPORT_SELECT)
+            .in("business_id", targetBizIds);
+          if (shiftQueryStart) query = query.gte("created_at", shiftQueryStart);
+          if (shiftQueryEnd) query = query.lte("created_at", shiftQueryEnd);
+          return query.order("created_at", { ascending: false });
+        })(),
       ).catch(() => ({ data: null })),
       Promise.resolve(
         supabase
@@ -333,9 +393,7 @@ export async function getComprehensiveAnalytics(
     ]);
 
     let allOutletSettingsRows: any[] = outletsInitialRes?.data || [];
-    let outlets = allOutletSettingsRows.filter(
-      (o: any) => !(o.settings as any)?.archived && !(o.settings as any)?.deleted_at,
-    );
+    let outlets = allOutletSettingsRows.filter((o: any) => !isOutletDeletedOrArchived(o));
 
     // If active outlets live under a sibling business owned by the same user, resolve outlets metadata without widening sales_orders
     if (outlets.length === 0) {
@@ -344,28 +402,31 @@ export async function getComprehensiveAnalytics(
         if (siblingBizIds.length > 1) {
           const { data: siblingOutlets } = await supabase
             .from("outlets")
-            .select("id, name, code, address, active, settings, created_at")
+            .select(OUTLET_ANALYTICS_SELECT)
             .in("business_id", siblingBizIds)
             .order("created_at", { ascending: true });
           if (siblingOutlets && siblingOutlets.length > 0) {
             allOutletSettingsRows = siblingOutlets;
-            outlets = siblingOutlets.filter(
-              (o: any) => !(o.settings as any)?.archived && !(o.settings as any)?.deleted_at,
-            );
+            outlets = siblingOutlets.filter((o: any) => !isOutletDeletedOrArchived(o));
           }
         }
       } catch {}
     }
 
-    // Extract recipes & order metadata stored across outlet settings
+    // Extract recipes & order metadata (settings tidak ikut OUTLET_ANALYTICS_SELECT)
     const menuRecipes: Record<string, any> = {};
     const orderMetadata: Record<string, any> = {};
-
-    for (const o of outlets) {
-      const s = (o.settings as any) || {};
-      if (s.menu_recipes) Object.assign(menuRecipes, s.menu_recipes);
-      if (s.order_metadata) Object.assign(orderMetadata, s.order_metadata);
-    }
+    try {
+      const { data: outletSettingsRows } = await supabase
+        .from("outlets")
+        .select("id, settings")
+        .in("business_id", targetBizIds);
+      for (const o of outletSettingsRows || []) {
+        const s = (o.settings as any) || {};
+        if (s.menu_recipes) Object.assign(menuRecipes, s.menu_recipes);
+        if (s.order_metadata) Object.assign(orderMetadata, s.order_metadata);
+      }
+    } catch {}
 
     if (typeof window !== "undefined") {
       try {
@@ -519,14 +580,14 @@ export async function getComprehensiveAnalytics(
     // Apply Filter (Outlet & Date Range) to orders — never bypass outletId filter even when only 1 outlet exists
     const orders = rawOrders.filter((ord) => {
       // Outlet Filter
-      if (filter?.outletId && filter.outletId !== "all") {
+      if (effectiveFilter?.outletId && effectiveFilter.outletId !== "all") {
         const resolvedOutletId = normalizeOutletForOrder(ord);
-        if (resolvedOutletId !== filter.outletId) return false;
+        if (resolvedOutletId !== effectiveFilter.outletId) return false;
       }
 
       // Date Range Filter
       const orderTime = getOrderReportTimestamp(ord);
-      if (!isDateWithinFilter(orderTime, filter)) {
+      if (!isDateWithinFilter(orderTime, effectiveFilter)) {
         return false;
       }
 
@@ -1081,7 +1142,7 @@ export async function getComprehensiveAnalytics(
         : Array.from(revenueByWibDate.keys()).sort().slice(-7);
 
     const isEmptyCustomRange =
-      filter?.dateRange === "custom" && !filter?.startDate && !filter?.endDate;
+      effectiveFilter?.dateRange === "custom" && !effectiveFilter?.startDate && !effectiveFilter?.endDate;
 
     const dailyTrends: DailyTrendMetric[] = trendDateStrings.map((dateStr) => {
       const val = revenueByWibDate.get(dateStr) || { revenue: 0, orders: 0 };
@@ -1236,7 +1297,8 @@ export async function getComprehensiveAnalytics(
       peakHours,
       dailyTrends,
       recommendations,
-      filterApplied: filter,
+      filterApplied: effectiveFilter,
+      egressCapNotice: ordersEgressCapNotice,
     };
   } catch (err) {
     console.error("[reports.service] Error computing analytics:", err);

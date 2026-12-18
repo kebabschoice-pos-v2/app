@@ -505,9 +505,11 @@ import {
 } from "@/lib/notification-state";
 import {
   createWakeThrottle,
+  DASHBOARD_DEFAULT_DATE_RANGE,
   LIST_REFRESH_INTERVAL_MS,
   NOTIFICATION_POLL_INTERVAL_MS,
   NOTIFICATION_POLL_LIMIT,
+  SNAPSHOT_ORDERS_REALTIME_LIMIT,
   SNAPSHOT_REVALIDATE_MIN_MS,
   WAKE_THROTTLE_MS,
 } from "@/lib/egress-budget";
@@ -1324,6 +1326,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     ordersResult,
     insightsResult,
     outletsResult,
+    outletSettingsForMergeResult,
     menuItemsFallbackResult,
     receiptSettingsResult,
   ] = await Promise.all([
@@ -1362,9 +1365,12 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .from("outlets" as any) as any)
       // Kolom eksplisit: `outlets.*` membawa banyak kolom tak terpakai dan
       // snapshot ini dimuat ulang pada setiap event perubahan.
-      .select("id,name,code,address,active,is_active,status,settings,business_id,created_at")
+      .select("id,name,code,address,active,is_active,status,business_id,phone,created_at")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: true }),
+    (supabase.from("outlets" as any) as any)
+      .select("id, settings")
+      .in("business_id", allUserBusinessIds),
     Promise.resolve(
       (supabase.from("menu_items" as any) as any)
         .select("id, name, price, selling_price, cost_price, category")
@@ -1405,6 +1411,10 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   let bestOutletTaxSettings: any = null;
   let bestOutletTaxTs = -1;
 
+  const outletSettingsById = new Map<string, any>();
+  for (const row of (outletSettingsForMergeResult.data || []) as any[]) {
+    if (row?.id) outletSettingsById.set(row.id, (row.settings as any) || {});
+  }
   const allOutletRows = (outletsResult.data || []) as any[];
   const orderedOutletsForMerge = [
     ...allOutletRows.filter((o) => isOutletDeletedOrArchived(o)),
@@ -1412,7 +1422,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   ];
 
   for (const o of orderedOutletsForMerge) {
-    const setObj = (o.settings as any) || {};
+    const setObj = outletSettingsById.get(o.id) || {};
     const isArchived = isOutletDeletedOrArchived(o);
     if (setObj.menu_recipes) Object.assign(storedRecipes, setObj.menu_recipes);
     if (setObj.menu_customizations) Object.assign(storedCustomizations, setObj.menu_customizations);
@@ -1504,7 +1514,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         code: o.code || "",
         address: o.address || "",
         active: !isOutletDeletedOrArchived(o),
-        settings: (o.settings as any) || {},
+        settings: {},
         ...operational,
       };
     });
@@ -1639,8 +1649,8 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   let enrichedMappedInventory = mappedInventory;
   try {
     const itemMetaMap: Record<string, any> = {};
-    for (const o of outletsResult.data || []) {
-      const s = (o?.settings as any) || {};
+    for (const row of (outletSettingsForMergeResult.data || []) as any[]) {
+      const s = (row?.settings as any) || {};
       const meta1 = s?.procurement?.item_meta;
       const meta2 = s?.procurement_store?.item_meta;
       if (meta1 && typeof meta1 === "object") Object.assign(itemMetaMap, meta1);
@@ -4032,7 +4042,10 @@ function DashboardPage({
   hqOperationalStatus?: HqOperationalStatus;
 }) {
   const { t } = useTranslation();
-  const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>("all");
+  const [periodFilter, setPeriodFilter] = useState<AnalyticsFilter["dateRange"]>(
+    DASHBOARD_DEFAULT_DATE_RANGE,
+  );
+  const [periodEgressNotice, setPeriodEgressNotice] = useState<string | null>(null);
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
   const [resolvedBizIdState, setResolvedBizIdState] = useState<string>(
@@ -4153,6 +4166,9 @@ function DashboardPage({
       let rawRows: any[] | null = null;
       const ordersResult = await fetchSalesOrdersForBusiness(businessId, { filter });
       if (cancelled) return;
+      if (!cancelled) {
+        setPeriodEgressNotice(ordersResult.egressCapNotice ?? null);
+      }
       if (!ordersResult.error) {
         rawRows = ordersResult.data;
       } else {
@@ -4591,6 +4607,9 @@ function DashboardPage({
               className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
             />
           </div>
+        )}
+        {periodEgressNotice && (
+          <p className="text-[11px] text-muted-foreground max-w-xl">{periodEgressNotice}</p>
         )}
       </div>
 
@@ -17044,8 +17063,15 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const posMaintenanceNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const [, setLangTick] = useState(0);
   const refreshSnapshotRef = useRef<() => Promise<void>>(async () => {});
+  const refreshSnapshotOrdersLightRef = useRef<() => Promise<void>>(async () => {});
+  const snapshotStateRef = useRef<Snapshot>(emptySnapshot);
   const snapshotRevalidatorRef = useRef(
-    createSnapshotRevalidator(() => refreshSnapshotRef.current(), SNAPSHOT_REVALIDATE_MIN_MS),
+    createSnapshotRevalidator(
+      () => refreshSnapshotRef.current(),
+      SNAPSHOT_REVALIDATE_MIN_MS,
+      () => refreshSnapshotOrdersLightRef.current(),
+      SNAPSHOT_REVALIDATE_MIN_MS,
+    ),
   );
 
   useEffect(() => {
@@ -18325,6 +18351,42 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   }
   refreshSnapshotRef.current = refresh;
 
+  snapshotStateRef.current = snapshot;
+  refreshSnapshotOrdersLightRef.current = async () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    const prev = snapshotStateRef.current;
+    const businessId = prev.businessId;
+    if (!businessId) return;
+    try {
+      const { data, error } = await fetchSalesOrdersForBusiness(businessId, {
+        limit: SNAPSHOT_ORDERS_REALTIME_LIMIT,
+      });
+      if (error || !data?.length) return;
+      const storedMeta =
+        (prev as any).orderMetadata && typeof (prev as any).orderMetadata === "object"
+          ? ((prev as any).orderMetadata as Record<string, any>)
+          : {};
+      const incoming = data.map((row: any) => {
+        const ord = orderFromRow({ ...row, business_id: businessId });
+        if (!ord.outlet_id && storedMeta[row.id]?.outlet_id) {
+          ord.outlet_id = storedMeta[row.id].outlet_id;
+        }
+        return ord;
+      });
+      setSnapshot((current) => {
+        const byId = new Map((current.orders || []).map((o) => [o.id, o]));
+        for (const ord of incoming) byId.set(ord.id, ord);
+        const merged = Array.from(byId.values()).sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        );
+        return { ...current, orders: merged.slice(0, Math.max(200, SNAPSHOT_ORDERS_REALTIME_LIMIT * 2)) };
+      });
+    } catch (err) {
+      console.warn("[refresh] lightweight orders sync skipped:", err);
+    }
+  };
+
   // Language reactivity: re-render components on language change immediately
   useEffect(() => {
     // Language reactivity: re-render components on language change immediately
@@ -18426,7 +18488,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          snapshotRevalidatorRef.current.scheduleFull();
+          snapshotRevalidatorRef.current.scheduleOrdersLight();
         },
       )
       .on(

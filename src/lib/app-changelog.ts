@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.102";
+export const APP_RELEASE_VERSION = "2.0.103";
+
+export const APP_RELEASE_NOTES_v2_0_103 = {
+  version: "2.0.103",
+  title: "Menu POS PJ01 tidak kosong",
+  bullets: [
+    "Katalog kasir tidak lagi menyembunyikan menu hanya karena products.stock = 0",
+    "Ketersediaan menu tetap mengikuti status aktif & penugasan outlet",
+    "Varian/ukuran & foto menu PJ01 kembali tampil normal",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_102 = {
   version: "2.0.102",
@@ -44,6 +54,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.103",
+    badge: "Perbaikan",
+    title: "Daftar menu POS cabang tidak kosong",
+    summary:
+      "Katalog kasir tidak lagi memfilter menu dengan products.stock = 0; menu F&B mengandalkan status aktif, penugasan outlet, dan BOM bahan. Memperbaiki tampilan kosong di PJ01 saat semua produk ber-stok nol di tabel products.",
+    location: "POS → Kasir",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.102",
     badge: "Perbaikan",

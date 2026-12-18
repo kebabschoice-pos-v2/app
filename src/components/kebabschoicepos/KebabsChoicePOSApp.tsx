@@ -6819,12 +6819,12 @@ function PosPage({
   }, []);
 
   const displayedProducts = useMemo(() => {
-    // Strictly filter active products only. Deleted, inactive, or stock <= 0 must NOT appear
+    // Filter active, non-deleted products. products.stock is legacy counter for retail SKUs;
+    // F&B menu availability uses outlet assignment + BOM inventory, not products.stock.
     const rawList = (snapshot.products || []).filter((product) => {
       const isProductActive = product.active !== false && (product as any).status !== "inactive";
       const isNotDeleted = !product.deleted_at && !(product as any).deletedAt;
-      const hasStock = Number(product.stock) > 0;
-      return isProductActive && isNotDeleted && hasStock;
+      return isProductActive && isNotDeleted;
     });
 
     if (selectedOutletId === "all") return rawList;

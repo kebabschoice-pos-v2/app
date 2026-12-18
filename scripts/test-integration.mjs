@@ -660,13 +660,13 @@ test("Strictly filters out inactive, deleted, and stock 0 products", () => {
   const posCatalog = allProducts.filter((product) => {
     const isProductActive = product.active !== false && product.status !== "inactive";
     const isNotDeleted = !product.deleted_at && !product.deletedAt;
-    const hasStock = Number(product.stock) > 0;
-    return isProductActive && isNotDeleted && hasStock;
+    return isProductActive && isNotDeleted;
   });
 
-  assert.strictEqual(posCatalog.length, 2);
+  assert.strictEqual(posCatalog.length, 3);
   assert.strictEqual(posCatalog[0].id, "p1");
-  assert.strictEqual(posCatalog[1].id, "p5");
+  assert.strictEqual(posCatalog[1].id, "p2");
+  assert.strictEqual(posCatalog[2].id, "p5");
 });
 
 test("Filters by outlet assignment availability and stock", () => {

@@ -1,0 +1,59 @@
+name: Supabase backup to Google Drive
+
+on:
+  schedule:
+    # 19:00 UTC = 02:00 WIB — incremental harian
+    - cron: "0 19 * * *"
+    # Sabtu 19:30 UTC = Minggu 02:30 WIB — snapshot penuh mingguan
+    - cron: "30 19 * * 6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Backup mode
+        required: true
+        default: incremental
+        type: choice
+        options:
+          - incremental
+          - full
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install rclone
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Run backup
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          RCLONE_GDRIVE_CONF_B64: ${{ secrets.RCLONE_GDRIVE_CONF_B64 }}
+          BACKUP_REMOTE: gdrive
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ inputs.mode }}"
+          elif [ "${{ github.event.schedule }}" = "30 19 * * 6" ]; then
+            MODE=full
+          else
+            MODE=incremental
+          fi
+          echo "Backup mode: $MODE"
+          if [ "$MODE" = "full" ]; then
+            node scripts/backup-supabase-gdrive.mjs --full
+          else
+            node scripts/backup-supabase-gdrive.mjs --incremental
+          fi

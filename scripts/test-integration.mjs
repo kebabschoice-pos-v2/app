@@ -18516,6 +18516,20 @@ test("POS modifier modal removes verbose badges without weakening required-choic
   );
 });
 
+test("Supabase backup crypto round-trip (gzip + AES-256-GCM)", async () => {
+  const { encryptJsonPayload, decryptJsonPayload } = await import("./backup-lib/crypto.mjs");
+  const sample = {
+    format: 1,
+    mode: "incremental",
+    tables: { businesses: [{ id: "test", name: "Demo" }] },
+  };
+  const key = "a".repeat(64);
+  const blob = encryptJsonPayload(sample, key);
+  assert(blob.length > 32, "encrypted blob must have payload");
+  const out = decryptJsonPayload(blob, key);
+  assert.strictEqual(out.tables.businesses[0].name, "Demo");
+});
+
 await settleAsyncTests();
 
 console.log("\n==================================================");

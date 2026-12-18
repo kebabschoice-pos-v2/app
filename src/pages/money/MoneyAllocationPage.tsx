@@ -544,7 +544,7 @@ export function MoneyAllocationPage({
           Promise.resolve(
             supabase
               .from("outlets")
-              .select("id, name, code, address, active, settings")
+              .select("id, name, code, address, is_active, settings")
               .in("business_id", targetBizIds),
           ),
           4000,

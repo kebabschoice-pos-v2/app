@@ -132,7 +132,7 @@ export async function resolveStockRequestOutletId(input: {
 
   try {
     const { data } = await (supabase.from("outlets" as any) as any)
-      .select("id,name,settings,active,is_active,status")
+      .select("id,name,settings,is_active")
       .eq("business_id", input.businessId)
       .order("created_at", { ascending: true });
     const first = buildActiveOutletLookup((data || []) as any[])[0]?.id;

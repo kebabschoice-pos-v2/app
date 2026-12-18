@@ -3,6 +3,9 @@ import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { isOutletDeletedOrArchived, resolveCurrentBusinessIds } from "./outlet.service";
 import { buildVariantGroupsByItemMap, normalizeVariantGroups } from "@/lib/menu-variants";
 import { parseApiJson, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
+import { OUTLETS_LIST_SELECT, mapOutletRowFromDb } from "@/lib/outlet-db-schema";
+import { withMenuImageCacheBust } from "@/lib/menu-image-url";
+import { invalidatePersistentQueryCache } from "@/lib/persistent-query-cache";
 
 export interface MenuCategory {
   id: string;
@@ -403,7 +406,25 @@ export async function uploadMenuImage(file: File, businessId?: string): Promise<
     throw new Error(json.error || "Gagal mengunggah foto menu");
   }
 
-  return json.publicUrl;
+  return withMenuImageCacheBust(json.publicUrl as string) || (json.publicUrl as string);
+}
+
+function notifyMenuDataChanged(): void {
+  if (typeof window === "undefined") return;
+  invalidatePersistentQueryCache("menu:");
+  window.dispatchEvent(new CustomEvent("pos:menu-updated"));
+  window.dispatchEvent(new CustomEvent("menu-updated"));
+}
+
+function decorateMenuImageUrl<T extends { image_url?: string | null; updated_at?: string | null }>(
+  row: T,
+): T {
+  if (!row.image_url) return row;
+  const version = row.updated_at || Date.now();
+  return {
+    ...row,
+    image_url: withMenuImageCacheBust(row.image_url, version),
+  };
 }
 
 /**
@@ -627,7 +648,7 @@ export async function getBusinessOutlets(businessId?: string): Promise<MenuOutle
   let query = (supabase.from("outlets" as any) as any)
     // Hanya kolom yang dipakai tampilan daftar cabang (settings tidak diperlukan
     // di sini) — hemat payload karena fungsi ini dipanggil dari banyak layar.
-    .select("id,business_id,name,code,address,active,is_active,status,created_at")
+    .select(OUTLETS_LIST_SELECT)
     .order("created_at", { ascending: true });
   if (targetBizIds.length > 0) {
     query = query.in("business_id", targetBizIds);
@@ -636,15 +657,18 @@ export async function getBusinessOutlets(businessId?: string): Promise<MenuOutle
 
   return ((data || []) as any[])
     .filter((o) => !isOutletDeletedOrArchived(o))
-    .map((o) => ({
-      id: o.id,
-      business_id: o.business_id,
-      name: o.name,
-      code: o.code || "",
-      address: o.address || "",
-      active: o.active !== false,
-      status: o.active !== false ? "active" : "inactive",
-    }));
+    .map((o) => {
+      const mapped = mapOutletRowFromDb(o);
+      return {
+        id: mapped.id as string,
+        business_id: mapped.business_id as string,
+        name: mapped.name as string,
+        code: (mapped.code as string) || "",
+        address: (mapped.address as string) || "",
+        active: mapped.active,
+        status: mapped.status,
+      };
+    });
 }
 
 /**
@@ -955,7 +979,8 @@ export async function getMenuItems(filters?: {
     const json = res.ok ? await tryParseApiJson(res) : null;
     if (res.ok && json) {
       if (json.success && Array.isArray(json.data)) {
-        return enrichMenuItemsWithRelationalVariants(json.data as MenuItem[], bid);
+        const rows = (json.data as MenuItem[]).map((row) => decorateMenuImageUrl(row));
+        return enrichMenuItemsWithRelationalVariants(rows, bid);
       }
     }
   } catch (err) {
@@ -984,7 +1009,10 @@ export async function getMenuItems(filters?: {
       category_name: p.category || "",
       name: p.name,
       description: null,
-      image_url: p.image_url,
+      ...decorateMenuImageUrl({
+        image_url: p.image_url as string | null,
+        updated_at: p.updated_at as string | null,
+      }),
       price: Number(p.price) || 0,
       cost_price: Number((p as any).cost_price) || 0,
       promo_price: (p as any).promo_price ? Number((p as any).promo_price) : null,
@@ -1068,6 +1096,13 @@ export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): 
     throw new Error(json.error || "Gagal memperbarui menu");
   }
 
+  notifyMenuDataChanged();
+  if (json.data?.image_url) {
+    json.data = {
+      ...json.data,
+      image_url: withMenuImageCacheBust(json.data.image_url, json.data.updated_at || Date.now()),
+    };
+  }
   return json.data;
 }
 

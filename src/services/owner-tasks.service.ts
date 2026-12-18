@@ -304,7 +304,7 @@ export type OutletLookup = OutletLookupRow;
 export async function fetchOutletLookup(businessId: string): Promise<OutletLookup[]> {
   try {
     const { data, error } = await (supabase.from("outlets" as any) as any)
-      .select("id,name,settings,active,is_active,status")
+      .select("id,name,settings,is_active")
       .eq("business_id", businessId)
       .order("name", { ascending: true });
     if (error) {

@@ -257,7 +257,7 @@ const CASH_MOVEMENT_REPORT_SELECT =
   "id, business_id, outlet_id, shift_id, type, amount, reason, description, created_at";
 
 const OUTLET_ANALYTICS_SELECT =
-  "id, name, code, address, active, is_active, status, business_id, created_at";
+  "id, name, code, address, is_active, business_id, created_at";
 
 export async function resolveAllReportBusinessIds(initialBusinessId?: string): Promise<string[]> {
   const ids = new Set<string>();

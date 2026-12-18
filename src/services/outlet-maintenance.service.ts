@@ -105,7 +105,7 @@ export async function fetchMaintenanceOutletLookup(
     async () => {
       try {
         const { data, error } = await (supabase.from("outlets" as any) as any)
-          .select("id,name,settings,active,is_active,status")
+          .select("id,name,settings,is_active")
           .eq("business_id", businessId);
         if (error) {
           console.warn("[outlet-maintenance] lookup cabang gagal:", error.message);
@@ -352,7 +352,7 @@ export async function resolveTicketOutletId(input: {
 
   try {
     const { data } = await (supabase.from("outlets" as any) as any)
-      .select("id,name,settings,active,is_active,status")
+      .select("id,name,settings,is_active")
       .eq("business_id", input.businessId)
       .order("created_at", { ascending: true });
     const active = buildActiveOutletLookup((data || []) as any[]);

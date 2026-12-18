@@ -13161,7 +13161,7 @@ test("fetchOwnerMonitoring selects actual_ending_cash column for closed shifts",
   // settings + active/is_active/status dan disaring oleh buildActiveOutletLookup.
   assert.ok(
     src.includes("fetchOutletLookup") &&
-      src.includes('.select("id,name,settings,active,is_active,status")') &&
+      src.includes('.select("id,name,settings,is_active")') &&
       src.includes("buildActiveOutletLookup"),
     "owner HQ must look up branch names from public.outlets AND drop deleted/inactive branches",
   );
@@ -13329,7 +13329,7 @@ test("Perbaikan Outlet HQ: nama cabang, filter, ringkasan biaya bulan ini", () =
   // flag active/is_active/status, lalu disaring buildActiveOutletLookup.
   assert.ok(
     maintSrc.includes("fetchMaintenanceOutletLookup") &&
-      maintSrc.includes('.select("id,name,settings,active,is_active,status")') &&
+      maintSrc.includes('.select("id,name,settings,is_active")') &&
       maintSrc.includes("buildActiveOutletLookup"),
     "HQ tickets must join outlet names from public.outlets AND hide deleted/inactive branches",
   );
@@ -15191,7 +15191,7 @@ test("Filter outlet aktif menyaring outlet terhapus/nonaktif di semua dropdown H
       `${rel} wajib memakai filter outlet aktif bersama`,
     );
     assert.ok(
-      src.includes('"id,name,settings,active,is_active,status"'),
+      src.includes('"id,name,settings,is_active"'),
       `${rel} wajib membaca kolom penanda aktif/nonaktif yang benar-benar ada di public.outlets`,
     );
   }
@@ -15265,7 +15265,7 @@ test("Outlet lookup memakai kolom yang benar-benar ada di public.outlets (Pasar 
       `${rel} tidak boleh meminta kolom outlets yang tidak ada`,
     );
     assert.ok(
-      src.includes('"id,name,settings,active,is_active,status"'),
+      src.includes('"id,name,settings,is_active"'),
       `${rel} harus memakai kolom aktif yang real`,
     );
   }

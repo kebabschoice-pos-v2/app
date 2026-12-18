@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.101";
+export const APP_RELEASE_VERSION = "2.0.102";
+
+export const APP_RELEASE_NOTES_v2_0_102 = {
+  version: "2.0.102",
+  title: "Stabilitas HQ/POS pasca seed PJ01",
+  bullets: [
+    "Modal Masuk POS Kasir kembali menampilkan outlet aktif (query outlets selaras DB live)",
+    "Tambah staf/POS cabang tanpa kolom business_members.outlet_id",
+    "Foto menu HQ: cache-buster, invalidasi cache, sinkron products/menu_items",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_101 = {
   version: "2.0.101",
@@ -34,6 +44,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.102",
+    badge: "Perbaikan",
+    title: "Outlet PJ01, staf cabang & foto menu",
+    summary:
+      "Query cabang memakai kolom is_active yang ada di DB live sehingga Masuk POS Kasir tidak kosong; create-staff menulis outlet lewat staff_profiles/settings; foto menu mendapat cache-buster dan invalidasi cache setelah simpan.",
+    location: "HQ → Dashboard & Menu",
+    targetRoute: "/dashboard",
+  },
   {
     version: "2.0.101",
     badge: "Peningkatan",

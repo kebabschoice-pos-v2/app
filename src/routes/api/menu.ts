@@ -8,6 +8,7 @@ import {
   resolveCanonicalVariantGroups,
   validateVariantGroupsInput,
 } from "@/lib/menu-variants";
+import { mapOutletRowFromDb } from "@/lib/outlet-db-schema";
 
 function isArchivedOutletRow(o: any): boolean {
   if (!o) return true;
@@ -287,15 +288,18 @@ export const Route = createFileRoute("/api/menu")({
 
             const mappedOutlets = ((outlets as any[]) || [])
               .filter((o: any) => !isArchivedOutletRow(o))
-              .map((o: any) => ({
-                id: o.id,
-                business_id: o.business_id,
-                name: o.name,
-                code: o.code || "",
-                address: o.address || "",
-                active: o.active !== false,
-                status: o.active !== false ? "active" : "inactive",
-              }));
+              .map((o: any) => {
+                const mapped = mapOutletRowFromDb(o);
+                return {
+                  id: mapped.id,
+                  business_id: mapped.business_id,
+                  name: mapped.name,
+                  code: mapped.code || "",
+                  address: mapped.address || "",
+                  active: mapped.active,
+                  status: mapped.status,
+                };
+              });
 
             console.log("MENU FETCH TABLE: outlets found", mappedOutlets.length);
             return Response.json({ success: true, data: mappedOutlets });

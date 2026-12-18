@@ -1365,7 +1365,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .from("outlets" as any) as any)
       // Kolom eksplisit: `outlets.*` membawa banyak kolom tak terpakai dan
       // snapshot ini dimuat ulang pada setiap event perubahan.
-      .select("id,name,code,address,active,is_active,status,business_id,phone,created_at")
+      .select("id,name,code,address,is_active,business_id,phone,created_at")
       .in("business_id", allUserBusinessIds)
       .order("created_at", { ascending: true }),
     (supabase.from("outlets" as any) as any)

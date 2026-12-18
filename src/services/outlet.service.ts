@@ -14,6 +14,7 @@ import {
 import { cached, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
 import { isActiveOutletRow } from "@/lib/owner-agenda";
+import { OUTLETS_SETTINGS_LIGHT_SELECT } from "@/lib/outlet-db-schema";
 
 export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig };
 export { parseOutletOperationalConfig, cacheOutletOperationalMap };
@@ -1093,7 +1094,7 @@ export async function assignOutletEmployees(
 
 /**
  * Quick transfer or mutation of an individual staff member to a new outlet (or unassign them).
- * Synchronizes staff_profiles.outlet_id, business_members.outlet_id, and outlets.settings.assigned_staff_ids.
+ * Synchronizes staff_profiles.outlet_id and outlets.settings.assigned_staff_ids.
  */
 export async function transferStaffToOutlet(
   userId: string,
@@ -1135,20 +1136,7 @@ export async function transferStaffToOutlet(
     console.warn("[transferStaffToOutlet] staff_profiles catch warning:", err);
   }
 
-  // 2. Try updating business_members strictly scoped by business_id
-  try {
-    let bmQuery = (supabase.from("business_members" as any) as any)
-      .update({ outlet_id: targetOutletId })
-      .eq("user_id", userId);
-    if (activeBusinessId) {
-      bmQuery = bmQuery.eq("business_id", activeBusinessId);
-    }
-    await bmQuery;
-  } catch (err) {
-    console.warn("[transferStaffToOutlet] business_members catch warning:", err);
-  }
-
-  // 3. Update all outlets settings.assigned_staff_ids and outlet_staff_roster scoped by business_id
+  // 2. Update all outlets settings.assigned_staff_ids and outlet_staff_roster scoped by business_id
   try {
     let outletsQuery = supabase
       .from("outlets")
@@ -1358,14 +1346,6 @@ export async function deleteOutlet(id: string, businessId?: string): Promise<boo
         spUpdate = spUpdate.eq("business_id", activeBusinessId);
       }
       await spUpdate;
-
-      let bmUpdate = (supabase.from("business_members" as any) as any)
-        .update({ outlet_id: targetOid })
-        .eq("outlet_id", id);
-      if (activeBusinessId) {
-        bmUpdate = bmUpdate.eq("business_id", activeBusinessId);
-      }
-      await bmUpdate;
     }
   } catch (e) {
     console.warn("[deleteOutlet] Reassigning staff_profiles warning:", e);
@@ -1461,7 +1441,7 @@ export interface ResolvedStaffOutlet {
  * Resolves active outlet for staff/cashier with strict 5-tier fallback priority:
  * 1. Pilihan cabang aktif di localStorage 'kebabschoicepos_active_outlet_id'
  * 2. staff_profiles.outlet_id untuk userId yang login
- * 3. business_members.outlet_id untuk userId yang login
+ * 3. Penugasan di outlets.settings (assigned_staff_ids / manager_user_id)
  * 4. Mencari di outlets di mana settings.assigned_staff_ids mengandung userId atau settings.manager_user_id === userId
  * 5. Fallback ke outlet pertama milik business_id
  */
@@ -1557,7 +1537,7 @@ async function resolveActiveStaffOutletUncached(
       const [{ data: ownedBizList }, { data: memberRows }] = await Promise.all([
         supabase.from("businesses").select("id").eq("owner_id", uid),
         (supabase.from("business_members" as any) as any)
-          .select("business_id, role, outlet_id")
+          .select("business_id, role")
           .eq("user_id", uid),
       ]);
 
@@ -1668,33 +1648,7 @@ async function resolveActiveStaffOutletUncached(
         // ignore schema missing
       }
 
-      // Tier 2 (Staff Priority): Check business_members table
-      try {
-        const { data: memberRow } = await supabase
-          .from("business_members")
-          .select("outlet_id, outlets:outlets(id, name)")
-          .eq("user_id", uid)
-          .not("outlet_id", "is", null)
-          .limit(1)
-          .maybeSingle();
-
-        if (memberRow && (memberRow as any).outlet_id) {
-          const targetId = (memberRow as any).outlet_id;
-          const outName =
-            (memberRow as any).outlets?.name ||
-            (await supabase.from("outlets").select("name").eq("id", targetId).maybeSingle()).data?.name ||
-            "Outlet";
-          return {
-            outletId: targetId,
-            outletName: outName,
-            source: "business_member",
-          };
-        }
-      } catch {
-        // ignore
-      }
-
-      // Tier 3 (Staff Priority): Search in outlets where settings.assigned_staff_ids contains uid or settings.manager_user_id === uid
+      // Tier 2 (Staff Priority): Search in outlets where settings.assigned_staff_ids contains uid or settings.manager_user_id === uid
       try {
         let assignQuery = supabase
           .from("outlets")

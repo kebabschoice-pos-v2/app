@@ -192,7 +192,7 @@ export const Route = createFileRoute("/api/create-staff")({
 
           console.log("CREATE STAFF PROFILE RESULT: SUCCESS", newUserId);
 
-          // 3. Resolve outlet_id for business_members
+          // 3. Resolve outlet_id untuk staff_profiles + outlets.settings (business_members live: tanpa outlet_id)
           // In database check constraint `business_members_role_outlet_check`:
           // - 'owner' MUST have outlet_id = null
           // - 'admin', 'manager', 'cashier' MUST have a valid outlet_id
@@ -235,14 +235,11 @@ export const Route = createFileRoute("/api/create-staff")({
             }
           }
 
-          // 4. Insert into business_members table with outlet_id compliance:
-          // 'owner' MUST have outlet_id = null
-          // 'admin', 'manager', 'cashier' MUST have a valid outlet_id
+          // 4. Insert into business_members (live schema: no outlet_id — cabang via staff_profiles + outlets.settings)
           const memberPayload: any = {
             business_id: creatorBusinessId,
             user_id: newUserId,
             role: mappedRole,
-            outlet_id: mappedRole === "owner" ? null : finalOutletId,
             created_at: new Date().toISOString(),
           };
 

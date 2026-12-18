@@ -508,8 +508,11 @@ import {
   LIST_REFRESH_INTERVAL_MS,
   NOTIFICATION_POLL_INTERVAL_MS,
   NOTIFICATION_POLL_LIMIT,
+  SNAPSHOT_REVALIDATE_MIN_MS,
   WAKE_THROTTLE_MS,
 } from "@/lib/egress-budget";
+import { findOutletDeviceAccount } from "@/lib/outlet-device-resolve";
+import { createSnapshotRevalidator } from "@/lib/snapshot-revalidate";
 import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import { SuccessCheckAnimation } from "@/components/ui/SuccessCheckAnimation";
 import { shareReceiptImage } from "@/lib/receipt-image";
@@ -1167,24 +1170,17 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     }
   }
 
-  // 2b. Check if user is an outlet device account
+  // 2b. Check if user is an outlet device account (scoped — tidak scan seluruh tabel outlets)
   let matchedOutletAccount: any = null;
-  const userEmailLower = profile.email?.toLowerCase();
+  const userEmailLower = profile.email?.toLowerCase() || "";
+  const scopedBusinessIds = userBusinesses.map((b) => b.id).filter(Boolean);
   try {
-    const { data: allOutlets } = await supabase
-      .from("outlets")
-      .select("id, name, business_id, settings")
-      .order("created_at", { ascending: true });
-
-    if (allOutlets && allOutlets.length > 0) {
-      matchedOutletAccount = allOutlets.find((o: any) => {
-        const s = o.settings;
-        if (!s || typeof s !== "object") return false;
-        if (userEmailLower && s.outlet_login_email && s.outlet_login_email.toLowerCase() === userEmailLower) return true;
-        if (userEmailLower && s.outlet_login_account?.email && s.outlet_login_account.email.toLowerCase() === userEmailLower) return true;
-        if (s.outlet_login_account?.user_id === userId) return true;
-        return false;
-      });
+    matchedOutletAccount = await findOutletDeviceAccount(
+      supabase,
+      userId,
+      userEmailLower,
+      scopedBusinessIds,
+    );
 
       if (matchedOutletAccount && matchedOutletAccount.business_id) {
         if (!userBusinesses.some((existing) => existing.id === matchedOutletAccount.business_id)) {
@@ -1206,7 +1202,6 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
           );
         }
       }
-    }
   } catch {}
 
   // 3. Fallback: ONLY if user is genuinely a new owner with zero businesses, zero memberships, and not an outlet account
@@ -1334,7 +1329,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   ] = await Promise.all([
     supabase
       .from("products")
-      .select("id, business_id, name, category, price, cost_price, stock, ai_badge, image_url, active")
+      .select("id, business_id, name, category, price, cost_price, stock, ai_badge, active")
       .in("business_id", allUserBusinessIds)
       .eq("active", true)
       .order("created_at", { ascending: true }),
@@ -1342,7 +1337,8 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .from("customers")
       .select("id, name, phone, visits, total_spend, loyalty_points, favorite_product, ai_insight")
       .in("business_id", allUserBusinessIds)
-      .order("total_spend", { ascending: false }),
+      .order("total_spend", { ascending: false })
+      .limit(100),
     supabase
       .from("inventory_items")
       .select(
@@ -17047,6 +17043,10 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const posStockNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const posMaintenanceNotifications = useRef<Array<{ id: string; timestamp: number }>>([]);
   const [, setLangTick] = useState(0);
+  const refreshSnapshotRef = useRef<() => Promise<void>>(async () => {});
+  const snapshotRevalidatorRef = useRef(
+    createSnapshotRevalidator(() => refreshSnapshotRef.current(), SNAPSHOT_REVALIDATE_MIN_MS),
+  );
 
   useEffect(() => {
     document.documentElement.scrollTop = 0;
@@ -18323,6 +18323,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       setIsSnapshotLoading(false);
     }
   }
+  refreshSnapshotRef.current = refresh;
 
   // Language reactivity: re-render components on language change immediately
   useEffect(() => {
@@ -18358,7 +18359,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       }
 
       try {
-        await refresh();
+        await snapshotRevalidatorRef.current.runFullNow();
       } catch (refreshErr) {
         console.warn("[POS] Gagal auto-refresh sesi saat online:", refreshErr);
       }
@@ -18371,7 +18372,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   // Window event listeners for immediate cross-module sync
   useEffect(() => {
     const handleMenuSync = () => {
-      refresh().catch(() => undefined);
+      snapshotRevalidatorRef.current.scheduleFull();
     };
     const handleBusinessUpdated = (e: any) => {
       const detail = e?.detail;
@@ -18383,7 +18384,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           city: detail.city || prev.city,
         }));
       }
-      refresh().catch(() => undefined);
+      snapshotRevalidatorRef.current.scheduleFull();
     };
     window.addEventListener("pos:menu-updated", handleMenuSync);
     window.addEventListener("menu-updated", handleMenuSync);
@@ -18404,7 +18405,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   useEffect(() => {
     // Stale-while-revalidate: render cached snapshot immediately (0ms) and refresh silently in background
-    refresh().catch((error) => {
+    snapshotRevalidatorRef.current.runFullNow().catch((error) => {
       console.warn("[Dashboard] Background revalidate warning:", error);
     });
   }, []);
@@ -18425,7 +18426,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .on(
@@ -18437,7 +18438,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .on(
@@ -18449,7 +18450,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .on(
@@ -18461,7 +18462,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .on(
@@ -18473,7 +18474,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .on(
@@ -18485,7 +18486,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           filter: `business_id=eq.${snapshot.businessId}`,
         },
         () => {
-          refresh().catch(() => undefined);
+          snapshotRevalidatorRef.current.scheduleFull();
         },
       )
       .subscribe();

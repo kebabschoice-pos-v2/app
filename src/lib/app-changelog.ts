@@ -1,4 +1,4 @@
-export const APP_RELEASE_VERSION = "2.0.98";
+export const APP_RELEASE_VERSION = "2.0.99";
 
 export const APP_CHANGELOG_BADGES = ["Fitur Baru", "Perbaikan", "Peningkatan"] as const;
 
@@ -14,6 +14,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.99",
+    badge: "Perbaikan",
+    title: "Hemat egress Supabase & inventori instan",
+    summary:
+      "Query daftar inventori/waste/mutasi memakai kolom eksplisit, cache SWR 3 menit, polling dijeda saat tab tersembunyi, dan refresh snapshot didebounce agar kuota egress tidak terkuras oleh poller dan Realtime.",
+    location: "POS → Inventori & sinkron data",
+    targetRoute: "/pos/inventory",
+  },
   {
     version: "2.0.98",
     badge: "Peningkatan",

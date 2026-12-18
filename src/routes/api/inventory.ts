@@ -3,6 +3,14 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { isWasteInventoryOutletCompatible } from "@/lib/waste-feature";
+import { DEFAULT_HISTORY_WINDOW_DAYS, isoDaysAgo } from "@/lib/egress-budget";
+import {
+  INVENTORY_ITEM_LIST_COLUMNS,
+  STOCK_MOVEMENT_LIST_COLUMNS,
+  WASTE_RECORD_HISTORY_LIMIT,
+  WASTE_RECORD_ITEM_LIST_SELECT,
+  WASTE_RECORD_LIST_COLUMNS,
+} from "@/lib/inventory-list-projection";
 
 async function insertStockMovementDb(dbClient: any, mov: Record<string, any>) {
   const { id: _ignoreMovId, ...payloadWithoutId } = mov;
@@ -272,7 +280,7 @@ export const Route = createFileRoute("/api/inventory")({
             try {
               const { data, error } = await supabaseAdmin
                 .from("inventory_items")
-                .select("*")
+                .select(INVENTORY_ITEM_LIST_COLUMNS)
                 .in("business_id", allIds)
                 .order("name", { ascending: true });
 
@@ -583,34 +591,59 @@ export const Route = createFileRoute("/api/inventory")({
           }
 
           // 5. WASTE RECORDS
+          if (type === "waste-photo") {
+            const wasteId = url.searchParams.get("id");
+            if (!wasteId) {
+              return Response.json({ error: "id waste wajib" }, { status: 400 });
+            }
+            const { data: row, error } = await (supabaseAdmin.from("waste_records" as any) as any)
+              .select("id, business_id, photo_path")
+              .eq("id", wasteId)
+              .in("business_id", allIds)
+              .maybeSingle();
+            if (error) return Response.json({ error: error.message }, { status: 503 });
+            if (!row?.photo_path) {
+              return Response.json({ success: true, data: { photo_url: null } });
+            }
+            const { data: signed } = await supabaseAdmin.storage
+              .from("waste-evidence")
+              .createSignedUrl(row.photo_path, 60 * 60 * 24 * 7);
+            return Response.json({
+              success: true,
+              data: { photo_url: signed?.signedUrl || null },
+            });
+          }
+
+          // 5. WASTE RECORDS — daftar tanpa signed URL massal (foto on-demand via type=waste-photo)
           if (type === "waste-records") {
             const { data, error } = await (supabaseAdmin.from("waste_records" as any) as any)
-              .select("*, items:waste_record_items(*)")
+              .select(
+                `${WASTE_RECORD_LIST_COLUMNS}, items:waste_record_items(${WASTE_RECORD_ITEM_LIST_SELECT})`,
+              )
               .in("business_id", allIds)
-              .order("created_at", { ascending: false });
+              .gte("created_at", isoDaysAgo(DEFAULT_HISTORY_WINDOW_DAYS))
+              .order("created_at", { ascending: false })
+              .limit(WASTE_RECORD_HISTORY_LIMIT);
             if (error) return Response.json({ error: error.message }, { status: 503 });
-            const rows = await Promise.all(
-              (data || []).map(async (row: any) => {
-                if (!row.photo_path) return row;
-                const { data: signed } = await supabaseAdmin.storage
-                  .from("waste-evidence")
-                  .createSignedUrl(row.photo_path, 60 * 60 * 24 * 7);
-                return { ...row, photo_url: signed?.signedUrl || null };
-              }),
-            );
-            return Response.json({ success: true, data: rows });
+            return Response.json({ success: true, data: data || [] });
           }
 
           // 6. STOCK MOVEMENTS
           if (type === "stock-movements") {
+            const outletFilter = url.searchParams.get("outletId");
             let dbMovements: any[] = [];
             try {
-              const { data } = await supabaseAdmin
+              let movementQuery = supabaseAdmin
                 .from("stock_movements" as any)
-                .select("*")
+                .select(STOCK_MOVEMENT_LIST_COLUMNS)
                 .in("business_id", allIds)
+                .gte("created_at", isoDaysAgo(DEFAULT_HISTORY_WINDOW_DAYS))
                 .order("created_at", { ascending: false })
-                .limit(100);
+                .limit(200);
+              if (outletFilter && outletFilter !== "all" && outletFilter !== "default") {
+                movementQuery = movementQuery.eq("outlet_id", outletFilter);
+              }
+              const { data } = await movementQuery;
               if (data) dbMovements = data;
             } catch {}
 

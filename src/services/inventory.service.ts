@@ -17,6 +17,23 @@ import {
   type PocketSpendLine,
 } from "@/lib/money/bom-pocket";
 import { isJsonResponse, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
+import { INVENTORY_ITEM_LIST_COLUMNS } from "@/lib/inventory-list-projection";
+import {
+  invalidatePersistentQueryCache,
+  loadWithPersistentSwr,
+  MASTER_DATA_CACHE_TTL_MS,
+} from "@/lib/persistent-query-cache";
+
+function invalidateInventoryListCaches(): void {
+  invalidatePersistentQueryCache("inv-items:");
+  invalidatePersistentQueryCache("inv-movements:");
+  invalidatePersistentQueryCache("inv-waste:");
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("inventory:updated", invalidateInventoryListCaches);
+  window.addEventListener("waste:updated", () => invalidatePersistentQueryCache("inv-waste:"));
+}
 
 async function insertStockMovementClientDb(mov: Record<string, any>) {
   const { id: _ignoreMovId, ...payloadWithoutId } = mov;
@@ -1012,6 +1029,16 @@ export async function getInventoryDashboardMetrics(businessId?: string): Promise
  * Queries real table inventory_items (never 404s)
  */
 export async function getInventoryItems(businessId?: string): Promise<InventoryItemDetail[]> {
+  const bid = await resolveActiveBusinessId(businessId);
+  const { value } = await loadWithPersistentSwr(
+    `inv-items:${bid}`,
+    MASTER_DATA_CACHE_TTL_MS,
+    () => getInventoryItemsUncached(businessId),
+  );
+  return value;
+}
+
+async function getInventoryItemsUncached(businessId?: string): Promise<InventoryItemDetail[]> {
   await resolveAuthenticatedUser().catch(() => null);
   const bid = await resolveActiveBusinessId(businessId);
   const allBusinessIds = await resolveAllUserBusinessIds();
@@ -1089,7 +1116,7 @@ export async function getInventoryItems(businessId?: string): Promise<InventoryI
   if (effectiveBusinessIds.length > 0) {
     const { data, error } = await supabase
       .from("inventory_items")
-      .select("*")
+      .select(INVENTORY_ITEM_LIST_COLUMNS)
       .in("business_id", effectiveBusinessIds)
       .order("name", { ascending: true });
     if (!error && Array.isArray(data)) {
@@ -1938,15 +1965,37 @@ export async function recordStockAdjustment(data: {
 export async function getStockMovements(
   businessId?: string,
   itemId?: string,
+  outletId?: string | null,
+): Promise<StockMovementRecord[]> {
+  const bid = await resolveActiveBusinessId(businessId);
+  const outletKey = outletId && outletId !== "all" && outletId !== "default" ? outletId : "all";
+  const { value } = await loadWithPersistentSwr(
+    `inv-movements:${bid}:${outletKey}`,
+    MASTER_DATA_CACHE_TTL_MS,
+    () => getStockMovementsUncached(businessId, itemId, outletId),
+  );
+  return value;
+}
+
+async function getStockMovementsUncached(
+  businessId?: string,
+  itemId?: string,
+  outletId?: string | null,
 ): Promise<StockMovementRecord[]> {
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
+  const outletQuery =
+    outletId && outletId !== "all" && outletId !== "default"
+      ? `&outletId=${encodeURIComponent(outletId)}`
+      : "";
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2800);
     const res = await fetch(
-      resolveApiUrl(`/api/inventory?type=stock-movements&businessId=${encodeURIComponent(bid)}`),
+      resolveApiUrl(
+        `/api/inventory?type=stock-movements&businessId=${encodeURIComponent(bid)}${outletQuery}`,
+      ),
       {
         headers,
         signal: controller.signal,
@@ -2467,6 +2516,16 @@ export async function createStockOpname(
  */
 export async function getWasteRecords(businessId?: string): Promise<WasteRecordDetail[]> {
   const bid = await resolveActiveBusinessId(businessId);
+  const { value } = await loadWithPersistentSwr(
+    `inv-waste:${bid}`,
+    MASTER_DATA_CACHE_TTL_MS,
+    () => getWasteRecordsUncached(businessId),
+  );
+  return value;
+}
+
+async function getWasteRecordsUncached(businessId?: string): Promise<WasteRecordDetail[]> {
+  const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
   const res = await fetch(
     resolveApiUrl(`/api/inventory?type=waste-records&businessId=${encodeURIComponent(bid)}`),
@@ -2477,6 +2536,23 @@ export async function getWasteRecords(businessId?: string): Promise<WasteRecordD
     throw new Error(json?.error || "Gagal memuat laporan waste dari server");
   }
   return json.data;
+}
+
+export async function fetchWasteRecordPhotoUrl(
+  wasteId: string,
+  businessId?: string,
+): Promise<string | null> {
+  const bid = await resolveActiveBusinessId(businessId);
+  const headers = await getAuthHeader();
+  const res = await fetch(
+    resolveApiUrl(
+      `/api/inventory?type=waste-photo&id=${encodeURIComponent(wasteId)}&businessId=${encodeURIComponent(bid)}`,
+    ),
+    { headers },
+  );
+  const json = await tryParseApiJson(res);
+  if (!res.ok || !json?.success) return null;
+  return json.data?.photo_url ?? null;
 }
 
 export async function getPendingWasteProbes(businessId?: string): Promise<

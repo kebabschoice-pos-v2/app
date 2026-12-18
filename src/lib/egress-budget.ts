@@ -49,6 +49,12 @@ export const NOTIFICATION_POLL_LIMIT = 30;
  */
 export const DEFAULT_HISTORY_WINDOW_DAYS = 31;
 
+/** TTL cache master (produk, stok, outlet) — stale-while-revalidate di tablet. */
+export const MASTER_DATA_CACHE_TTL_MS = 3 * 60 * 1000;
+
+/** Jeda minimum antar `loadSnapshot()` penuh saat Realtime/event DOM burst. */
+export const SNAPSHOT_REVALIDATE_MIN_MS = 12_000;
+
 /** Query tidak boleh jalan saat aplikasi di background / layar mati. */
 export function isDocumentHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";

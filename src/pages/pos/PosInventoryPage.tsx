@@ -52,6 +52,7 @@ import { isLikelyNetworkError } from "@/lib/network-errors";
 import { isOnline } from "@/services/offline-sync.service";
 import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
 import { LIST_REFRESH_INTERVAL_MS } from "@/lib/egress-budget";
+import { readPersistentQueryCache } from "@/lib/persistent-query-cache";
 import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 import { PosWasteReport } from "@/pages/pos/PosWasteReport";
 
@@ -202,13 +203,15 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
   }, [activeTab, loadStockRequests]);
 
   async function loadInventory() {
-    setLoading(true);
     try {
       // 1. Resolve authoritative staff outlet
       const [staffOutlet, resolvedBusinessId] = await Promise.all([
         resolveActiveStaffOutlet(),
         resolveActiveBusinessId().catch(() => ""),
       ]);
+      const cacheKey = resolvedBusinessId ? `inv-items:${resolvedBusinessId}` : "";
+      const hasWarmCache = Boolean(cacheKey && readPersistentQueryCache(cacheKey));
+      if (!hasWarmCache) setLoading(true);
       if (staffOutlet?.outletName) {
         setOutletName(staffOutlet.outletName);
       }
@@ -253,7 +256,13 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       setItems(mapped);
 
       // 3. Fetch movements for branch daily mutations summary
-      const movs = await getStockMovements().catch(() => [] as StockMovementRecord[]);
+      const outletForMovs =
+        staffOutlet?.outletId && staffOutlet.outletId !== "default" && staffOutlet.outletId !== "all"
+          ? staffOutlet.outletId
+          : undefined;
+      const movs = await getStockMovements(undefined, undefined, outletForMovs).catch(
+        () => [] as StockMovementRecord[],
+      );
       setMovements(movs);
     } catch (e) {
       console.error("Failed to load inventory:", e);

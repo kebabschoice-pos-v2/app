@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.105";
+export const APP_RELEASE_VERSION = "2.0.106";
+
+export const APP_RELEASE_NOTES_v2_0_106 = {
+  version: "2.0.106",
+  title: "Foto menu, BOM, varian POS & polling HQ",
+  bullets: [
+    "Edit foto menu: transform tersimpan ke products/menu_items/outlets.settings tanpa reset default",
+    "Tab VARIAN & RESEP: BOM menu_recipes digabung dengan lookup ID produk ↔ menu_items",
+    "POS: badge Varian konsisten; polling HQ diredam; pos_shifts & receipt_settings diperbaiki",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_105 = {
   version: "2.0.105",
@@ -74,6 +84,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.106",
+    badge: "Perbaikan",
+    title: "Foto menu, BOM, varian POS & polling HQ",
+    summary:
+      "Transform foto menu tersimpan ke products/menu_items/outlets.settings; BOM menu_recipes terbaca di tab Varian & Resep; POS menampilkan badge Varian; polling HQ dan query pos_shifts/receipt_settings dirapikan.",
+    location: "HQ → Menu, POS",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.105",
     badge: "Perbaikan",

@@ -8,7 +8,7 @@
  * for the next render.
  */
 
-export const RECEIPT_SETTINGS_LOAD_TIMEOUT_MS = 1500;
+export const RECEIPT_SETTINGS_LOAD_TIMEOUT_MS = 2000;
 
 export function settleWithTimeout<T>(
   promise: PromiseLike<T> | Promise<T>,

@@ -741,7 +741,12 @@ export const Route = createFileRoute("/api/menu")({
 
           menuItems = menuItems.map((item) => {
             const legacyMenuItemId = productToMenuItemId.get(item.id) || null;
-            const picked = pickRecipeForMenuItem(storedRecipes, item.id, legacyMenuItemId);
+            const picked = pickRecipeForMenuItem(
+              storedRecipes,
+              item.id,
+              legacyMenuItemId,
+              productToMenuItemId,
+            );
             const itemRecipe = picked?.recipe || storedRecipes[item.id];
             const itemCustomization = storedCustomizations[item.id] || {};
             const rawRecipeItems = Array.isArray(itemRecipe?.items)
@@ -1662,9 +1667,16 @@ export const Route = createFileRoute("/api/menu")({
             const updRes = await supabaseAdmin.from("products").update(updatePayload).eq("id", id);
 
             if (updRes.error) {
+              const updMsg = updRes.error.message || "";
+              if (!/cost_price|schema cache|column .* does not exist/i.test(updMsg)) {
+                return Response.json(
+                  { success: false, error: updMsg || "Gagal menyimpan produk" },
+                  { status: 500 },
+                );
+              }
               console.warn(
                 "[api/menu] cost_price column missing in schema cache, retrying update without cost_price:",
-                updRes.error.message,
+                updMsg,
               );
               const safeBasePayload = {
                 name: finalName,
@@ -1672,9 +1684,27 @@ export const Route = createFileRoute("/api/menu")({
                 price,
                 active,
                 image_url: imageUrl,
+                image_crop_position: resolvedCropPos,
+                crop_x: cropX,
+                crop_y: cropY,
+                image_position_x: cropX,
+                image_position_y: cropY,
+                image_zoom: resolvedZoom,
+                zoom: resolvedZoom,
+                image_rotation: resolvedRotation,
+                rotation: resolvedRotation,
+                image_aspect_ratio: resolvedAspectRatio,
+                has_variants: hasVariants,
+                has_recipe: hasRecipe,
                 updated_at: new Date().toISOString(),
               };
-              await supabaseAdmin.from("products").update(safeBasePayload).eq("id", id);
+              const retryRes = await supabaseAdmin.from("products").update(safeBasePayload).eq("id", id);
+              if (retryRes.error) {
+                return Response.json(
+                  { success: false, error: retryRes.error.message || "Gagal menyimpan produk" },
+                  { status: 500 },
+                );
+              }
             }
 
             // Also update in menu_items table if present
@@ -1848,13 +1878,21 @@ export const Route = createFileRoute("/api/menu")({
               }
             }
 
-            // Update Variants & Modifiers Customization if provided
+            const hasImageTransformPayload =
+              body.image_crop_position !== undefined ||
+              body.image_position_x !== undefined ||
+              body.image_position_y !== undefined ||
+              body.image_zoom !== undefined ||
+              body.image_rotation !== undefined ||
+              body.image_aspect_ratio !== undefined;
+
+            // Update Variants & Modifiers Customization (termasuk transform foto — agar persist ke outlets.settings)
             if (
               Array.isArray(body.variants) ||
               Array.isArray(body.modifiers) ||
               Array.isArray(body.addons) ||
               Array.isArray(body.variant_groups) ||
-              body.image_crop_position !== undefined ||
+              hasImageTransformPayload ||
               body.promo_price !== undefined
             ) {
               const customizationObj = {
@@ -1868,10 +1906,16 @@ export const Route = createFileRoute("/api/menu")({
                     : variantGroupsInput[0]?.options || [],
                 modifiers: Array.isArray(body.modifiers) ? body.modifiers : [],
                 addons: Array.isArray(body.addons) ? body.addons : [],
-                image_crop_position: body.image_crop_position || null,
-                image_zoom: Number(body.image_zoom) || 1.0,
-                image_rotation: Number(body.image_rotation) || 0,
-                image_aspect_ratio: body.image_aspect_ratio || "1:1",
+                image_crop_position: resolvedCropPos,
+                crop_x: cropX,
+                crop_y: cropY,
+                image_position_x: cropX,
+                image_position_y: cropY,
+                image_zoom: resolvedZoom,
+                zoom: resolvedZoom,
+                image_rotation: resolvedRotation,
+                rotation: resolvedRotation,
+                image_aspect_ratio: resolvedAspectRatio,
                 promo_price: body.promo_price ? Number(body.promo_price) : null,
                 tax_rate: body.tax_rate !== undefined ? Number(body.tax_rate) : 0,
                 cost_price: body.cost_price ? Number(body.cost_price) : 0,
@@ -2015,6 +2059,12 @@ export const Route = createFileRoute("/api/menu")({
                 name: finalName,
                 price,
                 image_url: responseImageUrl,
+                image_crop_position: resolvedCropPos,
+                image_position_x: cropX,
+                image_position_y: cropY,
+                image_zoom: resolvedZoom,
+                image_rotation: resolvedRotation,
+                image_aspect_ratio: resolvedAspectRatio,
                 active,
                 updated_at: savedAt,
               },

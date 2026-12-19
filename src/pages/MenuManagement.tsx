@@ -452,7 +452,6 @@ export function MenuManagement() {
     };
     window.addEventListener("inventory:updated", handleSync);
     window.addEventListener("pos:menu-updated", handleSync);
-    window.addEventListener("app:snapshot-ready", handleSync);
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
@@ -463,7 +462,6 @@ export function MenuManagement() {
     return () => {
       window.removeEventListener("inventory:updated", handleSync);
       window.removeEventListener("pos:menu-updated", handleSync);
-      window.removeEventListener("app:snapshot-ready", handleSync);
       subscription.unsubscribe();
     };
   }, []);

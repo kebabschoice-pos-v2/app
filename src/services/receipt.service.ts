@@ -593,6 +593,8 @@ export async function getReceiptSettings(
   }
 }
 
+const activeReceiptSettingsInflight = new Map<string, Promise<ReceiptSettings>>();
+
 /**
  * Load Active Receipt Settings from Supabase and sync to localStorage cache & printer settings
  */
@@ -600,9 +602,22 @@ export async function loadActiveReceiptSettings(
   businessId?: string,
   outletId?: string | null,
 ): Promise<ReceiptSettings> {
-  const settings = await getReceiptSettings(businessId, outletId, { forceRefresh: true });
-  cacheReceiptSettingsLocally(settings);
-  return settings;
+  const key = `${businessId || "auto"}:${outletId ?? "hq"}`;
+  const existing = activeReceiptSettingsInflight.get(key);
+  if (existing) return existing;
+
+  const work = (async () => {
+    const settings = await getReceiptSettings(businessId, outletId, { forceRefresh: true });
+    cacheReceiptSettingsLocally(settings);
+    return settings;
+  })();
+
+  activeReceiptSettingsInflight.set(key, work);
+  try {
+    return await work;
+  } finally {
+    activeReceiptSettingsInflight.delete(key);
+  }
 }
 
 /**

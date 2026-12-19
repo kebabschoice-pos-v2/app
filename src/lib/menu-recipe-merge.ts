@@ -180,18 +180,32 @@ export function pickRecipeForMenuItem(
   store: Record<string, MergedRecipePayload>,
   productId: string,
   legacyMenuItemId?: string | null,
+  productToMenuItemId?: Map<string, string> | null,
 ): { recipe: MergedRecipePayload | null; items: MergedRecipePayload["items"] } | null {
-  const tryKeys = [productId, legacyMenuItemId].filter(Boolean) as string[];
+  const tryKeys = new Set<string>();
+  for (const key of [productId, legacyMenuItemId]) {
+    if (key) tryKeys.add(key);
+  }
+  if (productToMenuItemId) {
+    const mapped = productToMenuItemId.get(productId);
+    if (mapped) tryKeys.add(mapped);
+    for (const [prodId, menuId] of productToMenuItemId) {
+      if (menuId === productId) tryKeys.add(prodId);
+      if (prodId === productId && menuId) tryKeys.add(menuId);
+    }
+  }
   for (const key of tryKeys) {
     const hit = store[key];
     if (hit?.items?.length) {
       return { recipe: hit, items: hit.items };
     }
   }
-  const variantPrefix = `${productId}::`;
-  for (const [k, v] of Object.entries(store)) {
-    if (k.startsWith(variantPrefix) && v?.items?.length) {
-      return { recipe: v, items: v.items };
+  for (const key of tryKeys) {
+    const variantPrefix = `${key}::`;
+    for (const [k, v] of Object.entries(store)) {
+      if (k.startsWith(variantPrefix) && v?.items?.length) {
+        return { recipe: v, items: v.items };
+      }
     }
   }
   if (legacyMenuItemId) {

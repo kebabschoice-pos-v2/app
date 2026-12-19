@@ -181,6 +181,60 @@ export function resolveCanonicalVariantGroups(params: {
   return [];
 }
 
+/** Semua ID katalog yang bisa merujuk satu menu (products.id ↔ menu_items.id). */
+export function collectCatalogIdAliases(
+  catalogId: string,
+  productToMenuItemId?: Map<string, string> | null,
+): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const add = (k?: string | null) => {
+    const clean = String(k || "").trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    keys.push(clean);
+  };
+  add(catalogId);
+  if (productToMenuItemId) {
+    add(productToMenuItemId.get(catalogId));
+    for (const [productId, menuItemId] of productToMenuItemId) {
+      if (menuItemId === catalogId) add(productId);
+    }
+  }
+  return keys;
+}
+
+export function lookupVariantGroupsForCatalogId(
+  map: Record<string, CanonicalVariantGroup[]>,
+  catalogId: string,
+  productToMenuItemId?: Map<string, string> | null,
+): CanonicalVariantGroup[] {
+  for (const key of collectCatalogIdAliases(catalogId, productToMenuItemId)) {
+    const hit = map[key];
+    if (Array.isArray(hit) && hit.length > 0) return hit;
+  }
+  return [];
+}
+
+export function productHasConfigurableVariants(product: {
+  variant_groups?: ReadonlyArray<{ options?: ReadonlyArray<unknown> | null }> | null;
+  modifiers?: unknown[] | null;
+  variants?: unknown[] | null;
+  addons?: unknown[] | null;
+}): boolean {
+  if (
+    (product.variant_groups || []).some(
+      (g) => Array.isArray(g.options) && g.options.length > 0,
+    )
+  ) {
+    return true;
+  }
+  if (Array.isArray(product.modifiers) && product.modifiers.length > 0) return true;
+  if (Array.isArray(product.variants) && product.variants.length > 0) return true;
+  if (Array.isArray(product.addons) && product.addons.length > 0) return true;
+  return false;
+}
+
 /**
  * Indexes raw `menu_variant_groups` rows (with optional Separate `menu_variant_options` rows)
  * by BOTH `menu_item_id` and `product_id` so lookups always match regardless of which FK was populated.

@@ -147,6 +147,7 @@ export type Product = {
   modifiers?: ProductModifier[];
   addons?: ProductVariant[];
   recipe?: any;
+  has_variants?: boolean;
   outlet_assignments?: {
     outlet_id: string;
     outlet_name?: string;

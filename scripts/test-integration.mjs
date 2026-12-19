@@ -17246,7 +17246,7 @@ test("Poller notifikasi POS & HQ: proyeksi ringan + limit + hidden-skip", () => 
   // Query shift HQ tidak lagi select('*').
   assert.ok(
     app.includes(
-      '"id,status,start_time,opened_at,closed_at,updated_at,cashier_name,outlet_name,outlet_id,cash_difference"',
+      '"id,status,start_time,end_time,updated_at,cashier_name,outlet_name,outlet_id,starting_cash,ending_cash,expected_ending_cash"',
     ),
     "query shift HQ memakai proyeksi kolom eksplisit",
   );

@@ -211,6 +211,7 @@ import {
   buildProductToMenuItemIdMap,
   mergeDbMenuRecipesIntoStore,
   normalizeVariantLookupKey,
+  pickRecipeForMenuItem,
   resolveRecipeForCartItem,
   type MergedRecipePayload,
 } from "@/lib/menu-recipe-merge";
@@ -288,7 +289,13 @@ import {
   RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
   settleWithTimeout,
 } from "@/lib/receipt-settings-timeout";
-import { buildVariantGroupsByItemMap, resolveCanonicalVariantGroups } from "@/lib/menu-variants";
+import {
+  buildVariantGroupsByItemMap,
+  collectCatalogIdAliases,
+  lookupVariantGroupsForCatalogId,
+  productHasConfigurableVariants,
+  resolveCanonicalVariantGroups,
+} from "@/lib/menu-variants";
 import {
   calculateSnapshotMetrics,
   demoCustomers,
@@ -909,6 +916,10 @@ function productFromRow(
         ? customization.addons
         : defaultAddons,
     recipe: recipe ?? null,
+    has_variants:
+      (row as { has_variants?: boolean }).has_variants ??
+      customization?.has_variants ??
+      resolvedGroups.length > 0,
     outlet_assignments: Array.isArray(outletAssignments) ? outletAssignments : undefined,
     active: row.active !== false,
     deleted_at: row.deleted_at ?? null,
@@ -1054,6 +1065,17 @@ async function seedWorkspace(businessId: string) {
  * jatuh ke cache lokal bila lewat batas, dan tidak pernah melempar error. Request jaringan
  * tetap berjalan di background untuk menyegarkan cache bagi render berikutnya.
  */
+function lookupStoredByCatalogAliases<T>(
+  store: Record<string, T>,
+  catalogId: string,
+  productToMenuItemId: Map<string, string>,
+): T | undefined {
+  for (const key of collectCatalogIdAliases(catalogId, productToMenuItemId)) {
+    if (store[key] !== undefined) return store[key];
+  }
+  return undefined;
+}
+
 function loadReceiptSettingsInBackground(
   businessId: string,
   outletId: string | null,
@@ -1516,7 +1538,6 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     } catch (err) {
       console.warn("[loadSnapshot] cached receipt settings fallback warning:", err);
     }
-    void loadReceiptSettingsInBackground(business.id, targetReceiptOutletId);
   }
 
   function deduplicateEntitiesById<T extends { id?: string }>(items: T[]): T[] {
@@ -1605,15 +1626,23 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
           (row as any).updated_at || mi?.updated_at || row.id,
         ) || null,
     };
+    const legacyMenuItemId = productToLegacyMenuItemId.get(row.id) || null;
+    const pickedRecipe = pickRecipeForMenuItem(
+      storedRecipes as Record<string, MergedRecipePayload>,
+      row.id,
+      legacyMenuItemId,
+      productToLegacyMenuItemId,
+    );
     const mapped = productFromRow(
       mergedRow,
-      storedCustomizations[row.id],
-      storedRecipes[row.id] ||
-        (productToLegacyMenuItemId.get(row.id)
-          ? storedRecipes[productToLegacyMenuItemId.get(row.id)!]
-          : undefined),
-      storedOutletAssignments[row.id],
-      relationalGroups[row.id],
+      lookupStoredByCatalogAliases(storedCustomizations, row.id, productToLegacyMenuItemId),
+      pickedRecipe?.recipe || undefined,
+      lookupStoredByCatalogAliases(storedOutletAssignments, row.id, productToLegacyMenuItemId),
+      lookupVariantGroupsForCatalogId(
+        relationalGroups as unknown as Record<string, import("@/lib/menu-variants").CanonicalVariantGroup[]>,
+        row.id,
+        productToLegacyMenuItemId,
+      ) as MenuVariantGroup[],
     );
     // Background self-heal when products.price in DB was 0 while real price is resolved
     if (Number(row.price) <= 0 && mapped.price > 0) {
@@ -6689,9 +6718,8 @@ function PosPage({
           const { data: dbShifts } = await supabase
             .from("pos_shifts" as any)
             .select(
-              "id,cashier_name,cashier_id,team_members,outlet_name,outlet_id," +
-                "opening_cash,starting_cash,start_time,opened_at,status," +
-                "cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes",
+              "id,cashier_name,outlet_name,outlet_id,starting_cash,start_time,end_time,status," +
+                "cash_sales,total_cash_in,total_cash_out,expected_ending_cash,ending_cash,notes",
             )
             .eq("business_id", snapshot.businessId)
             .eq("status", "open")
@@ -6712,14 +6740,14 @@ function PosPage({
               teamMembers: row.team_members,
               outletName: row.outlet_name || matchedOutletName,
               outletId: row.outlet_id || selectedOutletId,
-              startingCash: Number(row.opening_cash ?? row.starting_cash) || 0,
-              startTime: row.start_time || row.opened_at,
+              startingCash: Number(row.starting_cash) || 0,
+              startTime: row.start_time,
               status: "open",
               cashSales: Number(row.cash_sales) || 0,
               totalCashIn: Number(row.total_cash_in) || 0,
               totalCashOut: Number(row.total_cash_out) || 0,
               expectedEndingCash:
-                Number(row.expected_ending_cash) || Number(row.opening_cash ?? row.starting_cash) || 0,
+                Number(row.expected_ending_cash) || Number(row.starting_cash) || 0,
               notes: row.notes,
             };
             updateActiveShiftIfChanged(liveShift);
@@ -10858,8 +10886,8 @@ function PosPage({
             >
               {filteredProducts.map((product) => {
                 const hasVariantsOrMods =
-                  (product.variant_groups || []).some((g) => g.options && g.options.length > 0) ||
-                  Boolean(product.modifiers && product.modifiers.length > 0);
+                  productHasConfigurableVariants(product) ||
+                  (product as { has_variants?: boolean }).has_variants === true;
                 const qtyInCart = cartQtyByProductId[product.id] || 0;
                 const isSoldOutToday = soldOutTodayIds.has(product.id);
                 const isPromo = Boolean(product.promo_price && product.promo_price < product.price);
@@ -17351,7 +17379,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         (async () => {
           const { data, error } = await supabase
             .from("pos_shifts" as any)
-            .select("id,status,start_time,opened_at,closed_at,updated_at,cashier_name,outlet_name,outlet_id,cash_difference")
+            .select(
+              "id,status,start_time,end_time,updated_at,cashier_name,outlet_name,outlet_id,starting_cash,ending_cash,expected_ending_cash",
+            )
             .eq("business_id", businessId)
             .order("updated_at", { ascending: false })
             .limit(NOTIFICATION_POLL_LIMIT);
@@ -17454,16 +17484,22 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
       let activeShiftCount = 0;
       shifts.forEach((shift) => {
-        const startTime = String(shift.start_time || shift.opened_at || "");
+        const startTime = String(shift.start_time || "");
         const startAt = new Date(startTime).getTime();
         currentNotificationSnapshot[`owner-tasks:shift:${shift.id}`] = notificationTimestampMs(
-          shift.updated_at || shift.closed_at || shift.start_time || shift.opened_at,
+          shift.updated_at || shift.end_time || shift.start_time,
         );
+        const cashVariance =
+          shift.ending_cash != null && shift.expected_ending_cash != null
+            ? Number(shift.ending_cash) - Number(shift.expected_ending_cash)
+            : Number((shift as { cash_difference?: number }).cash_difference || 0);
         if (shift.status === "open") {
           activeShiftCount += 1;
           if (Number.isFinite(startAt) && startAt < wibDayStart) {
             const id = `shift:${shift.id}`;
-            const updatedAt = String(shift.updated_at || shift.start_time || shift.opened_at || new Date(startAt).toISOString());
+            const updatedAt = String(
+              shift.updated_at || shift.start_time || new Date(startAt).toISOString(),
+            );
             if (isUnread("owner-tasks", id, updatedAt)) {
               notices.push({
                 id,
@@ -17475,8 +17511,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               });
             }
           }
-        } else if (shift.status === "closed" && Number(shift.cash_difference || 0) !== 0) {
-          const closedAt = String(shift.closed_at || shift.end_time || shift.updated_at || "");
+        } else if (shift.status === "closed" && cashVariance !== 0) {
+          const closedAt = String(shift.end_time || shift.updated_at || "");
           const closedTime = new Date(closedAt).getTime();
           if (Number.isFinite(closedTime) && closedTime >= now - 7 * 24 * 60 * 60 * 1000) {
             const id = `variance:${shift.id}`;
@@ -17485,7 +17521,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
               notices.push({
                 id,
                 feature: "owner-tasks",
-                title: `Selisih kas ${shift.outlet_name || "cabang"}: ${formatRupiah(Number(shift.cash_difference))}`,
+                title: `Selisih kas ${shift.outlet_name || "cabang"}: ${formatRupiah(cashVariance)}`,
                 description: `Shift ${shift.cashier_name || "Kasir"} memerlukan pemeriksaan`,
                 updatedAt,
                 to: "/owner-tasks",
@@ -18184,7 +18220,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     try {
       let openShiftsQuery = supabase
         .from("pos_shifts" as any)
-        .select("id,status,opened_at,start_time")
+        .select("id,status,start_time,cashier_name,starting_cash,cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes")
         .eq("status", "open")
         .eq("outlet_id", out.id);
       if (snapshot.businessId) {
@@ -18203,14 +18239,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           teamMembers: row.team_members,
           outletName: out.name,
           outletId: out.id,
-          startingCash: Number(row.opening_cash ?? row.starting_cash) || 0,
-          startTime: row.start_time || row.opened_at,
+          startingCash: Number(row.starting_cash) || 0,
+          startTime: row.start_time,
           status: "open",
           cashSales: Number(row.cash_sales) || 0,
           totalCashIn: Number(row.total_cash_in) || 0,
           totalCashOut: Number(row.total_cash_out) || 0,
           expectedEndingCash:
-            Number(row.expected_ending_cash) || Number(row.opening_cash ?? row.starting_cash) || 0,
+            Number(row.expected_ending_cash) || Number(row.starting_cash) || 0,
           notes: row.notes,
         };
         localStorage.setItem(`kebabschoicepos_active_shift_${out.id}`, JSON.stringify(liveShift));

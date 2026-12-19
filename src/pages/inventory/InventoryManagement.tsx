@@ -399,7 +399,9 @@ export function InventoryManagement() {
       }
 
       for (const m of menuItemsRes || []) {
-        const rec = m.recipe || (m.recipe_items && m.recipe_items.length > 0 ? { items: m.recipe_items } : null);
+        const rec =
+          m.recipe ||
+          (m.recipe_items && m.recipe_items.length > 0 ? { items: m.recipe_items } : null);
         if (rec) {
           recipes[m.id] = rec;
           if (m.name) {

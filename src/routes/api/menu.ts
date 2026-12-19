@@ -9,6 +9,13 @@ import {
   validateVariantGroupsInput,
 } from "@/lib/menu-variants";
 import { mapOutletRowFromDb } from "@/lib/outlet-db-schema";
+import { withMenuImageCacheBust } from "@/lib/menu-image-url";
+import {
+  buildProductToMenuItemIdMap,
+  mergeDbMenuRecipesIntoStore,
+  pickRecipeForMenuItem,
+  type DbMenuRecipeRow,
+} from "@/lib/menu-recipe-merge";
 
 function isArchivedOutletRow(o: any): boolean {
   if (!o) return true;
@@ -661,6 +668,28 @@ export const Route = createFileRoute("/api/menu")({
             }
           }
 
+          const productToMenuItemId = buildProductToMenuItemIdMap(menuItems, prods || []);
+
+          try {
+            const { data: dbMenuRecipes } = await supabaseAdmin
+              .from("menu_recipes" as any)
+              .select("id, menu_item_id, product_id, name, updated_at, recipe_items(*)")
+              .in("business_id", allBusinessIds);
+
+            const dbRecipeRows = (dbMenuRecipes || []) as unknown as DbMenuRecipeRow[];
+            if (dbRecipeRows.length > 0) {
+              Object.assign(
+                storedRecipes,
+                mergeDbMenuRecipesIntoStore(
+                  storedRecipes as Record<string, import("@/lib/menu-recipe-merge").MergedRecipePayload>,
+                  dbRecipeRows,
+                ),
+              );
+            }
+          } catch (dbRecErr) {
+            console.warn("[api/menu] relational menu_recipes merge warning:", dbRecErr);
+          }
+
           // Relational menu_variant_groups & options (indexed by menu_item_id AND product_id)
           const dbVariantGroupsMap = buildVariantGroupsByItemMap(
             (dbGroupsRes?.data as any[]) || [],
@@ -711,9 +740,15 @@ export const Route = createFileRoute("/api/menu")({
           const pricesToHealInDb: Array<{ id: string; price: number }> = [];
 
           menuItems = menuItems.map((item) => {
-            const itemRecipe = storedRecipes[item.id];
+            const legacyMenuItemId = productToMenuItemId.get(item.id) || null;
+            const picked = pickRecipeForMenuItem(storedRecipes, item.id, legacyMenuItemId);
+            const itemRecipe = picked?.recipe || storedRecipes[item.id];
             const itemCustomization = storedCustomizations[item.id] || {};
-            const rawRecipeItems = Array.isArray(itemRecipe?.items) ? itemRecipe.items : [];
+            const rawRecipeItems = Array.isArray(itemRecipe?.items)
+              ? itemRecipe.items
+              : picked?.items?.length
+                ? picked.items
+                : [];
             const dedupedRecipeItems = dedupeRecipeItemsList(rawRecipeItems);
             const liveBomCost = computeRecipeUnitBomCost(
               dedupedRecipeItems,
@@ -771,8 +806,12 @@ export const Route = createFileRoute("/api/menu")({
                 (item as any).has_variants ?? itemCustomization?.has_variants ?? null,
             });
 
+            const imgVersion = item.updated_at || itemRecipe?.updated_at || Date.now();
+            const bustedImage = withMenuImageCacheBust(item.image_url, imgVersion);
+
             return {
               ...item,
+              image_url: bustedImage || item.image_url,
               price: resolvedPrice,
               cost_price: resolvedCostPrice,
               promo_price: item.promo_price ?? itemCustomization.promo_price ?? null,
@@ -1952,9 +1991,33 @@ export const Route = createFileRoute("/api/menu")({
               }
             }
 
+            const savedAt = new Date().toISOString();
+            let persistedImageUrl: string | null =
+              typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null;
+            try {
+              const { data: freshProd } = await supabaseAdmin
+                .from("products")
+                .select("image_url, updated_at")
+                .eq("id", id)
+                .maybeSingle();
+              if (freshProd?.image_url) {
+                persistedImageUrl = freshProd.image_url;
+              }
+            } catch {}
+
+            const responseImageUrl =
+              withMenuImageCacheBust(persistedImageUrl, savedAt) || persistedImageUrl;
+
             return Response.json({
               success: true,
-              data: { id, name, price, image_url: imageUrl, active },
+              data: {
+                id,
+                name: finalName,
+                price,
+                image_url: responseImageUrl,
+                active,
+                updated_at: savedAt,
+              },
             });
           }
 

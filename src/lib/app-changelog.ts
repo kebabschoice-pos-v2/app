@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.104";
+export const APP_RELEASE_VERSION = "2.0.105";
+
+export const APP_RELEASE_NOTES_v2_0_105 = {
+  version: "2.0.105",
+  title: "BOM menu & foto edit sinkron",
+  bullets: [
+    "Resep/BOM dari tabel menu_recipes digabung ke daftar menu HQ, inventori, dan snapshot POS",
+    "Foto menu: cache-buster di POS + image_url products & menu_items saat simpan edit",
+    "Navigasi tablet: touch-action manipulation, highlight tap dihapus, blur modal lebih ringan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_104 = {
   version: "2.0.104",
@@ -64,6 +74,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.105",
+    badge: "Perbaikan",
+    title: "BOM menu & foto edit menu",
+    summary:
+      "API menu dan POS menggabungkan resep relasional (menu_recipes) ke kunci product_id dan varian ukuran. Foto menu memakai cache-buster; update-item menulis image_url ke products dan menu_items.",
+    location: "HQ → Menu & Inventori, POS",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.104",
     badge: "Perbaikan",

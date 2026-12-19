@@ -1,5 +1,6 @@
 import {
   lazy,
+  startTransition,
   Suspense,
   useCallback,
   useEffect,
@@ -205,6 +206,14 @@ import {
   type ReceiptSettings,
 } from "@/services/receipt.service";
 import { cn } from "@/lib/utils";
+import { withMenuImageCacheBust } from "@/lib/menu-image-url";
+import {
+  buildProductToMenuItemIdMap,
+  mergeDbMenuRecipesIntoStore,
+  normalizeVariantLookupKey,
+  resolveRecipeForCartItem,
+  type MergedRecipePayload,
+} from "@/lib/menu-recipe-merge";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
 import {
   listMaintenanceTicketProbes,
@@ -873,7 +882,8 @@ function productFromRow(
     tax_rate: Number(taxRate) || 0,
     stock: Number(row.stock),
     ai_badge: row.ai_badge,
-    image_url: row.image_url ?? null,
+    image_url:
+      withMenuImageCacheBust(row.image_url, (row as any).updated_at || row.id) ?? null,
     image_crop_position: resolvedCrop,
     crop_x: cropX,
     crop_y: cropY,
@@ -1466,7 +1476,26 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     }
   }
 
-  if (bestOutletTaxSettings && typeof window !== "undefined") {
+  try {
+    const { data: dbMenuRecipes } = await supabase
+      .from("menu_recipes" as any)
+      .select("id, menu_item_id, product_id, name, updated_at, recipe_items(*)")
+      .eq("business_id", business.id);
+
+    if (dbMenuRecipes && (dbMenuRecipes as any[]).length > 0) {
+      Object.assign(
+        storedRecipes,
+        mergeDbMenuRecipesIntoStore(
+          storedRecipes as Record<string, MergedRecipePayload>,
+          dbMenuRecipes as any[],
+        ),
+      );
+    }
+  } catch (dbRecErr) {
+    console.warn("[loadSnapshot] relational menu_recipes merge warning:", dbRecErr);
+  }
+
+    if (bestOutletTaxSettings && typeof window !== "undefined") {
     try {
       localStorage.setItem("kebabschoicepos_tax_settings", JSON.stringify(bestOutletTaxSettings));
     } catch {}
@@ -1545,6 +1574,11 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     if (mi?.name) menuFallbackByName.set(String(mi.name).trim().toLowerCase(), mi);
   }
 
+  const productToLegacyMenuItemId = buildProductToMenuItemIdMap(
+    ((menuItemsFallbackResult as any)?.data || []) as any[],
+    (productsResult.data ?? []) as any[],
+  );
+
   const rawProducts = (productsResult.data ?? []).map((row) => {
     const mi =
       menuFallbackById.get(row.id) ||
@@ -1564,14 +1598,20 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         (typeof mi?.category === "string" && mi.category.trim()) ||
         "",
       image_url:
-        (typeof row.image_url === "string" && row.image_url.trim()) ||
-        (typeof mi?.image_url === "string" && mi.image_url.trim()) ||
-        null,
+        withMenuImageCacheBust(
+          (typeof row.image_url === "string" && row.image_url.trim()) ||
+            (typeof mi?.image_url === "string" && mi.image_url.trim()) ||
+            null,
+          (row as any).updated_at || mi?.updated_at || row.id,
+        ) || null,
     };
     const mapped = productFromRow(
       mergedRow,
       storedCustomizations[row.id],
-      storedRecipes[row.id],
+      storedRecipes[row.id] ||
+        (productToLegacyMenuItemId.get(row.id)
+          ? storedRecipes[productToLegacyMenuItemId.get(row.id)!]
+          : undefined),
       storedOutletAssignments[row.id],
       relationalGroups[row.id],
     );
@@ -2964,7 +3004,10 @@ function Sidebar({
                   else posMenuRefs.current.delete(item.key);
                 }}
                 title={isCollapsed ? item.displayLabel : item.title}
-                onClick={() => playPosSound("option")}
+                onClick={() => {
+                  playPosSound("option");
+                  startTransition(() => {});
+                }}
                 className={cn(
                   "relative flex shrink-0 items-center transition-colors duration-150",
                   isCollapsed
@@ -5813,6 +5856,21 @@ export interface HeldOrder {
   discountValue: number;
 }
 
+function collectCartVariantNames(cartItem: CartItem): string[] {
+  const names: string[] = [];
+  if (cartItem.variant_name) names.push(cartItem.variant_name);
+  if (cartItem.selected_variant?.name) names.push(cartItem.selected_variant.name);
+  for (const g of cartItem.selected_variant_groups || []) {
+    for (const o of g.options || []) {
+      if (o?.name) names.push(o.name);
+    }
+  }
+  for (const o of cartItem.selected_options || []) {
+    if (o?.name) names.push(o.name);
+  }
+  return names;
+}
+
 async function resolveMenuRecipe(
   cartItem: CartItem,
   businessId?: string | null,
@@ -5824,9 +5882,61 @@ async function resolveMenuRecipe(
     return cartItem.recipe;
   }
 
+  const variantNames = collectCartVariantNames(cartItem);
+
+  if (cachedOutletSettingsRecipes && cartItem.id) {
+    const cachedHit = resolveRecipeForCartItem(
+      cachedOutletSettingsRecipes as Record<string, MergedRecipePayload>,
+      cartItem.id,
+      variantNames,
+    );
+    if (cachedHit?.items?.length) {
+      return {
+        items: cachedHit.items.map((ri) => ({
+          inventory_item_id: ri.inventory_item_id || "",
+          quantity: Number(ri.quantity) || 1,
+          unit: ri.unit || "gram",
+        })),
+      };
+    }
+  }
+
   // Tier 2: Check menu_recipes table with recipe_items
   if (cartItem.id && !cartItem.id.startsWith("demo-")) {
     try {
+      const { data: dbRecs } = await supabase
+        .from("menu_recipes" as any)
+        .select("id, name, menu_item_id, product_id, recipe_items(inventory_item_id, quantity, unit)")
+        .or(`menu_item_id.eq.${cartItem.id},product_id.eq.${cartItem.id}`);
+      const rows = (dbRecs as any[]) || [];
+      if (rows.length > 0) {
+        let pick = rows[0];
+        if (variantNames.length > 0) {
+          for (const vn of variantNames) {
+            const vk = normalizeVariantLookupKey(vn);
+            const hit = rows.find((r) => {
+              const suffix = String(r.name || "")
+                .split(/\s[-–]\s*/)
+                .pop();
+              return suffix && normalizeVariantLookupKey(suffix) === vk;
+            });
+            if (hit) {
+              pick = hit;
+              break;
+            }
+          }
+        }
+        if (pick?.recipe_items?.length) {
+          return {
+            items: pick.recipe_items.map((ri: any) => ({
+              inventory_item_id: ri.inventory_item_id,
+              quantity: Number(ri.quantity) || 1,
+              unit: ri.unit || "gram",
+            })),
+          };
+        }
+      }
+
       const { data: dbRec } = await supabase
         .from("menu_recipes" as any)
         .select("id, recipe_items(inventory_item_id, quantity, unit)")
@@ -5873,9 +5983,25 @@ async function resolveMenuRecipe(
     } catch {}
   }
 
-  // Tier 3: Cached or fetched settings.menu_recipes from outlets
-  if (cachedOutletSettingsRecipes && cachedOutletSettingsRecipes[cartItem.id]) {
-    return cachedOutletSettingsRecipes[cartItem.id];
+  // Tier 3: Cached settings.menu_recipes from outlets
+  if (cachedOutletSettingsRecipes && cartItem.id) {
+    const direct = cachedOutletSettingsRecipes[cartItem.id];
+    if (direct?.items?.length) return direct;
+    const vn = collectCartVariantNames(cartItem);
+    const merged = resolveRecipeForCartItem(
+      cachedOutletSettingsRecipes as Record<string, MergedRecipePayload>,
+      cartItem.id,
+      vn,
+    );
+    if (merged?.items?.length) {
+      return {
+        items: merged.items.map((ri) => ({
+          inventory_item_id: ri.inventory_item_id || "",
+          quantity: Number(ri.quantity) || 1,
+          unit: ri.unit || "gram",
+        })),
+      };
+    }
   }
 
   if (businessId) {

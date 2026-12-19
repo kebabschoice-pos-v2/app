@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.107";
+export const APP_RELEASE_VERSION = "2.0.108";
+
+export const APP_RELEASE_NOTES_v2_0_108 = {
+  version: "2.0.108",
+  title: "PJ01 live fix, yield inventori, HPP BOM & sinkron struk",
+  bullets: [
+    "Data live Pasar Jumat: harga tortilla, resep Black Signature/Original, alamat, shift & Gyyt",
+    "Inventori HQ/POS: Setara stok memakai konversi yield (gr/tiang/dirigen), bukan stok × yield",
+    "Performance Menu: HPP dari resep BOM; laporan tanpa asumsi 40%; email owner tanpa fallback dummy",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_107 = {
   version: "2.0.107",
@@ -94,6 +104,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.108",
+    badge: "Perbaikan",
+    title: "PJ01, yield inventori, HPP BOM & data live",
+    summary:
+      "Perbaikan data production Pasar Jumat (harga bahan, resep menu, alamat, shift ganda). Tampilan Setara inventori memakai pembagian yield; HPP Performance Menu dari BOM resep, bukan 40% harga jual; keamanan outlet tanpa email uji hardcoded.",
+    location: "HQ → Inventori, Menu, Laporan; Live Supabase PJ01",
+    targetRoute: "/inventory",
+  },
   {
     version: "2.0.107",
     badge: "Perbaikan",

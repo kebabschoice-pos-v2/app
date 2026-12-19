@@ -82,6 +82,10 @@ import {
   sanitizeQuantityInput,
 } from "@/lib/input-formatters";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
+import {
+  computeStockYieldEquivalent,
+  formatYieldDefinitionLabel,
+} from "@/lib/inventory-yield-display";
 
 const COMMON_UNITS = [
   "pcs",
@@ -91,10 +95,13 @@ const COMMON_UNITS = [
   "botol",
   "kg",
   "liter",
+  "gr",
   "gram",
   "ml",
   "lembar",
   "porsi",
+  "tiang",
+  "dirigen",
 ];
 
 const UNIT_LABELS: Record<string, string> = {
@@ -105,10 +112,13 @@ const UNIT_LABELS: Record<string, string> = {
   botol: "botol (Botol / Jerigen)",
   kg: "kg (Kilogram)",
   liter: "liter (Liter)",
+  gr: "gr (Gram)",
   gram: "gram (Gram)",
   ml: "ml (Mililiter)",
   lembar: "lembar (Lembar)",
   porsi: "porsi (Porsi)",
+  tiang: "tiang (Tiang)",
+  dirigen: "dirigen (Dirigen)",
 };
 
 const COMMON_CATEGORIES = [
@@ -273,6 +283,11 @@ export function InventoryManagement() {
         !activeOutletIds.has(selectedOutlet)
       ) {
         setSelectedOutlet("all");
+      } else if (selectedOutlet === "all" && activeOutletsList.length > 0) {
+        const preferred =
+          activeOutletsList.find((o) => activeItems.some((it) => it.outlet_id === o.id)) ||
+          activeOutletsList[0];
+        if (preferred?.id) setSelectedOutlet(preferred.id);
       }
       clearTimeout(safetyTimer);
       setLoading(false);
@@ -856,11 +871,18 @@ export function InventoryManagement() {
 
   // Categories list derived from items and custom categories
   const allCategories = useMemo(() => {
-    const cats = new Set<string>([...COMMON_CATEGORIES, ...customCategories]);
+    const byKey = new Map<string, string>();
+    const addCat = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, trimmed);
+    };
+    [...COMMON_CATEGORIES, ...customCategories].forEach(addCat);
     items.forEach((i) => {
-      if (i.category) cats.add(i.category);
+      if (i.category) addCat(i.category);
     });
-    return Array.from(cats);
+    return Array.from(byKey.values());
   }, [items, customCategories]);
 
   // Modal Handlers: Item Add / Edit
@@ -915,7 +937,7 @@ export function InventoryManagement() {
       };
 
       const finalCost = Number(formCostPrice) || 0;
-      const isDirectUnit = formUnit === "gram" || formUnit === "ml";
+      const isDirectUnit = formUnit === "gr" || formUnit === "gram" || formUnit === "ml";
       const finalYield = isDirectUnit ? 1 : (Number(formYieldPerUnit) || 1);
       const finalYieldUnit = isDirectUnit ? formUnit : (formYieldUnit || "gram");
 
@@ -1425,7 +1447,11 @@ export function InventoryManagement() {
                       <h4 className="font-black text-xs text-foreground">{item.itemName}</h4>
                       <span className="text-xs text-muted-foreground">
                         Satuan Utama: <span className="font-bold text-foreground">{item.unit}</span>
-                        {hasYield && ` (1 ${item.unit} = ${item.yield_per_unit} ${item.yield_unit || "unit"})`}
+                        {formatYieldDefinitionLabel(item)
+                          ? ` (${formatYieldDefinitionLabel(item)})`
+                          : hasYield
+                            ? ` (1 ${item.unit} = ${item.yield_per_unit} ${item.yield_unit || "unit"})`
+                            : ""}
                       </span>
                     </div>
                   </div>
@@ -1796,15 +1822,27 @@ export function InventoryManagement() {
                                 {Number(item.stock % 1 === 0 ? item.stock : item.stock.toFixed(2)).toLocaleString("id-ID")}{" "}
                                 <span className="text-xs font-semibold text-muted-foreground">{item.unit}</span>
                               </span>
-                              {Number(item.yield_per_unit) > 0 && item.stock > 0 && (
-                                <p className="text-xs font-medium text-muted-foreground mt-0.5">
-                                  Setara ±{" "}
-                                  <strong className="text-foreground">
-                                    {Math.round(item.stock * Number(item.yield_per_unit)).toLocaleString("id-ID")}{" "}
-                                    {item.yield_unit || "gram"}
-                                  </strong>
-                                </p>
-                              )}
+                              {(() => {
+                                const equiv = computeStockYieldEquivalent(item);
+                                return equiv && item.stock > 0 ? (
+                                  <p className="text-xs font-medium text-muted-foreground mt-0.5">
+                                    Setara ±{" "}
+                                    <strong className="text-foreground">
+                                      {Number(
+                                        equiv.quantity % 1 === 0
+                                          ? equiv.quantity
+                                          : equiv.quantity.toFixed(2),
+                                      ).toLocaleString("id-ID")}{" "}
+                                      {equiv.unit}
+                                    </strong>
+                                    {formatYieldDefinitionLabel(item) ? (
+                                      <span className="block text-xs font-normal">
+                                        {formatYieldDefinitionLabel(item)}
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                ) : null;
+                              })()}
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-right text-muted-foreground whitespace-nowrap">
@@ -2297,7 +2335,7 @@ export function InventoryManagement() {
                     onChange={(e) => {
                       const newU = e.target.value;
                       setFormUnit(newU);
-                      if (newU === "gram" || newU === "ml") {
+                      if (newU === "gr" || newU === "gram" || newU === "ml") {
                         setFormYieldUnit(newU);
                         setFormYieldPerUnit(1);
                       }
@@ -2336,7 +2374,7 @@ export function InventoryManagement() {
                     />
                   </div>
 
-                  {formUnit !== "gram" && formUnit !== "ml" ? (
+                  {formUnit !== "gr" && formUnit !== "gram" && formUnit !== "ml" ? (
                     <div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -2356,13 +2394,14 @@ export function InventoryManagement() {
                         </div>
                         <div>
                           <label className="text-[11px] font-bold text-foreground">
-                            Satuan Resep
+                            Satuan Resep (gr)
                           </label>
                           <select
                             value={formYieldUnit}
                             onChange={(e) => setFormYieldUnit(e.target.value)}
                             className="mt-1 w-full rounded-xl border border-input bg-background p-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           >
+                            <option value="gr">gr</option>
                             <option value="gram">gram</option>
                             <option value="ml">ml</option>
                             <option value="lembar">lembar</option>

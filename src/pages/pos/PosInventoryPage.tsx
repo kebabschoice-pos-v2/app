@@ -30,6 +30,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
+import { computeStockYieldEquivalent } from "@/lib/inventory-yield-display";
 import { pushEvents } from "@/services/push-notifications.service";
 import {
   getInventoryItems,
@@ -822,17 +823,25 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                                 {item.unit}
                               </span>
                             </span>
-                            {Number(item.yield_per_unit) > 0 && item.stock > 0 && (
-                              <p className="text-[10px] font-medium text-muted-foreground mt-0.5">
-                                Setara ±{" "}
-                                <strong className="text-foreground">
-                                  {Math.round(
-                                    item.stock * Number(item.yield_per_unit),
-                                  ).toLocaleString("id-ID")}{" "}
-                                  {item.yield_unit || "gram"}
-                                </strong>
-                              </p>
-                            )}
+                            {Number(item.yield_per_unit) > 0 && item.stock > 0 && (() => {
+                              const equiv = computeStockYieldEquivalent({
+                                ...item,
+                                yield_per_unit: item.yield_per_unit,
+                              });
+                              return equiv ? (
+                                <p className="text-[10px] font-medium text-muted-foreground mt-0.5">
+                                  Setara ±{" "}
+                                  <strong className="text-foreground">
+                                    {Number(
+                                      equiv.quantity % 1 === 0
+                                        ? equiv.quantity
+                                        : equiv.quantity.toFixed(2),
+                                    ).toLocaleString("id-ID")}{" "}
+                                    {equiv.unit}
+                                  </strong>
+                                </p>
+                              ) : null;
+                            })()}
                           </div>
                         </td>
                         <td className="py-3.5 text-right text-muted-foreground font-medium">

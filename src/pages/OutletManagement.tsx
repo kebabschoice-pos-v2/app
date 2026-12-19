@@ -495,10 +495,10 @@ export function OutletManagement({
       if (data?.user?.email) {
         setOwnerEmail(data.user.email);
       } else {
-        setOwnerEmail("ujicobaajaoke@gmail.com");
+        setOwnerEmail("");
       }
     } catch {
-      setOwnerEmail("ujicobaajaoke@gmail.com");
+      setOwnerEmail("");
     }
 
     setOutletLoginModalOpen(true);
@@ -2192,7 +2192,7 @@ export function OutletManagement({
                     </p>
                     <div className="mt-1.5 flex items-center gap-1.5 bg-background/80 px-2.5 py-1 rounded-lg border border-border">
                       <Mail className="size-3 text-primary shrink-0" />
-                      <strong className="font-mono text-foreground">{ownerEmail || "ujicobaajaoke@gmail.com"}</strong>
+                      <strong className="font-mono text-foreground">{ownerEmail || "Owner"}</strong>
                     </div>
                   </div>
                 </div>

@@ -566,7 +566,7 @@ export function PerformanceMenuPage() {
                         <Package className="size-3.5 text-muted-foreground" /> {item.recipeItemsCount} Bahan
                       </span>
                     ) : (
-                      <span className="text-xs text-muted-foreground">Standar 40%</span>
+                      <span className="text-xs text-muted-foreground">BOM belum diatur</span>
                     )}
                   </td>
                 </tr>

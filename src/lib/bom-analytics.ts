@@ -305,9 +305,12 @@ export function estimateOrdersBomMetrics(params: {
       productCostMap[p.id] = bomCost;
       productBomCostMap[p.id] = bomCost;
     } else if (productCost > 0) {
+      // HPP dari harga pokok produk yang diisi pemilik (bukan persentase asumsi).
       productCostMap[p.id] = productCost;
     } else {
-      productCostMap[p.id] = price > 0 ? Math.round(price * 0.4) : 0;
+      // Tanpa BOM resep dan tanpa cost_price, HPP dianggap belum diatur (0),
+      // bukan dipaksa 40% dari harga jual.
+      productCostMap[p.id] = 0;
     }
   }
 
@@ -343,7 +346,8 @@ export function estimateOrdersBomMetrics(params: {
     } else if (anchorProduct && (Number(anchorProduct.cost_price) || 0) > 0) {
       anchorUnitBomCost = Number(anchorProduct.cost_price);
     } else {
-      anchorUnitBomCost = Math.round(anchorPrice * 0.4);
+      // Tidak ada BOM maupun cost_price: jangan mengarang HPP 40%.
+      anchorUnitBomCost = 0;
     }
   }
 
@@ -414,8 +418,8 @@ export function estimateOrdersBomMetrics(params: {
           unitCost = productCostMap[prod.id] || 0;
         }
         if (unitCost <= 0) {
-          const fallbackUnitPrice = unitPrice || anchorPrice;
-          unitCost = Math.round(fallbackUnitPrice * 0.4);
+          // HPP hanya dari BOM resep / cost_price produk; tanpa itu biarkan 0.
+          unitCost = 0;
         }
 
         totalItemsSold += qty;

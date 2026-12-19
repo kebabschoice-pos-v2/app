@@ -772,7 +772,8 @@ export async function getComprehensiveAnalytics(
     // Build menu performance list
     const menuItems: MenuPerformanceItem[] = enrichedProducts.map((p) => {
       const sales = menuSalesMap[p.id] || menuSalesMap[p.name] || { soldCount: 0, revenue: 0 };
-      const cost = productCostMap[p.id] || (p.price > 0 ? Math.round(p.price * 0.4) : 0);
+      // HPP dari BOM resep (fallback ke cost_price produk), tanpa asumsi 40% harga jual.
+      const cost = productCostMap[p.id] || 0;
       const margin = p.price > 0 ? Math.round(((p.price - cost) / p.price) * 100) : 0;
 
       let status: MenuPerformanceItem["status"] = "normal";

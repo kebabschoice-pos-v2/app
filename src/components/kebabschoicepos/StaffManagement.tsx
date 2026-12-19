@@ -495,7 +495,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
   const DEFAULT_MANAGER_PERMISSIONS = ["reports", "inventory", "menu", "staff_schedule"];
   const [managerPermissions, setManagerPermissions] = useState<string[]>(DEFAULT_MANAGER_PERMISSIONS);
   const [ownerGmailConfirmed, setOwnerGmailConfirmed] = useState(false);
-  const [ownerEmail, setOwnerEmail] = useState("ujicobaajaoke@gmail.com");
+  const [ownerEmail, setOwnerEmail] = useState("");
 
   // Edit modal role & promotion states
   const [editRole, setEditRole] = useState<string>("cashier");
@@ -2657,7 +2657,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                         Otorisasi Keamanan Owner:
                       </div>
                       <div className="text-xs font-mono font-bold text-primary">
-                        {ownerEmail || "ujicobaajaoke@gmail.com"}
+                        {ownerEmail || "Owner"}
                       </div>
                       <label className="flex items-start gap-2 pt-1 cursor-pointer">
                         <input
@@ -4235,7 +4235,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                   {editManagerPassword && (
                     <div className="rounded-xl border border-primary/20 bg-background/80 p-2.5 space-y-1.5">
                       <div className="text-xs text-muted-foreground">
-                        Otorisasi Owner: <span className="font-mono font-bold text-primary">{ownerEmail || "ujicobaajaoke@gmail.com"}</span>
+                        Otorisasi Owner: <span className="font-mono font-bold text-primary">{ownerEmail || "Owner"}</span>
                       </div>
                       <label className="flex items-start gap-2 cursor-pointer">
                         <input

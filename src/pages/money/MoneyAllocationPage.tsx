@@ -45,7 +45,7 @@ import {
 } from "@/services/reports.service";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 import {
-  fetchSalesOrdersForBusiness,
+  fetchSalesOrdersForAccessibleBusinesses,
   resolveSalesOrderBusinessId,
 } from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
@@ -459,13 +459,13 @@ export function MoneyAllocationPage({
             truncated: false,
           };
         }
-        const result = await fetchSalesOrdersForBusiness(bId, {
+        const result = await fetchSalesOrdersForAccessibleBusinesses(bId, {
           filter: periodFilter,
           includeFinancialMetadata: true,
         });
         if (!result.error) return result;
         console.error(
-          "[MoneyAllocationPage] fetchSalesOrdersForBusiness failed, falling back to snapshot orders:",
+          "[MoneyAllocationPage] fetchSalesOrdersForAccessibleBusinesses failed, falling back to snapshot orders:",
           result.error,
         );
         return { data: scopedSnapshotOrders, error: null, pages: 0, truncated: false };

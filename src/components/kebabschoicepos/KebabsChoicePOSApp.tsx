@@ -279,9 +279,10 @@ import {
   filterRevenueOrders,
   getOrderReportTimestamp,
   isRevenueOrderStatus,
+  sumReportOrderRevenue,
 } from "@/lib/order-reporting";
 import {
-  fetchSalesOrdersForBusiness,
+  fetchSalesOrdersForAccessibleBusinesses,
   resolveSalesOrderBusinessId,
   type SalesOrderQueryFilter,
 } from "@/services/sales-orders.service";
@@ -4242,7 +4243,7 @@ function DashboardPage({
         return;
       }
       let rawRows: any[] | null = null;
-      const ordersResult = await fetchSalesOrdersForBusiness(businessId, { filter });
+      const ordersResult = await fetchSalesOrdersForAccessibleBusinesses(businessId, { filter });
       if (cancelled) return;
       if (!cancelled) {
         setPeriodEgressNotice(ordersResult.egressCapNotice ?? null);
@@ -4251,7 +4252,7 @@ function DashboardPage({
         rawRows = ordersResult.data;
       } else {
         console.error(
-          "[DashboardPage] fetchSalesOrdersForBusiness failed, keeping snapshot orders:",
+          "[DashboardPage] fetchSalesOrdersForAccessibleBusinesses failed, keeping snapshot orders:",
           ordersResult.error,
         );
       }
@@ -4391,10 +4392,13 @@ function DashboardPage({
     () => calculateSnapshotMetrics(periodFilteredSnapshot),
     [periodFilteredSnapshot],
   );
-  const dailyQuickRevenue = useMemo(
-    () => calculateSnapshotMetrics(snapshot).todayRevenue,
-    [snapshot],
-  );
+  const dailyQuickRevenue = useMemo(() => {
+    const todayPaid = filterRevenueOrders(snapshot.orders || [], (ord) => {
+      const ts = getOrderReportTimestamp(ord);
+      return Boolean(ts && isInstantWithinWibRange(ts, "today"));
+    });
+    return sumReportOrderRevenue(todayPaid);
+  }, [snapshot.orders]);
 
   // The snapshot may not have hydrated a businessId yet on a cold load, so the very first paint
   // has literally nothing to sum. Rendering "Rp 0 / 0 transaksi" there is a false reading, not a
@@ -14063,13 +14067,13 @@ function OrdersPage({
       const bizId = snapshot.businessId || (await resolveSalesOrderBusinessId());
       if (!bizId) return;
 
-      const { data, error } = await fetchSalesOrdersForBusiness(bizId, {
+      const { data, error } = await fetchSalesOrdersForAccessibleBusinesses(bizId, {
         filter,
         ...(limitToFetch !== undefined ? { limit: limitToFetch } : {}),
       });
 
       if (error) {
-        console.error("[OrdersPage] fetchSalesOrdersForBusiness error:", error);
+        console.error("[OrdersPage] fetchSalesOrdersForAccessibleBusinesses error:", error);
         return;
       }
 
@@ -18526,7 +18530,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     const businessId = prev.businessId;
     if (!businessId) return;
     try {
-      const { data, error } = await fetchSalesOrdersForBusiness(businessId, {
+      const { data, error } = await fetchSalesOrdersForAccessibleBusinesses(businessId, {
         limit: SNAPSHOT_ORDERS_REALTIME_LIMIT,
       });
       if (error || !data?.length) return;

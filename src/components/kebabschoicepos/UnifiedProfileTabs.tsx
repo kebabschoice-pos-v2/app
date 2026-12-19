@@ -454,6 +454,10 @@ export function UnifiedProfileTabs({
   };
 
   const handleTestDrinkLabel = async () => {
+    if (!drinkLabelConfig.enabled) {
+      toast.info("Aktifkan Printer Label Minuman terlebih dahulu sebelum tes cetak.");
+      return;
+    }
     if (!drinkLabelConfig.deviceAddress.trim()) {
       toast.info("Pilih perangkat Bluetooth Printer #2 terlebih dahulu untuk mencetak stiker uji coba.");
       return;
@@ -1617,6 +1621,11 @@ export function UnifiedProfileTabs({
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Printer Bluetooth #2 terpisah untuk stiker gelas minuman; struk pelanggan tetap memakai Printer #1.
+                    {!drinkLabelConfig.enabled && (
+                      <span className="block font-semibold text-muted-foreground">
+                        Printer ini Nonaktif — aktifkan sakelar di samping untuk membuka pengaturan.
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0">
@@ -1634,12 +1643,17 @@ export function UnifiedProfileTabs({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div
+                className={cn(
+                  "grid gap-3 sm:grid-cols-2",
+                  !drinkLabelConfig.enabled && "opacity-60",
+                )}
+              >
                 <div className="space-y-2">
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={isScanningDrinkLabelBt}
+                    disabled={isScanningDrinkLabelBt || !drinkLabelConfig.enabled}
                     onClick={handleScanDrinkLabelPrinter}
                     className="w-full justify-start rounded-xl text-xs font-bold gap-2 h-9"
                   >
@@ -1662,6 +1676,7 @@ export function UnifiedProfileTabs({
                     <select
                       aria-label="Protokol Printer Label Minuman"
                       value={drinkLabelConfig.protocol}
+                      disabled={!drinkLabelConfig.enabled}
                       onChange={(event) => {
                         const protocol = event.target.value as DrinkLabelPrinterConfig["protocol"];
                         updateDrinkLabelConfig({
@@ -1671,7 +1686,7 @@ export function UnifiedProfileTabs({
                             : {}),
                         });
                       }}
-                      className="mt-1.5 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold text-foreground"
+                      className="mt-1.5 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <option value="tspl">TSPL — Stiker Label</option>
                       <option value="escpos">ESC/POS — Thermal 58 mm</option>
@@ -1683,6 +1698,7 @@ export function UnifiedProfileTabs({
                     <select
                       aria-label="Ukuran Stiker Label Minuman"
                       value={drinkLabelConfig.labelSize}
+                      disabled={!drinkLabelConfig.enabled}
                       onChange={(event) => {
                         const labelSize = event.target.value as DrinkLabelPrinterConfig["labelSize"];
                         updateDrinkLabelConfig({
@@ -1690,7 +1706,7 @@ export function UnifiedProfileTabs({
                           ...(labelSize === "58mm" ? { protocol: "escpos" } : {}),
                         });
                       }}
-                      className="mt-1.5 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold text-foreground"
+                      className="mt-1.5 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <option value="40x30">40 x 30 mm</option>
                       <option value="50x30">50 x 30 mm</option>
@@ -1701,7 +1717,12 @@ export function UnifiedProfileTabs({
                 </div>
               </div>
 
-              <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-[1fr_auto] sm:items-center">
+              <div
+                className={cn(
+                  "grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-[1fr_auto] sm:items-center",
+                  !drinkLabelConfig.enabled && "opacity-60",
+                )}
+              >
                 {drinkLabelConfig.protocol === "tspl" && drinkLabelConfig.labelSize !== "58mm" ? (
                   <label className="max-w-xs text-xs font-bold text-foreground">
                     Gap antar stiker (mm)
@@ -1711,6 +1732,7 @@ export function UnifiedProfileTabs({
                       max={20}
                       step={0.5}
                       value={drinkLabelConfig.gapMm}
+                      disabled={!drinkLabelConfig.enabled}
                       onChange={(event) =>
                         updateDrinkLabelConfig({ gapMm: Number(event.target.value) })
                       }
@@ -1728,7 +1750,8 @@ export function UnifiedProfileTabs({
                     Auto-Cetak Label Minuman saat Lunas
                   </span>
                   <Switch
-                    checked={drinkLabelConfig.autoPrintOnCheckout}
+                    checked={drinkLabelConfig.enabled && drinkLabelConfig.autoPrintOnCheckout}
+                    disabled={!drinkLabelConfig.enabled}
                     aria-label="Auto-Cetak Label Minuman saat Lunas"
                     onCheckedChange={(checked) => {
                       playSound("tap_item");
@@ -1824,7 +1847,7 @@ export function UnifiedProfileTabs({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  disabled={isTestingDrinkLabel}
+                  disabled={isTestingDrinkLabel || !drinkLabelConfig.enabled}
                   onClick={handleTestDrinkLabel}
                   className="h-9 rounded-xl text-xs font-bold gap-1.5"
                 >

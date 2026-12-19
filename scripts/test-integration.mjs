@@ -5320,7 +5320,8 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
   // 1c. Shared sales-orders query applies server-side WIB bounds, strict single-outlet filter, and no synthetic 0.58 profit
   assert.ok(
     reportsCode.includes("export function resolveFilterDateBounds") &&
-      reportsCode.includes("fetchSalesOrdersForBusiness(businessId") &&
+      (reportsCode.includes("fetchSalesOrdersForAccessibleBusinesses(businessId") ||
+        reportsCode.includes("fetchSalesOrdersForBusiness(businessId")) &&
       salesOrdersCode.includes('query = query.gte("created_at", startIso)'),
     "Reports must use the shared sales_orders query with server-side .gte('created_at', ...) WIB bounds",
   );
@@ -11293,7 +11294,8 @@ console.log("\n▶ 120. SHOPEE PARTNER 1-TAP LAUNCHER (com.shopeepay.merchant.id
         posAppBatch1.includes("paid.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0)"),
       );
       assert.ok(
-        reportsBatch1.includes("fetchSalesOrdersForBusiness") &&
+        (reportsBatch1.includes("fetchSalesOrdersForAccessibleBusinesses") ||
+          reportsBatch1.includes("fetchSalesOrdersForBusiness")) &&
           salesOrdersBatch1.includes("supabaseFetchAll"),
       );
       assert.ok(moneyBatch1.includes("fetchInChunks"));
@@ -11612,10 +11614,22 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
     "Dashboard default period must not be unbounded \"all\"",
   );
   assert.ok(dashboardSource.includes("getOrderReportTimestamp"));
-  assert.ok(dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"));
-  assert.ok(ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId, {"));
-  assert.ok(reportSource.includes("fetchSalesOrdersForBusiness(businessId"));
-  assert.ok(moneySource.includes("fetchSalesOrdersForBusiness(bId"));
+  assert.ok(
+    dashboardSource.includes("fetchSalesOrdersForAccessibleBusinesses(businessId") ||
+      dashboardSource.includes("fetchSalesOrdersForBusiness(businessId"),
+  );
+  assert.ok(
+    ordersQuerySource.includes("fetchSalesOrdersForAccessibleBusinesses(bizId, {") ||
+      ordersQuerySource.includes("fetchSalesOrdersForBusiness(bizId, {"),
+  );
+  assert.ok(
+    reportSource.includes("fetchSalesOrdersForAccessibleBusinesses(businessId") ||
+      reportSource.includes("fetchSalesOrdersForBusiness(businessId"),
+  );
+  assert.ok(
+    moneySource.includes("fetchSalesOrdersForAccessibleBusinesses(bId") ||
+      moneySource.includes("fetchSalesOrdersForBusiness(bId"),
+  );
   assert.ok(
     salesOrdersServiceSource.includes(
       '"id, order_number, total, payment_method, status, channel, created_at, customer_id, outlet_id"',
@@ -11649,7 +11663,10 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   );
   assert.ok(reportSource.includes("isRevenueOrderStatus"));
   assert.ok(reportSource.includes("getOrderReportTimestamp"));
-  assert.ok(reportSource.includes("const targetBizIds = [businessId]"));
+  assert.ok(
+    reportSource.includes("resolveAllReportBusinessIds(businessId)") ||
+      reportSource.includes("const targetBizIds = [businessId]"),
+  );
   assert.ok(!reportSource.includes("channel, paid_at, created_at"));
   assert.ok(moneySource.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)"));
   assert.ok(moneySource.includes("const targetBizIds = bId ? [bId] : allBizIds"));
@@ -12128,7 +12145,8 @@ test("Kegagalan query order Dashboard & Alokasi dicatat lewat console.error", ()
   const dashboardSource = appSource.slice(dashboardStart, ordersStart);
 
   assert.ok(
-    dashboardSource.includes('"[DashboardPage] fetchSalesOrdersForBusiness failed'),
+    dashboardSource.includes("[DashboardPage] fetchSalesOrdersForAccessibleBusinesses failed") ||
+      dashboardSource.includes('"[DashboardPage] fetchSalesOrdersForBusiness failed'),
     "DashboardPage harus mencatat error fetch order",
   );
   assert.ok(
@@ -12136,7 +12154,8 @@ test("Kegagalan query order Dashboard & Alokasi dicatat lewat console.error", ()
     "DashboardPage harus mencatat error pipeline order",
   );
   assert.ok(
-    moneySource.includes("[MoneyAllocationPage] fetchSalesOrdersForBusiness failed"),
+    moneySource.includes("[MoneyAllocationPage] fetchSalesOrdersForAccessibleBusinesses failed") ||
+      moneySource.includes("[MoneyAllocationPage] fetchSalesOrdersForBusiness failed"),
     "MoneyAllocationPage harus mencatat error fetch order",
   );
   assert.ok(

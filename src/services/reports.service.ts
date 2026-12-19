@@ -21,7 +21,7 @@ import {
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
 import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
 import {
-  fetchSalesOrdersForBusiness,
+  fetchSalesOrdersForAccessibleBusinesses,
   SALES_ORDER_EGRESS_CAP_NOTICE,
 } from "@/services/sales-orders.service";
 import { isOutletDeletedOrArchived } from "@/services/outlet.service";
@@ -288,7 +288,7 @@ export async function getComprehensiveAnalytics(
   try {
     const { filter: effectiveFilter, egressCapped: presetCapped } =
       normalizeAnalyticsFilter(filter);
-    const targetBizIds = [businessId];
+    const targetBizIds = await resolveAllReportBusinessIds(businessId);
     const { startIso: shiftStartIso, endIso: shiftEndIso } =
       resolveFilterDateBounds(effectiveFilter);
     let shiftQueryStart = shiftStartIso;
@@ -301,7 +301,7 @@ export async function getComprehensiveAnalytics(
       ? SALES_ORDER_EGRESS_CAP_NOTICE
       : undefined;
 
-    const fetchOrdersPromise = fetchSalesOrdersForBusiness(businessId, {
+    const fetchOrdersPromise = fetchSalesOrdersForAccessibleBusinesses(businessId, {
       filter: effectiveFilter,
       includeFinancialMetadata: true,
     }).then(({ data, error, egressCapNotice }) => {

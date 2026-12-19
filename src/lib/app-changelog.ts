@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.106";
+export const APP_RELEASE_VERSION = "2.0.107";
+
+export const APP_RELEASE_NOTES_v2_0_107 = {
+  version: "2.0.107",
+  title: "Audit QA: laporan, printer, shift & HQ sync",
+  bullets: [
+    "Insight/Alokasi/Dashboard: order sales_orders lintas business_id aktif + filter WIB hari ini",
+    "Printer thermal: RawBT hanya Android; label minuman nonaktif mengunci kontrol; fallback window.print",
+    "Shift ganda diblokir; email staf outlet dari profiles; fetch order bersama multi-cabang",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_106 = {
   version: "2.0.106",
@@ -84,6 +94,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.107",
+    badge: "Perbaikan",
+    title: "Audit QA: laporan, printer, shift & sinkron HQ",
+    summary:
+      "Laporan dan alokasi dana memuat order lintas business yang dapat diakses; kartu Omzet Hari Ini memakai rentang WIB; RawBT dibatasi Android dengan fallback cetak browser; printer label minuman nonaktif mengunci UI; pembukaan shift ganda dicegah; email staf outlet diambil dari profiles.",
+    location: "HQ → Laporan, POS → Profil & Shift",
+    targetRoute: "/insight-analytics",
+  },
   {
     version: "2.0.106",
     badge: "Perbaikan",

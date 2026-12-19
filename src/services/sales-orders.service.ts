@@ -231,6 +231,66 @@ function resolveSalesOrderQueryBounds(filter?: SalesOrderQueryFilter): {
   return { startIso, endIso, egressCapped };
 }
 
+async function resolveAccessibleSalesBusinessIds(primaryBusinessId?: string): Promise<string[]> {
+  const ids = new Set<string>();
+  if (primaryBusinessId) ids.add(primaryBusinessId);
+  try {
+    const authUser = await resolveAuthenticatedUser();
+    const uid = authUser?.id;
+    if (uid) {
+      const { data: owned } = await supabase.from("businesses").select("id").eq("owner_id", uid);
+      for (const b of owned || []) {
+        if (b?.id) ids.add(b.id);
+      }
+      const { data: members } = await supabase
+        .from("business_members")
+        .select("business_id")
+        .eq("user_id", uid);
+      for (const m of members || []) {
+        if (m?.business_id) ids.add(m.business_id);
+      }
+    }
+  } catch {}
+  return Array.from(ids);
+}
+
+/** Fetch paid/completed orders across every business the signed-in operator can access (HQ + POS siblings). */
+export async function fetchSalesOrdersForAccessibleBusinesses(
+  primaryBusinessId: string,
+  options: FetchSalesOrdersOptions = {},
+): Promise<FetchSalesOrdersForBusinessResult> {
+  const businessIds = await resolveAccessibleSalesBusinessIds(primaryBusinessId);
+  if (businessIds.length <= 1) {
+    return fetchSalesOrdersForBusiness(primaryBusinessId, options);
+  }
+  const results = await Promise.all(
+    businessIds.map((bid) => fetchSalesOrdersForBusiness(bid, options)),
+  );
+  const byId = new Map<string, any>();
+  let mergedError: FetchSalesOrdersForBusinessResult["error"] = null;
+  let egressCapped = false;
+  let egressCapNotice: string | undefined;
+  for (const r of results) {
+    if (r.egressCapped) egressCapped = true;
+    if (r.egressCapNotice) egressCapNotice = r.egressCapNotice;
+    if (r.error && !mergedError) mergedError = r.error;
+    for (const row of r.data || []) {
+      if (row?.id) byId.set(row.id, row);
+    }
+  }
+  const data = Array.from(byId.values()).sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
+  return {
+    data,
+    error: data.length > 0 ? null : mergedError,
+    pages: results.reduce((n, r) => n + (r.pages || 0), 0),
+    truncated: results.some((r) => r.truncated),
+    egressCapped: egressCapped || undefined,
+    egressCapNotice,
+  };
+}
+
 export async function fetchSalesOrdersForBusiness(
   businessId: string,
   options: FetchSalesOrdersOptions = {},

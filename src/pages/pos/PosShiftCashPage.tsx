@@ -1128,6 +1128,16 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   // Handle Open Shift (DB Persistence + LocalStorage)
   const handleOpenShift = async () => {
     if (isOpeningShiftRef.current) return;
+    if (activeShift) {
+      toast.error("Shift sudah aktif. Tutup shift saat ini sebelum membuka shift baru.");
+      return;
+    }
+    if (openShiftCount > 0) {
+      toast.error(
+        "Ada shift terbuka di cabang ini. Tutup shift sebelumnya terlebih dahulu agar tidak menumpuk.",
+      );
+      return;
+    }
     const startCash = parseNumberFromDots(startingCashInput);
     if (startCash < 0) {
       toast.error("Modal awal tidak valid");

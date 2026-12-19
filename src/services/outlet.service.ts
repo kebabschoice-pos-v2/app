@@ -414,7 +414,7 @@ async function getOutletListUncached(businessId?: string): Promise<OutletItem[]>
     // 3. Fetch profiles
     const { data: profilesData } = await supabase
       .from("profiles")
-      .select("user_id, display_name, avatar_url")
+      .select("user_id, display_name, avatar_url, email")
       .in("user_id", userIds.length > 0 ? userIds : ["00000000-0000-0000-0000-000000000000"]);
 
     const profileMap = new Map((profilesData ?? []).map((p) => [p.user_id, p]));
@@ -487,7 +487,7 @@ async function getOutletListUncached(businessId?: string): Promise<OutletItem[]>
         id: m.id,
         user_id: m.user_id,
         name: cleanName,
-        email: "staff@kebabschoice.com",
+        email: profile?.email || staffProfile?.email || "staff@kebabschoice.com",
         role: m.role as any,
         avatar_url: staffProfile?.avatar_url || profile?.avatar_url || null,
         outlet_id: outletId,
@@ -648,7 +648,7 @@ export async function getOutletDetail(id: string): Promise<OutletItem> {
 
   const { data: profiles } = await supabase
     .from("profiles")
-    .select("user_id, display_name, avatar_url")
+    .select("user_id, display_name, avatar_url, email")
     .in("user_id", allAssignedUserIds.length > 0 ? allAssignedUserIds : ["00000000-0000-0000-0000-000000000000"]);
 
   const memberMap = new Map((members ?? []).map((m) => [m.user_id, m]));
@@ -669,7 +669,7 @@ export async function getOutletDetail(id: string): Promise<OutletItem> {
       id: m?.id || sp?.id || uid,
       user_id: uid,
       name: sp?.full_name || p?.display_name || "Staff",
-      email: "staff@kebabschoice.com",
+      email: p?.email || sp?.email || "staff@kebabschoice.com",
       role: (sp?.role || m?.role || "cashier") as any,
       avatar_url: sp?.avatar_url || p?.avatar_url || null,
       outlet_id: id,

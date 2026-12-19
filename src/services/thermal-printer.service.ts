@@ -216,6 +216,22 @@ export function isNativeCapacitorPlatform(): boolean {
   return Boolean((window as any).Capacitor?.isNativePlatform?.());
 }
 
+/**
+ * RawBT is an Android-only bridge. On desktop browsers, dispatching `rawbt:base64,...`
+ * navigates the tab to an unhandled scheme (`about:blank`), so callers must fall back
+ * to the standard browser print dialog instead.
+ */
+export function isAndroidRuntime(): boolean {
+  if (!isClient()) return false;
+  const cap = (window as any).Capacitor;
+  if (cap?.isNativePlatform?.()) {
+    const platform = String(cap?.getPlatform?.() || "").toLowerCase();
+    if (platform === "android") return true;
+  }
+  const ua = String((navigator as any)?.userAgent || "");
+  return /android/i.test(ua);
+}
+
 let cachedRegisteredBluetoothPrinter: BluetoothPrinterPluginInterface | null = null;
 
 export function getNativeBluetoothPrinterPlugin(): BluetoothPrinterPluginInterface {
@@ -2338,6 +2354,10 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
  */
 export function sendToRawBT(data: Uint8Array): boolean {
   if (!isClient()) return false;
+  if (!isAndroidRuntime()) {
+    console.warn("[ThermalPrinter] RawBT hanya tersedia di Android; memakai dialog cetak browser.");
+    return false;
+  }
   try {
     const base64Data = uint8ArrayToBase64(data);
     if (!base64Data) return false;
@@ -2475,7 +2495,7 @@ export function isThermalPrinterConnected(): boolean {
       return true;
     }
     if (currentPrinterInfo.type === "rawbt") {
-      return true;
+      return isAndroidRuntime();
     }
   }
   return false;
@@ -2592,8 +2612,9 @@ export async function kickCashDrawer(): Promise<boolean> {
         return true;
       }
       if (
-        (currentPrinterInfo.status === "connected" && currentPrinterInfo.type === "rawbt") ||
-        getSavedPrinterConfig().connectionType === "rawbt"
+        ((currentPrinterInfo.status === "connected" && currentPrinterInfo.type === "rawbt") ||
+          getSavedPrinterConfig().connectionType === "rawbt") &&
+        isAndroidRuntime()
       ) {
         return sendToRawBT(kickBytes);
       }
@@ -2758,8 +2779,12 @@ async function printReceiptInternal(
     return { success: true, mode: "thermal" };
   }
 
+  const rawbtModeActive =
+    (currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") &&
+    isAndroidRuntime();
+
   // 1. Try Direct Thermal Printing if connected on Web Browser (Web Bluetooth / Web USB / RawBT)
-  if (currentPrinterInfo.status === "connected" || cfg.connectionType === "rawbt") {
+  if (currentPrinterInfo.status === "connected" || rawbtModeActive) {
     try {
       if (activeBtCharacteristic) {
         await sendToBtCharacteristic(activeBtCharacteristic, buffer);
@@ -2769,7 +2794,7 @@ async function printReceiptInternal(
         await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
         return { success: true, mode: "thermal" };
       }
-      if (currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") {
+      if ((currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") && rawbtModeActive) {
         if (sendToRawBT(buffer)) {
           return { success: true, mode: "thermal" };
         }
@@ -3024,7 +3049,11 @@ async function dispatchThermalBuffer(
     return { success: true, mode: "thermal" };
   }
 
-  if (currentPrinterInfo.status === "connected" || cfg.connectionType === "rawbt") {
+  const rawbtModeActive =
+    (currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") &&
+    isAndroidRuntime();
+
+  if (currentPrinterInfo.status === "connected" || rawbtModeActive) {
     try {
       if (activeBtCharacteristic) {
         await sendToBtCharacteristic(activeBtCharacteristic, buffer);
@@ -3034,7 +3063,7 @@ async function dispatchThermalBuffer(
         await activeUsbDevice.transferOut(activeUsbEndpoint, buffer);
         return { success: true, mode: "thermal" };
       }
-      if (currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") {
+      if ((currentPrinterInfo.type === "rawbt" || cfg.connectionType === "rawbt") && rawbtModeActive) {
         if (sendToRawBT(buffer)) return { success: true, mode: "thermal" };
       }
     } catch (err) {

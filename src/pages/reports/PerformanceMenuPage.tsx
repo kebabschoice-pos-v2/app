@@ -154,8 +154,11 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
   // Aggregate Metrics
   const totalRevenue = useMemo(() => {
     const fromMenuRows = menuItems.reduce((acc, item) => acc + item.revenue, 0);
-    if (fromMenuRows > 0) return fromMenuRows;
-    return analytics?.totalRevenue || 0;
+    // Total omzet header mengikuti total order (termasuk add-on) agar sama dengan
+    // KPI Total Omzet; rincian per menu bisa sedikit lebih kecil bila order punya add-on.
+    const fromAnalytics = analytics?.totalRevenue || 0;
+    if (fromAnalytics > 0) return fromAnalytics;
+    return fromMenuRows;
   }, [menuItems, analytics?.totalRevenue]);
   const totalSold = useMemo(
     () => menuItems.reduce((acc, item) => acc + item.soldCount, 0),
@@ -189,9 +192,9 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
     return ["all", ...Array.from(set)];
   }, [menuItems]);
 
-  // Chart Data Top 6 (nama menu utuh)
+  // Chart Data — seluruh menu katalog (nama utuh), terlaris lebih dulu
   const chartData = useMemo(() => {
-    return [...menuItems].slice(0, 6).map((item) => ({
+    return [...menuItems].map((item) => ({
       name: item.name,
       Terjual: item.soldCount,
       Revenue: item.revenue / 1000000,

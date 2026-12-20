@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.110";
+export const APP_RELEASE_VERSION = "2.0.111";
+
+export const APP_RELEASE_NOTES_v2_0_111 = {
+  version: "2.0.111",
+  title: "Rincian menu & cabang lengkap saat fallback snapshot",
+  bullets: [
+    "Performance Menu: rincian per menu, HPP BOM aktual, grafik Menu Paling Populer, Menu Terlaris/Terendah, dan tabel Detail Performa per Menu terisi dari snapshot",
+    "Performance Outlet: pendapatan per cabang, cabang unggulan, dan tabel ringkasan keuangan terisi dari snapshot orders & outlets",
+    "Fallback snapshot melengkapi rincian menu/cabang yang kosong tanpa menimpa ringkasan omzet",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_110 = {
   version: "2.0.110",
@@ -124,6 +134,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.111",
+    badge: "Perbaikan",
+    title: "Rincian menu & cabang lengkap saat fallback snapshot",
+    summary:
+      "Saat fallback snapshot aktif, Performance Menu kini membangun rincian per menu dari snapshot: qty terjual, omzet per menu, HPP BOM aktual dari menu_recipes/snapshot (mis. Rp 3.220), margin, dan total porsi terjual, sehingga grafik Menu Paling Populer, kartu Menu Terlaris/Menu Terendah, dan tabel Detail Performa per Menu terisi untuk seluruh menu aktif. Performance Outlet membangun pendapatan per cabang dari snapshot orders & outlets sehingga grafik Pendapatan per Cabang dan kartu Cabang Unggulan menampilkan cabang beromzet tertinggi (mis. Kebab's Choice - Pasar Jumat Rp 60.000) alih-alih Outlet Utama Rp 0. preferSnapshotWhenAnalyticsEmpty juga melengkapi rincian menu/cabang yang kosong atau bernilai nol tanpa menimpa ringkasan omzet.",
+    location: "HQ → Laporan Performa → Performa Menu & Performa Outlet",
+    targetRoute: "/performance-menu",
+  },
   {
     version: "2.0.110",
     badge: "Perbaikan",

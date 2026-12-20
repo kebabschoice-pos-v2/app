@@ -54,6 +54,11 @@ import {
 } from "@/services/thermal-printer.service";
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
 import { RECEIPT_SETTINGS_PREVIEW_ITEMS } from "@/lib/receipt-format";
+import { getActiveReceiptSettings } from "@/lib/receipt-settings-cache";
+import {
+  RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
+  settleWithTimeout,
+} from "@/lib/receipt-settings-timeout";
 
 export function ReceiptSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -118,6 +123,82 @@ export function ReceiptSettingsPage() {
 
   const canEdit = isOwnerOrAdminRole(userRole);
 
+  function applyReceiptSettingsToForm(settings: ReceiptSettings) {
+    setForm({
+      store_name: settings.store_name ?? "",
+      receipt_header: settings.receipt_header ?? "",
+      receipt_footer: settings.receipt_footer ?? "",
+      logo_url: settings.logo_url || null,
+      show_business_name: settings.show_business_name !== false,
+      show_logo: settings.show_logo !== false,
+      show_address: settings.show_address !== false,
+      show_phone: settings.show_phone !== false,
+      show_cashier: settings.show_cashier !== false,
+      show_queue: settings.show_queue !== false,
+      show_tax: settings.show_tax !== false,
+      show_discount: settings.show_discount !== false,
+      show_footer: settings.show_footer !== false,
+      paper_size: settings.paper_size || "58mm",
+      font_size: settings.font_size || "md",
+      logo_size: settings.logo_size || "md",
+      header_font_size: settings.header_font_size || "sm",
+      body_font_size: settings.body_font_size || "md",
+      footer_font_size: settings.footer_font_size || "sm",
+      store_name_size: settings.store_name_size || "lg",
+      show_qr: Boolean(settings.show_qr),
+      qr_url: settings.qr_url || "",
+      qr_label: settings.qr_label || "",
+      print_mode: settings.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+      logo_width_px: Number.isFinite(Number(settings.logo_width_px))
+        ? Number(settings.logo_width_px)
+        : settings.paper_size === "80mm"
+          ? 200
+          : 150,
+      store_name_px: Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20,
+      header_info_px: Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12,
+      meta_text_px: Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11,
+      item_text_px: Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13,
+      total_text_px: Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16,
+      footer_text_px: Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11,
+      qr_size_px: Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150,
+      feed_lines: Number.isFinite(Number((settings as any).feed_lines))
+        ? Math.max(0, Math.min(6, Math.floor(Number((settings as any).feed_lines))))
+        : 2,
+      auto_print_receipt:
+        typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
+          ? getAutoPrintReceipt()
+          : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
+      auto_print:
+        typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
+          ? getAutoPrintReceipt()
+          : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
+      address: settings.address || "",
+      phone: settings.phone || "",
+    });
+  }
+
+  function loadBusinessLogoBackground(businessId?: string | null) {
+    void (async () => {
+      try {
+        if (businessId) {
+          const { data: b } = await supabase
+            .from("businesses")
+            .select("logo")
+            .eq("id", businessId)
+            .maybeSingle();
+          if (b?.logo) {
+            setBusinessLogo(b.logo);
+            return;
+          }
+        }
+        const { data: bAny } = await supabase.from("businesses").select("logo").limit(1).maybeSingle();
+        if (bAny?.logo) setBusinessLogo(bAny.logo);
+      } catch {
+        /* logo opsional; jangan blok UI */
+      }
+    })();
+  }
+
   async function loadData(targetOutletId = selectedOutletId) {
     try {
       setLoading(true);
@@ -131,84 +212,34 @@ export function ReceiptSettingsPage() {
         typeof window !== "undefined"
           ? localStorage.getItem("kebabschoicepos_active_business_id") || undefined
           : undefined;
+      const cachedFallback = getActiveReceiptSettings(storedBizId, targetOutletId || null);
 
       const [settings, outletList] = await Promise.all([
-        getReceiptSettings(storedBizId, targetOutletId || null),
-        getOutletList().catch(() => [] as OutletItem[]),
+        settleWithTimeout(
+          getReceiptSettings(storedBizId, targetOutletId || null),
+          RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
+          cachedFallback,
+          "ReceiptSettingsPage.getReceiptSettings",
+        ),
+        settleWithTimeout(
+          getOutletList().catch(() => [] as OutletItem[]),
+          RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
+          [] as OutletItem[],
+          "ReceiptSettingsPage.getOutletList",
+        ),
       ]);
 
       setOutlets(outletList);
-      setForm({
-        store_name: settings.store_name ?? "",
-        receipt_header: settings.receipt_header ?? "",
-        receipt_footer: settings.receipt_footer ?? "",
-        logo_url: settings.logo_url || null,
-        show_business_name: settings.show_business_name !== false,
-        show_logo: settings.show_logo !== false,
-        show_address: settings.show_address !== false,
-        show_phone: settings.show_phone !== false,
-        show_cashier: settings.show_cashier !== false,
-        show_queue: settings.show_queue !== false,
-        show_tax: settings.show_tax !== false,
-        show_discount: settings.show_discount !== false,
-        show_footer: settings.show_footer !== false,
-        paper_size: settings.paper_size || "58mm",
-        font_size: settings.font_size || "md",
-        logo_size: settings.logo_size || "md",
-        header_font_size: settings.header_font_size || "sm",
-        body_font_size: settings.body_font_size || "md",
-        footer_font_size: settings.footer_font_size || "sm",
-        store_name_size: settings.store_name_size || "lg",
-        show_qr: Boolean(settings.show_qr),
-        qr_url: settings.qr_url || "",
-        qr_label: settings.qr_label || "",
-        print_mode: settings.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
-        logo_width_px: Number.isFinite(Number(settings.logo_width_px))
-          ? Number(settings.logo_width_px)
-          : (settings.paper_size === "80mm" ? 200 : 150),
-        store_name_px: Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20,
-        header_info_px: Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12,
-        meta_text_px: Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11,
-        item_text_px: Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13,
-        total_text_px: Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16,
-        footer_text_px: Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11,
-        qr_size_px: Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150,
-        feed_lines: Number.isFinite(Number((settings as any).feed_lines))
-          ? Math.max(0, Math.min(6, Math.floor(Number((settings as any).feed_lines))))
-          : 2,
-        auto_print_receipt:
-          typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
-            ? getAutoPrintReceipt()
-            : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
-        auto_print:
-          typeof window !== "undefined" && localStorage.getItem("auto_print_receipt") !== null
-            ? getAutoPrintReceipt()
-            : Boolean(settings.auto_print_receipt ?? settings.auto_print ?? false),
-        address: settings.address || "",
-        phone: settings.phone || "",
-      });
-
-      // Fetch business profile logo as automatic fallback
-      try {
-        const { data: b } = await supabase
-          .from("businesses")
-          .select("logo")
-          .eq("id", settings.business_id)
-          .maybeSingle();
-        if (b?.logo) {
-          setBusinessLogo(b.logo);
-        } else {
-          const { data: bAny } = await supabase
-            .from("businesses")
-            .select("logo")
-            .limit(1)
-            .maybeSingle();
-          if (bAny?.logo) setBusinessLogo(bAny.logo);
-        }
-      } catch {}
+      applyReceiptSettingsToForm(settings);
+      loadBusinessLogoBackground(settings.business_id);
     } catch (err) {
       console.error("[ReceiptSettingsPage] Load error:", err);
       toast.error(err instanceof Error ? err.message : "Gagal memuat konfigurasi struk");
+      const storedBizId =
+        typeof window !== "undefined"
+          ? localStorage.getItem("kebabschoicepos_active_business_id") || undefined
+          : undefined;
+      applyReceiptSettingsToForm(getActiveReceiptSettings(storedBizId, targetOutletId || null));
     } finally {
       setLoading(false);
     }

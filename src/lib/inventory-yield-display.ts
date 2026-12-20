@@ -56,6 +56,11 @@ export function formatYieldDefinitionLabel(item: YieldDisplayItem): string | nul
     return `1 ${yieldUnit} = ${qtyLabel} ${stockLabel}`;
   }
 
+  // Stok eceran pcs, kemasan resep pack (mis. Tortilla 500 pcs, 1 pack = 20 pcs).
+  if (stockUnit === "pcs" && yieldUnit === "pack") {
+    return `1 ${item.yield_unit || yieldUnit} = ${qtyLabel} ${item.unit || stockUnit}`;
+  }
+
   return `1 ${item.unit || stockUnit} = ${qtyLabel} ${item.yield_unit || yieldUnit}`;
 }
 

@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.109";
+export const APP_RELEASE_VERSION = "2.0.110";
+
+export const APP_RELEASE_NOTES_v2_0_110 = {
+  version: "2.0.110",
+  title: "Stabilitas struk & laporan performa",
+  bullets: [
+    "Pengaturan Struk tidak lagi menggantung loading: fetch dibatasi timeout dan fallback cache lokal",
+    "Performance Outlet & Menu memakai timeout analytics, fallback snapshot, dan preferensi data lokal seperti Insight",
+    "Label yield Tortilla (stok pcs, resep pack) ditulis natural: 1 pack = N pcs",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_109 = {
   version: "2.0.109",
@@ -114,6 +124,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.110",
+    badge: "Perbaikan",
+    title: "Struk tidak hang & laporan performa selaras Insight",
+    summary:
+      "Halaman Pengaturan Struk memakai settleWithTimeout pada fetch receipt_settings dan daftar outlet, dengan fallback getActiveReceiptSettings dari cache lokal agar form tidak stuck loading. Performance Outlet dan Performance Menu berbagi modul snapshot-analytics-fallback: Promise.race timeout 4,5 detik, preferSnapshotWhenAnalyticsEmpty saat API kosong, dan buildSnapshotAnalyticsFallback saat timeout atau error. Label konversi yield untuk bahan stok pcs dan resep pack (mis. Tortilla) ditampilkan sebagai 1 pack = N pcs.",
+    location: "HQ → Pengaturan Struk; Laporan Performa; Inventori",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.109",
     badge: "Perbaikan",

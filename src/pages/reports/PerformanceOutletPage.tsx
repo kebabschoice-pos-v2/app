@@ -6,7 +6,7 @@ function formatCompactRupiah(num: number): string {
   if (num >= 1000) return `Rp ${(num / 1000).toFixed(0)}rb`;
   return `Rp ${num}`;
 }
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Store,
   TrendingUp,
@@ -52,7 +52,15 @@ import {
 import { getOutletList } from "@/services/outlet.service";
 import { Button } from "@/components/ui/button";
 import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
+import {
+  ANALYTICS_LOAD_TIMEOUT_MS,
+  buildSnapshotAnalyticsFallback,
+  preferSnapshotWhenAnalyticsEmpty,
+} from "@/lib/snapshot-analytics-fallback";
+import type { AnalyticsFilter } from "@/services/reports.service";
 import { toast } from "sonner";
+
+const ANALYTICS_TIMEOUT_MS = ANALYTICS_LOAD_TIMEOUT_MS;
 
 export function PerformanceOutletPage({ snapshot }: { snapshot?: Snapshot } = {}) {
   const [loading, setLoading] = useState(true);
@@ -61,37 +69,80 @@ export function PerformanceOutletPage({ snapshot }: { snapshot?: Snapshot } = {}
   const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
-  const [allOutletsList, setAllOutletsList] = useState<{ id: string; name: string }[]>([]);
+  const requestIdRef = useRef(0);
+  const outletsLoadedBizRef = useRef<string>("");
+  const [allOutletsList, setAllOutletsList] = useState<{ id: string; name: string }[]>(() =>
+    (snapshot?.outlets || []).map((o) => ({ id: o.id, name: o.name })),
+  );
 
   const loadData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
+
+    const activeFilter: AnalyticsFilter = {
+      outletId: selectedOutletId,
+      dateRange,
+      startDate: dateRange === "custom" ? startDate : undefined,
+      endDate: dateRange === "custom" ? endDate : undefined,
+    };
+
     try {
-      const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
-      if (bId) {
-        // Fetch unified list of all registered outlets for filter dropdown
-        if (allOutletsList.length === 0) {
-          const unifiedOutlets = await getOutletList(bId).catch(() => []);
-          if (unifiedOutlets.length > 0) {
+      const data = await Promise.race([
+        (async () => {
+          const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
+          if (!bId) return null;
+
+          const shouldFetchOutlets = outletsLoadedBizRef.current !== bId;
+          const [analyticsRes, unifiedOutlets] = await Promise.all([
+            getComprehensiveAnalytics(bId, activeFilter),
+            shouldFetchOutlets ? getOutletList(bId).catch(() => []) : Promise.resolve([]),
+          ]);
+
+          if (shouldFetchOutlets && requestId === requestIdRef.current && unifiedOutlets.length > 0) {
+            outletsLoadedBizRef.current = bId;
             setAllOutletsList(
               unifiedOutlets.map((o) => ({ id: o.id, name: o.name || o.outlet_name })),
             );
           }
-        }
 
-        const data = await getComprehensiveAnalytics(bId, {
-          outletId: selectedOutletId,
-          dateRange,
-          startDate: dateRange === "custom" ? startDate : undefined,
-          endDate: dateRange === "custom" ? endDate : undefined,
-        });
-        setAnalytics(data);
+          return analyticsRes;
+        })(),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Analisis outlet melewati batas waktu.")),
+            ANALYTICS_TIMEOUT_MS,
+          );
+        }),
+      ]);
+
+      if (requestId === requestIdRef.current && data) {
+        const fallbackBizId =
+          snapshot?.businessId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+            : "");
+        setAnalytics(
+          preferSnapshotWhenAnalyticsEmpty(snapshot, fallbackBizId, activeFilter, data),
+        );
       }
     } catch (err) {
       console.error("Failed to load outlet analytics:", err);
+      if (requestId === requestIdRef.current) {
+        const fallbackBizId =
+          snapshot?.businessId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+            : "");
+        if (snapshot && fallbackBizId && (snapshot.orders?.length || 0) > 0) {
+          setAnalytics(buildSnapshotAnalyticsFallback(snapshot, fallbackBizId, activeFilter));
+        }
+      }
     } finally {
-      setLoading(false);
+      if (timeoutId) clearTimeout(timeoutId);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [snapshot?.businessId, selectedOutletId, dateRange, startDate, endDate, allOutletsList.length]);
+  }, [snapshot, selectedOutletId, dateRange, startDate, endDate]);
 
   useEffect(() => {
     loadData();

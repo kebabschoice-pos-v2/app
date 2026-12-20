@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   UtensilsCrossed,
   TrendingUp,
@@ -38,7 +38,15 @@ import {
 } from "@/services/reports.service";
 import { getOutletList } from "@/services/outlet.service";
 import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
+import {
+  ANALYTICS_LOAD_TIMEOUT_MS,
+  buildSnapshotAnalyticsFallback,
+  preferSnapshotWhenAnalyticsEmpty,
+} from "@/lib/snapshot-analytics-fallback";
+import type { AnalyticsFilter } from "@/services/reports.service";
 import { toast } from "sonner";
+
+const ANALYTICS_TIMEOUT_MS = ANALYTICS_LOAD_TIMEOUT_MS;
 
 export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) {
   const [loading, setLoading] = useState(true);
@@ -49,36 +57,80 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
   const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
-  const [outletsList, setOutletsList] = useState<{ id: string; name: string }[]>([]);
+  const requestIdRef = useRef(0);
+  const outletsLoadedBizRef = useRef<string>("");
+  const [outletsList, setOutletsList] = useState<{ id: string; name: string }[]>(() =>
+    (snapshot?.outlets || []).map((o) => ({ id: o.id, name: o.name })),
+  );
 
   const loadData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
+
+    const activeFilter: AnalyticsFilter = {
+      outletId: selectedOutletId,
+      dateRange,
+      startDate: dateRange === "custom" ? startDate : undefined,
+      endDate: dateRange === "custom" ? endDate : undefined,
+    };
+
     try {
-      const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
-      if (bId) {
-        if (outletsList.length === 0) {
-          const unifiedOutlets = await getOutletList(bId).catch(() => []);
-          if (unifiedOutlets.length > 0) {
+      const data = await Promise.race([
+        (async () => {
+          const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
+          if (!bId) return null;
+
+          const shouldFetchOutlets = outletsLoadedBizRef.current !== bId;
+          const [analyticsRes, unifiedOutlets] = await Promise.all([
+            getComprehensiveAnalytics(bId, activeFilter),
+            shouldFetchOutlets ? getOutletList(bId).catch(() => []) : Promise.resolve([]),
+          ]);
+
+          if (shouldFetchOutlets && requestId === requestIdRef.current && unifiedOutlets.length > 0) {
+            outletsLoadedBizRef.current = bId;
             setOutletsList(
               unifiedOutlets.map((o) => ({ id: o.id, name: o.name || o.outlet_name })),
             );
           }
-        }
 
-        const data = await getComprehensiveAnalytics(bId, {
-          outletId: selectedOutletId,
-          dateRange,
-          startDate: dateRange === "custom" ? startDate : undefined,
-          endDate: dateRange === "custom" ? endDate : undefined,
-        });
-        setAnalytics(data);
+          return analyticsRes;
+        })(),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Analisis menu melewati batas waktu.")),
+            ANALYTICS_TIMEOUT_MS,
+          );
+        }),
+      ]);
+
+      if (requestId === requestIdRef.current && data) {
+        const fallbackBizId =
+          snapshot?.businessId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+            : "");
+        setAnalytics(
+          preferSnapshotWhenAnalyticsEmpty(snapshot, fallbackBizId, activeFilter, data),
+        );
       }
     } catch (err) {
       console.error("Failed to load menu analytics:", err);
+      if (requestId === requestIdRef.current) {
+        const fallbackBizId =
+          snapshot?.businessId ||
+          (typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
+            : "");
+        if (snapshot && fallbackBizId && (snapshot.orders?.length || 0) > 0) {
+          setAnalytics(buildSnapshotAnalyticsFallback(snapshot, fallbackBizId, activeFilter));
+        }
+      }
     } finally {
-      setLoading(false);
+      if (timeoutId) clearTimeout(timeoutId);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [snapshot?.businessId, selectedOutletId, dateRange, startDate, endDate, outletsList.length]);
+  }, [snapshot, selectedOutletId, dateRange, startDate, endDate]);
 
   useEffect(() => {
     loadData();
@@ -100,10 +152,11 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
   }, [menuItems, selectedCategory, searchQuery]);
 
   // Aggregate Metrics
-  const totalRevenue = useMemo(
-    () => menuItems.reduce((acc, item) => acc + item.revenue, 0),
-    [menuItems],
-  );
+  const totalRevenue = useMemo(() => {
+    const fromMenuRows = menuItems.reduce((acc, item) => acc + item.revenue, 0);
+    if (fromMenuRows > 0) return fromMenuRows;
+    return analytics?.totalRevenue || 0;
+  }, [menuItems, analytics?.totalRevenue]);
   const totalSold = useMemo(
     () => menuItems.reduce((acc, item) => acc + item.soldCount, 0),
     [menuItems],

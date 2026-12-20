@@ -1477,7 +1477,9 @@ export async function getAttendanceList(filter?: {
   // 3. Filter if needed
   if (filter?.month !== undefined || filter?.year !== undefined) {
     list = list.filter((item) => {
-      const d = new Date(item.created_at);
+      const dateSource = item.date || item.created_at;
+      const d = new Date(dateSource);
+      if (Number.isNaN(d.getTime())) return false;
       const matchMonth = filter.month === undefined || d.getMonth() + 1 === filter.month;
       const matchYear = filter.year === undefined || d.getFullYear() === filter.year;
       return matchMonth && matchYear;

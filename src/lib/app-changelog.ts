@@ -1,4 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.111";
+export const APP_RELEASE_VERSION = "2.0.112";
+
+export const APP_RELEASE_NOTES_v2_0_112 = {
+  version: "2.0.112",
+  title: "Outlet, alokasi kas, menu, payroll & snapshot",
+  bullets: [
+    "Cabang: simpan mode operasional ke settings dulu; detail outlet menampilkan seluruh staf seperti kartu luar",
+    "Alokasi kas: omzet bersih non-PB1, PB1 terpisah, BOM memakai cost_price, celengan operasional selaras harian/bulanan",
+    "Menu: crop/zoom foto dari DB; simpan tidak menahan modal. Payroll: filter absensi per tanggal & timeout lebih panjang",
+    "loadSnapshot: sales_order_items di-chunk; fixture regresi snapshot analytics fallback",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_111 = {
   version: "2.0.111",
@@ -134,6 +145,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.112",
+    badge: "Perbaikan",
+    title: "Outlet, alokasi kas, menu, payroll & snapshot",
+    summary:
+      "Edit cabang menyimpan konfigurasi operasional (Cafe/Dine-In, KDS) lewat outlets.settings sehingga tidak gagal saat kolom wave-2 belum ada di DB live; modal detail cabang memakai daftar staf sama dengan kartu luar. Alokasi kas menampilkan omzet bersih setelah PB1, HPP celengan BOM dari cost_price inventori, dan target celengan operasional harian/bulanan konsisten. Edit foto menu memuat image_position dari API; payroll memfilter absensi per tanggal kerja. loadSnapshot memuat item order per-chunk dengan peringatan log bila gagal.",
+    location: "HQ → Cabang, Alokasi Kas, Menu, Staf, POS",
+    targetRoute: "/outlets",
+  },
   {
     version: "2.0.111",
     badge: "Perbaikan",

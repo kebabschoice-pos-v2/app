@@ -623,10 +623,13 @@ export function MenuManagement() {
     setImageUrl(item.image_url || null);
     const cropPos =
       item.image_crop_position ??
-      (item.crop_x !== undefined && item.crop_y !== undefined
-        ? { x: item.crop_x, y: item.crop_y }
-        : { x: 50, y: 50 });
+      (item.image_position_x !== undefined && item.image_position_y !== undefined
+        ? { x: Number(item.image_position_x), y: Number(item.image_position_y) }
+        : item.crop_x !== undefined && item.crop_y !== undefined
+          ? { x: item.crop_x, y: item.crop_y }
+          : { x: 50, y: 50 });
     setImageCropPosition(cropPos);
+    setEditorCropPosition(cropPos);
     setImageZoom(Number(item.image_zoom ?? item.zoom) || 1.0);
     setImageRotation(Number(item.image_rotation ?? item.rotation) || 0);
     setImageAspectRatio(item.image_aspect_ratio || item.aspect_ratio || "original");
@@ -1365,8 +1368,10 @@ export function MenuManagement() {
       }
 
       setItemModalOpen(false);
-      await syncMenuRecipesWithInventory().catch(() => {});
-      await loadData();
+      void syncMenuRecipesWithInventory().catch(() => {});
+      void loadData().catch((loadErr) => {
+        console.warn("[MenuManagement] loadData after save:", loadErr);
+      });
     } catch (err) {
       console.error("[MenuManagement] Save error:", err);
       toast.error(err instanceof Error ? err.message : "Gagal menyimpan menu");

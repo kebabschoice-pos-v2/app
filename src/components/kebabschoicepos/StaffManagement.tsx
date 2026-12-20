@@ -113,7 +113,7 @@ import {
 } from "@/lib/fingerprint-import";
 
 function withTimeout<T>(promise: PromiseLike<T>, ms = 5000, fallback: T): Promise<T> {
-  const safeMs = Math.min(Math.max(500, ms), 5000);
+  const safeMs = Math.min(Math.max(500, ms), 20000);
   return new Promise<T>((resolve) => {
     let settled = false;
     const timer = setTimeout(() => {
@@ -870,7 +870,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
         withTimeout(getStaffShifts(), 4500, [] as StaffShift[]),
         withTimeout(
           generateMonthlyPayrollList(payrollMonth, payrollYear, undefined, activeBizId),
-          5000,
+          15000,
           [] as StaffPayroll[],
         ),
         withTimeout(getManagerPermissions(activeBizId), 4000, null),
@@ -883,14 +883,28 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
 
       setAttendances(attData);
       setShifts(shiftData);
-      setPayrolls(
-        prData.filter(
+      const filteredPayrolls = prData.filter(
           (pr: StaffPayroll) =>
             !isOutletDeviceAccount(pr, uniqueOutlets) &&
             !isOwnerAccount(pr) &&
             String(pr.staff_name || "").trim().toLowerCase() !== "iky",
-        ),
-      );
+        );
+      setPayrolls(filteredPayrolls);
+      if (
+        filteredPayrolls.length === 0 &&
+        uniqueStaff.length > 0 &&
+        (prSettled.status === "rejected" || prSettled.status === "fulfilled")
+      ) {
+        if (prSettled.status === "rejected") {
+          toast.error("Gagal memuat daftar payroll", {
+            description: "Periksa koneksi lalu gunakan Hitung Ulang.",
+          });
+        } else if (uniqueStaff.filter((s) => !isOwnerAccount(s)).length > 0) {
+          toast.message("Payroll bulan ini belum dihitung", {
+            description: "Tab Payroll kosong — klik Hitung Ulang untuk generate.",
+          });
+        }
+      }
       if (perms) setSystemManagerPerms(perms);
 
       try {

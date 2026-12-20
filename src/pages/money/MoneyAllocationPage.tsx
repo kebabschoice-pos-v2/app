@@ -53,6 +53,7 @@ import {
   filterRevenueOrders,
   filterReportOrdersByOutlet,
   getOrderReportTimestamp,
+  getReportOrderTaxAmount,
   isRevenueOrderStatus,
   sumReportOrderRevenue,
 } from "@/lib/order-reporting";
@@ -1038,10 +1039,22 @@ export function MoneyAllocationPage({
           const dedupKey = `${opOutId}__${op.id}`;
           if (!seenOpPocketKeys.has(dedupKey)) {
             seenOpPocketKeys.add(dedupKey);
+            const monthlyTarget = Number(op.target_monthly) || 0;
+            const dailyAlloc = Number(op.daily_allocation) || 0;
+            const syncedMonthly =
+              monthlyTarget > 0 ? monthlyTarget : dailyAlloc > 0 ? Math.round(dailyAlloc * 30) : 0;
+            const syncedDaily =
+              dailyAlloc > 0
+                ? dailyAlloc
+                : syncedMonthly > 0
+                  ? Math.round(syncedMonthly / 30)
+                  : 0;
             mergedOpPockets.push({
               ...op,
               outlet_id: opOutId,
               outlet_name: opOutName,
+              target_monthly: syncedMonthly || op.target_monthly,
+              daily_allocation: syncedDaily || op.daily_allocation,
             });
           }
         }
@@ -1495,7 +1508,11 @@ export function MoneyAllocationPage({
             ? item.cost_price * pack_size
             : 20000;
       const unit_cost =
-        pack_price > 0 && pack_size > 0 ? pack_price / pack_size : item.cost_price || 0;
+        Number(item.cost_price) > 0
+          ? Number(item.cost_price)
+          : pack_price > 0 && pack_size > 0
+            ? pack_price / pack_size
+            : 0;
 
       // Engine 1: Real movements of type pos_sale or stock_out tied to a valid paid order in period (avoiding double-count with Engine 2)
       const itemMovements = periodFilteredStockMovements.filter((m) => {
@@ -1871,21 +1888,9 @@ export function MoneyAllocationPage({
   }, [normalizedSalesOrders, selectedOutletId]);
 
   const totalPb1Tax = useMemo(() => {
-    return normalizedSalesOrders.reduce((sum, ord) => {
-      if (selectedOutletId !== "all" && ord.outlet_id !== selectedOutletId) {
-        return sum;
-      }
-      const taxAmt = Number(
-        ord.tax_amount ??
-          ord.metadata?.tax_amount ??
-          ord.order_meta?.tax_amount ??
-          orderMetaMap[ord.id]?.tax_amount ??
-          ord.tax ??
-          0,
-      );
-      return sum + taxAmt;
-    }, 0);
-  }, [normalizedSalesOrders, selectedOutletId, orderMetaMap]);
+    const scoped = filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId);
+    return scoped.reduce((sum, ord) => sum + getReportOrderTaxAmount(ord), 0);
+  }, [normalizedSalesOrders, selectedOutletId]);
 
   const totalOmzet =
     analytics?.filterApplied?.dateRange === dateRange &&

@@ -114,6 +114,30 @@ async function cleanup() {
   await client.from("products").delete().ilike("category", "%6004%");
   await client.from("menu_categories").delete().ilike("name", "%6004%");
 
+  // 7. QA artifacts on live (explicit owner approval)
+  const { data: qaSuppliers } = await client
+    .from("suppliers")
+    .select("id, name")
+    .eq("name", "QA Test Supplier");
+  if (qaSuppliers?.length) {
+    console.log("Purging QA supplier:", qaSuppliers.map((s) => s.name));
+    await client.from("suppliers").delete().in(
+      "id",
+      qaSuppliers.map((s) => s.id),
+    );
+  }
+  const { data: qaVouchers } = await client
+    .from("vouchers")
+    .select("id, code")
+    .eq("code", "QATEST10");
+  if (qaVouchers?.length) {
+    console.log("Purging QA voucher:", qaVouchers.map((v) => v.code));
+    await client.from("vouchers").delete().in(
+      "id",
+      qaVouchers.map((v) => v.id),
+    );
+  }
+
   console.log("=== CLEANUP FINISHED SUCCESSFULLY ===");
 }
 

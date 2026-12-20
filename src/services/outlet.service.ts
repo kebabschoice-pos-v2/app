@@ -300,30 +300,45 @@ async function persistOutletOperationalConfig(
 ): Promise<void> {
   if (!outletId || Object.keys(operational).length === 0) return;
 
-  const columnPayload: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-    ...operational,
-  };
-
-  const { error: colErr } = await supabase.from("outlets").update(columnPayload as any).eq("id", outletId);
-  if (!colErr) return;
-
-  const msg = String(colErr.message || "").toLowerCase();
-  const missingColumn =
-    msg.includes("column") || msg.includes("schema cache") || colErr.code === "PGRST204";
-  if (!missingColumn) {
-    console.warn("[outlet.service] operational column update failed:", colErr);
+  const { data: row, error: readErr } = await supabase
+    .from("outlets")
+    .select("settings")
+    .eq("id", outletId)
+    .maybeSingle();
+  if (readErr) {
+    console.error("[outlet.service] operational settings read failed:", readErr);
+    throw new Error(readErr.message || "Gagal membaca pengaturan cabang");
   }
 
-  const { data: row } = await supabase.from("outlets").select("settings").eq("id", outletId).maybeSingle();
   const mergedSettings = buildOperationalSettingsPatch(
     (row?.settings as Record<string, unknown>) || {},
     operational,
   );
-  await supabase
+
+  const { error: settingsErr } = await supabase
     .from("outlets")
     .update({ settings: mergedSettings as Json, updated_at: new Date().toISOString() })
     .eq("id", outletId);
+
+  if (settingsErr) {
+    console.error("[outlet.service] operational settings update failed:", settingsErr);
+    throw new Error(settingsErr.message || "Gagal menyimpan pengaturan operasional cabang");
+  }
+
+  // Best-effort mirror ke kolom dedikasi (schema live mungkin belum punya kolom wave-2).
+  const columnPayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+    ...operational,
+  };
+  const { error: colErr } = await supabase.from("outlets").update(columnPayload as any).eq("id", outletId);
+  if (colErr) {
+    const msg = String(colErr.message || "").toLowerCase();
+    const missingColumn =
+      msg.includes("column") || msg.includes("schema cache") || colErr.code === "PGRST204";
+    if (!missingColumn) {
+      console.warn("[outlet.service] operational column mirror failed:", colErr);
+    }
+  }
 }
 
 /**
@@ -602,84 +617,19 @@ export async function getOutletDetail(id: string): Promise<OutletItem> {
     throw error || new Error("Outlet tidak ditemukan");
   }
 
-  // 1. Safe query to staff_profiles
-  let staffProfiles: any[] = [];
-  try {
-    const { data } = await (supabase.from("staff_profiles" as any) as any)
-      .select("id, user_id, role, outlet_id, full_name, avatar_url")
-      .eq("outlet_id", id);
-    if (data) staffProfiles = data;
-  } catch {
-    staffProfiles = [];
-  }
-
-  // 2. Fallback to settings.assigned_staff_ids and localStorage
-  const assignedStaffIdsFromSettings: string[] = Array.isArray(
-    (outlet.settings as any)?.assigned_staff_ids,
-  )
-    ? (outlet.settings as any).assigned_staff_ids
-    : [];
-
-  const localAssignedStaffIds: string[] = [];
-  if (typeof window !== "undefined") {
-    try {
-      const raw = localStorage.getItem("kebabschoicepos_staff_outlet_assignments");
-      if (raw) {
-        const obj = JSON.parse(raw);
-        for (const [uid, oid] of Object.entries(obj)) {
-          if (oid === id) localAssignedStaffIds.push(uid);
-        }
-      }
-    } catch {}
-  }
-
-  const allAssignedUserIds = Array.from(
-    new Set([
-      ...staffProfiles.map((sp: any) => sp.user_id),
-      ...assignedStaffIdsFromSettings,
-      ...localAssignedStaffIds,
-    ]),
-  );
-
-  const { data: members } = await supabase
-    .from("business_members")
-    .select("id, user_id, role, created_at")
-    .in("user_id", allAssignedUserIds.length > 0 ? allAssignedUserIds : ["00000000-0000-0000-0000-000000000000"]);
-
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("user_id, display_name, avatar_url, email")
-    .in("user_id", allAssignedUserIds.length > 0 ? allAssignedUserIds : ["00000000-0000-0000-0000-000000000000"]);
-
-  const memberMap = new Map((members ?? []).map((m) => [m.user_id, m]));
-  const profileMap = new Map((profiles ?? []).map((p) => [p.user_id, p]));
-  const spMap = new Map(staffProfiles.map((sp: any) => [sp.user_id, sp]));
-
+  const businessId = (outlet as { business_id?: string }).business_id;
   let manager: OutletMemberSummary | null = null;
-  const staffList: OutletMemberSummary[] = [];
+  let staffList: OutletMemberSummary[] = [];
 
-  for (const uid of allAssignedUserIds) {
-    const m = memberMap.get(uid);
-    const p = profileMap.get(uid);
-    const sp = spMap.get(uid);
-
-    if (m?.role === "owner") continue;
-
-    const summary: OutletMemberSummary = {
-      id: m?.id || sp?.id || uid,
-      user_id: uid,
-      name: sp?.full_name || p?.display_name || "Staff",
-      email: p?.email || sp?.email || "staff@kebabschoice.com",
-      role: (sp?.role || m?.role || "cashier") as any,
-      avatar_url: sp?.avatar_url || p?.avatar_url || null,
-      outlet_id: id,
-    };
-
-    staffList.push(summary);
-    const isExplicitManager = (outlet.settings as any)?.manager_user_id === uid || summary.role === "manager";
-    if (isExplicitManager && !manager) {
-      manager = summary;
+  try {
+    const list = await getOutletList(businessId);
+    const fromList = list.find((o) => o.id === id);
+    if (fromList) {
+      manager = fromList.manager;
+      staffList = fromList.staff_list || [];
     }
+  } catch (listErr) {
+    console.warn("[getOutletDetail] staff list from getOutletList failed:", listErr);
   }
 
   return mapOutletRow(outlet, manager, staffList);

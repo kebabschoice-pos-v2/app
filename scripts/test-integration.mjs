@@ -13,6 +13,7 @@ import fs from "fs";
 import path from "path";
 import assert from "assert";
 import ts from "typescript";
+import { spawnSync } from "node:child_process";
 
 let passedTests = 0;
 let totalTests = 0;
@@ -122,7 +123,6 @@ const pushNotificationPayload = await loadTypeScriptModule("src/lib/push-notific
 const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
 const notificationAlert = await loadTypeScriptModule("src/lib/notification-alert.ts");
 const wasteFeature = await loadTypeScriptModule("src/lib/waste-feature.ts");
-
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
   assert.deepStrictEqual(
@@ -10599,7 +10599,9 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
       reportsServiceSrc.includes(
         "const outletNetRevenue = Math.max(0, outletRevenue - outletTax);",
       ) &&
-      moneyAllocSrc.includes("ord.metadata?.tax_amount") &&
+      (moneyAllocSrc.includes("ord.metadata?.tax_amount") ||
+        moneyAllocSrc.includes("getReportOrderTaxAmount")) &&
+      moneyAllocSrc.includes("totalNetOmzet") &&
       bomAnalyticsSrc.includes("(ord as any).metadata?.tax_amount"),
     "HQ reports & money allocation must select tax_amount/metadata and exclude PB1 from net revenue & branch net profit",
   );
@@ -11997,6 +11999,50 @@ test("Halaman /pos/profile (UnifiedProfileTabs) menampilkan pengaturan lengkap P
   }
   assert.ok(unifiedProfileSource.includes("Auto-Cetak Label Minuman saat Lunas"));
   assert.ok(unifiedProfileSource.includes("Tes Cetak Label"));
+});
+
+
+
+test("buildSnapshotAnalyticsFallback: fixture PJ01 — 7 menu aktif, cabang Pasar Jumat, HPP BOM", () => {
+  const fallbackSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/snapshot-analytics-fallback.ts"),
+    "utf8",
+  );
+  assert.ok(fallbackSrc.includes("export function buildSnapshotAnalyticsFallback"));
+  assert.ok(fallbackSrc.includes("export function preferSnapshotWhenAnalyticsEmpty"));
+  assert.ok(fallbackSrc.includes("estimateOrdersBomMetrics"));
+  const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
+  const fixtureRun = spawnSync(
+    npxCmd,
+    [
+      "--yes",
+      "tsx",
+      path.join(process.cwd(), "scripts/snapshot-fallback-fixture.ts"),
+    ],
+    { encoding: "utf8", cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"], shell: true },
+  );
+  assert.equal(
+    fixtureRun.status,
+    0,
+    fixtureRun.stderr || fixtureRun.stdout || "snapshot fixture gagal",
+  );
+  assert.ok(
+    (fixtureRun.stdout || "").includes("SNAPSHOT_FALLBACK_FIXTURE_OK"),
+    "fixture snapshot fallback harus lulus via tsx",
+  );
+});
+
+test("loadSnapshot memakai fetchInChunks untuk sales_order_items (bukan .in massal)", () => {
+  const start = appSource.indexOf("async function loadSnapshot(");
+  assert.ok(start >= 0);
+  const end = appSource.indexOf("function getMessageText(", start);
+  const src = appSource.slice(start, end);
+  assert.ok(src.includes("fetchInChunks"), "loadSnapshot harus chunk sales_order_items");
+  assert.ok(
+  !src.includes('.in("order_id", orderIds)'),
+    "loadSnapshot tidak boleh .in order_id tanpa chunk",
+  );
+  assert.ok(src.includes("[loadSnapshot] sales_order_items"), "loadSnapshot log warning pada gagal items");
 });
 
 test("Kartu ringkasan BOM menampilkan saldo yang sama dengan rincian bawah", () => {

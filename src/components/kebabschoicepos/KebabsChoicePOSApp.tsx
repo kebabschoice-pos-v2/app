@@ -1765,13 +1765,26 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
   let mappedOrderItems: any[] = [];
   if (mappedOrders.length > 0) {
     try {
-      const orderIds = mappedOrders.map((o) => o.id);
-      const { data: oiData } = await supabase
-        .from("sales_order_items")
-        .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
-        .in("order_id", orderIds);
-      mappedOrderItems = oiData || [];
-    } catch {}
+      const orderIds = mappedOrders.map((o) => o.id).filter(Boolean);
+      const itemRes = await fetchInChunks(
+        orderIds,
+        (chunk) =>
+          supabase
+            .from("sales_order_items")
+            .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+            .in("order_id", chunk),
+        { chunkSize: DEFAULT_CHUNK_SIZE, label: "loadSnapshot.sales_order_items" },
+      );
+      mappedOrderItems = itemRes.data || [];
+      if (itemRes.error || itemRes.failedChunks > 0) {
+        console.warn("[loadSnapshot] sales_order_items partial fetch errors:", {
+          error: itemRes.error,
+          failedChunks: itemRes.failedChunks,
+        });
+      }
+    } catch (oiErr) {
+      console.warn("[loadSnapshot] sales_order_items fetch failed:", oiErr);
+    }
   }
 
   // Derive real favorite menu item per customer from sales_order_items & heal corrupted records

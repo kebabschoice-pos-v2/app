@@ -77,9 +77,9 @@ export function ReceiptSettingsPage() {
 
   // Receipt Form State
   const [form, setForm] = useState<ReceiptSettingsInput>({
-    store_name: "Kebab's Choice",
-    receipt_header: "Selamat datang di Kebab's Choice! Nikmati sajian kebab autentik kami.",
-    receipt_footer: "Terima kasih atas kunjungan Anda. Kritik & Saran: wa.me/0859106660608",
+    store_name: "",
+    receipt_header: "",
+    receipt_footer: "",
     logo_url: null,
     show_business_name: true,
     show_logo: true,
@@ -112,8 +112,8 @@ export function ReceiptSettingsPage() {
     feed_lines: 2,
     auto_print_receipt: false,
     auto_print: false,
-    address: "Jl. Kebabs Raya No. 1, Jakarta",
-    phone: "0859-1066-60608",
+    address: "",
+    phone: "",
   });
 
   const canEdit = isOwnerOrAdminRole(userRole);
@@ -139,9 +139,9 @@ export function ReceiptSettingsPage() {
 
       setOutlets(outletList);
       setForm({
-        store_name: settings.store_name || "Kebab's Choice",
-        receipt_header: settings.receipt_header || "",
-        receipt_footer: settings.receipt_footer || "",
+        store_name: settings.store_name ?? "",
+        receipt_header: settings.receipt_header ?? "",
+        receipt_footer: settings.receipt_footer ?? "",
         logo_url: settings.logo_url || null,
         show_business_name: settings.show_business_name !== false,
         show_logo: settings.show_logo !== false,
@@ -1617,7 +1617,7 @@ export function ReceiptSettingsPage() {
                 }}
                 settings={{
                   ...form,
-                  store_name: form.store_name || "KEBABS CHOICE",
+                  store_name: form.store_name ?? "",
                   logo_url: form.logo_url || businessLogo || null,
                 }}
                 fallbackLogo={businessLogo}

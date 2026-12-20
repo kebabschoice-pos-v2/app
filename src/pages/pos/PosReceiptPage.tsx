@@ -452,20 +452,21 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     try {
       const printerConfig = getSavedPrinterConfig();
       const headerTitle =
-        receiptSettings.store_name ||
-        printerConfig.storeName ||
-        businessProfile?.name ||
-        "KebabsChoice POS";
+        receiptSettings.store_name ??
+        printerConfig.storeName ??
+        businessProfile?.name ??
+        "";
       const branchAddress =
-        receiptSettings.address ||
-        printerConfig.branchAddress ||
-        selectedOrder.outlet_address ||
-        businessProfile?.address;
-      const storePhone = receiptSettings.phone || businessProfile?.phone;
+        receiptSettings.address ??
+        printerConfig.branchAddress ??
+        selectedOrder.outlet_address ??
+        businessProfile?.address ??
+        "";
+      const storePhone = receiptSettings.phone ?? businessProfile?.phone ?? "";
       const footerText =
-        receiptSettings.receipt_footer ||
-        printerConfig.footerMessage ||
-        "Terima kasih atas kunjungan Anda!";
+        receiptSettings.receipt_footer ??
+        printerConfig.footerMessage ??
+        "";
 
       const rawLogo = receiptSettings.logo_url || businessProfile?.logo;
       const activeLogo =
@@ -486,16 +487,16 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
       const result = await printReceipt({
         businessId: receiptSettings.business_id,
         outletId: receiptSettings.outlet_id || selectedOrder.outlet_id || undefined,
-        storeName: receiptSettings.store_name || headerTitle,
+        storeName: receiptSettings.store_name ?? headerTitle,
         outletName: effectiveOutletName,
-        branchAddress: receiptSettings.address || branchAddress,
-        address: receiptSettings.address || branchAddress,
-        phone: receiptSettings.phone || storePhone,
+        branchAddress: receiptSettings.address ?? branchAddress,
+        address: receiptSettings.address ?? branchAddress,
+        phone: receiptSettings.phone ?? storePhone,
         logoUrl: activeLogo,
         headerMessage: receiptSettings.receipt_header,
         receiptHeader: receiptSettings.receipt_header,
-        footerMessage: receiptSettings.receipt_footer || footerText,
-        receiptFooter: receiptSettings.receipt_footer || footerText,
+        footerMessage: receiptSettings.receipt_footer ?? footerText,
+        receiptFooter: receiptSettings.receipt_footer ?? footerText,
         paperSize: receiptSettings.paper_size,
         fontSize: receiptSettings.font_size,
         showLogo: receiptSettings.show_logo,
@@ -678,20 +679,21 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
               if (!selectedOrder) return;
               const printerConfig = getSavedPrinterConfig();
               const headerTitle =
-                receiptSettings.store_name ||
-                printerConfig.storeName ||
-                businessProfile?.name ||
-                "Kebab's Choice";
+                receiptSettings.store_name ??
+                printerConfig.storeName ??
+                businessProfile?.name ??
+                "";
               const branchAddress =
-                receiptSettings.address ||
-                printerConfig.branchAddress ||
-                selectedOrder.outlet_address ||
-                businessProfile?.address;
-              const storePhone = receiptSettings.phone || businessProfile?.phone;
+                receiptSettings.address ??
+                printerConfig.branchAddress ??
+                selectedOrder.outlet_address ??
+                businessProfile?.address ??
+                "";
+              const storePhone = receiptSettings.phone ?? businessProfile?.phone ?? "";
               const footerText =
-                receiptSettings.receipt_footer ||
-                printerConfig.footerMessage ||
-                "Terima kasih atas kunjungan Anda!";
+                receiptSettings.receipt_footer ??
+                printerConfig.footerMessage ??
+                "";
               const effectiveWaOutletName =
                 resolveActivePosOutletName(selectedOrder.outlet_name, selectedOrder.outlet_id) ||
                 activeOutletName ||
@@ -892,23 +894,23 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
                       ? rawLogo.trim()
                       : "/logo-brand.png?v=2";
                   const headerTitle =
-                    receiptSettings.store_name ||
-                    printerConfig.storeName ||
-                    businessProfile?.name ||
-                    snapshot?.businessName ||
-                    "KEBABS CHOICE POS";
+                    receiptSettings.store_name ??
+                    printerConfig.storeName ??
+                    businessProfile?.name ??
+                    snapshot?.businessName ??
+                    "";
                   const branchAddress =
-                    receiptSettings.address ||
-                    printerConfig.branchAddress ||
-                    selectedOrder.outlet_address ||
-                    businessProfile?.address ||
-                    businessProfile?.city ||
-                    "Jakarta, Indonesia";
-                  const storePhone = receiptSettings.phone || businessProfile?.phone;
+                    receiptSettings.address ??
+                    printerConfig.branchAddress ??
+                    selectedOrder.outlet_address ??
+                    businessProfile?.address ??
+                    businessProfile?.city ??
+                    "";
+                  const storePhone = receiptSettings.phone ?? businessProfile?.phone ?? "";
                   const footerText =
-                    receiptSettings.receipt_footer ||
-                    printerConfig.footerMessage ||
-                    "Terima kasih atas kunjungan Anda!";
+                    receiptSettings.receipt_footer ??
+                    printerConfig.footerMessage ??
+                    "";
 
                   return (
                     <ReceiptPaperView

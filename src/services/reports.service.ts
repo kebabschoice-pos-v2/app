@@ -30,6 +30,11 @@ import {
   isoDaysAgo,
   UNBOUNDED_REPORT_MAX_DAYS,
 } from "@/lib/egress-budget";
+import {
+  mergeDbMenuRecipesIntoStore,
+  type DbMenuRecipeRow,
+} from "@/lib/menu-recipe-merge";
+import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
 
 export interface OutletMetric {
   id: string;
@@ -286,6 +291,7 @@ export async function getComprehensiveAnalytics(
   filter?: AnalyticsFilter,
 ): Promise<BusinessAnalyticsSummary> {
   try {
+    businessId = (await resolveSalesOrderBusinessId(businessId)) || businessId;
     const { filter: effectiveFilter, egressCapped: presetCapped } =
       normalizeAnalyticsFilter(filter);
     const targetBizIds = await resolveAllReportBusinessIds(businessId);
@@ -324,6 +330,7 @@ export async function getComprehensiveAnalytics(
       wasteRes,
       menuItemsRes,
       recipesRes,
+      dbMenuRecipesRes,
     ] = await Promise.all([
       Promise.resolve(
         supabase
@@ -342,7 +349,9 @@ export async function getComprehensiveAnalytics(
       Promise.resolve(
         supabase
           .from("inventory_items")
-          .select("id, name, category, unit, stock, minimum_stock, health_score, cost_price, outlet_id")
+          .select(
+            "id, name, category, unit, stock, minimum_stock, health_score, cost_price, outlet_id, yield_per_unit, yield_unit",
+          )
           .in("business_id", targetBizIds),
       ).catch(() => ({ data: null, error: true as any })),
       Promise.resolve(
@@ -388,6 +397,11 @@ export async function getComprehensiveAnalytics(
       Promise.resolve(
         (supabase.from("recipes" as any) as any)
           .select("id, product_id, menu_item_id, name, recipe_items(inventory_item_id, ingredient_name, quantity, unit)")
+          .in("business_id", targetBizIds),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        (supabase.from("menu_recipes" as any) as any)
+          .select("id, menu_item_id, product_id, name, updated_at, recipe_items(*)")
           .in("business_id", targetBizIds),
       ).catch(() => ({ data: null })),
     ]);
@@ -713,7 +727,7 @@ export async function getComprehensiveAnalytics(
       }
 
       // Hydrate relational recipes + recipe_items from Wave 1 recipes query
-      for (const rRow of ((recipesRes?.data as any[]) || [])) {
+      for (const rRow of (recipesRes?.data as any[]) || []) {
         const items = Array.isArray(rRow?.recipe_items) ? rRow.recipe_items : [];
         if (items.length === 0) continue;
         const recPayload = {
@@ -722,6 +736,7 @@ export async function getComprehensiveAnalytics(
             ingredient_name: ri.ingredient_name || "",
             quantity: Number(ri.quantity) || 1,
             unit: ri.unit || "gram",
+            cost_estimate: Number(ri.cost_estimate) || 0,
           })),
         };
         const key1 = rRow.product_id || rRow.menu_item_id;
@@ -729,6 +744,14 @@ export async function getComprehensiveAnalytics(
         if (rRow.menu_item_id && !mergedMenuRecipes[rRow.menu_item_id]) {
           mergedMenuRecipes[rRow.menu_item_id] = recPayload;
         }
+      }
+
+      const dbMenuRecipeRows = (dbMenuRecipesRes?.data || []) as DbMenuRecipeRow[];
+      if (dbMenuRecipeRows.length > 0) {
+        Object.assign(
+          mergedMenuRecipes,
+          mergeDbMenuRecipesIntoStore(mergedMenuRecipes, dbMenuRecipeRows),
+        );
       }
     } catch {}
 
@@ -792,7 +815,7 @@ export async function getComprehensiveAnalytics(
         margin,
         growth: sales.soldCount > 5 ? "+24%" : sales.soldCount > 0 ? "+12%" : "0%",
         status,
-        recipeItemsCount: menuRecipes[p.id]?.items?.length || 0,
+        recipeItemsCount: mergedMenuRecipes[p.id]?.items?.length || 0,
       };
     });
 

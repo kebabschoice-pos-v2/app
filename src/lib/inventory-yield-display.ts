@@ -81,6 +81,14 @@ export function computeStockYieldEquivalent(
     };
   }
 
+  // Stok eceran pcs → kemasan pack (500 pcs ÷ 20 = 25 pack).
+  if (stockUnit === "pcs" && yieldUnit === "pack") {
+    return {
+      quantity: Math.round((stock / y) * 100) / 100,
+      unit: item.yield_unit || yieldUnit,
+    };
+  }
+
   // pack/pcs → gram/pcs resep: kalikan (5 pack × 20 = 100 pcs).
   if (isBulkUnit(stockUnit) && (isMetricSmall(yieldUnit) || yieldUnit === "pcs")) {
     return {

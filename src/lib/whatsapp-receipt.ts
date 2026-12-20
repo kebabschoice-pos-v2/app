@@ -94,15 +94,15 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
   const showFooter = payload.showFooter ?? settings.show_footer ?? true;
 
-  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim();
-  const addressText = payload.branchAddress || payload.address || settings.address;
-  const phoneText = payload.phone || settings.phone;
-  const headerMessage = payload.receiptHeader || settings.receipt_header;
+  const storeTitle = (payload.storeName ?? settings.store_name ?? "").trim();
+  const addressText = payload.branchAddress ?? payload.address ?? settings.address ?? "";
+  const phoneText = payload.phone ?? settings.phone ?? "";
+  const headerMessage = payload.receiptHeader ?? settings.receipt_header ?? "";
   const footerMessage =
-    payload.footerMessage ||
-    payload.receiptFooter ||
-    settings.receipt_footer ||
-    "Terima kasih atas pesanan Anda di Kebab's Choice!";
+    payload.footerMessage ??
+    payload.receiptFooter ??
+    settings.receipt_footer ??
+    "";
 
   const dateLabel = payload.createdAt
     ? new Date(payload.createdAt).toLocaleString("id-ID", {

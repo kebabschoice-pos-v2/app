@@ -28,7 +28,7 @@ import {
 } from "recharts";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { formatRupiah } from "@/components/kebabschoicepos/data";
+import { formatRupiah, type Snapshot } from "@/components/kebabschoicepos/data";
 import {
   getComprehensiveAnalytics,
   exportToCSV,
@@ -37,10 +37,10 @@ import {
   type DateRangePreset,
 } from "@/services/reports.service";
 import { getOutletList } from "@/services/outlet.service";
-import { supabase } from "@/integrations/supabase/client";
+import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
 import { toast } from "sonner";
 
-export function PerformanceMenuPage() {
+export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) {
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<BusinessAnalyticsSummary | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -54,31 +54,7 @@ export function PerformanceMenuPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      let bId =
-        typeof window !== "undefined"
-          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-          : "";
-      if (!bId) {
-        const { data } = await supabase.auth.getUser();
-        if (data?.user) {
-          const { data: b } = await supabase
-            .from("businesses")
-            .select("id")
-            .eq("owner_id", data.user.id)
-            .limit(1)
-            .maybeSingle();
-          bId = b?.id || "";
-          if (!bId) {
-            const { data: mem } = await supabase
-              .from("business_members")
-              .select("business_id")
-              .eq("user_id", data.user.id)
-              .limit(1)
-              .maybeSingle();
-            bId = mem?.business_id || "";
-          }
-        }
-      }
+      const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
       if (bId) {
         if (outletsList.length === 0) {
           const unifiedOutlets = await getOutletList(bId).catch(() => []);
@@ -102,7 +78,7 @@ export function PerformanceMenuPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedOutletId, dateRange, startDate, endDate, outletsList.length]);
+  }, [snapshot?.businessId, selectedOutletId, dateRange, startDate, endDate, outletsList.length]);
 
   useEffect(() => {
     loadData();

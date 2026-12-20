@@ -237,9 +237,14 @@ export const Route = createFileRoute("/api/receipt-settings")({
           merged.business_id = activeBusinessId;
           merged.outlet_id = outletId;
           merged.business_name = bus?.name || defaultSettings.business_name;
-          merged.store_name = merged.store_name?.trim() || bus?.name || defaultSettings.store_name;
-          merged.address = merged.address || outletAddress || defaultSettings.address;
-          merged.phone = merged.phone || outletPhone || defaultSettings.phone;
+          merged.store_name =
+            primary?.store_name != null || secondary?.store_name != null
+              ? (merged.store_name ?? "").trim()
+              : bus?.name || defaultSettings.store_name;
+          merged.address =
+            merged.address ?? outletAddress ?? defaultSettings.address;
+          merged.phone =
+            merged.phone ?? outletPhone ?? defaultSettings.phone;
           merged.show_business_name = merged.show_business_name !== false;
           merged.show_logo = merged.show_logo !== false;
           merged.show_address = merged.show_address !== false;
@@ -329,7 +334,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
           }
 
           const cleanPayload = {
-            store_name: body.store_name?.trim() || "Kebab's Choice",
+            store_name: typeof body.store_name === "string" ? body.store_name.trim() : "",
             receipt_header: typeof body.receipt_header === "string" ? body.receipt_header.trim() : "",
             receipt_footer: typeof body.receipt_footer === "string" ? body.receipt_footer.trim() : "",
             logo_url: body.logo_url ?? null,

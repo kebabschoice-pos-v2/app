@@ -574,12 +574,15 @@ export function getSavedPrinterConfig(): {
         openCashDrawer: parsed.openCashDrawer !== false,
         autoCut: false,
         storeName:
-          parsed.storeName || parsed.printerName || activeReceipt?.store_name || "Kebab's Choice",
-        branchAddress: parsed.branchAddress || activeReceipt?.address || "",
+          activeReceipt?.store_name ??
+          parsed.storeName ??
+          parsed.printerName ??
+          "",
+        branchAddress: activeReceipt?.address ?? parsed.branchAddress ?? "",
         footerMessage:
-          parsed.footerMessage ||
-          activeReceipt?.receipt_footer ||
-          "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga",
+          activeReceipt?.receipt_footer ??
+          parsed.footerMessage ??
+          "",
         autoPrint: resolvedAutoPrint,
         auto_print_receipt: resolvedAutoPrint,
       };
@@ -591,9 +594,9 @@ export function getSavedPrinterConfig(): {
     autoCut: false,
     autoPrint: resolvedAutoPrint,
     auto_print_receipt: resolvedAutoPrint,
-    storeName: activeReceipt?.store_name || "Kebab's Choice",
-    branchAddress: activeReceipt?.address || "",
-    footerMessage: activeReceipt?.receipt_footer || "Terima kasih atas kunjungan Anda!",
+    storeName: activeReceipt?.store_name ?? "",
+    branchAddress: activeReceipt?.address ?? "",
+    footerMessage: activeReceipt?.receipt_footer ?? "",
   };
 }
 
@@ -1174,11 +1177,13 @@ export async function renderThermalReceiptWysiwygRaster(
   const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
-  const storeTitle = (settings.store_name || payload.storeName || "KEBAB'S CHOICE").trim();
-  const addressText = settings.address || payload.branchAddress || payload.address;
-  const phoneText = settings.phone || payload.phone;
-  const headerMessage = settings.receipt_header || payload.headerMessage || payload.receiptHeader;
-  const footerMessage = settings.receipt_footer || payload.footerMessage || payload.receiptFooter;
+  const storeTitle = (settings.store_name ?? payload.storeName ?? "").trim();
+  const addressText = settings.address ?? payload.branchAddress ?? payload.address ?? "";
+  const phoneText = settings.phone ?? payload.phone ?? "";
+  const headerMessage =
+    settings.receipt_header ?? payload.headerMessage ?? payload.receiptHeader ?? "";
+  const footerMessage =
+    settings.receipt_footer ?? payload.footerMessage ?? payload.receiptFooter ?? "";
 
   // Preload logo image
   let logoImg: HTMLImageElement | null = null;
@@ -1590,11 +1595,11 @@ export async function renderThermalReceiptWysiwygRaster(
     y += 10;
 
     // 7. Footer
-    if (showFooter) {
+    if (showFooter && footerMessage) {
       ctx.font = `500 ${footerTextPx}px ${fontStack}`;
       ctx.textAlign = "center";
       ctx.fillStyle = "#000000";
-      const footerMsg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
+      const footerMsg = footerMessage.trimEnd();
       const wrappedFooter = wrapCanvasText(ctx, footerMsg, CONTENT_W);
       for (const l of wrappedFooter) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + footerTextPx * 0.85);
@@ -1778,31 +1783,35 @@ export function encodeEscPosReceipt(
     payload.paperSize ||
     "58mm";
 
-  // Settings take priority #1 (overriding default/hardcoded text)
+  // Settings from HQ /receipt-settings take priority #1 (including deliberately cleared fields)
   const storeTitle = (
-    settings.store_name ||
-    payload.storeName ||
-    "KEBAB'S CHOICE"
+    settings.store_name ??
+    payload.storeName ??
+    ""
   ).trim();
 
   const addressText =
-    settings.address ||
-    payload.branchAddress ||
-    payload.address;
+    settings.address ??
+    payload.branchAddress ??
+    payload.address ??
+    "";
 
   const phoneText =
-    settings.phone ||
-    payload.phone;
+    settings.phone ??
+    payload.phone ??
+    "";
 
   const headerMessage =
-    settings.receipt_header ||
-    payload.headerMessage ||
-    payload.receiptHeader;
+    settings.receipt_header ??
+    payload.headerMessage ??
+    payload.receiptHeader ??
+    "";
 
   const footerMessage =
-    settings.receipt_footer ||
-    payload.footerMessage ||
-    payload.receiptFooter;
+    settings.receipt_footer ??
+    payload.footerMessage ??
+    payload.receiptFooter ??
+    "";
 
   // Font sizing per section
   const storeNameSize =
@@ -2019,7 +2028,7 @@ export function encodeEscPosReceipt(
     appendBytes(ESC_POS.FONT_A);
     appendBytes(ESC_POS.TEXT_NORMAL);
     appendBytes(ESC_POS.ALIGN_CENTER);
-    const msg = (footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga").trimEnd();
+    const msg = footerMessage.trimEnd();
     const wrappedFooter = wrapWordBoundaryText(msg, footerWrapChars);
     for (const l of wrappedFooter) {
       if (l.trim()) appendLine(l.trim());
@@ -2677,12 +2686,22 @@ async function printReceiptInternal(
   const effectivePayload: ThermalReceiptPayload = {
     ...payload,
     outletName: resolvedOutletName,
-    storeName: effectiveSettings.store_name || payload.storeName,
-    address: effectiveSettings.address || payload.branchAddress || payload.address,
-    branchAddress: effectiveSettings.address || payload.branchAddress || payload.address,
-    phone: effectiveSettings.phone || payload.phone,
-    headerMessage: effectiveSettings.receipt_header || payload.headerMessage || payload.receiptHeader,
-    footerMessage: effectiveSettings.receipt_footer || payload.footerMessage || payload.receiptFooter,
+    storeName: effectiveSettings.store_name ?? payload.storeName ?? "",
+    address:
+      effectiveSettings.address ?? payload.branchAddress ?? payload.address ?? "",
+    branchAddress:
+      effectiveSettings.address ?? payload.branchAddress ?? payload.address ?? "",
+    phone: effectiveSettings.phone ?? payload.phone ?? "",
+    headerMessage:
+      effectiveSettings.receipt_header ??
+      payload.headerMessage ??
+      payload.receiptHeader ??
+      "",
+    footerMessage:
+      effectiveSettings.receipt_footer ??
+      payload.footerMessage ??
+      payload.receiptFooter ??
+      "",
     paperSize: effectivePaperSize,
     fontSize: effectiveSettings.font_size || payload.font_size || payload.fontSize || "md",
     showLogo: effectiveSettings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true,
@@ -3254,12 +3273,12 @@ export async function testThermalPrint(
   const samplePayload: ThermalReceiptPayload = {
     businessId: settings.business_id,
     outletId: settings.outlet_id || undefined,
-    storeName: settings.store_name || cfg.storeName || "KEBAB'S CHOICE",
+    storeName: settings.store_name ?? cfg.storeName ?? "",
     outletName: "Outlet Uji Coba",
-    address: settings.address || cfg.branchAddress || "Jl. Operasional POS Kasir",
-    phone: settings.phone || (cfg as any).phone || "0859-1066-60608",
-    headerMessage: settings.receipt_header || "",
-    footerMessage: settings.receipt_footer || cfg.footerMessage || "Terima kasih atas kunjungan Anda!",
+    address: settings.address ?? cfg.branchAddress ?? "",
+    phone: settings.phone ?? (cfg as any).phone ?? "",
+    headerMessage: settings.receipt_header ?? "",
+    footerMessage: settings.receipt_footer ?? cfg.footerMessage ?? "",
     logoUrl: settings.logo_url || "/logo-brand.png?v=2",
     orderNumber: "TEST-001",
     cashierName: "Kasir Tester",

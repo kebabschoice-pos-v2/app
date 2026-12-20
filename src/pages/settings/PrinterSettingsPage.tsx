@@ -53,11 +53,9 @@ export function PrinterSettingsPage() {
   const [paperSize, setPaperSize] = useState<"58mm" | "80mm">("58mm");
   const [printerName, setPrinterName] = useState("Thermal POS 58-BT");
   const [printerIp, setPrinterIp] = useState("192.168.1.200");
-  const [storeName, setStoreName] = useState("Kebab's Choice");
+  const [storeName, setStoreName] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
-  const [footerMessage, setFooterMessage] = useState(
-    "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga",
-  );
+  const [footerMessage, setFooterMessage] = useState("");
   const [autoPrint, setAutoPrint] = useState<boolean>(() => getAutoPrintReceipt());
   const [autoCut, setAutoCut] = useState(true);
   const [openCashDrawer, setOpenCashDrawer] = useState(true);
@@ -129,6 +127,12 @@ export function PrinterSettingsPage() {
             }
           }
         }
+
+        const hqReceipt = getActiveReceiptSettings();
+        if (hqReceipt.store_name) setStoreName(hqReceipt.store_name);
+        if (hqReceipt.address !== undefined) setBranchAddress(hqReceipt.address);
+        if (hqReceipt.receipt_footer !== undefined) setFooterMessage(hqReceipt.receipt_footer);
+        if (hqReceipt.paper_size) setPaperSize(hqReceipt.paper_size);
       } catch (e) {
         console.error(e);
       }

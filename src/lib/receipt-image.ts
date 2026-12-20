@@ -180,15 +180,15 @@ function layoutReceipt(
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
 
-  const storeTitle = (payload.storeName || settings.store_name || "Kebab's Choice").trim();
-  const addressText = payload.branchAddress || payload.address || settings.address;
-  const phoneText = payload.phone || settings.phone;
-  const headerText = payload.receiptHeader || settings.receipt_header;
+  const storeTitle = (payload.storeName ?? settings.store_name ?? "").trim();
+  const addressText = payload.branchAddress ?? payload.address ?? settings.address ?? "";
+  const phoneText = payload.phone ?? settings.phone ?? "";
+  const headerText = payload.receiptHeader ?? settings.receipt_header ?? "";
   const footerText =
-    payload.footerMessage ||
-    payload.receiptFooter ||
-    settings.receipt_footer ||
-    "Terima kasih atas kunjungan Anda!";
+    payload.footerMessage ??
+    payload.receiptFooter ??
+    settings.receipt_footer ??
+    "";
 
   const centered = (text: string, size: number, weight = 500, color = INK, gap = 6) => {
     ctx.font = font(size, weight);
@@ -401,7 +401,7 @@ function layoutReceipt(
   const footerFontPx = settings.footer_text_px
     ? Math.round(settings.footer_text_px * 1.35)
     : (footerFontSize === "md" ? 21 : 17);
-  if (showFooter !== false) {
+  if (showFooter !== false && footerText) {
     divider();
     centered(footerText, footerFontPx, 600, INK);
     y += 12;

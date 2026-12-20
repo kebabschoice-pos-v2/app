@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.108";
+export const APP_RELEASE_VERSION = "2.0.109";
+
+export const APP_RELEASE_NOTES_v2_0_109 = {
+  version: "2.0.109",
+  title: "Laporan performa & struk sinkron HQ",
+  bullets: [
+    "Performance Outlet & Menu memakai sumber transaksi dan filter business_id yang sama dengan Insight Analytics",
+    "Performance Menu memakai merge resep BOM menu tertaut sehingga porsi, omzet, dan HPP aktual tampil",
+    "Struk thermal & preview mengikuti receipt_settings HQ tanpa footer hardcode; label konversi Tortilla tampil di inventori",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_108 = {
   version: "2.0.108",
@@ -104,6 +114,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.109",
+    badge: "Perbaikan",
+    title: "Performance Outlet/Menu & struk sinkron HQ",
+    summary:
+      "Performance Outlet dan Performance Menu memakai resolver business_id serta sumber fetch yang sama dengan Insight Analytics, sehingga Total Omzet, Jumlah Order, Produk Terjual, metode pembayaran, dan grafik tidak lagi Rp 0. Performance Menu menggabungkan resep BOM dari menu_recipes (menu-recipe-merge) agar porsi, omzet, dan HPP aktual tampil. Struk thermal dan preview mengikuti receipt_settings HQ (header, footer, nama toko, alamat, telepon) termasuk field yang sengaja dikosongkan, tanpa footer hardcode; label konversi Tortilla ikut tampil di inventori.",
+    location: "HQ → Laporan Performa; POS → Struk & Printer; HQ/POS → Inventori",
+    targetRoute: "/performance-outlet",
+  },
   {
     version: "2.0.108",
     badge: "Perbaikan",

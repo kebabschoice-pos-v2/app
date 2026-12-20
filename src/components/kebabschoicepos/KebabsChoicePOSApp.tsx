@@ -5041,15 +5041,15 @@ function buildThermalPayloadFromReceiptData(
   const printerCfg = getSavedPrinterConfig();
 
   const headerStoreName =
-    receiptSettings.store_name?.trim() ||
-    printerCfg.storeName ||
-    "Kebab's Choice";
-  const branchAddress = receiptSettings.address || printerCfg.branchAddress;
-  const storePhone = receiptSettings.phone || (printerCfg as any).phone;
+    receiptSettings.store_name ??
+    printerCfg.storeName ??
+    "";
+  const branchAddress = receiptSettings.address ?? printerCfg.branchAddress ?? "";
+  const storePhone = receiptSettings.phone ?? (printerCfg as any).phone ?? "";
   const footerText =
-    receiptSettings.receipt_footer ||
-    printerCfg.footerMessage ||
-    "Terima kasih atas kunjungan Anda!";
+    receiptSettings.receipt_footer ??
+    printerCfg.footerMessage ??
+    "";
 
   let fallbackBusinessLogo = fallbackBusinessLogoOverride || (data as any)?.businessLogo || null;
   if (!fallbackBusinessLogo && typeof window !== "undefined") {
@@ -5086,8 +5086,8 @@ function buildThermalPayloadFromReceiptData(
     logoUrl: activeLogo,
     headerMessage: receiptSettings.receipt_header,
     receiptHeader: receiptSettings.receipt_header,
-    footerMessage: receiptSettings.receipt_footer || footerText,
-    receiptFooter: receiptSettings.receipt_footer || footerText,
+    footerMessage: receiptSettings.receipt_footer ?? footerText,
+    receiptFooter: receiptSettings.receipt_footer ?? footerText,
     orderNumber: data.orderNumber,
     cashierName: data.cashierName,
     customerName: data.customerName,
@@ -5325,13 +5325,13 @@ function ReceiptModal({
 
   // Prioritas mutlak receiptSettings.store_name, TIDAK PERNAH menimpa dengan businessName (KEBAB'S.CHOICE TEST)!
   const headerStoreName =
-    receiptSettings.store_name?.trim() ||
-    printerCfg.storeName ||
-    "Kebab's Choice";
-  const branchAddress = receiptSettings.address || printerCfg.branchAddress;
-  const storePhone = receiptSettings.phone || (printerCfg as any).phone;
+    receiptSettings.store_name ??
+    printerCfg.storeName ??
+    "";
+  const branchAddress = receiptSettings.address ?? printerCfg.branchAddress ?? "";
+  const storePhone = receiptSettings.phone ?? (printerCfg as any).phone ?? "";
   const footerText =
-    receiptSettings.receipt_footer || printerCfg.footerMessage || "Terima kasih atas kunjungan Anda!";
+    receiptSettings.receipt_footer ?? printerCfg.footerMessage ?? "";
 
   const fallbackBusinessLogo = (() => {
     if (businessLogo) return businessLogo;
@@ -5583,8 +5583,8 @@ function ReceiptModal({
                     logoUrl: activeLogo,
                     headerMessage: receiptSettings.receipt_header,
                     receiptHeader: receiptSettings.receipt_header,
-                    footerMessage: receiptSettings.receipt_footer || footerText,
-                    receiptFooter: receiptSettings.receipt_footer || footerText,
+                    footerMessage: receiptSettings.receipt_footer ?? footerText,
+                    receiptFooter: receiptSettings.receipt_footer ?? footerText,
                     orderNumber: data.orderNumber,
                     cashierName: data.cashierName,
                     customerName: data.customerName,
@@ -14722,7 +14722,12 @@ function OrdersPage({
   ) => {
     const displayMeta = resolveOrderDisplayMeta(order as any);
     const printerCfg = getSavedPrinterConfig();
-    const headerStoreName = printerCfg.storeName || snapshot.businessName || "Kebab's Choice";
+    const shareSettings = getActiveReceiptSettings(
+      (order as any).business_id || snapshot.businessId,
+      displayMeta.resolvedOutletId,
+    );
+    const headerStoreName =
+      shareSettings.store_name ?? printerCfg.storeName ?? snapshot.businessName ?? "";
     const snapshotItems = (snapshot.orderItems || []).filter((it: any) => it.order_id === order.id);
     let resolvedItems = explicitItems;
     if (!resolvedItems || resolvedItems.length === 0) {
@@ -14774,10 +14779,10 @@ function OrdersPage({
     );
     void shareReceiptImage(
       {
-        storeName: activeSettings.store_name || headerStoreName,
+        storeName: activeSettings.store_name ?? headerStoreName,
         outletName:
           resolveActivePosOutletName(displayMeta.outletName, displayMeta.resolvedOutletId) || "",
-        branchAddress: activeSettings.address || printerCfg.branchAddress,
+        branchAddress: activeSettings.address ?? printerCfg.branchAddress ?? "",
         phone: activeSettings.phone,
         logoUrl: activeSettings.logo_url,
         receiptHeader: activeSettings.receipt_header,
@@ -14806,7 +14811,7 @@ function OrdersPage({
         total: Number(order.total) || 0,
         cashReceived: (order as any).cashReceived,
         changeAmount: (order as any).changeAmount,
-        footerMessage: printerCfg.footerMessage || "Terima kasih atas kunjungan Anda!",
+        footerMessage: activeSettings.receipt_footer ?? printerCfg.footerMessage ?? "",
       },
       displayMeta.customerPhone,
     ).then((res) => {
@@ -19006,13 +19011,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       return <VoucherManagementPage />;
     }
     if (page === "performance-menu") {
-      return <PerformanceMenuPage />;
+      return <PerformanceMenuPage snapshot={snapshot} />;
     }
     if (page === "insight-analytics") {
       return <InsightAnalyticsPage snapshot={snapshot} />;
     }
     if (page === "performance-outlet") {
-      return <PerformanceOutletPage />;
+      return <PerformanceOutletPage snapshot={snapshot} />;
     }
     if (page === "money-allocation") {
       return <MoneyAllocationPage snapshot={snapshot} onRefresh={refresh} />;

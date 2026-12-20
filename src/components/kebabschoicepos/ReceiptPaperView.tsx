@@ -161,9 +161,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     }, [showLogo, activeLogoUrl]);
 
     const storeTitle = (
-      settings.store_name ||
-      settings.business_name ||
-      "KEBAB'S CHOICE"
+      settings.store_name ??
+      settings.business_name ??
+      ""
     ).trim();
 
     const printableStoreTitle = sanitizeEscPosText(storeTitle);
@@ -468,7 +468,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 5. Footer (Center) */}
-        {showFooter && (
+        {showFooter && footerMessage && (
           <div
             style={{
               fontSize: `${footerTextPx}px`,
@@ -477,7 +477,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             }}
             className="text-center px-1 leading-relaxed whitespace-pre-line text-zinc-700 font-mono"
           >
-            {footerMessage || "Terima kasih atas kunjungan Anda!\nSajian Kebab Pilihan Keluarga"}
+            {footerMessage}
           </div>
         )}
 

@@ -41,7 +41,7 @@ import {
   CartesianGrid,
   Tooltip as ChartTooltip,
 } from "recharts";
-import { formatRupiah } from "@/components/kebabschoicepos/data";
+import { formatRupiah, type Snapshot } from "@/components/kebabschoicepos/data";
 import {
   getComprehensiveAnalytics,
   exportToCSV,
@@ -51,10 +51,10 @@ import {
 } from "@/services/reports.service";
 import { getOutletList } from "@/services/outlet.service";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { resolveSalesOrderBusinessId } from "@/services/sales-orders.service";
 import { toast } from "sonner";
 
-export function PerformanceOutletPage() {
+export function PerformanceOutletPage({ snapshot }: { snapshot?: Snapshot } = {}) {
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<BusinessAnalyticsSummary | null>(null);
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
@@ -66,31 +66,7 @@ export function PerformanceOutletPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      let bId =
-        typeof window !== "undefined"
-          ? localStorage.getItem("kebabschoicepos_active_business_id") || ""
-          : "";
-      if (!bId) {
-        const { data } = await supabase.auth.getUser();
-        if (data?.user) {
-          const { data: b } = await supabase
-            .from("businesses")
-            .select("id")
-            .eq("owner_id", data.user.id)
-            .limit(1)
-            .maybeSingle();
-          bId = b?.id || "";
-          if (!bId) {
-            const { data: mem } = await supabase
-              .from("business_members")
-              .select("business_id")
-              .eq("user_id", data.user.id)
-              .limit(1)
-              .maybeSingle();
-            bId = mem?.business_id || "";
-          }
-        }
-      }
+      const bId = await resolveSalesOrderBusinessId(snapshot?.businessId);
       if (bId) {
         // Fetch unified list of all registered outlets for filter dropdown
         if (allOutletsList.length === 0) {
@@ -115,7 +91,7 @@ export function PerformanceOutletPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedOutletId, dateRange, startDate, endDate, allOutletsList.length]);
+  }, [snapshot?.businessId, selectedOutletId, dateRange, startDate, endDate, allOutletsList.length]);
 
   useEffect(() => {
     loadData();
@@ -175,17 +151,22 @@ export function PerformanceOutletPage() {
         ...selectedOutlet.paymentMethods,
         ojol: selectedOutlet.paymentMethods.ojol || 0,
       }
-    : outlets.reduce(
-        (acc, o) => {
-          acc.cash += o.paymentMethods.cash;
-          acc.qris += o.paymentMethods.qris;
-          acc.ewallet += o.paymentMethods.ewallet;
-          acc.card += o.paymentMethods.card;
-          acc.ojol += o.paymentMethods.ojol || 0;
-          return acc;
-        },
-        { cash: 0, qris: 0, ewallet: 0, card: 0, ojol: 0 },
-      );
+    : analytics?.paymentMethods
+      ? {
+          ...analytics.paymentMethods,
+          ojol: analytics.paymentMethods.ojol || 0,
+        }
+      : outlets.reduce(
+          (acc, o) => {
+            acc.cash += o.paymentMethods.cash;
+            acc.qris += o.paymentMethods.qris;
+            acc.ewallet += o.paymentMethods.ewallet;
+            acc.card += o.paymentMethods.card;
+            acc.ojol += o.paymentMethods.ojol || 0;
+            return acc;
+          },
+          { cash: 0, qris: 0, ewallet: 0, card: 0, ojol: 0 },
+        );
 
   // Aggregated Fraud & Variance Audit Stats
   const totalVoidCount = outlets.reduce((sum, o) => sum + (o.voidCount || 0), 0);

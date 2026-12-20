@@ -476,13 +476,13 @@ export async function getReceiptSettings(
       outlet_id: targetOutletId,
       business_name: activeBus.name || defaultSettings.business_name,
       store_name:
-        (primary?.store_name || secondary?.store_name)?.trim() ||
-        activeBus.name ||
-        defaultSettings.store_name,
+        primary?.store_name != null || secondary?.store_name != null
+          ? (primary?.store_name ?? secondary?.store_name ?? "").trim()
+          : activeBus.name || defaultSettings.store_name,
       address:
-        primary?.address || secondary?.address || outletAddress || defaultSettings.address,
+        primary?.address ?? secondary?.address ?? outletAddress ?? defaultSettings.address,
       phone:
-        primary?.phone || secondary?.phone || outletPhone || defaultSettings.phone,
+        primary?.phone ?? secondary?.phone ?? outletPhone ?? defaultSettings.phone,
       show_business_name:
         (primary?.show_business_name ?? secondary?.show_business_name) !== false,
       show_logo: (primary?.show_logo ?? secondary?.show_logo) !== false,
@@ -642,9 +642,12 @@ export async function updateReceiptSettings(
     const targetOutletId = isHqMode ? null : String(rawOutletId).trim();
 
     const cleanPayload = {
-      store_name: payload.store_name?.trim() || activeBus.name || "Kebab's Choice",
-      receipt_header: typeof payload.receipt_header === "string" ? payload.receipt_header.trim() : "Selamat datang!",
-      receipt_footer: typeof payload.receipt_footer === "string" ? payload.receipt_footer.trim() : "Terima kasih sudah berbelanja.",
+      store_name:
+        typeof payload.store_name === "string"
+          ? payload.store_name.trim()
+          : activeBus.name || "",
+      receipt_header: typeof payload.receipt_header === "string" ? payload.receipt_header.trim() : "",
+      receipt_footer: typeof payload.receipt_footer === "string" ? payload.receipt_footer.trim() : "",
       logo_url: payload.logo_url ?? null,
       phone: typeof payload.phone === "string" ? payload.phone.trim() : (activeBus.phone || null),
       address: typeof payload.address === "string" ? payload.address.trim() : (activeBus.address || null),

@@ -9,6 +9,10 @@ import {
   getActiveReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
 import { isJsonResponse, resolveApiUrl, tryParseApiJson } from "../lib/api-url.ts";
+import {
+  normalizeLogoShape,
+  normalizeReceiptPrintMode,
+} from "../lib/receipt-normalize.ts";
 
 export * from "../lib/receipt-settings-cache.ts";
 
@@ -249,6 +253,7 @@ export async function getReceiptSettings(
       qr_url: "",
       qr_label: "",
       print_mode: "wysiwyg_image",
+      logo_shape: "square",
       logo_width_px: 150,
       store_name_px: 20,
       header_info_px: 12,
@@ -317,7 +322,8 @@ export async function getReceiptSettings(
               show_qr: Boolean(json.data.show_qr),
               qr_url: typeof json.data.qr_url === "string" ? json.data.qr_url : "",
               qr_label: typeof json.data.qr_label === "string" ? json.data.qr_label : "",
-              print_mode: json.data.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+              print_mode: normalizeReceiptPrintMode(json.data.print_mode),
+              logo_shape: normalizeLogoShape(json.data.logo_shape),
               logo_width_px: Number.isFinite(Number(json.data.logo_width_px))
                 ? Number(json.data.logo_width_px)
                 : (json.data.paper_size === "80mm" ? 200 : 150),
@@ -528,7 +534,8 @@ export async function getReceiptSettings(
       qr_label: typeof (primary?.qr_label ?? secondary?.qr_label) === "string"
         ? (primary?.qr_label ?? secondary?.qr_label).trim()
         : "",
-      print_mode: (primary?.print_mode || secondary?.print_mode) === "fast_text" ? "fast_text" : "wysiwyg_image",
+      print_mode: normalizeReceiptPrintMode(primary?.print_mode || secondary?.print_mode),
+      logo_shape: normalizeLogoShape(primary?.logo_shape ?? secondary?.logo_shape),
       logo_width_px: Number.isFinite(Number(primary?.logo_width_px ?? secondary?.logo_width_px))
         ? Number(primary?.logo_width_px ?? secondary?.logo_width_px)
         : ((primary?.paper_size || secondary?.paper_size) === "80mm" ? 200 : 150),
@@ -670,7 +677,8 @@ export async function updateReceiptSettings(
       show_qr: Boolean(payload.show_qr),
       qr_url: typeof payload.qr_url === "string" ? payload.qr_url.trim() : "",
       qr_label: typeof payload.qr_label === "string" ? payload.qr_label.trim() : "",
-      print_mode: (payload.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image") as ReceiptPrintMode,
+      print_mode: normalizeReceiptPrintMode(payload.print_mode) as ReceiptPrintMode,
+      logo_shape: normalizeLogoShape(payload.logo_shape),
       logo_width_px: Number.isFinite(Number(payload.logo_width_px))
         ? Number(payload.logo_width_px)
         : (payload.paper_size === "80mm" ? 200 : 150),
@@ -696,6 +704,8 @@ export async function updateReceiptSettings(
     console.log("RECEIPT SAVE PAYLOAD:", cleanJsonPayload);
 
     // Method 1: Save via authenticated server API route
+    let apiSavedToTable = false;
+    let clientSavedToTable = false;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -713,7 +723,12 @@ export async function updateReceiptSettings(
             ...cleanJsonPayload,
           }),
         });
-        if (!res.ok || !isJsonResponse(res)) {
+        const responseJson = isJsonResponse(res) ? await tryParseApiJson(res) : null;
+        apiSavedToTable =
+          res.ok &&
+          responseJson?.success === true &&
+          responseJson?.savedToTable === true;
+        if (!apiSavedToTable) {
           console.warn("[receipt.service] API save route status:", res.status);
         }
       }
@@ -734,7 +749,11 @@ export async function updateReceiptSettings(
         query = query.eq("outlet_id", targetRowOutletId);
       }
 
-      const { data: existingRow } = (await query.maybeSingle()) as { data: any; error: any };
+      const { data: existingRow, error: lookupErr } = (await query.maybeSingle()) as {
+        data: any;
+        error: any;
+      };
+      if (lookupErr) throw new Error(`Gagal membaca konfigurasi struk: ${lookupErr.message}`);
 
       if (existingRow?.id) {
         const { error: updateErr } = await supabase
@@ -751,43 +770,7 @@ export async function updateReceiptSettings(
             .eq("id", existingRow.id);
 
           if (retryErr) {
-            const baseCols = {
-              store_name: cleanPayload.store_name,
-              receipt_header: cleanPayload.receipt_header,
-              receipt_footer: cleanPayload.receipt_footer,
-              logo_url: cleanPayload.logo_url,
-              phone: cleanPayload.phone,
-              address: cleanPayload.address,
-              show_business_name: cleanPayload.show_business_name,
-              show_logo: cleanPayload.show_logo,
-              show_address: cleanPayload.show_address,
-              show_phone: cleanPayload.show_phone,
-              show_cashier: cleanPayload.show_cashier,
-              show_queue: cleanPayload.show_queue,
-              show_tax: cleanPayload.show_tax,
-              show_discount: cleanPayload.show_discount,
-              show_footer: cleanPayload.show_footer,
-              paper_size: cleanPayload.paper_size,
-              font_size: cleanPayload.font_size,
-              updated_at: cleanPayload.updated_at,
-            };
-            const { error: baseErr } = await supabase
-              .from("receipt_settings" as any)
-              .update(baseCols)
-              .eq("id", existingRow.id);
-            if (baseErr) {
-              await supabase
-                .from("receipt_settings" as any)
-                .update({
-                  store_name: cleanPayload.store_name,
-                  receipt_header: cleanPayload.receipt_header,
-                  receipt_footer: cleanPayload.receipt_footer,
-                  logo_url: cleanPayload.logo_url,
-                  paper_size: cleanPayload.paper_size,
-                  updated_at: cleanPayload.updated_at,
-                })
-                .eq("id", existingRow.id);
-            }
+            throw new Error(`Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`);
           }
         }
       } else {
@@ -811,43 +794,9 @@ export async function updateReceiptSettings(
             });
 
           if (retryInsertErr) {
-            const baseCols = {
-              business_id: targetBusinessId,
-              outlet_id: targetRowOutletId,
-              store_name: cleanPayload.store_name,
-              receipt_header: cleanPayload.receipt_header,
-              receipt_footer: cleanPayload.receipt_footer,
-              logo_url: cleanPayload.logo_url,
-              phone: cleanPayload.phone,
-              address: cleanPayload.address,
-              show_business_name: cleanPayload.show_business_name,
-              show_logo: cleanPayload.show_logo,
-              show_address: cleanPayload.show_address,
-              show_phone: cleanPayload.show_phone,
-              show_cashier: cleanPayload.show_cashier,
-              show_queue: cleanPayload.show_queue,
-              show_tax: cleanPayload.show_tax,
-              show_discount: cleanPayload.show_discount,
-              show_footer: cleanPayload.show_footer,
-              paper_size: cleanPayload.paper_size,
-              font_size: cleanPayload.font_size,
-              updated_at: cleanPayload.updated_at,
-            };
-            const { error: baseInsErr } = await supabase
-              .from("receipt_settings" as any)
-              .insert(baseCols);
-            if (baseInsErr) {
-              await supabase.from("receipt_settings" as any).insert({
-                business_id: targetBusinessId,
-                outlet_id: targetRowOutletId,
-                store_name: cleanPayload.store_name,
-                receipt_header: cleanPayload.receipt_header,
-                receipt_footer: cleanPayload.receipt_footer,
-                logo_url: cleanPayload.logo_url,
-                paper_size: cleanPayload.paper_size,
-                updated_at: cleanPayload.updated_at,
-              });
-            }
+            throw new Error(
+              `Gagal menyimpan pengaturan struk lengkap: ${retryInsertErr.message}`,
+            );
           }
         }
       }
@@ -857,6 +806,7 @@ export async function updateReceiptSettings(
       // 1. Upsert HQ row (outlet_id IS NULL)
       try {
         await persistClientReceiptSettings(null);
+        clientSavedToTable = true;
       } catch (err) {
         console.warn("[receipt.service] Failed to persist HQ row:", err);
       }
@@ -946,6 +896,7 @@ export async function updateReceiptSettings(
       // Branch-specific mode
       try {
         await persistClientReceiptSettings(targetOutletId);
+        clientSavedToTable = true;
       } catch (err) {
         console.warn("[receipt.service] Failed to persist branch row:", err);
       }
@@ -983,6 +934,12 @@ export async function updateReceiptSettings(
       } catch (outletErr) {
         console.warn("[receipt.service] Failed to update outlet:", outletErr);
       }
+    }
+
+    if (!apiSavedToTable && !clientSavedToTable) {
+      throw new Error(
+        "Pengaturan struk tidak tersimpan ke database. Periksa koneksi, migrasi database, dan izin akun.",
+      );
     }
 
     console.log("DATABASE RESPONSE:", "SUCCESS", cleanJsonPayload);

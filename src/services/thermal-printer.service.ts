@@ -40,6 +40,10 @@ import {
   type DrinkLabelProtocol,
   type DrinkLabelSize,
 } from "../lib/drink-label-printer.ts";
+import {
+  clipCanvasForLogoShape,
+  normalizeReceiptPrintMode,
+} from "../lib/receipt-normalize.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -190,6 +194,7 @@ export interface ThermalReceiptPayload {
   qrLabel?: string;
   print_mode?: "wysiwyg_image" | "fast_text";
   printMode?: "wysiwyg_image" | "fast_text";
+  logo_shape?: "square" | "circle" | "rounded";
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
@@ -832,6 +837,7 @@ export async function imageToEscPosRasterBytes(
   logoUrl: string,
   maxWidthPx = 168,
   maxHeightPx?: number,
+  logoShape?: string | null,
 ): Promise<Uint8Array | null> {
   if (
     typeof window === "undefined" ||
@@ -933,7 +939,10 @@ export async function imageToEscPosRasterBytes(
     // Fill white background for transparent PNGs
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    clipCanvasForLogoShape(ctx, 0, 0, width, height, logoShape);
     ctx.drawImage(loadedImg, 0, 0, width, height);
+    ctx.restore();
 
     const imgData = ctx.getImageData(0, 0, width, height);
     const data = imgData.data;
@@ -1310,7 +1319,10 @@ export async function renderThermalReceiptWysiwygRaster(
       const targetH = Math.round((logoImg.height / logoImg.width) * targetW);
       const drawX = Math.round((canvasWidth - targetW) / 2);
       if (draw) {
+        ctx.save();
+        clipCanvasForLogoShape(ctx, drawX, y, targetW, targetH, settings.logo_shape);
         ctx.drawImage(logoImg, drawX, y, targetW, targetH);
+        ctx.restore();
       }
       y += targetH + 10;
     }
@@ -2124,7 +2136,12 @@ export async function encodeEscPosReceiptAsync(
       // Keep reference for test suite: const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, logoWidthSetting || targetDims.width);
+        logoBytes = await imageToEscPosRasterBytes(
+          logoUrl,
+          logoWidthSetting || targetDims.width,
+          undefined,
+          settings.logo_shape,
+        );
       }
     } catch (err) {
       console.warn("[ThermalPrinter] Failed to encode logo async:", err);
@@ -2660,15 +2677,10 @@ async function printReceiptInternal(
     ? getActiveReceiptSettings(payload.businessId, payload.outletId)
     : ({} as any);
 
-  const cacheIsNewerThanOverride = Boolean(
-    activeSettings.updated_at &&
-      (!customSettings?.updated_at ||
-        new Date(activeSettings.updated_at).getTime() >=
-          new Date(customSettings.updated_at).getTime()),
-  );
+  // Receipt settings dari HQ/POS (`customSettings`) harus menang atas cache lama.
   const effectiveSettings: Partial<ReceiptSettings> = {
-    ...(cacheIsNewerThanOverride ? customSettings || {} : activeSettings),
-    ...(cacheIsNewerThanOverride ? activeSettings : customSettings || {}),
+    ...activeSettings,
+    ...(customSettings || {}),
   };
 
   const effectivePaperSize =
@@ -2745,7 +2757,12 @@ async function printReceiptInternal(
         payload.logoUrl ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(logoUrl, logoWidthSetting || dims.width);
+        logoBytes = await imageToEscPosRasterBytes(
+          logoUrl,
+          logoWidthSetting || dims.width,
+          undefined,
+          effectiveSettings.logo_shape,
+        );
       }
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);
@@ -2753,18 +2770,23 @@ async function printReceiptInternal(
   }
 
   // Build receipt buffer: hybrid switch between WYSIWYG raster mode and fast_text ESC/POS
-  const printMode =
-    customSettings?.print_mode ||
-    effectiveSettings.print_mode ||
-    payload.print_mode ||
-    (payload as any).printMode ||
-    "wysiwyg_image";
+  const resolvedPrintMode =
+    customSettings?.print_mode ??
+    effectiveSettings.print_mode ??
+    payload.print_mode ??
+    (payload as any).printMode;
+  const printMode = normalizeReceiptPrintMode(resolvedPrintMode);
   let buffer: Uint8Array;
-  if (printMode === "wysiwyg_image" && isClient()) {
+  if (printMode === "fast_text") {
+    buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
+  } else if (printMode === "wysiwyg_image" && isClient()) {
     try {
       buffer = await renderThermalReceiptCanvas(effectivePayload, effectiveSettings as ReceiptSettings);
     } catch (wysiwygErr) {
-      console.warn("[ThermalPrinter] WYSIWYG raster failed, falling back to fast_text ESC/POS:", wysiwygErr);
+      console.warn(
+        "[ThermalPrinter] WYSIWYG raster failed, falling back to fast_text ESC/POS:",
+        wysiwygErr,
+      );
       buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
     }
   } else {
@@ -3109,7 +3131,7 @@ export async function printKitchenTicket(
       ? getActiveReceiptSettings(options?.businessId, options?.outletId)
       : ({} as ReceiptSettings);
     const paperSize: PaperSize = settings.paper_size === "80mm" ? "80mm" : "58mm";
-    const printMode = settings.print_mode || "wysiwyg_image";
+    const printMode = normalizeReceiptPrintMode(settings.print_mode);
     let buffer: Uint8Array;
     if (printMode === "wysiwyg_image" && isClient()) {
       try {
@@ -3285,6 +3307,7 @@ export async function testThermalPrint(
     paymentMethod: "CASH",
     createdAt: new Date().toISOString(),
     paperSize: settings.paper_size || cfg.paperSize || "58mm",
+    print_mode: normalizeReceiptPrintMode(settings.print_mode),
     fontSize: settings.font_size || "md",
     showLogo: settings.show_logo ?? true,
     showBusinessName: settings.show_business_name ?? true,

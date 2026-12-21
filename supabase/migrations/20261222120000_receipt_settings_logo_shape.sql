@@ -1,0 +1,2 @@
+ALTER TABLE IF EXISTS receipt_settings
+  ADD COLUMN IF NOT EXISTS logo_shape TEXT NOT NULL DEFAULT 'square';

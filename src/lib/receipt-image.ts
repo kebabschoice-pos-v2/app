@@ -18,6 +18,7 @@ import {
   getReceiptItemPriceBreakdown,
   type ReceiptItemInput,
 } from "./receipt-format.ts";
+import { clipCanvasForLogoShape } from "./receipt-normalize.ts";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
 
@@ -257,8 +258,12 @@ function layoutReceipt(
     );
     const drawW = (logoImg.naturalWidth || 130) * scale;
     const drawH = (logoImg.naturalHeight || 65) * scale;
+    const dx = (RECEIPT_IMAGE_WIDTH - drawW) / 2;
     if (draw) {
-      ctx.drawImage(logoImg, (RECEIPT_IMAGE_WIDTH - drawW) / 2, y, drawW, drawH);
+      ctx.save();
+      clipCanvasForLogoShape(ctx, dx, y, drawW, drawH, settings.logo_shape);
+      ctx.drawImage(logoImg, dx, y, drawW, drawH);
+      ctx.restore();
     }
     y += drawH + 12;
   }

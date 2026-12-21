@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { resolveActivePosOutletName, type ReceiptSettings } from "@/lib/receipt-settings-cache";
+import {
+  logoShapePreviewClass,
+  logoShapeSizeStyle,
+  normalizeLogoShape,
+} from "@/lib/receipt-normalize";
 import { generateQrDataUrl } from "@/lib/qr-tools";
 import { cropImageWhitespace } from "@/lib/receipt-image-crop";
 import {
@@ -221,6 +226,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     return (
       <div
         id={id}
+        data-paper-size={paperSize}
         ref={ref}
         className={cn(
           "relative mx-auto w-full bg-white font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
@@ -242,8 +248,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               <img
                 src={croppedLogoUrl || activeLogoUrl}
                 alt="Logo Struk"
-                style={{ width: `${logoWidthPx}px`, maxWidth: "100%", height: "auto" }}
-                className="object-contain grayscale contrast-200"
+                style={logoShapeSizeStyle(normalizeLogoShape(settings.logo_shape), logoWidthPx)}
+                className={cn(
+                  "object-contain grayscale contrast-200",
+                  logoShapePreviewClass(settings.logo_shape),
+                )}
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (!img.src.includes("logo-brand.png")) {

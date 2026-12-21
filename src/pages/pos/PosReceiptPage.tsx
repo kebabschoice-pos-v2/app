@@ -30,6 +30,7 @@ import { Link } from "@tanstack/react-router";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import { getUserRole } from "@/integrations/supabase/role-resolver";
 import { shareReceiptImage } from "@/lib/receipt-image";
+import { normalizeLogoShape, normalizeReceiptPrintMode } from "@/lib/receipt-normalize";
 import {
   printReceipt,
   kickCashDrawer,
@@ -450,6 +451,23 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     isPrintingRef.current = true;
     setIsPrinting(true);
     try {
+      let printSettings: ReceiptSettings;
+      try {
+        printSettings = await loadActiveReceiptSettings(
+          snapshot?.businessId || businessProfile?.id,
+          selectedOrder.outlet_id || null,
+        );
+      } catch (settingsError) {
+        toast.error("Pengaturan struk gagal dimuat", {
+          description:
+            settingsError instanceof Error
+              ? settingsError.message
+              : "Periksa koneksi sebelum mencetak agar mode cetak terbaru digunakan.",
+        });
+        return;
+      }
+      setReceiptSettings(printSettings);
+
       const printerConfig = getSavedPrinterConfig();
       const headerTitle =
         receiptSettings.store_name ??
@@ -516,7 +534,8 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         show_qr: receiptSettings.show_qr,
         qr_url: receiptSettings.qr_url,
         qr_label: receiptSettings.qr_label,
-        print_mode: receiptSettings.print_mode || "wysiwyg_image",
+        print_mode: normalizeReceiptPrintMode(receiptSettings.print_mode),
+        logo_shape: normalizeLogoShape(receiptSettings.logo_shape),
         orderNumber: selectedOrder.order_number,
         orderType: selectedOrder.order_type || undefined,
         tableNumber: selectedOrder.table_number || undefined,
@@ -546,7 +565,11 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         paymentMethod: selectedOrder.payment_method || "CASH",
         cashTendered: selectedOrder.cashReceived,
         change: selectedOrder.changeAmount,
-      }, receiptSettings);
+      }, {
+        ...printSettings,
+        print_mode: normalizeReceiptPrintMode(printSettings.print_mode),
+        logo_shape: normalizeLogoShape(printSettings.logo_shape),
+      });
       if (result.mode === "thermal") {
         toast.success("Struk berhasil dicetak ke printer thermal!");
       }

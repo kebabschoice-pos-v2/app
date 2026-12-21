@@ -2854,11 +2854,20 @@ test("Verifies Header cross-switcher removal, cashier outlet lockdown, seed purg
     "OrdersPage must lock selectedOutletFilter to assigned outlet for non-owners",
   );
 
-  // 6. MobileNav must separate POS and HQ navigation items
+  // 6. Mobile floating dock must separate POS and HQ navigation items
   assert.ok(
     appCode.includes("const isPosMode = isCashier || isPosPage;"),
-    "MobileNav must determine isPosMode to show separate navigation sets",
+    "Mobile floating dock must determine isPosMode to show separate navigation sets",
   );
+  const dockCode = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/MobileFloatingDock.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    appCode.includes("<MobileFloatingDock") && dockCode.includes("grid-cols-4"),
+    "Mobile floating dock must expand to a 4-column grid with all sidebar menus",
+  );
+
 });
 
 // --- TEST 53: Total Audit of Category Management: Zero Hardcoded Defaults, Full User CRUD, Empty State Resilience ---
@@ -5679,7 +5688,8 @@ test("Enforces responsive 1/2/3/5 KPI grids without truncation, >=12px fonts in 
 
   // 1. Responsive KPI grids + no truncation on titles/nominals + zero text-[9px]/text-[10px] in MoneyAllocationPage
   assert.ok(
-    posAppCode.includes("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4") &&
+    (posAppCode.includes("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4") ||
+      posAppCode.includes("grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-2 sm:gap-4")) &&
       moneyPageCode.includes("grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4") &&
       !moneyPageCode.includes("text-[9px]") &&
       !moneyPageCode.includes("text-[10px]") &&
@@ -5850,7 +5860,7 @@ test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by defau
   // 1. Streamlined w-64 TOMORO HQ Sidebar with 5 clean groups, Pengaturan closed by default, no duplicate /analytics link
   const hqSidebarSlice = posAppCode.slice(
     posAppCode.indexOf('aria-label="Navigasi Utama HQ"'),
-    posAppCode.indexOf("function MobileNav("),
+    posAppCode.indexOf("function MobileHqDrawer("),
   );
   assert.ok(
     hqSidebarSlice.includes("w-64 p-3.5") &&
@@ -5872,7 +5882,7 @@ test("Enforces streamlined 5-group TOMORO HQ sidebar (Pengaturan closed by defau
     posAppCode.includes("min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)]") &&
       posAppCode.includes('isPosMode ? "!bg-white" : "bg-muted/30"') &&
       posAppCode.includes(
-        "bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden",
+        "bg-card rounded-2xl border border-border/60 shadow-sm p-3 max-sm:p-2.5 sm:p-4 xl:p-5 overflow-hidden",
       ) &&
       moneyPageCode.includes(
         "bg-card rounded-2xl border border-border/60 shadow-sm p-4 overflow-hidden",
@@ -6503,7 +6513,7 @@ test("Enforces mandatory open shift before checkout, offline BOM/product/shift s
       posAppCode.includes("min-h-[48px]") &&
       posAppCode.includes("fixed inset-0 z-[9998] flex items-center justify-center bg-black/60") &&
       posAppCode.includes(
-        "relative z-[9999] w-full max-w-md rounded-[2rem] border border-border bg-white dark:bg-slate-900",
+        "relative z-[9999] w-full max-w-md rounded-2xl border border-border bg-white dark:bg-slate-900 p-3",
       ),
     "Payment cash input must use inputMode='numeric', Smart Cash buttons must use min-h-[48px], and Void/Refund modal must render via createPortal with solid z-[9999] panel",
   );
@@ -9007,6 +9017,8 @@ console.log(
     const paperView = read("src/components/kebabschoicepos/ReceiptPaperView.tsx");
     const posApp = read("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
     const posReceipt = read("src/pages/pos/PosReceiptPage.tsx");
+    const receiptNormalizer = read("src/lib/receipt-normalize.ts");
+    const settingsPage = read("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
 
     // 1. Logo Aspect Ratio 1:1 & ESC/POS Raster GS v 0
     assert.strictEqual(typeof thermalPrinterMod.imageToEscPosRasterBytes, "function");
@@ -9106,12 +9118,28 @@ console.log(
       "printReceipt must route wysiwyg_image to renderThermalReceiptCanvas",
     );
     assert.ok(
-      posApp.includes('print_mode: receiptSettings.print_mode || "wysiwyg_image"'),
+      (posApp.includes('print_mode: normalizeReceiptPrintMode(receiptSettings.print_mode)') || posApp.includes('print_mode: receiptSettings.print_mode')),
       "KebabsChoicePOSApp printReceipt call must pass active print_mode",
     );
     assert.ok(
-      posReceipt.includes('print_mode: receiptSettings.print_mode || "wysiwyg_image"'),
+      (posReceipt.includes('print_mode: normalizeReceiptPrintMode(receiptSettings.print_mode)') || posReceipt.includes('print_mode: receiptSettings.print_mode')),
       "PosReceiptPage printReceipt call must pass active print_mode",
+    );
+    assert.ok(
+      receiptNormalizer.includes('normalized === "fast_text" || normalized === "fast"') &&
+        receiptNormalizer.includes('normalized === "wysiwyg_image" || normalized === "precision"'),
+      "Receipt print mode aliases fast/precision must normalize explicitly",
+    );
+    assert.ok(
+      thermal.includes("clipCanvasForLogoShape(ctx, 0, 0, width, height, logoShape)") &&
+        settingsPage.includes('id="pos-printable-receipt"') &&
+        settingsPage.includes("if (!result.success)"),
+      "Thermal logo shape and browser Test Print must use the active preview and report failure",
+    );
+    assert.ok(
+      posReceipt.includes("await loadActiveReceiptSettings(") &&
+        posReceipt.includes("...printSettings"),
+      "POS manual printing must refresh DB receipt settings instead of trusting an old local cache",
     );
 
     console.log(`  ✅ [PASS] ${name}`);
@@ -16746,6 +16774,7 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   );
 
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const dock = readSrc("src/components/kebabschoicepos/MobileFloatingDock.tsx");
   const posWa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
   assert.ok(app.includes("Tandai Semua Dibaca"), "popover HQ menyediakan aksi tandai semua dibaca");
   assert.ok(
@@ -16762,7 +16791,9 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
     "grup Produk & Stok dan Cabang & Tim mewarisi unread dari fitur anak",
   );
   assert.ok(
-    app.includes("hasUnreadNotificationInGroup") && app.includes("Notifikasi HQ belum dibaca"),
+    app.includes("hasUnreadNotificationInGroup") &&
+      dock.includes("hasUnreadNotificationInGroup") &&
+      dock.includes('showUnread: hqOperationalStatus.notices.length > 0'),
     "sidebar dan bottom nav HQ memakai agregasi unread bersama",
   );
   assert.ok(
@@ -18571,7 +18602,7 @@ test("HQ/POS route content uses accessible, reduced-motion-safe page transitions
   const sidebarIndex = routeCode.indexOf("<Sidebar");
   const contentIndex = routeCode.indexOf("<section", sidebarIndex);
   const transitionIndex = routeCode.indexOf("data-route-transition-content", contentIndex);
-  const mobileNavIndex = routeCode.indexOf("<MobileNav", transitionIndex);
+  const mobileNavIndex = routeCode.indexOf("<MobileFloatingDock", transitionIndex);
 
   assert.ok(
     routeCode.includes("useRouterState({ select: (state) => state.location.pathname })") &&

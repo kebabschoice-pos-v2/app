@@ -509,4 +509,7 @@ body {
     box-shadow: none !important;
     overflow: visible !important;
   }
+  #pos-printable-receipt[data-paper-size="58mm"] {
+    width: 58mm !important;
+  }
 }

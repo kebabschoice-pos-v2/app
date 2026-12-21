@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { outletBelongsToBusinesses, requireBusinessAccess } from "@/lib/server-auth";
+import {
+  normalizeLogoShape,
+  normalizeReceiptPrintMode,
+} from "../../lib/receipt-normalize.ts";
 
 export const Route = createFileRoute("/api/receipt-settings")({
   server: {
@@ -69,6 +73,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             qr_url: "",
             qr_label: "",
             print_mode: "wysiwyg_image",
+            logo_shape: "square",
             logo_width_px: 150,
             store_name_px: 20,
             header_info_px: 12,
@@ -202,6 +207,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
             "qr_url",
             "qr_label",
             "print_mode",
+            "logo_shape",
             "logo_width_px",
             "store_name_px",
             "header_info_px",
@@ -266,7 +272,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
           merged.show_qr = Boolean(merged.show_qr);
           merged.qr_url = typeof merged.qr_url === "string" ? merged.qr_url : "";
           merged.qr_label = typeof merged.qr_label === "string" ? merged.qr_label : "";
-          merged.print_mode = merged.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image";
+          merged.print_mode = normalizeReceiptPrintMode(merged.print_mode);
+          merged.logo_shape = normalizeLogoShape(merged.logo_shape);
           merged.logo_width_px = Number.isFinite(Number(merged.logo_width_px))
             ? Number(merged.logo_width_px)
             : (merged.paper_size === "80mm" ? 200 : 150);
@@ -359,7 +366,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
             show_qr: Boolean(body.show_qr),
             qr_url: typeof body.qr_url === "string" ? body.qr_url.trim() : "",
             qr_label: typeof body.qr_label === "string" ? body.qr_label.trim() : "",
-            print_mode: body.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+            print_mode: normalizeReceiptPrintMode(body.print_mode),
+            logo_shape: normalizeLogoShape(body.logo_shape),
             logo_width_px: Number.isFinite(Number(body.logo_width_px))
               ? Number(body.logo_width_px)
               : (body.paper_size === "80mm" ? 200 : 150),
@@ -399,7 +407,11 @@ export const Route = createFileRoute("/api/receipt-settings")({
               query = query.eq("outlet_id", targetRowOutletId);
             }
 
-            const { data: existingRow } = (await query.maybeSingle()) as { data: any; error: any };
+            const { data: existingRow, error: lookupErr } = (await query.maybeSingle()) as {
+              data: any;
+              error: any;
+            };
+            if (lookupErr) throw new Error(`Gagal membaca konfigurasi struk: ${lookupErr.message}`);
 
             if (existingRow?.id) {
               const { error: updateErr } = await supabaseAdmin
@@ -416,43 +428,9 @@ export const Route = createFileRoute("/api/receipt-settings")({
                   .eq("id", existingRow.id);
 
                 if (retryErr) {
-                  const baseCols = {
-                    store_name: cleanPayload.store_name,
-                    receipt_header: cleanPayload.receipt_header,
-                    receipt_footer: cleanPayload.receipt_footer,
-                    logo_url: cleanPayload.logo_url,
-                    phone: cleanPayload.phone,
-                    address: cleanPayload.address,
-                    show_business_name: cleanPayload.show_business_name,
-                    show_logo: cleanPayload.show_logo,
-                    show_address: cleanPayload.show_address,
-                    show_phone: cleanPayload.show_phone,
-                    show_cashier: cleanPayload.show_cashier,
-                    show_queue: cleanPayload.show_queue,
-                    show_tax: cleanPayload.show_tax,
-                    show_discount: cleanPayload.show_discount,
-                    show_footer: cleanPayload.show_footer,
-                    paper_size: cleanPayload.paper_size,
-                    font_size: cleanPayload.font_size,
-                    updated_at: cleanPayload.updated_at,
-                  };
-                  const { error: baseErr } = await supabaseAdmin
-                    .from("receipt_settings" as any)
-                    .update(baseCols)
-                    .eq("id", existingRow.id);
-                  if (baseErr) {
-                    await supabaseAdmin
-                      .from("receipt_settings" as any)
-                      .update({
-                        store_name: cleanPayload.store_name,
-                        receipt_header: cleanPayload.receipt_header,
-                        receipt_footer: cleanPayload.receipt_footer,
-                        logo_url: cleanPayload.logo_url,
-                        paper_size: cleanPayload.paper_size,
-                        updated_at: cleanPayload.updated_at,
-                      })
-                      .eq("id", existingRow.id);
-                  }
+                  throw new Error(
+                    `Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`,
+                  );
                 }
               }
             } else {
@@ -476,43 +454,9 @@ export const Route = createFileRoute("/api/receipt-settings")({
                   });
 
                 if (retryInsertErr) {
-                  const baseCols = {
-                    business_id: targetBusinessId,
-                    outlet_id: targetRowOutletId,
-                    store_name: cleanPayload.store_name,
-                    receipt_header: cleanPayload.receipt_header,
-                    receipt_footer: cleanPayload.receipt_footer,
-                    logo_url: cleanPayload.logo_url,
-                    phone: cleanPayload.phone,
-                    address: cleanPayload.address,
-                    show_business_name: cleanPayload.show_business_name,
-                    show_logo: cleanPayload.show_logo,
-                    show_address: cleanPayload.show_address,
-                    show_phone: cleanPayload.show_phone,
-                    show_cashier: cleanPayload.show_cashier,
-                    show_queue: cleanPayload.show_queue,
-                    show_tax: cleanPayload.show_tax,
-                    show_discount: cleanPayload.show_discount,
-                    show_footer: cleanPayload.show_footer,
-                    paper_size: cleanPayload.paper_size,
-                    font_size: cleanPayload.font_size,
-                    updated_at: cleanPayload.updated_at,
-                  };
-                  const { error: baseInsErr } = await supabaseAdmin
-                    .from("receipt_settings" as any)
-                    .insert(baseCols);
-                  if (baseInsErr) {
-                    await supabaseAdmin.from("receipt_settings" as any).insert({
-                      business_id: targetBusinessId,
-                      outlet_id: targetRowOutletId,
-                      store_name: cleanPayload.store_name,
-                      receipt_header: cleanPayload.receipt_header,
-                      receipt_footer: cleanPayload.receipt_footer,
-                      logo_url: cleanPayload.logo_url,
-                      paper_size: cleanPayload.paper_size,
-                      updated_at: cleanPayload.updated_at,
-                    });
-                  }
+                  throw new Error(
+                    `Gagal menyimpan pengaturan struk lengkap: ${retryInsertErr.message}`,
+                  );
                 }
               }
             }
@@ -616,6 +560,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
               savedToTable = true;
             } catch (err) {
               console.warn("[api/receipt-settings] Failed to upsert branch in receipt_settings:", err);
+            }
+
+            if (!savedToTable) {
+              return Response.json(
+                { error: "Pengaturan struk tidak tersimpan ke tabel receipt_settings." },
+                { status: 500 },
+              );
             }
 
             try {

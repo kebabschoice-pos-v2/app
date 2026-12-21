@@ -5,6 +5,18 @@ export type BodyFontSize = "sm" | "md" | "lg";
 export type FooterFontSize = "sm" | "md";
 export type StoreNameSize = "md" | "lg";
 export type ReceiptPrintMode = "wysiwyg_image" | "fast_text";
+export type LogoShape = "square" | "circle" | "rounded";
+
+function normalizeReceiptPrintMode(mode?: string | null): ReceiptPrintMode {
+  const normalized = String(mode || "").trim().toLowerCase();
+  if (normalized === "fast_text" || normalized === "fast") return "fast_text";
+  return "wysiwyg_image";
+}
+
+function normalizeLogoShape(shape?: string | null): LogoShape {
+  if (shape === "circle" || shape === "rounded") return shape;
+  return "square";
+}
 
 export interface ReceiptSettings {
   id?: string;
@@ -35,6 +47,7 @@ export interface ReceiptSettings {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  logo_shape?: "square" | "circle" | "rounded";
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
@@ -78,6 +91,7 @@ export interface ReceiptSettingsInput {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  logo_shape?: "square" | "circle" | "rounded";
   logo_width_px?: number;
   store_name_px?: number;
   header_info_px?: number;
@@ -242,7 +256,8 @@ export function getDefaultReceiptSettings(
     show_qr: false,
     qr_url: "",
     qr_label: "",
-    print_mode: "wysiwyg_image",
+    print_mode: normalizeReceiptPrintMode("wysiwyg_image"),
+    logo_shape: "square",
     logo_width_px: 150,
     store_name_px: 20,
     header_info_px: 12,
@@ -499,7 +514,8 @@ export function getActiveReceiptSettings(
         show_qr: Boolean(parsed.show_qr),
         qr_url: typeof parsed.qr_url === "string" ? parsed.qr_url : "",
         qr_label: typeof parsed.qr_label === "string" ? parsed.qr_label : "",
-        print_mode: parsed.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+        print_mode: normalizeReceiptPrintMode(parsed.print_mode),
+        logo_shape: normalizeLogoShape(parsed.logo_shape),
         logo_width_px: Number.isFinite(Number(parsed.logo_width_px)) ? Number(parsed.logo_width_px) : (parsed.paper_size === "80mm" ? 200 : 150),
         store_name_px: Number.isFinite(Number(parsed.store_name_px)) ? Number(parsed.store_name_px) : 20,
         header_info_px: Number.isFinite(Number(parsed.header_info_px)) ? Number(parsed.header_info_px) : 12,

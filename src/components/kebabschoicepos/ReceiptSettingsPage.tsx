@@ -53,6 +53,11 @@ import {
   type ConnectedPrinterInfo,
 } from "@/services/thermal-printer.service";
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
+import {
+  logoShapePreviewClass,
+  normalizeLogoShape,
+  normalizeReceiptPrintMode,
+} from "@/lib/receipt-normalize";
 import { RECEIPT_SETTINGS_PREVIEW_ITEMS } from "@/lib/receipt-format";
 import { getActiveReceiptSettings } from "@/lib/receipt-settings-cache";
 import {
@@ -106,6 +111,7 @@ export function ReceiptSettingsPage() {
     qr_url: "",
     qr_label: "",
     print_mode: "wysiwyg_image",
+    logo_shape: "square",
     logo_width_px: 150,
     store_name_px: 20,
     header_info_px: 12,
@@ -148,7 +154,8 @@ export function ReceiptSettingsPage() {
       show_qr: Boolean(settings.show_qr),
       qr_url: settings.qr_url || "",
       qr_label: settings.qr_label || "",
-      print_mode: settings.print_mode === "fast_text" ? "fast_text" : "wysiwyg_image",
+      print_mode: normalizeReceiptPrintMode(settings.print_mode),
+      logo_shape: normalizeLogoShape(settings.logo_shape),
       logo_width_px: Number.isFinite(Number(settings.logo_width_px))
         ? Number(settings.logo_width_px)
         : settings.paper_size === "80mm"
@@ -317,7 +324,19 @@ export function ReceiptSettingsPage() {
   const handleTestPrint = async () => {
     setIsTestingPrinter(true);
     try {
-      const result = await testThermalPrint(form as any);
+      const result = await testThermalPrint({
+        ...form,
+        print_mode: normalizeReceiptPrintMode(form.print_mode),
+        logo_shape: normalizeLogoShape(form.logo_shape),
+        logo_url: form.logo_url || businessLogo || null,
+      });
+      if (!result.success) {
+        toast.error("Gagal test print", {
+          description:
+            "Browser tidak dapat membuka dialog cetak. Periksa izin pop-up/cetak, lalu coba lagi.",
+        });
+        return;
+      }
       if (result.mode === "thermal") {
         toast.success("Test print terkirim ke printer thermal!", {
           description: `Mencetak struk uji coba ESC/POS (${printerInfo.paperSize}, ${printerInfo.type.toUpperCase()})`,
@@ -329,7 +348,12 @@ export function ReceiptSettingsPage() {
         });
       }
     } catch (err: any) {
-      toast.error("Gagal melakukan test print: " + err.message);
+      const msg = err?.message || "Tidak dapat mengirim ke printer.";
+      toast.error("Gagal test print", {
+        description:
+          msg +
+          " Periksa koneksi Bluetooth/USB/RawBT atau coba mode cetak lain di halaman ini.",
+      });
     } finally {
       setIsTestingPrinter(false);
     }
@@ -470,16 +494,16 @@ export function ReceiptSettingsPage() {
     [previewItems],
   );
   return (
-    <div className="space-y-6 w-full max-w-none">
+    <div className="space-y-3 w-full max-w-none sm:space-y-6">
       {/* Header Banner */}
-      <div className="rounded-[2rem] border border-border bg-card/82 p-6 shadow-soft backdrop-blur-2xl">
+      <div className="rounded-2xl border border-border bg-card/82 p-3 shadow-soft backdrop-blur-2xl sm:rounded-[2rem] sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider mb-1">
               <Receipt className="size-4" />
               <span>Business Settings · POS Transaction Receipt</span>
             </div>
-            <h1 className="text-3xl font-black tracking-normal">Invoice / Receipt Setting</h1>
+            <h1 className="text-xl font-black tracking-normal sm:text-3xl">Invoice / Receipt Setting</h1>
             <p className="mt-1 text-xs text-muted-foreground max-w-2xl">
               Konfigurasi tampilan struk kasir, identitas toko, header & footer pesan transaksi POS.
               Perubahan langsung tercermin pada cetak struk thermal kasir.
@@ -549,7 +573,7 @@ export function ReceiptSettingsPage() {
       </div>
 
       {/* Thermal Printer Hardware Connection Card */}
-      <div className="rounded-[2rem] border border-primary/20 bg-primary/5 p-5 shadow-soft">
+      <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3 shadow-soft sm:rounded-[2rem] sm:p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div
@@ -709,7 +733,7 @@ export function ReceiptSettingsPage() {
           {/* LEFT COLUMN: Settings Cards (7 Cols) */}
           <div className="space-y-6 lg:col-span-7">
             {/* CARD 1: Store Identity */}
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
+            <div className="rounded-2xl border border-border bg-card p-3 shadow-soft space-y-4 sm:rounded-[2rem] sm:p-6">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Store className="size-4.5" />
@@ -953,7 +977,7 @@ export function ReceiptSettingsPage() {
             </div>
 
             {/* CARD 2: Header & Footer Text */}
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
+            <div className="rounded-2xl border border-border bg-card p-3 shadow-soft space-y-4 sm:rounded-[2rem] sm:p-6">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <FileText className="size-4.5" />
@@ -1016,7 +1040,7 @@ export function ReceiptSettingsPage() {
             </div>
 
             {/* CARD 2b: Mode Cetak & Ukuran Elemen Struk (px) */}
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-5">
+            <div className="rounded-2xl border border-border bg-card p-3 shadow-soft space-y-5 sm:rounded-[2rem] sm:p-6">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Sliders className="size-4.5" />
@@ -1153,6 +1177,31 @@ export function ReceiptSettingsPage() {
                       <div className="flex justify-between text-[0.65rem] text-muted-foreground mt-1">
                         <span>{form.paper_size === "80mm" ? "100 px (Kecil)" : "80 px (Kecil)"}</span>
                         <span>{form.paper_size === "80mm" ? "360 px (Besar)" : "260 px (Besar)"}</span>
+                      </div>
+                    </div>
+
+                    {/* Bentuk Logo */}
+                    <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
+                      <div className="text-xs font-semibold text-foreground/90 mb-2">Bentuk Logo Struk</div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          ["square", "Kotak"],
+                          ["rounded", "Rounded"],
+                          ["circle", "Bulat"],
+                        ] as const).map(([value, label]) => {
+                          const selected = (form.logo_shape || "square") === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() => setForm({ ...form, logo_shape: value })}
+                              className={`rounded-xl border px-2 py-2 text-[0.7rem] font-bold transition-colors ${selected ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground"}`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1393,7 +1442,7 @@ export function ReceiptSettingsPage() {
             </div>
 
             {/* CARD 3: Display Options */}
-            <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-4">
+            <div className="rounded-2xl border border-border bg-card p-3 shadow-soft space-y-4 sm:rounded-[2rem] sm:p-6">
               <div className="flex items-center gap-2.5 border-b border-border pb-3.5">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Sliders className="size-4.5" />
@@ -1616,6 +1665,7 @@ export function ReceiptSettingsPage() {
 
               {/* Thermal Paper Container — uses unified ReceiptPaperView */}
               <ReceiptPaperView
+                id="pos-printable-receipt"
                 data={{
                   orderNumber: "ORD-2026-0928",
                   createdAt: "2026-09-28T15:30:00+07:00",

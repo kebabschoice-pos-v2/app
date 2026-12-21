@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.116";
+export const APP_RELEASE_VERSION = "2.0.117";
+
+export const APP_RELEASE_NOTES_v2_0_117 = {
+  version: "2.0.117",
+  title: "Struk, floating dock HP, dan layout mobile rapi",
+  bullets: [
+    "Pengaturan Struk: mode cetak cepat/presisi, bentuk logo, dan ukuran teks tersimpan ke DB, tercermin di preview HQ, serta dipakai konsisten saat cetak di /pos dan Test Print",
+    "Navigasi HP: floating pill + panel grid 4 kolom berisi seluruh menu sidebar HQ/POS tanpa item yang hilang",
+    "Layar <640px: padding, KPI, dan konten utama diskalakan proporsional dengan safe-area bawah pb-24 untuk dock",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_116 = {
   version: "2.0.116",
@@ -186,6 +196,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.117",
+    badge: "Perbaikan",
+    title: "Struk, floating dock HP, dan layout mobile rapi",
+    summary:
+      "Mode cetak struk dari Pengaturan Struk dipakai konsisten di preview HQ, Test Print, dan /pos; navigasi bawah HP menjadi floating dock dengan grid lengkap; layout utama HQ/POS di layar kecil lebih rapat dan tidak tertutup dock.",
+    location: "HQ → Pengaturan Struk, Mobile HQ/POS",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.116",
     badge: "Perbaikan",

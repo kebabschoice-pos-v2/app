@@ -110,6 +110,8 @@ import { toast } from "sonner";
 import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import { useTranslation } from "@/lib/i18n";
 import { APP_RELEASE_VERSION } from "@/lib/app-changelog";
+import { MobileFloatingDock } from "@/components/kebabschoicepos/MobileFloatingDock";
+import { normalizeLogoShape, normalizeReceiptPrintMode } from "@/lib/receipt-normalize";
 import {
   Area,
   AreaChart,
@@ -2033,12 +2035,12 @@ function StatCard({
     <motion.div
       whileHover={{ y: -1 }}
       transition={{ duration: 0.18 }}
-      className="bg-card rounded-2xl border border-border/60 shadow-sm p-4 xl:p-5 overflow-hidden"
+      className="bg-card rounded-2xl border border-border/60 shadow-sm p-3 max-sm:p-2.5 sm:p-4 xl:p-5 overflow-hidden"
     >
       <div className="flex items-start justify-between gap-2 min-w-0">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-muted-foreground leading-snug">{label}</p>
-          <p className="mt-1.5 text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
+          <p className="mt-1 max-sm:mt-0.5 text-base max-sm:text-[0.95rem] sm:text-lg xl:text-xl font-bold tracking-tight whitespace-nowrap text-foreground">
             {value}
           </p>
         </div>
@@ -3591,78 +3593,6 @@ function Sidebar({
   );
 }
 
-function MobileNav({ active, role, hasPosStockUnread = false, hasPosMaintenanceUnread = false, hasPosWaUnread = false, hqOperationalStatus = EMPTY_HQ_OPERATIONAL_STATUS }: { active: NavKey; role?: string; hasPosStockUnread?: boolean; hasPosMaintenanceUnread?: boolean; hasPosWaUnread?: boolean; hqOperationalStatus?: HqOperationalStatus }) {
-  const { t } = useTranslation();
-  const normalizedRole = (role || "").toLowerCase();
-  const isHQ = ["owner", "admin"].includes(normalizedRole);
-  const isCashier = normalizedRole === "cashier" || (!isHQ && normalizedRole === "staff");
-  const isPosPage = isPosPageKey(active);
-  const isPosMode = isCashier || isPosPage;
-
-  const items = isPosMode
-    ? [
-        { key: "pos" as NavKey, label: t("rail.cashier", "Kasir"), href: "/pos", icon: ShoppingCart },
-        { key: "pos-orders" as NavKey, label: t("rail.orders", "Pesanan"), href: "/pos/orders", icon: ReceiptText },
-        {
-          key: "pos-shift-cash" as NavKey,
-          label: t("rail.shift", "Shift"),
-          href: "/pos/shift-cash",
-          icon: WalletCards,
-        },
-        { key: "pos-inventory" as NavKey, label: t("rail.stock", "Stok"), href: "/pos/inventory", icon: Boxes },
-        { key: "pos-maintenance" as NavKey, label: "Perbaikan", href: "/pos/maintenance", icon: Wrench },
-        { key: "pos-profile" as NavKey, label: t("rail.profile", "Profil"), href: "/pos/profile", icon: UserRound },
-      ]
-    : [
-        { key: "dashboard" as NavKey, label: "Dashboard", href: "/dashboard", icon: Home },
-        { key: "orders" as NavKey, label: "Penjualan", href: "/orders", icon: ReceiptText },
-        { key: "inventory" as NavKey, label: "Stok", href: "/inventory", icon: Boxes },
-        {
-          key: "insight-analytics" as NavKey,
-          label: "Laporan",
-          href: "/insight-analytics",
-          icon: BarChart3,
-        },
-        { key: "profile" as NavKey, label: "Pengaturan", href: "/settings", icon: UserRound },
-      ];
-
-  return (
-    <nav
-      className={cn("fixed inset-x-3 bottom-3 z-40 grid rounded-[1.75rem] border border-border bg-card p-2 shadow-float min-[680px]:hidden", items.length > 5 ? "grid-cols-6" : "grid-cols-5")}
-    >
-      {items.map((item) => {
-        const Icon = item.icon;
-        const selected =
-          item.key === active || (item.key === "insight-analytics" && active === "analytics");
-        const hasHqUnreadForItem = !isPosMode && (
-          item.key === "dashboard"
-            ? hqOperationalStatus.notices.length > 0
-            : item.key === "inventory" && hasUnreadNotificationInGroup(hqOperationalStatus.notices, ["stock-transfer", "waste"])
-        );
-        return (
-          <Link
-            key={item.key}
-            to={item.href}
-            className={cn(
-              "flex flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[0.68rem] font-bold transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
-              selected ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-            )}
-          >
-            <span className="relative">
-              <Icon className="size-4" />
-              {item.key === "pos-inventory" && hasPosStockUnread && <span aria-label="Update stok belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-              {item.key === "pos-maintenance" && hasPosMaintenanceUnread && <span aria-label="Update perbaikan belum dilihat" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-              {item.key === "pos-orders" && hasPosWaUnread && <span aria-label="Pesanan WhatsApp belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-              {hasHqUnreadForItem && <span aria-label="Notifikasi HQ belum dibaca" className="absolute -right-1 -top-1 size-2 rounded-full bg-red-500 ring-2 ring-card" />}
-            </span>
-            {getNavLabel(item.key, item.label, t)}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 function MobileHqDrawer({
   active,
   role,
@@ -4656,7 +4586,7 @@ function DashboardPage({
         <div
           role="group"
           aria-label="Filter Periode Dashboard"
-          className="inline-flex items-center rounded-xl border border-border bg-card p-0.5 shadow-xs"
+          className="inline-flex items-center rounded-xl border border-border bg-card p-0.5 shadow-xs max-sm:w-full max-sm:flex-wrap max-sm:justify-between"
         >
           {(
             [
@@ -4676,7 +4606,7 @@ function DashboardPage({
                 aria-pressed={active}
                 onClick={() => setPeriodFilter(opt.key)}
                 className={cn(
-                  "px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
+                  "px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] max-sm:flex-1 max-sm:px-1 max-sm:text-[0.65rem]",
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -4711,7 +4641,7 @@ function DashboardPage({
         )}
       </div>
 
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-2 sm:gap-4">
         <StatCard
           label={revenueCardLabel}
           value={isPeriodKpiPending ? "…" : formatRupiah(metrics.todayRevenue || 0)}
@@ -5052,8 +4982,13 @@ function buildThermalPayloadFromReceiptData(
   const effectiveBizId = data.businessId || undefined;
   const effectiveOutId =
     data.outletId && data.outletId !== "all" ? data.outletId : null;
-  const receiptSettings =
+  const baseReceiptSettings =
     settingsOverride || getActiveReceiptSettings(effectiveBizId, effectiveOutId);
+  const receiptSettings: ReceiptSettings = {
+    ...baseReceiptSettings,
+    print_mode: normalizeReceiptPrintMode(baseReceiptSettings.print_mode),
+    logo_shape: normalizeLogoShape(baseReceiptSettings.logo_shape),
+  };
   const printerCfg = getSavedPrinterConfig();
 
   const headerStoreName =
@@ -5163,7 +5098,9 @@ function buildThermalPayloadFromReceiptData(
     show_qr: receiptSettings.show_qr,
     qr_url: receiptSettings.qr_url,
     qr_label: receiptSettings.qr_label,
-    print_mode: receiptSettings.print_mode || "wysiwyg_image",
+    print_mode: normalizeReceiptPrintMode(receiptSettings.print_mode),
+    logo_shape: receiptSettings.logo_shape,
+    logo_width_px: receiptSettings.logo_width_px,
   };
 
   return { payload, receiptSettings };
@@ -5588,6 +5525,22 @@ function ReceiptModal({
                 isPrintingRef.current = true;
                 setIsPrintingReceipt(true);
                 try {
+                  let printSettings: ReceiptSettings;
+                  try {
+                    printSettings = await loadActiveReceiptSettings(
+                      effectiveBizId || undefined,
+                      effectiveOutId || null,
+                    );
+                  } catch (settingsError) {
+                    toast.error("Pengaturan struk gagal dimuat", {
+                      description:
+                        settingsError instanceof Error
+                          ? settingsError.message
+                          : "Periksa koneksi sebelum mencetak agar mode cetak terbaru digunakan.",
+                    });
+                    return;
+                  }
+                  setReceiptSettings(printSettings);
                   const res = await printReceipt({
                     businessId: receiptSettings.business_id,
                     outletId: receiptSettings.outlet_id || effectiveOutId || undefined,
@@ -5659,8 +5612,14 @@ function ReceiptModal({
                     show_qr: receiptSettings.show_qr,
                     qr_url: receiptSettings.qr_url,
                     qr_label: receiptSettings.qr_label,
-                    print_mode: receiptSettings.print_mode || "wysiwyg_image",
-                  }, receiptSettings);
+                    print_mode: normalizeReceiptPrintMode(receiptSettings.print_mode),
+                    logo_shape: receiptSettings.logo_shape,
+                    logo_width_px: receiptSettings.logo_width_px,
+                  }, {
+                    ...printSettings,
+                    print_mode: normalizeReceiptPrintMode(printSettings.print_mode),
+                    logo_shape: normalizeLogoShape(printSettings.logo_shape),
+                  });
                   if (res.mode === "thermal") {
                     toast.success("Struk berhasil dicetak ke printer thermal!");
                   }
@@ -7044,18 +7003,22 @@ function PosPage({
 
     let receiptPrintPromise: Promise<void> = Promise.resolve();
     if (getAutoPrintReceipt()) {
-      const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
-        receiptPayload,
-        undefined,
-        snapshot.logo || null,
-      );
-
-      receiptPrintPromise = autoPrintReceiptForOrder({
-        orderId: cleanOrderId,
-        orderNumber: receiptPayload.orderNumber,
-        payload,
-        customSettings: receiptSettings,
-        trackerSet: lastAutoPrintedOrderId.current,
+      receiptPrintPromise = loadActiveReceiptSettings(
+        snapshot.businessId || undefined,
+        selectedOutletId || null,
+      ).then((latestSettings) => {
+        const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
+          receiptPayload,
+          latestSettings,
+          snapshot.logo || null,
+        );
+        return autoPrintReceiptForOrder({
+          orderId: cleanOrderId,
+          orderNumber: receiptPayload.orderNumber,
+          payload,
+          customSettings: receiptSettings,
+          trackerSet: lastAutoPrintedOrderId.current,
+        });
       }).then(async (res) => {
         if (res.printed && res.mode === "thermal") {
           toast.success("Struk otomatis dicetak ke printer thermal!");
@@ -12892,7 +12855,7 @@ function PosPage({
       {/* HELD ORDERS (ANTREAN TERSIMPAN) MODAL */}
       {heldOrdersModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-[2rem] border border-border bg-card p-6 shadow-float overflow-hidden">
+          <div className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl border border-border bg-card p-3 shadow-float overflow-hidden sm:rounded-[2rem] sm:p-6">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-muted text-foreground/75">
@@ -13375,7 +13338,7 @@ function CustomersPage({
             onClick={() => setSelectedCustomer(null)}
           >
             <div
-              className="relative z-[9999] w-full max-w-xl rounded-[2rem] border border-border bg-white dark:bg-slate-900 opacity-100 p-6 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
+              className="relative z-[9999] w-full max-w-xl rounded-2xl border border-border bg-white dark:bg-slate-900 opacity-100 p-3 shadow-2xl max-h-[88vh] flex flex-col overflow-hidden sm:rounded-[2rem] sm:p-6"
               onClick={(e) => e.stopPropagation()}
             >
             <div className="flex items-start justify-between gap-3 border-b border-border pb-4">
@@ -15888,7 +15851,7 @@ function OrdersPage({
       {/* DETAIL TRANSAKSI MODAL */}
       {selectedDetailOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="relative w-full max-w-xl rounded-[2rem] border border-border bg-card p-6 shadow-float animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+          <div className="relative w-full max-w-xl rounded-2xl border border-border bg-card p-3 shadow-float animate-in zoom-in-95 max-h-[90vh] overflow-y-auto sm:rounded-[2rem] sm:p-6">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
@@ -16290,7 +16253,7 @@ function OrdersPage({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-            <div className="relative z-[9999] w-full max-w-md rounded-[2rem] border border-border bg-white dark:bg-slate-900 p-6 shadow-float animate-in zoom-in-95">
+            <div className="relative z-[9999] w-full max-w-md rounded-2xl border border-border bg-white dark:bg-slate-900 p-3 shadow-float animate-in zoom-in-95 sm:rounded-[2rem] sm:p-6">
               <div className="flex items-center justify-between border-b border-border pb-4">
                 <div className="flex items-center gap-2">
                   <div
@@ -19134,7 +19097,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         <section
           ref={routeContentRef}
           className={cn(
-            "min-w-0 flex-1 w-full overscroll-y-contain scroll-smooth min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)]",
+            "min-w-0 flex-1 w-full overflow-x-hidden overscroll-y-contain scroll-smooth min-h-[calc(100vh-5rem)] min-h-[calc(100dvh-5rem)]",
             "min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:overflow-y-auto min-[680px]:overflow-x-hidden",
             isPosMode ? "!bg-white" : "bg-muted/30",
             isPosMode && "border-0 border-l-0",
@@ -19147,7 +19110,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
                 )
               : isPosMode
                 ? "px-3 py-3 pb-24 min-[680px]:px-3.5 min-[680px]:py-3 min-[680px]:pb-6 min-[680px]:rounded-l-[24px]"
-                : "px-4 py-6 pb-28 min-[680px]:px-6 min-[680px]:pb-8 lg:px-8",
+                : "px-3 py-4 pb-24 max-sm:px-2.5 max-sm:py-3 min-[680px]:px-6 min-[680px]:py-6 min-[680px]:pb-8 lg:px-8",
             !isPosMode && isSidebarCollapsed && "min-[680px]:px-6 lg:px-8",
           )}
         >
@@ -19181,9 +19144,11 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           </div>
         </section>
       </div>
-      <MobileNav
+      <MobileFloatingDock
         active={page}
         role={snapshot.role}
+        snapshot={snapshot}
+        showKdsLink={hqAnyOutletKds(snapshot)}
         hqOperationalStatus={hqOperationalStatus}
         hasPosStockUnread={posStockUnread}
         hasPosMaintenanceUnread={posMaintenanceUnread}

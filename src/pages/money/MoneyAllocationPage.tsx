@@ -75,14 +75,19 @@ import { getHRStaffProfiles, type StaffProfile, type StaffPayroll } from "@/serv
 import { isOwnerAccount, isOutletDeviceAccount } from "@/services/staff.service";
 import {
   convertRecipeToInventoryQuantity,
+  convertStockMovementToInventoryQuantity,
   getMenuItems,
   resolveActiveBusinessId,
 } from "@/services/menu.service";
 import {
+  accumulatePerInventoryBomFromOrders,
   estimateOrdersBomMetrics,
   normalizeOrderOutletId,
+  resolveInventoryIngredientParams,
   resolvePrimaryOutletId,
 } from "@/lib/bom-analytics";
+import { computeStockYieldEquivalent } from "@/lib/inventory-yield-display";
+import { sumReportOrderNetRevenue } from "@/lib/order-reporting";
 import {
   applyManualTopUpToPocket,
   buildOperationalDaysByOutlet,
@@ -676,18 +681,16 @@ export function MoneyAllocationPage({
 
           if (lowerName.includes("daging") || lowerName.includes("beef")) {
             if (costPrice <= 0 || costPrice === 1000) costPrice = 120000;
-            if (!yieldPerUnit || yieldPerUnit <= 1) {
+            if ((!yieldPerUnit || yieldPerUnit <= 1) && costPrice > 1000) {
               yieldPerUnit = 2000;
-              yieldUnit = "gram";
+              yieldUnit = yieldUnit || "tiang";
             }
-            if (!yieldUnit) yieldUnit = "gram";
           } else if (lowerName.includes("tortilla") || lowerName.includes("kulit")) {
             if (costPrice <= 0 || costPrice === 1000) costPrice = 25000;
-            if (!yieldPerUnit || yieldPerUnit <= 1) {
+            if ((!yieldPerUnit || yieldPerUnit <= 1) && costPrice > 5000) {
               yieldPerUnit = 20;
-              yieldUnit = "pcs";
+              yieldUnit = yieldUnit || "pack";
             }
-            if (!yieldUnit) yieldUnit = "pcs";
           }
 
           let status: "aman" | "menipis" | "habis" = "aman";
@@ -737,18 +740,16 @@ export function MoneyAllocationPage({
         let yieldUnit = it.yield_unit || null;
         if (lowerName.includes("daging") || lowerName.includes("beef")) {
           if (costPrice <= 0 || costPrice === 1000) costPrice = 120000;
-          if (!yieldPerUnit || yieldPerUnit <= 1) {
+          if ((!yieldPerUnit || yieldPerUnit <= 1) && costPrice > 1000) {
             yieldPerUnit = 2000;
-            yieldUnit = "gram";
+            yieldUnit = yieldUnit || "tiang";
           }
-          if (!yieldUnit) yieldUnit = "gram";
         } else if (lowerName.includes("tortilla") || lowerName.includes("kulit")) {
           if (costPrice <= 0 || costPrice === 1000) costPrice = 25000;
-          if (!yieldPerUnit || yieldPerUnit <= 1) {
+          if ((!yieldPerUnit || yieldPerUnit <= 1) && costPrice > 5000) {
             yieldPerUnit = 20;
-            yieldUnit = "pcs";
+            yieldUnit = yieldUnit || "pack";
           }
-          if (!yieldUnit) yieldUnit = "pcs";
         }
         return {
           ...it,
@@ -912,6 +913,28 @@ export function MoneyAllocationPage({
           }
         }
       }
+
+      const cleanOrdersWithTax = cleanOrders.map((ord) => {
+        const meta = extractedOrderMeta[ord.id];
+        if (!meta || typeof meta !== "object") return ord;
+        const merged = { ...ord };
+        if (
+          (merged.tax_amount == null || Number(merged.tax_amount) === 0) &&
+          meta.tax_amount != null
+        ) {
+          merged.tax_amount = meta.tax_amount;
+        }
+        if ((merged.pb1 == null || Number(merged.pb1) === 0) && meta.pb1 != null) {
+          merged.pb1 = meta.pb1;
+        }
+        if (
+          (merged.tax_total == null || Number(merged.tax_total) === 0) &&
+          meta.tax_total != null
+        ) {
+          merged.tax_total = meta.tax_total;
+        }
+        return merged;
+      });
 
       // Unify active operational branch staff (non-OWNER) from hrProfiles + direct staff_profiles + outlets.settings.outlet_staff_roster
       const unifiedStaffMap = new Map<string, StaffProfile>();
@@ -1220,7 +1243,7 @@ export function MoneyAllocationPage({
       setStockMovements(movements || []);
       setStaffProfiles(resolvedStaffProfiles);
       setCashMovements(cmList);
-      setSalesOrders(cleanOrders);
+      setSalesOrders(cleanOrdersWithTax);
       setOrderMetaMap(extractedOrderMeta);
       setMenuProducts(menuItemsList || []);
       setMenuRecipes(recipes);
@@ -1470,49 +1493,37 @@ export function MoneyAllocationPage({
       if (ord.order_number) validOrderIdByRef.set(String(ord.order_number).trim(), String(ord.id));
     }
 
+    const authoritativeIngredientBom = accumulatePerInventoryBomFromOrders({
+      orders: scopedOrdersForBom,
+      menuRecipes,
+      inventoryItems: inventoryList,
+      products: menuProducts.length > 0 ? menuProducts : snapshot?.products || [],
+    });
+
     const perItemPockets = inventoryList.map((item) => {
       const itemOutletId = item.outlet_id
         ? normalizeOrderOutletId(item.outlet_id, outletsList)
         : primaryOutletId;
 
-      // Pack Config fallback
-      const hasYield = Number(item.yield_per_unit) > 0;
-      const isPackOrPcs = item.unit === "pcs" || item.unit === "pack" || item.unit === "tiang";
+      const ingParams = resolveInventoryIngredientParams(item);
+      const unit_cost = ingParams.costPrice;
+      const defaultPackSize =
+        ingParams.yieldPerUnit && ingParams.yieldPerUnit > 1 ? ingParams.yieldPerUnit : 1;
+      const defaultPackPrice =
+        unit_cost > 0 ? Math.round(unit_cost * defaultPackSize) : defaultPackSize > 1 ? 20000 : 0;
 
       const config = packConfigs[item.id] || {
-        pack_size:
-          hasYield || isPackOrPcs
-            ? 1
-            : item.unit === "gram"
-              ? 2000
-              : item.unit === "ml"
-                ? 1000
-                : 20,
-        pack_price:
-          item.cost_price > 0
-            ? hasYield || isPackOrPcs
-              ? item.cost_price
-              : item.unit === "gram"
-                ? item.cost_price * 2000
-                : item.cost_price * 20
-            : item.unit === "gram"
-              ? 100000
-              : 20000,
+        pack_size: defaultPackSize,
+        pack_price: defaultPackPrice,
       };
 
-      const pack_size = Number(config.pack_size) > 0 ? Number(config.pack_size) : 1;
+      const pack_size = Number(config.pack_size) > 0 ? Number(config.pack_size) : defaultPackSize;
       const pack_price =
         Number(config.pack_price) > 0
           ? Number(config.pack_price)
-          : item.cost_price > 0
-            ? item.cost_price * pack_size
-            : 20000;
-      const unit_cost =
-        Number(item.cost_price) > 0
-          ? Number(item.cost_price)
-          : pack_price > 0 && pack_size > 0
-            ? pack_price / pack_size
-            : 0;
+          : unit_cost > 0 && pack_size > 0
+            ? Math.round(unit_cost * pack_size)
+            : defaultPackPrice;
 
       // Engine 1: Real movements of type pos_sale or stock_out tied to a valid paid order in period (avoiding double-count with Engine 2)
       const itemMovements = periodFilteredStockMovements.filter((m) => {
@@ -1556,32 +1567,13 @@ export function MoneyAllocationPage({
         const rawQ = Math.abs(Number(m.quantity) || 0);
         if (rawQ === 0) continue;
 
-        // Convert movement raw quantity to item's inventory unit (e.g. 40 gram -> 0.02 pcs if 1 pcs = 2000 gram)
-        let convertedQ = rawQ;
-        const mUnit = (m.unit || "").trim().toLowerCase();
-        const itemUnit = (item.unit || "").trim().toLowerCase();
-        const yieldUnit = (item.yield_unit || "").trim().toLowerCase();
-        const yieldPerUnit = Number(item.yield_per_unit) || 0;
-
-        if (yieldPerUnit > 0) {
-          if (mUnit && yieldUnit && mUnit === yieldUnit && itemUnit !== yieldUnit) {
-            convertedQ = rawQ / yieldPerUnit;
-          } else if (
-            rawQ >= yieldPerUnit / 10 &&
-            (mUnit === "gram" || mUnit === "gr" || yieldUnit === "gram" || yieldUnit === "gr") &&
-            (itemUnit === "pcs" || itemUnit === "pack" || itemUnit === "tiang")
-          ) {
-            convertedQ = rawQ / yieldPerUnit;
-          } else {
-            convertedQ = convertRecipeToInventoryQuantity(
-              rawQ,
-              mUnit || yieldUnit || itemUnit,
-              itemUnit,
-              yieldPerUnit,
-              yieldUnit,
-            );
-          }
-        }
+        const convertedQ = convertStockMovementToInventoryQuantity(
+          rawQ,
+          m.unit,
+          ingParams.unit || item.unit || "pcs",
+          ingParams.yieldPerUnit,
+          ingParams.yieldUnit,
+        );
 
         // Historic cost snapshot priority:
         // 1. unit_cost / cost_per_unit / cost_price recorded on stock_movement at transaction time
@@ -1657,10 +1649,10 @@ export function MoneyAllocationPage({
                 if (isMatch) {
                   const ingConverted = convertRecipeToInventoryQuantity(
                     Number(ing.quantity) || 1,
-                    ing.unit || "gram",
-                    item.unit || "gram",
-                    item.yield_per_unit,
-                    item.yield_unit,
+                    ing.unit || ingParams.yieldUnit || ingParams.unit,
+                    ingParams.unit,
+                    ingParams.yieldPerUnit,
+                    ingParams.yieldUnit,
                   );
                   recipeBomUsedQty += ingConverted * lineQty;
                 }
@@ -1702,10 +1694,10 @@ export function MoneyAllocationPage({
                 if (isMatch) {
                   const ingConverted = convertRecipeToInventoryQuantity(
                     Number(ing.quantity) || 1,
-                    ing.unit || "gram",
-                    item.unit || "gram",
-                    item.yield_per_unit,
-                    item.yield_unit,
+                    ing.unit || ingParams.yieldUnit || ingParams.unit,
+                    ingParams.unit,
+                    ingParams.yieldPerUnit,
+                    ingParams.yieldUnit,
                   );
                   recipeBomUsedQty += ingConverted * estimatedQty;
                   matchedInRecipe = true;
@@ -1721,18 +1713,18 @@ export function MoneyAllocationPage({
                 const ingConverted = convertRecipeToInventoryQuantity(
                   1,
                   "pcs",
-                  item.unit || "pack",
-                  item.yield_per_unit || 20,
-                  item.yield_unit || "pcs",
+                  ingParams.unit,
+                  ingParams.yieldPerUnit,
+                  ingParams.yieldUnit,
                 );
                 recipeBomUsedQty += ingConverted * estimatedQty;
               } else if (itemNameClean.includes("daging") || itemNameClean.includes("beef")) {
                 const ingConverted = convertRecipeToInventoryQuantity(
-                  20,
+                  125,
                   "gram",
-                  item.unit || "pcs",
-                  item.yield_per_unit || 2000,
-                  item.yield_unit || "gram",
+                  ingParams.unit,
+                  ingParams.yieldPerUnit,
+                  ingParams.yieldUnit,
                 );
                 recipeBomUsedQty += ingConverted * estimatedQty;
               }
@@ -1742,11 +1734,18 @@ export function MoneyAllocationPage({
       }
 
       // Dual-Engine: Physical recorded movements (with historic cost snapshot) + un-recorded retroactive orders
-      const rawUsedQty = movementUsedQty + recipeBomUsedQty;
+      const authoritativeRow = authoritativeIngredientBom[item.id];
+      let rawUsedQty = movementUsedQty + recipeBomUsedQty;
+      if (authoritativeRow && authoritativeRow.usedInventoryQty > 0 && movementUsedQty <= 0) {
+        rawUsedQty = authoritativeRow.usedInventoryQty;
+      }
       const usedQty = Number(rawUsedQty.toFixed(3));
       // Prioritize historic snapshot cost for recorded movements + current unit_cost for retroactive recipe orders
       const retroactiveCost = recipeBomUsedQty * unit_cost;
-      const totalEarned = Math.round(movementHistoricCost + retroactiveCost);
+      let totalEarned = Math.round(movementHistoricCost + retroactiveCost);
+      if (authoritativeRow && authoritativeRow.totalEarned > 0) {
+        totalEarned = authoritativeRow.totalEarned;
+      }
       const spent = spentAmounts[item.id] || 0;
       const added = manualAdded[item.id] || 0;
       const accumulated_balance = Math.max(0, totalEarned - spent + added);
@@ -1766,55 +1765,18 @@ export function MoneyAllocationPage({
       };
     });
 
-    // Reconcile total BOM earned with single-source-of-truth estimateOrdersBomMetrics (src/lib/bom-analytics.ts)
-    // so Celengan Bahan (BOM) matches Dashboard, Performa Outlet, Performa Menu, and Ringkasan per Cabang 100%.
-    const authoritativeBom = estimateOrdersBomMetrics({
-      orders: scopedOrdersForBom,
-      products: menuProducts.length > 0 ? menuProducts : snapshot?.products || [],
-      menuRecipes,
-      inventoryItems: inventoryList,
-    });
-    const targetTotalBom = authoritativeBom.totalBomCost;
-    const rawSumEarned = perItemPockets.reduce((sum, p) => sum + p.totalEarned, 0);
-
-    const alignedPockets = (() => {
-      if (scopedOrdersForBom.length === 0 || targetTotalBom <= 0) {
-        return perItemPockets.map((p) => {
-          const accumulated_balance = Math.max(0, 0 - p.spent + p.added);
-          return {
-            ...p,
-            totalEarned: 0,
-            accumulated_balance,
-            canBuyPacks: p.pack_price > 0 ? Math.floor(accumulated_balance / p.pack_price) : 0,
-          };
-        });
-      }
-      if (rawSumEarned <= 0 || rawSumEarned === targetTotalBom) {
-        return perItemPockets;
-      }
-      const scale = targetTotalBom / rawSumEarned;
-      let distributed = 0;
-      const nonZeroIndices = perItemPockets
-        .map((p, idx) => (p.totalEarned > 0 ? idx : -1))
-        .filter((idx) => idx >= 0);
-      const lastActiveIdx = nonZeroIndices[nonZeroIndices.length - 1] ?? -1;
-
-      return perItemPockets.map((p, idx) => {
-        if (p.totalEarned <= 0) return p;
-        const scaledEarned =
-          idx === lastActiveIdx
-            ? Math.max(0, targetTotalBom - distributed)
-            : Math.round(p.totalEarned * scale);
-        distributed += scaledEarned;
-        const accumulated_balance = Math.max(0, scaledEarned - p.spent + p.added);
-        return {
-          ...p,
-          totalEarned: scaledEarned,
-          accumulated_balance,
-          canBuyPacks: p.pack_price > 0 ? Math.floor(accumulated_balance / p.pack_price) : 0,
-        };
-      });
-    })();
+    const alignedPockets =
+      scopedOrdersForBom.length === 0
+        ? perItemPockets.map((p) => {
+            const accumulated_balance = Math.max(0, 0 - p.spent + p.added);
+            return {
+              ...p,
+              totalEarned: 0,
+              accumulated_balance,
+              canBuyPacks: p.pack_price > 0 ? Math.floor(accumulated_balance / p.pack_price) : 0,
+            };
+          })
+        : perItemPockets;
 
     if (selectedOutletId !== "all") {
       return alignedPockets;
@@ -1892,22 +1854,14 @@ export function MoneyAllocationPage({
     return scoped.reduce((sum, ord) => sum + getReportOrderTaxAmount(ord), 0);
   }, [normalizedSalesOrders, selectedOutletId]);
 
-  const totalOmzet =
-    analytics?.filterApplied?.dateRange === dateRange &&
-    (analytics?.filterApplied?.outletId || "all") === selectedOutletId &&
-    typeof analytics?.totalRevenue === "number"
-      ? Math.max(salesOrdersSum, analytics.totalRevenue)
-      : salesOrdersSum;
+  const totalOmzet = salesOrdersSum;
 
   const totalNetOmzet = useMemo(() => {
-    const taxDeduction =
-      analytics?.filterApplied?.dateRange === dateRange &&
-      (analytics?.filterApplied?.outletId || "all") === selectedOutletId &&
-      typeof analytics?.totalTax === "number"
-        ? Math.max(totalPb1Tax, analytics.totalTax)
-        : totalPb1Tax;
-    return Math.max(0, totalOmzet - taxDeduction);
-  }, [totalOmzet, analytics, dateRange, selectedOutletId, totalPb1Tax]);
+    const scoped = filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId);
+    const orderNet = sumReportOrderNetRevenue(scoped);
+    if (orderNet > 0) return orderNet;
+    return Math.max(0, totalOmzet - totalPb1Tax);
+  }, [normalizedSalesOrders, selectedOutletId, totalOmzet, totalPb1Tax]);
   const totalBomSavings = computedBomPockets.reduce((sum, b) => sum + b.accumulated_balance, 0);
 
   // Pure BOM savings generated strictly from sales without manual injections
@@ -3071,16 +3025,25 @@ export function MoneyAllocationPage({
                           })}{" "}
                           {pocket.item.unit}
                         </strong>
-                        {Number(pocket.item.yield_per_unit) > 0 && (
-                          <span className="opacity-80">
-                            {" "}
-                            (
-                            {Math.round(
-                              pocket.usedQty * Number(pocket.item.yield_per_unit),
-                            ).toLocaleString("id-ID")}{" "}
-                            {pocket.item.yield_unit || "pcs"})
-                          </span>
-                        )}
+                        {(() => {
+                          const equiv = computeStockYieldEquivalent({
+                            stock: pocket.usedQty,
+                            unit: pocket.item.unit,
+                            yield_per_unit: pocket.item.yield_per_unit,
+                            yield_unit: pocket.item.yield_unit,
+                          });
+                          if (!equiv) return null;
+                          return (
+                            <span className="opacity-80">
+                              {" "}
+                              (
+                              {equiv.quantity.toLocaleString("id-ID", {
+                                maximumFractionDigits: 3,
+                              })}{" "}
+                              {equiv.unit})
+                            </span>
+                          );
+                        })()}
                       </span>
                       <span>•</span>
                       <span>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { withAsyncTimeout } from "@/lib/async-timeout";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { isOutletDeletedOrArchived } from "@/services/outlet.service";
@@ -1360,16 +1361,17 @@ export function MenuManagement() {
       };
 
       if (editingItemId) {
-        await updateMenuItem(editingItemId, payload);
+        await withAsyncTimeout(updateMenuItem(editingItemId, payload), 25_000, "Simpan menu");
         toast.success(`Menu "${name}" berhasil diperbarui`);
       } else {
-        await createMenuItem(payload);
+        await withAsyncTimeout(createMenuItem(payload), 25_000, "Simpan menu");
         toast.success(`Menu "${name}" berhasil ditambahkan`);
       }
 
       setItemModalOpen(false);
+      setEditingItemId(null);
       void syncMenuRecipesWithInventory().catch(() => {});
-      void loadData().catch((loadErr) => {
+      void withAsyncTimeout(loadData(), 12_000, "Muat ulang daftar menu").catch((loadErr) => {
         console.warn("[MenuManagement] loadData after save:", loadErr);
       });
     } catch (err) {

@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.112";
+export const APP_RELEASE_VERSION = "2.0.113";
+
+export const APP_RELEASE_NOTES_v2_0_113 = {
+  version: "2.0.113",
+  title: "Cabang, menu, alokasi kas — simpan & omzet/BOM benar",
+  bullets: [
+    "Cabang: simpan mode Cafe/Dine-In+KDS tidak hang; timeout, toast error, modal tutup setelah sukses",
+    "Menu: crop foto dari DB; simpan menu dengan timeout dan tutup modal setelah sukses",
+    "Alokasi kas: omzet bersih tanpa PB1, celengan BOM pakai yield & cost live, tanpa scaling Rp 29/24/9",
+  ],
+};
+
+
 
 export const APP_RELEASE_NOTES_v2_0_112 = {
   version: "2.0.112",
@@ -145,6 +157,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.113",
+    badge: "Perbaikan",
+    title: "Cabang, menu, alokasi kas — simpan & omzet/BOM benar",
+    summary:
+      "Simpan mode operasional cabang (Cafe / Dine-In + KDS) tidak lagi menggantung: timeout, toast error, dan modal tertutup setelah sukses. Edit menu memuat crop/zoom dari DB dan simpan dengan timeout. Alokasi kas: omzet kotor/bersih dari order (PB1 terpisah), celengan BOM memakai yield & cost inventori live tanpa scaling salah (mis. Rp 29/24/9).",
+    location: "HQ → Cabang, Menu, Alokasi Kas",
+    targetRoute: "/money-allocation",
+  },
   {
     version: "2.0.112",
     badge: "Perbaikan",

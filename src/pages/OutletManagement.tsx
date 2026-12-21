@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { withAsyncTimeout } from "@/lib/async-timeout";
 import {
   Store,
   Plus,
@@ -282,10 +283,10 @@ export function OutletManagement({
     setSubmitting(true);
     try {
       if (editingId) {
-        await updateOutlet(editingId, form);
+        await withAsyncTimeout(updateOutlet(editingId, form), 25_000, "Simpan cabang");
         toast.success("Informasi cabang outlet berhasil diperbarui");
       } else {
-        const createdOutlet = await createOutlet(form);
+        const createdOutlet = await withAsyncTimeout(createOutlet(form), 25_000, "Buat cabang");
         if (cloneMasterInventory && createdOutlet?.id) {
           try {
             const cloneRes = await cloneMasterInventoryToOutlet(
@@ -305,9 +306,15 @@ export function OutletManagement({
         toast.success("Cabang outlet baru berhasil ditambahkan");
       }
       handleCloseModal();
-      await loadData();
+      void withAsyncTimeout(loadData(), 12_000, "Muat ulang daftar cabang").catch((loadErr) => {
+        console.warn("[OutletManagement] loadData after save:", loadErr);
+      });
       if (onRefresh) {
-        await onRefresh();
+        void withAsyncTimeout(Promise.resolve(onRefresh()), 12_000, "Sinkron data HQ").catch(
+          (refreshErr) => {
+            console.warn("[OutletManagement] onRefresh after save:", refreshErr);
+          },
+        );
       }
     } catch (err) {
       console.error("[OutletManagement] Submit error:", err);

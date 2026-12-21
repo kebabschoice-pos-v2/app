@@ -1,3 +1,4 @@
+import { withAsyncTimeout } from "@/lib/async-timeout";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthenticatedUser } from "@/integrations/supabase/auth-guard";
 import { isOutletDeletedOrArchived, resolveCurrentBusinessIds } from "./outlet.service";
@@ -183,6 +184,42 @@ export function convertRecipeToInventoryQuantity(
     `[BOM Conversion] Satuan resep "${recipeUnit}" tidak kompatibel dengan satuan gudang "${inventoryUnit}" dan yield_per_unit tidak valid (${yieldPerUnit == null ? "null" : yieldPerUnit}). Qty ${qty} dikembalikan 0 agar stok gudang tidak rusak.`,
   );
   return 0;
+}
+
+/** Stock movements often record recipe/yield units (gram, pcs) while inventory is tiang/pack. */
+export function convertStockMovementToInventoryQuantity(
+  rawQty: number,
+  movementUnit: string | null | undefined,
+  inventoryUnit: string,
+  yieldPerUnit?: number | null,
+  yieldUnit?: string | null,
+): number {
+  const raw = Math.abs(Number(rawQty)) || 0;
+  if (raw === 0) return 0;
+
+  const mUnit = normalizeInventoryUnit(movementUnit || "");
+  const iUnit = normalizeInventoryUnit(inventoryUnit);
+  const yUnit = normalizeInventoryUnit(yieldUnit || "");
+  const yCap = Number(yieldPerUnit) > 0 ? Number(yieldPerUnit) : 0;
+
+  const bulkUnits = new Set(["pcs", "pack", "tiang", "buah", "ball"]);
+  const smallUnits = new Set(["gram", "gr", "g", "ml", "mililiter"]);
+
+  if (yCap > 1 && bulkUnits.has(iUnit)) {
+    const movementLooksLikeYield =
+      !mUnit || smallUnits.has(mUnit) || (yUnit && mUnit === yUnit);
+    if (movementLooksLikeYield && raw <= yCap * 50) {
+      return raw / yCap;
+    }
+  }
+
+  return convertRecipeToInventoryQuantity(
+    raw,
+    mUnit || yUnit || iUnit,
+    iUnit,
+    yCap || yieldPerUnit,
+    yieldUnit,
+  );
 }
 
 export interface MenuModifier {
@@ -1077,21 +1114,25 @@ export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): 
     sanitizedData.category_id = isValidUuid(data.category_id) ? (data.category_id ?? null) : null;
   }
 
-  const res = await fetch(resolveApiUrl("/api/menu"), {
-    method: "POST",
-    headers: {
-      ...headers,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      action: "update-item",
-      id,
-      business_id: bid,
-      ...sanitizedData,
+  const res = await withAsyncTimeout(
+    fetch(resolveApiUrl("/api/menu"), {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        action: "update-item",
+        id,
+        business_id: bid,
+        ...sanitizedData,
+      }),
     }),
-  });
+    25_000,
+    "Perbarui menu",
+  );
 
-  const json = await parseApiJson(res, "Gagal memperbarui menu");
+  const json = await withAsyncTimeout(parseApiJson(res, "Gagal memperbarui menu"), 8_000, "Baca respons menu");
   if (!res.ok || !json.success) {
     throw new Error(json.error || "Gagal memperbarui menu");
   }

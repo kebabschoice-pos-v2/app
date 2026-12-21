@@ -11,7 +11,8 @@ import {
   type OutletMode,
   type OutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
-import { cached, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
+import { withAsyncTimeout } from "@/lib/async-timeout";
+import { cached, invalidateCache, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
 import { isActiveOutletRow } from "@/lib/owner-agenda";
 import { OUTLETS_SETTINGS_LIGHT_SELECT } from "@/lib/outlet-db-schema";
@@ -294,17 +295,24 @@ function extractOperationalPatch(payload: Partial<OutletInput>): Partial<OutletO
   return patch;
 }
 
+function bumpOutletListCache(): void {
+  invalidateCache("outlet-list:");
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("outlet:updated"));
+  }
+}
+
 async function persistOutletOperationalConfig(
   outletId: string,
   operational: Partial<OutletOperationalConfig>,
 ): Promise<void> {
   if (!outletId || Object.keys(operational).length === 0) return;
 
-  const { data: row, error: readErr } = await supabase
-    .from("outlets")
-    .select("settings")
-    .eq("id", outletId)
-    .maybeSingle();
+  const { data: row, error: readErr } = await withAsyncTimeout(
+    supabase.from("outlets").select("settings").eq("id", outletId).maybeSingle(),
+    15_000,
+    "Baca pengaturan cabang",
+  );
   if (readErr) {
     console.error("[outlet.service] operational settings read failed:", readErr);
     throw new Error(readErr.message || "Gagal membaca pengaturan cabang");
@@ -315,29 +323,43 @@ async function persistOutletOperationalConfig(
     operational,
   );
 
-  const { error: settingsErr } = await supabase
-    .from("outlets")
-    .update({ settings: mergedSettings as Json, updated_at: new Date().toISOString() })
-    .eq("id", outletId);
+  const { error: settingsErr } = await withAsyncTimeout(
+    supabase
+      .from("outlets")
+      .update({ settings: mergedSettings as Json, updated_at: new Date().toISOString() })
+      .eq("id", outletId),
+    15_000,
+    "Simpan pengaturan cabang",
+  );
 
   if (settingsErr) {
     console.error("[outlet.service] operational settings update failed:", settingsErr);
     throw new Error(settingsErr.message || "Gagal menyimpan pengaturan operasional cabang");
   }
 
+  bumpOutletListCache();
+
   // Best-effort mirror ke kolom dedikasi (schema live mungkin belum punya kolom wave-2).
   const columnPayload: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
     ...operational,
   };
-  const { error: colErr } = await supabase.from("outlets").update(columnPayload as any).eq("id", outletId);
-  if (colErr) {
-    const msg = String(colErr.message || "").toLowerCase();
-    const missingColumn =
-      msg.includes("column") || msg.includes("schema cache") || colErr.code === "PGRST204";
-    if (!missingColumn) {
-      console.warn("[outlet.service] operational column mirror failed:", colErr);
+  try {
+    const { error: colErr } = await withAsyncTimeout(
+      supabase.from("outlets").update(columnPayload as any).eq("id", outletId),
+      8_000,
+      "Mirror kolom operasional cabang",
+    );
+    if (colErr) {
+      const msg = String(colErr.message || "").toLowerCase();
+      const missingColumn =
+        msg.includes("column") || msg.includes("schema cache") || colErr.code === "PGRST204";
+      if (!missingColumn) {
+        console.warn("[outlet.service] operational column mirror failed:", colErr);
+      }
     }
+  } catch (mirrorErr) {
+    console.warn("[outlet.service] operational column mirror skipped:", mirrorErr);
   }
 }
 
@@ -787,12 +809,11 @@ export async function updateOutlet(id: string, payload: Partial<OutletInput>): P
 
   console.log("[updateOutlet] Updating outlet:", id, updateData);
 
-  const { data, error } = await supabase
-    .from("outlets")
-    .update(updateData)
-    .eq("id", id)
-    .select()
-    .single();
+  const { data, error } = await withAsyncTimeout(
+    supabase.from("outlets").update(updateData).eq("id", id).select().single(),
+    15_000,
+    "Perbarui data cabang",
+  );
 
   if (error) {
     console.error("[updateOutlet] Error:", error);
@@ -802,14 +823,30 @@ export async function updateOutlet(id: string, payload: Partial<OutletInput>): P
   const operationalPatch = extractOperationalPatch(payload);
   if (Object.keys(operationalPatch).length > 0) {
     await persistOutletOperationalConfig(id, operationalPatch);
+  } else {
+    bumpOutletListCache();
   }
 
   // If manager assignment is explicitly changed
   if (payload.manager_user_id !== undefined) {
-    await assignOutletManager(id, payload.manager_user_id);
+    try {
+      await withAsyncTimeout(
+        assignOutletManager(id, payload.manager_user_id),
+        8_000,
+        "Penugasan manager cabang",
+      );
+    } catch (mgrErr) {
+      console.warn("[updateOutlet] assignOutletManager (non-blocking):", mgrErr);
+    }
   }
 
-  return mapOutletRow(data);
+  const { data: freshRow } = await withAsyncTimeout(
+    supabase.from("outlets").select("*").eq("id", id).maybeSingle(),
+    8_000,
+    "Muat ulang cabang",
+  ).catch(() => ({ data: data }));
+
+  return mapOutletRow(freshRow || data);
 }
 
 /**
@@ -881,7 +918,7 @@ export async function assignOutletManager(
     if (activeBusinessId) {
       outQuery = outQuery.eq("business_id", activeBusinessId);
     }
-    const { data: outletRow } = await outQuery.single();
+    const { data: outletRow } = await outQuery.maybeSingle();
 
     const currSettings: Record<string, any> = (outletRow?.settings && typeof outletRow.settings === "object" && !Array.isArray(outletRow.settings)) ? (outletRow.settings as Record<string, any>) : {};
     const existingStaff: string[] = Array.isArray(currSettings.assigned_staff_ids) ? currSettings.assigned_staff_ids : [];

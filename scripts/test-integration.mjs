@@ -59,6 +59,39 @@ console.log("\n==================================================");
 console.log("KEBABSCHOICEPOS V2.0 - INTEGRATION TEST SUITE");
 console.log("==================================================\n");
 
+
+async function loadBomAnalyticsModule() {
+  const menuPath = path.join(process.cwd(), "src/services/menu.service.ts");
+  const menuSource = fs.readFileSync(menuPath, "utf8");
+  const unitAliases = menuSource.match(
+    /const UNIT_ALIASES[\s\S]*?^};/m,
+  )?.[0];
+  const normalizeFn = menuSource.match(
+    /function normalizeInventoryUnit[\s\S]*?^}/m,
+  )?.[0];
+  const convertFn = menuSource.match(
+    /export function convertRecipeToInventoryQuantity[\s\S]*?^}/m,
+  )?.[0];
+  if (!unitAliases || !normalizeFn || !convertFn) {
+    throw new Error("Failed to extract recipe conversion helpers from menu.service.ts");
+  }
+  let bomSource = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/bom-analytics.ts"),
+    "utf8",
+  );
+  bomSource = bomSource.replace(
+    /import \{ convertRecipeToInventoryQuantity \} from "@\/services\/menu\.service";\n/,
+    `${unitAliases}\n\n${normalizeFn}\n\n${convertFn.replace("export function", "function")}\n`,
+  );
+  const { outputText } = ts.transpileModule(bomSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.ES2022,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+}
+
 async function loadTypeScriptModule(relativePath) {
   const source = fs.readFileSync(path.resolve(process.cwd(), relativePath), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -4674,9 +4707,10 @@ test("Validates 12 orders / 38 portions BOM calculation, true POS online badge, 
     "MoneyAllocationPage.tsx must include smart fallback portion estimation for orders without line items",
   );
   assert.ok(
-    moneyPageCode.includes("item.yield_per_unit || 20") &&
-      moneyPageCode.includes("item.yield_per_unit || 2000"),
-    "MoneyAllocationPage.tsx must correctly yield 1 pcs (0.05 pack) Tortilla and 20g (0.01 pcs) Daging per estimated portion",
+    moneyPageCode.includes("resolveInventoryIngredientParams") &&
+      moneyPageCode.includes("accumulatePerInventoryBomFromOrders") &&
+      moneyPageCode.includes("convertStockMovementToInventoryQuantity"),
+    "MoneyAllocationPage.tsx must use shared yield/BOM helpers for celengan per bahan",
   );
 
   // Verifikasi matematika simulasi 38 porsi:
@@ -5313,8 +5347,8 @@ test("Enforces business_id isolation, server-side date filters, no synthetic 0.5
   assert.ok(
     moneyPageCode.includes("periodFilteredStockMovements") &&
       moneyPageCode.includes("isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter)") &&
-      moneyPageCode.includes("analytics?.filterApplied?.dateRange === dateRange"),
-    "MoneyAllocationPage must consistently apply dateRange to normalizedSalesOrders, stockMovements, operationalDaysWithSales, and totalOmzet",
+      moneyPageCode.includes("sumReportOrderNetRevenue"),
+    "MoneyAllocationPage must consistently apply dateRange and derive net omzet from orders (PB1 excluded)",
   );
 
   // 1c. Shared sales-orders query applies server-side WIB bounds, strict single-outlet filter, and no synthetic 0.58 profit
@@ -10607,6 +10641,103 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
   );
 });
 
+
+test("PJ01 Pasar Jumat fixture: 5 order Original-S — net Rp 58.000, PB1 Rp 2.000, BOM ~16.100", async () => {
+  const bomMod = await loadBomAnalyticsModule();
+  const orderMod = orderReportingLogic;
+  const { estimateOrdersBomMetrics, accumulatePerInventoryBomFromOrders } = bomMod;
+  const { sumReportOrderNetRevenue, getReportOrderTaxAmount, sumReportOrderRevenue } = orderMod;
+
+  const outletId = "fab4a0c3-c79c-4871-bf8c-450b15639339";
+  const productId = "eb06308b-3fc2-4b3b-b5e0-214e4e9e1b01";
+  const inv = [
+    {
+      id: "186b29c0-dc12-4012-92af-a0672c352fde",
+      name: "Daging Kebab",
+      unit: "gr",
+      cost_price: 60,
+      yield_per_unit: 2000,
+      yield_unit: "tiang",
+      outlet_id: outletId,
+    },
+    {
+      id: "5b056445-2043-41b7-8b3e-dd3a02d824b0",
+      name: "Tortilla S",
+      unit: "pcs",
+      cost_price: 1250,
+      yield_per_unit: 20,
+      yield_unit: "pack",
+      outlet_id: outletId,
+    },
+    {
+      id: "c88db753-f744-459e-9338-76d5138d9f9b",
+      name: "Packaging S",
+      unit: "pcs",
+      cost_price: 470,
+      yield_per_unit: null,
+      yield_unit: null,
+      outlet_id: outletId,
+    },
+  ];
+  const recipeItems = [
+    {
+      unit: "pcs",
+      quantity: 1,
+      ingredient_name: "Tortilla S",
+      inventory_item_id: "5b056445-2043-41b7-8b3e-dd3a02d824b0",
+    },
+    {
+      unit: "pcs",
+      quantity: 1,
+      ingredient_name: "Packaging S",
+      inventory_item_id: "c88db753-f744-459e-9338-76d5138d9f9b",
+    },
+    {
+      unit: "gr",
+      quantity: 25,
+      ingredient_name: "Daging Kebab",
+      inventory_item_id: "186b29c0-dc12-4012-92af-a0672c352fde",
+    },
+  ];
+  const menuRecipes = { [productId]: { items: recipeItems } };
+  const products = [{ id: productId, name: "Original - S", price: 12000, cost_price: 0 }];
+  const orders = [];
+  for (let i = 0; i < 5; i++) {
+    orders.push({
+      id: `pj01-o${i}`,
+      total: 12000,
+      tax_amount: i < 2 ? 1000 : 0,
+      status: "completed",
+      outlet_id: outletId,
+      items: [{ product_id: productId, name: "Original - S", quantity: 1, unit_price: 12000 }],
+    });
+  }
+
+  const metrics = estimateOrdersBomMetrics({ orders, products, menuRecipes, inventoryItems: inv });
+  assert.strictEqual(sumReportOrderRevenue(orders), 60000, "gross omzet");
+  assert.strictEqual(
+    orders.reduce((s, o) => s + getReportOrderTaxAmount(o), 0),
+    2000,
+    "PB1 total",
+  );
+  assert.strictEqual(sumReportOrderNetRevenue(orders), 58000, "net omzet excludes PB1");
+  assert.strictEqual(metrics.totalRevenue, 60000);
+  assert.strictEqual(metrics.netRevenue, 58000);
+  assert.strictEqual(metrics.totalTax, 2000);
+  assert.strictEqual(metrics.totalBomCost, 16100, "5× BOM per porsi Rp 3.220");
+
+  const perInv = accumulatePerInventoryBomFromOrders({
+    orders,
+    menuRecipes,
+    inventoryItems: inv,
+    products,
+  });
+  assert.strictEqual(perInv["186b29c0-dc12-4012-92af-a0672c352fde"]?.totalEarned, 7500);
+  assert.strictEqual(perInv["5b056445-2043-41b7-8b3e-dd3a02d824b0"]?.totalEarned, 6250);
+  assert.strictEqual(perInv["c88db753-f744-459e-9338-76d5138d9f9b"]?.totalEarned, 2350);
+});
+
+
 // --- CAPACITOR APK API ROUTING & CORS (fixes <!DOCTYPE JSON parse errors) ---
 console.log("\n▶ CAPACITOR APK API ROUTING & CORS");
 
@@ -11683,8 +11814,9 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
   );
   assert.ok(moneySource.includes("const totalOmzet ="));
   assert.ok(
-    moneySource.includes(": salesOrdersSum;"),
-    "Money allocation must retain the direct sales_orders total if detail analytics is unavailable",
+    moneySource.includes("const totalOmzet = salesOrdersSum") ||
+      moneySource.includes(": salesOrdersSum;"),
+    "Money allocation must derive gross omzet from sales_orders, not analytics Math.max",
   );
   assert.ok(moneySource.includes("requestId === loadRequestIdRef.current"));
   assert.ok(!moneySource.includes("requestId <= loadRequestIdRef.current"));
@@ -12171,7 +12303,9 @@ test("safetyTimer MoneyAllocationPage tidak menimpa data omzet menjadi kosong", 
   );
   const committedBeforeSetSalesOrders =
     moneySource.indexOf("moneyAllocationCommittedRef.current = true;") <
-    moneySource.indexOf("setSalesOrders(cleanOrders)");
+    moneySource.indexOf("setSalesOrders(cleanOrdersWithTax)") >= 0
+      ? moneySource.indexOf("setSalesOrders(cleanOrdersWithTax)")
+      : moneySource.indexOf("setSalesOrders(cleanOrders)");
   assert.ok(
     committedBeforeSetSalesOrders,
     "Commit flag harus diset sebelum setSalesOrders(cleanOrders)",

@@ -468,3 +468,150 @@ export function estimateOrdersBomMetrics(params: {
     productSalesMap,
   };
 }
+
+export interface PerInventoryBomRow {
+  usedInventoryQty: number;
+  totalEarned: number;
+}
+
+/**
+ * Per-inventory BOM usage & Rp earned from sales orders (recipe qty in warehouse units × unit cost).
+ * Used by /money-allocation celengan so totals match estimateOrdersBomMetrics without destructive scaling.
+ */
+export function accumulatePerInventoryBomFromOrders(params: {
+  orders: OrderLite[];
+  menuRecipes?: Record<string, unknown>;
+  inventoryItems?: InventoryItemLite[];
+  products?: ProductLite[];
+}): Record<string, PerInventoryBomRow> {
+  const {
+    orders = [],
+    menuRecipes = {},
+    inventoryItems = [],
+    products = [],
+  } = params;
+
+  const recipeByKey = new Map<string, RecipeIngredientLite[]>();
+  for (const [key, entry] of Object.entries(menuRecipes || {})) {
+    const list = extractRecipeItems(entry);
+    if (list.length === 0) continue;
+    recipeByKey.set(key, list);
+    recipeByKey.set(key.toLowerCase(), list);
+  }
+
+  const productById = new Map<string, ProductLite>();
+  const productByName = new Map<string, ProductLite>();
+  for (const p of products) {
+    if (!p?.id) continue;
+    productById.set(p.id, p);
+    const normName = String(p.name || "").trim().toLowerCase();
+    if (normName && !productByName.has(normName)) productByName.set(normName, p);
+  }
+
+  const metrics = estimateOrdersBomMetrics({
+    orders,
+    products,
+    menuRecipes,
+    inventoryItems,
+  });
+
+  const originalNamedProduct = products.find((p) => /original/i.test(String(p.name || "")));
+  const firstRecipeProduct = products.find((p) => (metrics.productBomCostMap[p.id] || 0) > 0);
+  const anchorProduct = originalNamedProduct || firstRecipeProduct;
+  const anchorPrice = (anchorProduct && Number(anchorProduct.price)) || 9000;
+  const anchorUnitBomCost = anchorProduct ? metrics.productBomCostMap[anchorProduct.id] || 0 : 0;
+
+  const out: Record<string, PerInventoryBomRow> = {};
+  const addRow = (invId: string, qty: number, earned: number) => {
+    if (!invId || qty <= 0) return;
+    const prev = out[invId] || { usedInventoryQty: 0, totalEarned: 0 };
+    prev.usedInventoryQty += qty;
+    prev.totalEarned += Math.round(earned);
+    out[invId] = prev;
+  };
+
+  const resolveRecipeForLine = (line: OrderItemLite) => {
+    const lineNameClean = String(line.name || "").trim().toLowerCase();
+    let recipe =
+      (line as any).recipe ||
+      (line.id ? menuRecipes[line.id] : undefined) ||
+      (line.product_id ? menuRecipes[line.product_id] : undefined) ||
+      (line.name ? menuRecipes[line.name] : undefined) ||
+      (lineNameClean ? recipeByKey.get(lineNameClean) : undefined);
+    if (!recipe && lineNameClean) {
+      for (const [recKey, recVal] of Object.entries(menuRecipes || {})) {
+        const kClean = recKey.toLowerCase().trim();
+        if (kClean && (lineNameClean.includes(kClean) || kClean.includes(lineNameClean))) {
+          recipe = recVal;
+          break;
+        }
+      }
+    }
+    return extractRecipeItems(recipe);
+  };
+
+  const applyRecipeIngredients = (recipeItems: RecipeIngredientLite[], multiplier: number) => {
+    for (const ing of recipeItems) {
+      const inv =
+        findMatchingInventoryItem(ing, inventoryItems) ||
+        (ing.inventory_item_id
+          ? inventoryItems.find((i) => i.id === ing.inventory_item_id)
+          : undefined);
+      if (!inv?.id) continue;
+      const params = resolveInventoryIngredientParams(inv);
+      const recipeUnit = String(ing.unit || params.yieldUnit || params.unit || "pcs");
+      const usedInvQty = convertRecipeToInventoryQuantity(
+        Number(ing.quantity) || 0,
+        recipeUnit,
+        params.unit,
+        params.yieldPerUnit,
+        params.yieldUnit,
+      );
+      if (usedInvQty <= 0) continue;
+      const lineQty = multiplier;
+      addRow(inv.id, usedInvQty * lineQty, usedInvQty * params.costPrice * lineQty);
+    }
+  };
+
+  for (const ord of orders) {
+    const attachedItems =
+      Array.isArray(ord.items) && ord.items.length > 0 ? ord.items : undefined;
+    if (attachedItems && attachedItems.length > 0) {
+      for (const line of attachedItems) {
+        const lineQty = Number(line.quantity) || 1;
+        const recipeItems = resolveRecipeForLine(line);
+        if (recipeItems.length > 0) {
+          applyRecipeIngredients(recipeItems, lineQty);
+          continue;
+        }
+        const itemNameLower = String(line.name || "").trim().toLowerCase();
+        const prod =
+          (line.product_id ? productById.get(line.product_id) : undefined) ||
+          (itemNameLower ? productByName.get(itemNameLower) : undefined);
+        const unitBom = prod ? metrics.productBomCostMap[prod.id] || 0 : 0;
+        if (unitBom > 0 && prod?.id) {
+          const recipe =
+            recipeByKey.get(prod.id) ||
+            (itemNameLower ? recipeByKey.get(itemNameLower) : undefined);
+          if (recipe?.length) applyRecipeIngredients(recipe, lineQty);
+        }
+      }
+    } else if ((Number(ord.total) || 0) > 0 && anchorUnitBomCost > 0) {
+      const ordTotal = Number(ord.total) || 0;
+      const estPortions = Math.max(1, Math.round(ordTotal / anchorPrice));
+      let origRecipe: unknown = null;
+      for (const [recKey, recVal] of Object.entries(menuRecipes || {})) {
+        if (/original/i.test(recKey)) {
+          origRecipe = recVal;
+          break;
+        }
+      }
+      const recItems = extractRecipeItems(origRecipe);
+      if (recItems.length > 0) {
+        applyRecipeIngredients(recItems, estPortions);
+      }
+    }
+  }
+
+  return out;
+}

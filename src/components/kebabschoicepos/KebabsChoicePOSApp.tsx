@@ -1055,7 +1055,7 @@ async function seedWorkspace(businessId: string) {
       name: "Outlet Utama",
       code: "OUT-01",
       address: "Jakarta Pusat",
-      active: true,
+      is_active: true,
     });
   }
 }
@@ -1773,7 +1773,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         (chunk) =>
           supabase
             .from("sales_order_items")
-            .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+            .select("id, order_id, product_id, name, quantity, unit_price, subtotal, selected_options")
             .in("order_id", chunk),
         { chunkSize: DEFAULT_CHUNK_SIZE, label: "loadSnapshot.sales_order_items" },
       );
@@ -4315,7 +4315,7 @@ function DashboardPage({
           (chunk) =>
             supabase
               .from("sales_order_items")
-              .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+              .select("id, order_id, product_id, name, quantity, unit_price, subtotal, selected_options")
               .in("order_id", chunk),
           { chunkSize: DEFAULT_CHUNK_SIZE, label: "dashboard.sales_order_items" },
         );

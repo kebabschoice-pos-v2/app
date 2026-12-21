@@ -50,11 +50,14 @@ import {
 } from "@/services/sales-orders.service";
 import { getOutletList } from "@/services/outlet.service";
 import {
+  buildOrderMetadataFromItemRows,
   filterRevenueOrders,
   filterReportOrdersByOutlet,
   getOrderReportTimestamp,
   getReportOrderTaxAmount,
   isRevenueOrderStatus,
+  enrichReportOrderWithMergedMetadata,
+  mergeReportOrderMetadataMaps,
   sumReportOrderRevenue,
 } from "@/lib/order-reporting";
 import {
@@ -779,7 +782,7 @@ export function MoneyAllocationPage({
                 (chunk) =>
                   supabase
                     .from("sales_order_items")
-                    .select("order_id, product_id, name, quantity")
+                    .select("order_id, product_id, name, quantity, selected_options")
                     .in("order_id", chunk),
                 { chunkSize: DEFAULT_CHUNK_SIZE, label: "money.sales_order_items" },
               ).then((result) => ({ data: result.data || [] })),
@@ -901,6 +904,31 @@ export function MoneyAllocationPage({
         }
       }
 
+      // PB1 dari baris sales_order_items: POS menyalin pajak order ke
+      // selected_options.order_meta.tax_amount tiap item. Live schema sales_orders
+      // tidak punya kolom tax_amount/metadata, jadi ini sumber utama PB1.
+      const itemOrderMeta = buildOrderMetadataFromItemRows(dbItems);
+
+      // Cache metadata order dari perangkat POS (instant POS -> HQ sync)
+      const cachedOrderMeta: Record<string, any> = {};
+      if (typeof window !== "undefined") {
+        try {
+          const rawCache = localStorage.getItem("kebabschoicepos_order_metadata_cache");
+          if (rawCache) {
+            const parsedCache = JSON.parse(rawCache);
+            if (parsedCache && typeof parsedCache === "object") {
+              Object.assign(cachedOrderMeta, parsedCache);
+            }
+          }
+        } catch {}
+      }
+
+      const mergedOrderMeta = mergeReportOrderMetadataMaps(
+        extractedOrderMeta,
+        cachedOrderMeta,
+        itemOrderMeta,
+      );
+
       for (const m of menuItemsList || []) {
         const rec =
           m.recipe ||
@@ -914,27 +942,11 @@ export function MoneyAllocationPage({
         }
       }
 
-      const cleanOrdersWithTax = cleanOrders.map((ord) => {
-        const meta = extractedOrderMeta[ord.id];
-        if (!meta || typeof meta !== "object") return ord;
-        const merged = { ...ord };
-        if (
-          (merged.tax_amount == null || Number(merged.tax_amount) === 0) &&
-          meta.tax_amount != null
-        ) {
-          merged.tax_amount = meta.tax_amount;
-        }
-        if ((merged.pb1 == null || Number(merged.pb1) === 0) && meta.pb1 != null) {
-          merged.pb1 = meta.pb1;
-        }
-        if (
-          (merged.tax_total == null || Number(merged.tax_total) === 0) &&
-          meta.tax_total != null
-        ) {
-          merged.tax_total = meta.tax_total;
-        }
-        return merged;
-      });
+      // Enrich tiap order: gabungkan metadata (outlet settings + cache POS + item order_meta)
+      // lalu hitung PB1 lewat helper shared (termasuk fallback ke item.items / order_meta).
+      const cleanOrdersWithTax = cleanOrders.map((ord) =>
+        enrichReportOrderWithMergedMetadata(ord, mergedOrderMeta),
+      );
 
       // Unify active operational branch staff (non-OWNER) from hrProfiles + direct staff_profiles + outlets.settings.outlet_staff_roster
       const unifiedStaffMap = new Map<string, StaffProfile>();
@@ -1244,7 +1256,7 @@ export function MoneyAllocationPage({
       setStaffProfiles(resolvedStaffProfiles);
       setCashMovements(cmList);
       setSalesOrders(cleanOrdersWithTax);
-      setOrderMetaMap(extractedOrderMeta);
+      setOrderMetaMap(mergedOrderMeta);
       setMenuProducts(menuItemsList || []);
       setMenuRecipes(recipes);
       setPackConfigs(mergedPackConfigs);

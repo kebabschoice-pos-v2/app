@@ -394,8 +394,15 @@ export async function resolveActiveBusinessId(explicitBusinessId?: string): Prom
       ? localStorage.getItem("kebabschoicepos_active_business_id")
       : null;
 
-  // b) Get all businesses for this user
-  const allBizIds = await resolveAllUserBusinessIds();
+  // b) Get all businesses for this user (dibatasi waktu: getSession/Supabase bisa menggantung)
+  const allBizIds = await withAsyncTimeout(
+    resolveAllUserBusinessIds(),
+    6_000,
+    "Resolusi bisnis aktif",
+  ).catch((err) => {
+    console.warn("[menu.service] resolveAllUserBusinessIds timeout:", err);
+    return [] as string[];
+  });
 
   // c) If savedBizId is in user's businesses, use it! Otherwise use first business
   if (savedBizId && allBizIds.includes(savedBizId)) {
@@ -414,9 +421,18 @@ export async function resolveActiveBusinessId(explicitBusinessId?: string): Prom
 }
 
 async function getAuthHeader(): Promise<Record<string, string>> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  try {
+    const { data: sessionData } = await withAsyncTimeout(
+      supabase.auth.getSession(),
+      4_000,
+      "Sesi login",
+    );
+    const token = sessionData?.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch (err) {
+    console.warn("[menu.service] getAuthHeader timeout/error:", err);
+    return {};
+  }
 }
 
 /**
@@ -1068,45 +1084,80 @@ export async function getMenuItems(filters?: {
 }
 
 /**
+ * POST /api/menu dengan batas waktu menyeluruh: preflight (bisnis aktif + token),
+ * fetch (dengan AbortController), dan pembacaan JSON semuanya dibungkus timeout
+ * sehingga spinner pemanggil MUSTAHIL menggantung.
+ */
+async function postMenuAction(
+  action: "create-item" | "update-item",
+  payload: Record<string, unknown>,
+  label: string,
+  timeoutMs = 25_000,
+): Promise<any> {
+  const startedAt = Date.now();
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  let abortTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const run = (async () => {
+    const bid = await resolveActiveBusinessId(payload.business_id as string | undefined);
+    const headers = await getAuthHeader();
+    abortTimer = setTimeout(() => {
+      try {
+        controller?.abort();
+      } catch {}
+    }, timeoutMs);
+    const res = await fetch(resolveApiUrl("/api/menu"), {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action, business_id: bid, ...payload }),
+      signal: controller?.signal,
+    });
+    const json = await parseApiJson(res, `Gagal ${label}`);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || `Gagal ${label}`);
+    }
+    return json.data;
+  })();
+
+  try {
+    return await withAsyncTimeout(run, timeoutMs, label);
+  } catch (err) {
+    const elapsed = Date.now() - startedAt;
+    // Bila AbortController memicu DOMException "AbortError", normalisasi jadi pesan jelas.
+    if (err instanceof Error && /abort/i.test(err.name || err.message)) {
+      throw new Error(`${label} dibatalkan setelah ${Math.round(elapsed / 1000)} detik`);
+    }
+    throw err;
+  } finally {
+    if (abortTimer) clearTimeout(abortTimer);
+  }
+}
+
+/**
  * Create Menu Item
  */
 export async function createMenuItem(data: MenuItemInput): Promise<MenuItem> {
-  const bid = await resolveActiveBusinessId(data.business_id);
-  const headers = await getAuthHeader();
-
   const sanitizedData: MenuItemInput = {
     ...data,
     category_id: isValidUuid(data.category_id) ? (data.category_id ?? null) : null,
   };
 
-  const res = await fetch(resolveApiUrl("/api/menu"), {
-    method: "POST",
-    headers: {
-      ...headers,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      action: "create-item",
-      business_id: bid,
-      ...sanitizedData,
-    }),
-  });
-
-  const json = await parseApiJson(res, "Gagal membuat menu baru");
-  if (!res.ok || !json.success) {
-    throw new Error(json.error || "Gagal membuat menu baru");
-  }
-
-  return json.data;
+  return postMenuAction(
+    "create-item",
+    sanitizedData as unknown as Record<string, unknown>,
+    "membuat menu baru",
+    25_000,
+  );
 }
 
 /**
  * Update Menu Item
  */
 export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): Promise<MenuItem> {
-  const bid = await resolveActiveBusinessId(data.business_id);
-  const headers = await getAuthHeader();
-
   const sanitizedData: Partial<MenuItemInput> = {
     ...data,
   };
@@ -1114,37 +1165,18 @@ export async function updateMenuItem(id: string, data: Partial<MenuItemInput>): 
     sanitizedData.category_id = isValidUuid(data.category_id) ? (data.category_id ?? null) : null;
   }
 
-  const res = await withAsyncTimeout(
-    fetch(resolveApiUrl("/api/menu"), {
-      method: "POST",
-      headers: {
-        ...headers,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        action: "update-item",
-        id,
-        business_id: bid,
-        ...sanitizedData,
-      }),
-    }),
+  const result = await postMenuAction(
+    "update-item",
+    { id, ...sanitizedData } as unknown as Record<string, unknown>,
+    "memperbarui menu",
     25_000,
-    "Perbarui menu",
   );
 
-  const json = await withAsyncTimeout(parseApiJson(res, "Gagal memperbarui menu"), 8_000, "Baca respons menu");
-  if (!res.ok || !json.success) {
-    throw new Error(json.error || "Gagal memperbarui menu");
-  }
-
   notifyMenuDataChanged();
-  if (json.data?.image_url) {
-    json.data = {
-      ...json.data,
-      image_url: withMenuImageCacheBust(json.data.image_url, json.data.updated_at || Date.now()),
-    };
+  if (result?.image_url) {
+    result.image_url = withMenuImageCacheBust(result.image_url, result.updated_at || Date.now());
   }
-  return json.data;
+  return result;
 }
 
 /**

@@ -377,8 +377,8 @@ export function MenuManagement() {
           : "owner";
       setUserRole(role);
 
-      // Resolve active businessId once up front to avoid 5x redundant auth & business lookups,
-      // then execute all initial data fetches in parallel via Promise.all (<2s target).
+      // Resolve active businessId once up front to avoid 5x redundant auth & business lookups.
+      // resolveActiveBusinessId() kini punya timeout internal (6 dtk) sehingga tidak menggantung.
       const resolvedBusinessId = await resolveActiveBusinessId().catch(() => undefined);
 
       const [perms, fetchedCategories, fetchedOutlets, fetchedIngredients, fetchedItems] =
@@ -654,7 +654,11 @@ export function MenuManagement() {
     let sourceVariantGroups = item.variant_groups;
     if (!sourceVariantGroups || sourceVariantGroups.length === 0) {
       try {
-        const fromDb = await fetchMenuItemVariantGroups(item.id, item.business_id || undefined);
+        const fromDb = await withAsyncTimeout(
+          fetchMenuItemVariantGroups(item.id, item.business_id || undefined),
+          6_000,
+          "Muat grup varian",
+        );
         if (fromDb.length > 0) {
           sourceVariantGroups = fromDb;
         }
@@ -869,7 +873,11 @@ export function MenuManagement() {
 
     setUploadingImage(true);
     try {
-      const uploadedUrl = await uploadMenuImage(file);
+      const uploadedUrl = await withAsyncTimeout(
+        uploadMenuImage(file),
+        20_000,
+        "Unggah foto menu",
+      );
       setEditorImageUrl(uploadedUrl);
       setEditorUrlInput(uploadedUrl);
 
@@ -1298,6 +1306,9 @@ export function MenuManagement() {
         addons: addons.filter((a) => a.name.trim().length > 0),
         recipe_items: await (async () => {
           const list: RecipeItem[] = [];
+          // Batas total pembuatan bahan otomatis agar simpan tidak pernah menggantung:
+          // setiap createInventoryItem dibatasi 5 dtk dan seluruh loop maksimal 10 dtk.
+          const autoCreateDeadline = Date.now() + 10_000;
           for (const r of recipeItems) {
             if (!r.ingredient_name || !r.ingredient_name.trim()) continue;
             const cleanName = r.ingredient_name.trim();
@@ -1309,22 +1320,29 @@ export function MenuManagement() {
             );
             if (matched) {
               targetId = matched.id;
-            } else if (!targetId) {
+            } else if (!targetId && Date.now() < autoCreateDeadline) {
               try {
                 const { createInventoryItem } = await import("@/services/inventory.service");
-                const created = await createInventoryItem({
-                  name: cleanName,
-                  category: "Bahan Baku",
-                  unit: r.unit || "gram",
-                  stock: 0,
-                  minimum_stock: 10,
-                  cost_price: Number(r.cost_estimate) || 0,
-                });
+                const remaining = Math.max(1_000, autoCreateDeadline - Date.now());
+                const created = await withAsyncTimeout(
+                  createInventoryItem({
+                    name: cleanName,
+                    category: "Bahan Baku",
+                    unit: r.unit || "gram",
+                    stock: 0,
+                    minimum_stock: 10,
+                    cost_price: Number(r.cost_estimate) || 0,
+                  }),
+                  Math.min(5_000, remaining),
+                  `Buat bahan "${cleanName}"`,
+                );
                 if (created && created.id) {
                   targetId = created.id;
                 }
               } catch (e) {
-                console.warn("Auto-create ingredient failed:", e);
+                // Fallback: bahan tetap disimpan lewat ingredient_name; syncMenuRecipesWithInventory
+                // akan menautkan inventory_item_id belakangan tanpa menahan modal.
+                console.warn("Auto-create ingredient failed (dilewati):", e);
               }
             }
 
@@ -1351,15 +1369,30 @@ export function MenuManagement() {
         toast.success(`Menu "${name}" berhasil ditambahkan`);
       }
 
+      // Update utama sudah sukses → tutup modal & lepas spinner SEKARANG, sebelum
+      // sinkronisasi sekunder apa pun berjalan.
       setItemModalOpen(false);
       setEditingItemId(null);
-      void syncMenuRecipesWithInventory().catch(() => {});
+      setSubmitting(false);
+
+      // Sinkronisasi sekunder fire-and-forget: masing-masing dibatasi waktu dan
+      // kegagalannya hanya dicatat — tidak pernah menahan modal atau tombol.
+      void withAsyncTimeout(syncMenuRecipesWithInventory(), 15_000, "Sinkron resep & bahan")
+        .catch((syncErr) => {
+          console.warn("[MenuManagement] syncMenuRecipesWithInventory:", syncErr);
+        });
       void withAsyncTimeout(loadData(), 12_000, "Muat ulang daftar menu").catch((loadErr) => {
         console.warn("[MenuManagement] loadData after save:", loadErr);
       });
     } catch (err) {
       console.error("[MenuManagement] Save error:", err);
-      toast.error(err instanceof Error ? err.message : "Gagal menyimpan menu");
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : typeof err === "string" && err.trim()
+            ? err
+            : "Gagal menyimpan menu";
+      toast.error(`Gagal menyimpan menu: ${message}`);
     } finally {
       setSubmitting(false);
     }

@@ -15,7 +15,12 @@ import { withAsyncTimeout } from "@/lib/async-timeout";
 import { cached, invalidateCache, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
 import { isActiveOutletRow } from "@/lib/owner-agenda";
-import { OUTLETS_SETTINGS_LIGHT_SELECT } from "@/lib/outlet-db-schema";
+import {
+  OUTLETS_SETTINGS_LIGHT_SELECT,
+  buildLiveOutletRowPatch,
+  formatSupabaseError,
+  mapOutletRowFromDb,
+} from "@/lib/outlet-db-schema";
 
 export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig };
 export { parseOutletOperationalConfig, cacheOutletOperationalMap };
@@ -251,13 +256,14 @@ function mapOutletRow(
   manager: OutletMemberSummary | null = null,
   staffList: OutletMemberSummary[] = [],
 ): OutletItem {
-  const name = row.name ?? row.outlet_name ?? "Outlet";
-  const active = typeof row.active === "boolean" ? row.active : row.status !== "inactive";
-  const status: "active" | "inactive" = active ? "active" : "inactive";
-  const operational = parseOutletOperationalConfig(row);
+  const normalized = mapOutletRowFromDb(row);
+  const name = normalized.name ?? normalized.outlet_name ?? row.name ?? row.outlet_name ?? "Outlet";
+  const active = normalized.active;
+  const status: "active" | "inactive" = normalized.status === "inactive" ? "inactive" : "active";
+  const operational = parseOutletOperationalConfig(normalized);
 
   return {
-    ...row,
+    ...normalized,
     ...operational,
     id: row.id,
     business_id: row.business_id,
@@ -736,29 +742,40 @@ export async function createOutlet(payload: OutletInput): Promise<OutletItem> {
 
   const isActive = payload.status !== "inactive";
 
-  const insertPayload = {
-    business_id: primaryId,
+  const insertPayload = buildLiveOutletRowPatch({
     name: outletName,
-    code: code,
+    code,
     address: payload.address?.trim() || null,
     phone: payload.phone?.trim() || null,
-    timezone: payload.timezone?.trim() || "Asia/Jakarta",
-    active: isActive,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
+    isActive,
+  });
 
   console.log("[createOutlet] Inserting outlet:", insertPayload);
 
+  const insertRow = {
+    ...insertPayload,
+    business_id: primaryId,
+    created_at: new Date().toISOString(),
+  };
+
   const { data: newOutlet, error } = await supabase
     .from("outlets")
-    .insert(insertPayload)
+    .insert(insertRow as any)
     .select()
     .single();
 
   if (error || !newOutlet) {
     console.error("[createOutlet] Error:", error);
-    throw error || new Error("Gagal membuat cabang outlet");
+    throw new Error(formatSupabaseError(error, "Gagal membuat cabang outlet"));
+  }
+
+  const tz = payload.timezone?.trim() || "Asia/Jakarta";
+  if (tz !== "Asia/Jakarta") {
+    try {
+      await patchOutletSettings(newOutlet.id, { timezone: tz });
+    } catch (tzErr) {
+      console.warn("[createOutlet] timezone settings patch skipped:", tzErr);
+    }
   }
 
   const operationalPatch = extractOperationalPatch(payload);
@@ -785,31 +802,25 @@ export async function createOutlet(payload: OutletInput): Promise<OutletItem> {
 export async function updateOutlet(id: string, payload: Partial<OutletInput>): Promise<OutletItem> {
   if (!id) throw new Error("Outlet ID wajib disertakan");
 
-  const updateData: {
-    updated_at: string;
-    name?: string;
-    code?: string;
-    address?: string | null;
-    phone?: string | null;
-    timezone?: string;
-    active?: boolean;
-  } = {
-    updated_at: new Date().toISOString(),
-  };
+  const outletName =
+    payload.outlet_name !== undefined
+      ? payload.outlet_name.trim()
+      : payload.name !== undefined
+        ? payload.name.trim()
+        : undefined;
 
-  if (payload.outlet_name !== undefined) updateData.name = payload.outlet_name.trim();
-  if (payload.name !== undefined && payload.outlet_name === undefined)
-    updateData.name = payload.name.trim();
-  if (payload.code !== undefined) updateData.code = payload.code.trim().toUpperCase();
-  if (payload.address !== undefined) updateData.address = payload.address.trim() || null;
-  if (payload.phone !== undefined) updateData.phone = payload.phone.trim() || null;
-  if (payload.timezone !== undefined)
-    updateData.timezone = payload.timezone.trim() || "Asia/Jakarta";
-  if (payload.status !== undefined) updateData.active = payload.status === "active";
+  const updateData = buildLiveOutletRowPatch({
+    name: outletName,
+    code:
+      payload.code !== undefined ? payload.code.trim().toUpperCase() : undefined,
+    address: payload.address !== undefined ? payload.address.trim() || null : undefined,
+    phone: payload.phone !== undefined ? payload.phone.trim() || null : undefined,
+    isActive: payload.status !== undefined ? payload.status === "active" : undefined,
+  });
 
   console.log("[updateOutlet] Updating outlet:", id, updateData);
 
-  const { data, error } = await withAsyncTimeout(
+  let { data, error } = await withAsyncTimeout(
     supabase.from("outlets").update(updateData).eq("id", id).select().single(),
     15_000,
     "Perbarui data cabang",
@@ -817,7 +828,16 @@ export async function updateOutlet(id: string, payload: Partial<OutletInput>): P
 
   if (error) {
     console.error("[updateOutlet] Error:", error);
-    throw error;
+    throw new Error(formatSupabaseError(error, "Gagal menyimpan data cabang"));
+  }
+
+  if (payload.timezone !== undefined) {
+    const tz = payload.timezone.trim() || "Asia/Jakarta";
+    try {
+      await withAsyncTimeout(patchOutletSettings(id, { timezone: tz }), 8_000, "Simpan zona waktu cabang");
+    } catch (tzErr) {
+      console.warn("[updateOutlet] timezone settings patch skipped:", tzErr);
+    }
   }
 
   const operationalPatch = extractOperationalPatch(payload);
@@ -1369,7 +1389,7 @@ export async function deleteOutlet(id: string, businessId?: string): Promise<boo
       let softQuery = supabase
         .from("outlets")
         .update({
-          active: false,
+          is_active: false,
           settings: {
             ...currSettings,
             archived: true,

@@ -380,20 +380,44 @@ export function estimateOrdersBomMetrics(params: {
     const ordTotal = Number(ord.total) || 0;
     totalRevenue += ordTotal;
 
-    const ordTax = Number(
-      ord.tax_amount ??
-      (ord as any).metadata?.tax_amount ??
-      ord.order_meta?.tax_amount ??
-      ord.order_metadata?.tax_amount ??
-      ord.tax ??
-      0
-    );
-    totalTax += ordTax;
-
     const directItems = itemsByOrderId.get(ord.id);
     const attachedItems =
       Array.isArray(ord.items) && ord.items.length > 0 ? ord.items : undefined;
     const itemsForOrder = directItems && directItems.length > 0 ? directItems : attachedItems;
+
+    // PB1 live: sales_order_items.selected_options.order_meta.tax_amount. POS menyalin pajak
+    // seluruh order ke tiap item, sehingga multi-item tidak boleh dijumlahkan → pakai nilai maksimum.
+    let itemLevelTax = 0;
+    let itemLevelRate = 0;
+    for (const it of (itemsForOrder || []) as any[]) {
+      const sel = it?.selected_options;
+      const meta = sel?.order_meta || sel?.order_metadata || it?.order_meta || it?.metadata;
+      const candidate =
+        Number(
+          meta?.tax_amount ?? meta?.taxAmount ?? meta?.pajak ?? sel?.tax_amount ?? it?.tax_amount ?? 0,
+        ) || 0;
+      if (candidate > itemLevelTax) itemLevelTax = candidate;
+      const rate = Number(meta?.tax_rate ?? meta?.taxRate ?? sel?.tax_rate ?? 0) || 0;
+      if (rate > itemLevelRate) itemLevelRate = rate;
+    }
+
+    const explicitTaxCandidates = [
+      ord.tax_amount,
+      (ord as any).metadata?.tax_amount,
+      (ord as any).metadata?.taxAmount,
+      (ord as any).metadata?.pajak,
+      ord.order_meta?.tax_amount,
+      (ord.order_meta as any)?.taxAmount,
+      (ord.order_meta as any)?.pajak,
+      ord.order_metadata?.tax_amount,
+      ord.tax,
+    ].map((v) => Number(v) || 0);
+    let ordTax = explicitTaxCandidates.find((v) => v > 0) || 0;
+    if (ordTax <= 0) ordTax = itemLevelTax;
+    if (ordTax <= 0 && itemLevelRate > 0 && ordTotal > 0) {
+      ordTax = Math.round((ordTotal * itemLevelRate) / (100 + itemLevelRate));
+    }
+    totalTax += ordTax;
 
     if (itemsForOrder && itemsForOrder.length > 0) {
       for (const item of itemsForOrder) {

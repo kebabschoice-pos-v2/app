@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.114";
+export const APP_RELEASE_VERSION = "2.0.115";
+
+export const APP_RELEASE_NOTES_v2_0_115 = {
+  version: "2.0.115",
+  title: "Simpan menu tanpa menggantung, cabang tersimpan, omzet bersih non-PB1",
+  bullets: [
+    "Cabang: payload update hanya memakai kolom live (is_active) dengan konfigurasi operasional di outlets.settings; error Supabase ditampilkan spesifik",
+    "Menu: semua langkah simpan (update menu, foto/framing, sinkron resep, refresh) dibatasi timeout + try/catch/finally sehingga spinner mustahil menggantung; modal langsung tertutup setelah update utama sukses",
+    "Alokasi kas: PB1 dibaca dari selected_options.order_meta.tax_amount per item, sehingga omzet bersih Rp 58.000 + PB1 Rp 2.000 tampil benar tanpa backfill",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_114 = {
   version: "2.0.114",
@@ -167,6 +177,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.115",
+    badge: "Perbaikan",
+    title: "Simpan menu tanpa menggantung, cabang tersimpan, omzet bersih non-PB1",
+    summary:
+      "Edit Menu tidak lagi menggantung: seluruh langkah simpan (update menu, foto/framing, sinkron resep & bahan, refresh daftar) dibungkus timeout + try/catch/finally, modal langsung tertutup setelah update utama sukses, dan API update-item berjalan paralel dengan FK varian/resep yang benar. Simpan Cabang hanya mengirim kolom live (is_active) dan menyimpan mode operasional ke outlets.settings dengan pesan error Supabase spesifik. Alokasi Kas membaca PB1 per item dari selected_options.order_meta.tax_amount sehingga omzet bersih non-PB1 Rp 58.000 dan PB1 Rp 2.000 tampil benar.",
+    location: "HQ → Menu, Cabang, Alokasi Kas",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.114",
     badge: "Perbaikan",

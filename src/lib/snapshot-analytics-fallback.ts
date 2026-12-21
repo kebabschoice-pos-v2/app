@@ -12,7 +12,7 @@ import {
   resolveOrderPlatformCommissionAmount,
 } from "@/lib/channel-pricing";
 import { getWibParts, listWibDays, toWibDateString } from "@/lib/indonesia-date";
-import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import { getOrderReportTimestamp, getReportOrderTaxAmount, isRevenueOrderStatus } from "@/lib/order-reporting";
 
 export const ANALYTICS_LOAD_TIMEOUT_MS = 4_500;
 
@@ -29,16 +29,7 @@ function recipeItemList(entry: unknown): any[] {
 }
 
 function readOrderTax(order: any): number {
-  return (
-    Number(
-      order?.tax_amount ??
-        order?.metadata?.tax_amount ??
-        order?.order_meta?.tax_amount ??
-        order?.order_metadata?.tax_amount ??
-        order?.tax ??
-        0,
-    ) || 0
-  );
+  return getReportOrderTaxAmount(order || {});
 }
 
 function classifyTender(order: any): TenderKey {

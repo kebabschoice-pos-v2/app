@@ -268,6 +268,7 @@ export type Database = {
       outlets: {
         Row: {
           active: boolean;
+          is_active: boolean;
           address: string | null;
           business_id: string;
           code: string | null;
@@ -281,6 +282,7 @@ export type Database = {
         };
         Insert: {
           active?: boolean;
+          is_active?: boolean;
           address?: string | null;
           business_id: string;
           code?: string | null;
@@ -294,6 +296,7 @@ export type Database = {
         };
         Update: {
           active?: boolean;
+          is_active?: boolean;
           address?: string | null;
           business_id?: string;
           code?: string | null;

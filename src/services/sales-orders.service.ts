@@ -7,6 +7,7 @@ import {
   UNBOUNDED_REPORT_MAX_ROWS,
 } from "@/lib/egress-budget";
 import {
+  DEFAULT_CHUNK_SIZE,
   fetchInChunks,
   supabaseFetchAll,
   type SupabaseFetchAllResult,
@@ -188,6 +189,48 @@ export type FetchSalesOrdersForBusinessResult = SupabaseFetchAllResult<any> & {
 const SALES_ORDER_FINANCIAL_SELECT =
   "id, total, tax_amount, discount_amount, service_amount, metadata, platform_commission_rate, platform_commission_amount";
 
+/**
+ * Kolom pengganti saat schema live belum punya kolom financial (tax_amount, metadata,
+ * discount_amount, service_amount): `sales_orders` live hanya punya kolom inti + komisi.
+ */
+const SALES_ORDER_FINANCIAL_FALLBACK_SELECT =
+  "id, total, platform_commission_rate, platform_commission_amount";
+
+/**
+ * PB1 di schema live tersimpan di `sales_order_items.selected_options.order_meta.tax_amount`.
+ * Nilai itu disalin ke setiap item dalam satu order, jadi dipakai nilai maksimum per order.
+ */
+const SALES_ORDER_ITEM_TAX_SELECT = "order_id, selected_options";
+
+async function fetchOrderItemTaxEnrichment(
+  orderIds: readonly string[],
+): Promise<Map<string, { tax_amount: number; order_meta: Record<string, unknown> }>> {
+  const map = new Map<string, { tax_amount: number; order_meta: Record<string, unknown> }>();
+  if (orderIds.length === 0) return map;
+  const items = await fetchInChunks<Record<string, any>>(
+    orderIds,
+    (chunk) =>
+      supabase
+        .from("sales_order_items")
+        .select(SALES_ORDER_ITEM_TAX_SELECT)
+        .in("order_id", chunk),
+    { chunkSize: DEFAULT_CHUNK_SIZE, label: "sales-orders.item_tax" },
+  );
+  for (const item of items.data || []) {
+    const orderId = item?.order_id ? String(item.order_id) : "";
+    const orderMeta = item?.selected_options?.order_meta;
+    if (!orderId || !orderMeta || typeof orderMeta !== "object") continue;
+    const prev = map.get(orderId) || { tax_amount: 0, order_meta: {} };
+    const nextMeta = { ...prev.order_meta, ...orderMeta };
+    const tax = Math.max(
+      prev.tax_amount,
+      Number(orderMeta.tax_amount ?? orderMeta.taxAmount ?? orderMeta.pajak ?? 0) || 0,
+    );
+    map.set(orderId, { tax_amount: tax, order_meta: nextMeta });
+  }
+  return map;
+}
+
 export const SALES_ORDER_EGRESS_CAP_NOTICE =
   `Rentang "Semua" dibatasi ${UNBOUNDED_REPORT_MAX_DAYS} hari terakhir dan maks. ${UNBOUNDED_REPORT_MAX_ROWS.toLocaleString("id-ID")} pesanan agar egress tetap aman.`;
 
@@ -314,22 +357,59 @@ export async function fetchSalesOrdersForBusiness(
     try {
       const orderIds = result.data.map((order: any) => order.id).filter(Boolean);
       if (orderIds.length === 0) return result;
-      const details = await fetchInChunks(
-        orderIds,
-        (chunk) =>
+
+      // 1) Coba kolom financial lengkap (schema yang sudah dimigrasi).
+      const details = await fetchInChunks<Record<string, any>>(orderIds, (chunk) =>
+        (supabase.from("sales_orders" as any) as any)
+          .select(SALES_ORDER_FINANCIAL_SELECT)
+          .eq("business_id", businessId)
+          .in("id", chunk),
+      );
+
+      let detailsById = new Map<string, Record<string, any>>();
+      if (!details.error && details.data?.length) {
+        detailsById = new Map(details.data.map((order: any) => [order.id, order]));
+      } else {
+        // 2) Schema live tanpa tax_amount/metadata: ambil kolom yang ada, lalu
+        //    pulihkan PB1 dari baris sales_order_items.selected_options.order_meta.
+        const fallbackDetails = await fetchInChunks<Record<string, any>>(orderIds, (chunk) =>
           (supabase.from("sales_orders" as any) as any)
-            .select(SALES_ORDER_FINANCIAL_SELECT)
+            .select(SALES_ORDER_FINANCIAL_FALLBACK_SELECT)
             .eq("business_id", businessId)
             .in("id", chunk),
-      );
-      if (details.error || !details.data?.length) return result;
-      const detailsById = new Map(details.data.map((order: any) => [order.id, order]));
+        );
+        if (!fallbackDetails.error && fallbackDetails.data?.length) {
+          detailsById = new Map(fallbackDetails.data.map((order: any) => [order.id, order]));
+        }
+      }
+
+      const itemTaxByOrder = await fetchOrderItemTaxEnrichment(orderIds);
+      if (detailsById.size === 0 && itemTaxByOrder.size === 0) return result;
+
       return {
         ...result,
-        data: result.data.map((order: any) => ({
-          ...order,
-          ...(detailsById.get(order.id) || {}),
-        })),
+        data: result.data.map((order: any) => {
+          const detail = detailsById.get(order.id) || {};
+          const itemEnrichment = itemTaxByOrder.get(order.id);
+          const merged: Record<string, any> = {
+            ...order,
+            ...detail,
+            ...(itemEnrichment ? { order_meta: itemEnrichment.order_meta } : {}),
+          };
+          if (
+            itemEnrichment &&
+            itemEnrichment.tax_amount > 0 &&
+            !(Number(merged.tax_amount) > 0)
+          ) {
+            merged.tax_amount = itemEnrichment.tax_amount;
+            merged.metadata = {
+              ...(merged.metadata && typeof merged.metadata === "object" ? merged.metadata : {}),
+              ...itemEnrichment.order_meta,
+              tax_amount: itemEnrichment.tax_amount,
+            };
+          }
+          return merged;
+        }),
       };
     } catch {
       return result;

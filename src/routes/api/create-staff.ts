@@ -221,7 +221,7 @@ export const Route = createFileRoute("/api/create-staff")({
                     business_id: creatorBusinessId,
                     name: "Main Outlet",
                     code: "MAIN",
-                    active: true,
+                    is_active: true,
                     created_at: new Date().toISOString(),
                     updated_at: new Date().toISOString(),
                   })

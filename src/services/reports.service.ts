@@ -19,7 +19,14 @@ import {
   type WibRangePreset,
 } from "@/lib/indonesia-date";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
-import { getOrderReportTimestamp, isRevenueOrderStatus } from "@/lib/order-reporting";
+import {
+  buildOrderMetadataFromItemRows,
+  enrichReportOrderWithMergedMetadata,
+  getOrderReportTimestamp,
+  getReportOrderTaxAmount,
+  isRevenueOrderStatus,
+  mergeReportOrderMetadataMaps,
+} from "@/lib/order-reporting";
 import {
   fetchSalesOrdersForAccessibleBusinesses,
   SALES_ORDER_EGRESS_CAP_NOTICE,
@@ -557,17 +564,14 @@ export async function getComprehensiveAnalytics(
     for (const ord of rawOrders) {
       (ord as any).outlet_id = normalizeOutletForOrder(ord);
       const meta = orderMetadata[ord.id];
-      const taxAmt = Number(
-        (ord as any).tax_amount ??
-        (ord as any).metadata?.tax_amount ??
-        (ord as any).order_meta?.tax_amount ??
-        meta?.tax_amount ??
-        meta?.pajak ??
-        (ord as any).tax ??
-        0
-      );
+      (ord as any).order_meta = {
+        ...((ord as any).order_meta || {}),
+        ...((ord as any).metadata || {}),
+        ...(meta || {}),
+      };
+      const taxAmt = getReportOrderTaxAmount(ord as any);
       (ord as any).tax_amount = taxAmt;
-      (ord as any).order_meta = { ...((ord as any).order_meta || {}), ...(meta || {}), tax_amount: taxAmt };
+      if (taxAmt > 0) (ord as any).order_meta.tax_amount = taxAmt;
     }
 
     const resolveVoidOutletId = (ord: any): string | null => {
@@ -617,11 +621,35 @@ export async function getComprehensiveAnalytics(
         (chunk) =>
           supabase
             .from("sales_order_items")
-            .select("id, order_id, product_id, name, quantity, unit_price, subtotal")
+            .select("id, order_id, product_id, name, quantity, unit_price, subtotal, selected_options")
             .in("order_id", chunk),
         { chunkSize: DEFAULT_CHUNK_SIZE, label: "reports.sales_order_items" },
       );
       orderItems = itemsChunked.data || [];
+    }
+
+    // PB1 live tersimpan di sales_order_items.selected_options.order_meta.tax_amount
+    // (sales_orders live tidak punya kolom tax_amount/metadata). Gabungkan ke metadata order
+    // lalu segarkan tax_amount setiap order agar netRevenue & outletNetRevenue benar.
+    if (orderItems.length > 0) {
+      const itemMetaByOrder = buildOrderMetadataFromItemRows(orderItems as any[]);
+      const mergedOrderMeta = mergeReportOrderMetadataMaps(
+        orderMetadata,
+        itemMetaByOrder as Record<string, unknown>,
+      );
+      for (const [key, value] of Object.entries(mergedOrderMeta)) {
+        orderMetadata[key] = value as Record<string, any>;
+      }
+      for (const ord of rawOrders) {
+        const enriched = enrichReportOrderWithMergedMetadata(ord as any, mergedOrderMeta);
+        const taxAmt = getReportOrderTaxAmount(enriched as any);
+        if (taxAmt > 0) {
+          (ord as any).tax_amount = taxAmt;
+          Object.assign(ord as any, {
+            order_meta: { ...((ord as any).order_meta || {}), tax_amount: taxAmt },
+          });
+        }
+      }
     }
 
     // --- ENRICH INVENTORY, PRODUCTS & RECIPES FOR SINGLE-SOURCE-OF-TRUTH BOM ---
@@ -923,13 +951,13 @@ export async function getComprehensiveAnalytics(
       const outletTax = outletOrders.reduce(
         (sum, ord) =>
           sum +
-          Number(
-            (ord as any).tax_amount ??
-              (ord as any).metadata?.tax_amount ??
-              (ord as any).order_meta?.tax_amount ??
-              orderMetadata[ord.id]?.tax_amount ??
-              0,
-          ),
+          getReportOrderTaxAmount({
+            ...(ord as any),
+            order_meta: {
+              ...((ord as any).order_meta || {}),
+              ...(orderMetadata[ord.id] || {}),
+            },
+          } as any),
         0,
       );
       const outletNetRevenue = Math.max(0, outletRevenue - outletTax);
@@ -1283,14 +1311,13 @@ export async function getComprehensiveAnalytics(
       ) || 82;
 
     const totalTax = orders.reduce((sum, ord) => {
-      const taxAmt = Number(
-        (ord as any).tax_amount ??
-        (ord as any).metadata?.tax_amount ??
-        (ord as any).order_meta?.tax_amount ??
-        orderMetadata[ord.id]?.tax_amount ??
-        (ord as any).tax ??
-        0
-      );
+      const taxAmt = getReportOrderTaxAmount({
+        ...(ord as any),
+        order_meta: {
+          ...((ord as any).order_meta || {}),
+          ...(orderMetadata[ord.id] || {}),
+        },
+      } as any);
       return sum + taxAmt;
     }, 0);
     const netRevenue = Math.max(0, totalRevenue - totalTax);

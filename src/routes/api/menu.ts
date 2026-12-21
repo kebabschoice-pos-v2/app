@@ -38,6 +38,22 @@ function dedupeRecipeItemsList<T extends Record<string, any>>(items: T[]): T[] {
   return result;
 }
 
+/** Batasi waktu satu tugas sinkronisasi sekunder agar respons API tidak menggantung. */
+function withServerDeadline<T>(label: string, task: Promise<T> | T, ms: number): Promise<T | null> {
+  return Promise.race([
+    Promise.resolve(task),
+    new Promise<null>((resolve) => {
+      setTimeout(() => {
+        console.warn(`[api/menu] ${label} melewati batas waktu ${ms}ms — dilanjutkan tanpa menahan respons`);
+        resolve(null);
+      }, ms);
+    }),
+  ]).catch((err) => {
+    console.warn(`[api/menu] ${label} gagal:`, err instanceof Error ? err.message : err);
+    return null;
+  });
+}
+
 async function fetchNormalizedInventoryForBom(
   allBusinessIds: string[],
   outletsInput?: Array<{ settings?: any }>,
@@ -1336,9 +1352,11 @@ export const Route = createFileRoute("/api/menu")({
                   .select("id")
                   .single();
 
-                let recipeRowId = (recData as any)?.id;
+                // FK recipe_items.recipe_id mengarah ke menu_recipes(id) — JANGAN pernah
+                // menimpa dengan id baris legacy `recipes` (FK violation → recipe_items hilang).
+                const recipeRowId = (recData as any)?.id;
                 try {
-                  const { data: standaloneRec } = await supabaseAdmin
+                  await supabaseAdmin
                     .from("recipes" as any)
                     .insert({
                       business_id: businessId,
@@ -1348,14 +1366,9 @@ export const Route = createFileRoute("/api/menu")({
                       yield_portions: 1,
                       total_cost: costPrice,
                       cost_per_portion: costPrice,
-                    })
-                    .select("id")
-                    .single();
-                  if ((standaloneRec as any)?.id) {
-                    recipeRowId = (standaloneRec as any).id;
-                  }
+                    });
                 } catch {
-                  // recipes table fallback
+                  // recipes table fallback (legacy)
                 }
 
                 if (recipeRowId) {
@@ -1540,48 +1553,6 @@ export const Route = createFileRoute("/api/menu")({
             let price = Number(body.price) || 0;
             let costPrice = body.cost_price !== undefined ? Number(body.cost_price) : 0;
 
-            // Fetch existing product if price, name, or costPrice needs preservation
-            let existingProduct: any = null;
-            if (price <= 0 || !name || costPrice <= 0) {
-              try {
-                const { data: curProd } = await supabaseAdmin
-                  .from("products")
-                  .select("*")
-                  .eq("id", id)
-                  .maybeSingle();
-                existingProduct = curProd;
-                if (price <= 0 && curProd && Number(curProd.price) > 0) {
-                  price = Number(curProd.price);
-                }
-                if (costPrice <= 0 && curProd && Number(curProd.cost_price) > 0) {
-                  costPrice = Number(curProd.cost_price);
-                }
-              } catch {}
-            }
-
-            const finalName = name || existingProduct?.name || "Menu";
-            // Kebab Uji Test fallback: restore price to Rp 15.000 if <= 0
-            if (price <= 0 && /kebab uji test/i.test(finalName)) {
-              price = 15000;
-            }
-
-            // Calculate dynamic HPP from deduplicated recipe items using single-source-of-truth BOM logic
-            if (Array.isArray(body.recipe_items) && body.recipe_items.length > 0) {
-              body.recipe_items = dedupeRecipeItemsList(body.recipe_items);
-              const { data: outletRows } = await supabaseAdmin
-                .from("outlets")
-                .select("settings")
-                .in("business_id", allBusinessIds);
-              const invForBom = await fetchNormalizedInventoryForBom(
-                allBusinessIds,
-                outletRows || [],
-              );
-              const computedHpp = computeRecipeUnitBomCost(body.recipe_items, invForBom);
-              if (computedHpp > 0) {
-                costPrice = computedHpp;
-              }
-            }
-
             const categoryName = body.category_name?.trim() || "";
             const imageUrl = body.image_url;
             const active = body.active !== false;
@@ -1624,13 +1595,62 @@ export const Route = createFileRoute("/api/menu")({
               (Array.isArray(body.variants) && body.variants.length > 0);
             const hasRecipe = Array.isArray(body.recipe_items) && body.recipe_items.length > 0;
 
-            const resolvedCatId = await resolveValidCategoryId(
-              body.category_id,
-              categoryName,
-              allBusinessIds,
-            );
+            // Phase 1 (paralel — 1 round-trip): daftar produk bisnis, validasi kategori, dan
+            // seluruh outlet (settings dipakai ulang untuk BOM, resep, kustomisasi, alokasi outlet).
+            const [productsRes, resolvedCatId, outletsSettingsRes] = await Promise.all([
+              Promise.resolve(
+                supabaseAdmin.from("products").select("*").in("business_id", allBusinessIds),
+              ).catch(() => ({ data: null, error: { message: "products query failed" } })),
+              resolveValidCategoryId(body.category_id, categoryName, allBusinessIds),
+              Promise.resolve(
+                supabaseAdmin
+                  .from("outlets")
+                  .select("id, settings")
+                  .in("business_id", allBusinessIds),
+              ).catch(() => ({ data: null })),
+            ]);
 
-            // Update in products table
+            const businessProducts = ((productsRes as any)?.data as any[]) || [];
+            // ID yang dikirim UI bisa berupa menu_items.id (mis. Original e0015442…) sedangkan
+            // baris products-nya ber-ID lain (8e667718…). Cari lewat id lalu fallback nama agar
+            // UPDATE products mengenai baris yang benar dan FK product_id tidak dilanggar.
+            let curProd: any = businessProducts.find((p: any) => p?.id === id) || null;
+            if (!curProd && name) {
+              const lowerRequestedName = name.toLowerCase();
+              curProd =
+                businessProducts.find(
+                  (p: any) => String(p?.name || "").trim().toLowerCase() === lowerRequestedName,
+                ) || null;
+            }
+            if (price <= 0 && curProd && Number(curProd.price) > 0) {
+              price = Number(curProd.price);
+            }
+            if (costPrice <= 0 && curProd && Number(curProd.cost_price) > 0) {
+              costPrice = Number(curProd.cost_price);
+            }
+
+            const finalName = name || curProd?.name || "Menu";
+            // Kebab Uji Test fallback: restore price to Rp 15.000 if <= 0
+            if (price <= 0 && /kebab uji test/i.test(finalName)) {
+              price = 15000;
+            }
+
+            const outletSettingsRows = ((outletsSettingsRes as any)?.data as any[]) || [];
+
+            // Calculate dynamic HPP from deduplicated recipe items using single-source-of-truth BOM logic
+            if (Array.isArray(body.recipe_items) && body.recipe_items.length > 0) {
+              body.recipe_items = dedupeRecipeItemsList(body.recipe_items);
+              const invForBom = await fetchNormalizedInventoryForBom(
+                allBusinessIds,
+                outletSettingsRows,
+              );
+              const computedHpp = computeRecipeUnitBomCost(body.recipe_items, invForBom);
+              if (computedHpp > 0) {
+                costPrice = computedHpp;
+              }
+            }
+
+            const nowIso = new Date().toISOString();
             const updatePayload: any = {
               name: finalName,
               category: categoryName,
@@ -1657,70 +1677,178 @@ export const Route = createFileRoute("/api/menu")({
               has_variants: hasVariants,
               has_recipe: hasRecipe,
               active,
-              updated_at: new Date().toISOString(),
+              updated_at: nowIso,
               channel_prices:
                 body.channel_prices && typeof body.channel_prices === "object"
                   ? body.channel_prices
                   : {},
             };
+            const safeBasePayload = {
+              name: finalName,
+              category: categoryName,
+              price,
+              active,
+              image_url: imageUrl,
+              image_crop_position: resolvedCropPos,
+              crop_x: cropX,
+              crop_y: cropY,
+              image_position_x: cropX,
+              image_position_y: cropY,
+              image_zoom: resolvedZoom,
+              zoom: resolvedZoom,
+              image_rotation: resolvedRotation,
+              rotation: resolvedRotation,
+              image_aspect_ratio: resolvedAspectRatio,
+              has_variants: hasVariants,
+              has_recipe: hasRecipe,
+              updated_at: nowIso,
+            };
+            const isMissingColumnError = (msg: string) =>
+              /cost_price|schema cache|column .* does not exist/i.test(msg || "");
 
-            const updRes = await supabaseAdmin.from("products").update(updatePayload).eq("id", id);
-
-            if (updRes.error) {
-              const updMsg = updRes.error.message || "";
-              if (!/cost_price|schema cache|column .* does not exist/i.test(updMsg)) {
-                return Response.json(
-                  { success: false, error: updMsg || "Gagal menyimpan produk" },
-                  { status: 500 },
-                );
+            const persistProduct = async (): Promise<{ data: any; error: any }> => {
+              if (curProd) {
+                const updRes = await supabaseAdmin
+                  .from("products")
+                  .update(updatePayload)
+                  .eq("id", curProd.id)
+                  .select("id, image_url, updated_at")
+                  .maybeSingle();
+                if (updRes.error && isMissingColumnError(updRes.error.message || "")) {
+                  console.warn(
+                    "[api/menu] cost_price column missing in schema cache, retrying update without cost_price:",
+                    updRes.error.message,
+                  );
+                  const retryRes = await supabaseAdmin
+                    .from("products")
+                    .update(safeBasePayload)
+                    .eq("id", curProd.id)
+                    .select("id, image_url, updated_at")
+                    .maybeSingle();
+                  return { data: retryRes.data, error: retryRes.error };
+                }
+                return { data: updRes.data, error: updRes.error };
               }
-              console.warn(
-                "[api/menu] cost_price column missing in schema cache, retrying update without cost_price:",
-                updMsg,
-              );
-              const safeBasePayload = {
-                name: finalName,
-                category: categoryName,
-                price,
-                active,
-                image_url: imageUrl,
-                image_crop_position: resolvedCropPos,
-                crop_x: cropX,
-                crop_y: cropY,
-                image_position_x: cropX,
-                image_position_y: cropY,
-                image_zoom: resolvedZoom,
-                zoom: resolvedZoom,
-                image_rotation: resolvedRotation,
-                rotation: resolvedRotation,
-                image_aspect_ratio: resolvedAspectRatio,
-                has_variants: hasVariants,
-                has_recipe: hasRecipe,
-                updated_at: new Date().toISOString(),
+
+              // Menu item belum punya baris products (ID menu_items ≠ products) → buat baris
+              // produk agar sinkron ke POS dan FK product_id pada resep/varian valid.
+              const insertPayload: any = {
+                business_id: businessId,
+                ...updatePayload,
+                stock: 999,
               };
-              const retryRes = await supabaseAdmin.from("products").update(safeBasePayload).eq("id", id);
-              if (retryRes.error) {
-                return Response.json(
-                  { success: false, error: retryRes.error.message || "Gagal menyimpan produk" },
-                  { status: 500 },
-                );
+              const insRes = await supabaseAdmin
+                .from("products")
+                .insert(insertPayload)
+                .select("id, image_url, updated_at")
+                .maybeSingle();
+              if (insRes.error && isMissingColumnError(insRes.error.message || "")) {
+                console.warn("[api/menu] insert products retry tanpa cost_price:", insRes.error.message);
+                const safeInsert: any = {
+                  business_id: businessId,
+                  ...safeBasePayload,
+                  stock: 999,
+                };
+                const retryRes = await supabaseAdmin
+                  .from("products")
+                  .insert(safeInsert)
+                  .select("id, image_url, updated_at")
+                  .maybeSingle();
+                return { data: retryRes.data, error: retryRes.error };
               }
+              return { data: insRes.data, error: insRes.error };
+            };
+
+            // Phase 2 (paralel — 1 round-trip): simpan products + menu_items
+            const [prodSaveRes] = await Promise.all([
+              persistProduct().catch((err) => ({
+                data: null,
+                error: { message: err instanceof Error ? err.message : "Gagal menyimpan produk" },
+              })),
+              Promise.resolve(
+                supabaseAdmin
+                  .from("menu_items" as any)
+                  .update({
+                    name: finalName,
+                    category_id: resolvedCatId,
+                    category: categoryName,
+                    price,
+                    selling_price: price,
+                    cost_price: costPrice,
+                    promo_price: body.promo_price ? Number(body.promo_price) : null,
+                    tax_rate: body.tax_rate !== undefined ? Number(body.tax_rate) : 0,
+                    image_url: imageUrl,
+                    image_crop_position: resolvedCropPos,
+                    crop_x: cropX,
+                    crop_y: cropY,
+                    image_position_x: cropX,
+                    image_position_y: cropY,
+                    image_zoom: resolvedZoom,
+                    zoom: resolvedZoom,
+                    image_rotation: resolvedRotation,
+                    rotation: resolvedRotation,
+                    image_aspect_ratio: resolvedAspectRatio,
+                    description: body.description || null,
+                    sku: body.sku || null,
+                    barcode: body.barcode || null,
+                    has_variants: hasVariants,
+                    has_recipe: hasRecipe,
+                    active,
+                    updated_at: nowIso,
+                  })
+                  .eq("id", id),
+              ).catch(() => ({ data: null, error: null })),
+            ]);
+
+            if (prodSaveRes.error) {
+              return Response.json(
+                { success: false, error: prodSaveRes.error.message || "Gagal menyimpan produk" },
+                { status: 500 },
+              );
             }
 
-            // Also update in menu_items table if present
-            try {
-              await supabaseAdmin
-                .from("menu_items" as any)
-                .update({
-                  name: finalName,
-                  category_id: resolvedCatId,
-                  category: categoryName,
+            const savedAt = nowIso;
+            // FK product_id opsional: hanya ID yang benar-benar ada di tabel products.
+            const productIdForFk: string | null = curProd
+              ? curProd.id
+              : ((prodSaveRes?.data as any)?.id ?? null);
+
+            const hasImageTransformPayload =
+              body.image_crop_position !== undefined ||
+              body.image_position_x !== undefined ||
+              body.image_position_y !== undefined ||
+              body.image_zoom !== undefined ||
+              body.image_rotation !== undefined ||
+              body.image_aspect_ratio !== undefined;
+            const shouldSyncCustomization =
+              Array.isArray(body.variants) ||
+              Array.isArray(body.modifiers) ||
+              Array.isArray(body.addons) ||
+              Array.isArray(body.variant_groups) ||
+              hasImageTransformPayload ||
+              body.promo_price !== undefined;
+
+            const recipeObj = Array.isArray(body.recipe_items)
+              ? {
+                  menu_item_id: id,
+                  name: `Resep ${finalName}`,
+                  yield_portions: 1,
+                  items: body.recipe_items,
+                  updated_at: savedAt,
+                }
+              : null;
+            const customizationObj = shouldSyncCustomization
+              ? {
+                  menu_item_id: id,
                   price,
                   selling_price: price,
-                  cost_price: costPrice,
-                  promo_price: body.promo_price ? Number(body.promo_price) : null,
-                  tax_rate: body.tax_rate !== undefined ? Number(body.tax_rate) : 0,
-                  image_url: imageUrl,
+                  variant_groups: variantGroupsInput,
+                  variants:
+                    Array.isArray(body.variants) && body.variants.length > 0
+                      ? body.variants
+                      : variantGroupsInput[0]?.options || [],
+                  modifiers: Array.isArray(body.modifiers) ? body.modifiers : [],
+                  addons: Array.isArray(body.addons) ? body.addons : [],
                   image_crop_position: resolvedCropPos,
                   crop_x: cropX,
                   crop_y: cropY,
@@ -1731,323 +1859,231 @@ export const Route = createFileRoute("/api/menu")({
                   image_rotation: resolvedRotation,
                   rotation: resolvedRotation,
                   image_aspect_ratio: resolvedAspectRatio,
-                  description: body.description || null,
-                  sku: body.sku || null,
-                  barcode: body.barcode || null,
-                  has_variants: hasVariants,
-                  has_recipe: hasRecipe,
-                  active,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("id", id);
-            } catch {
-              // fallback if menu_items table is not active
-            }
+                  promo_price: body.promo_price ? Number(body.promo_price) : null,
+                  tax_rate: body.tax_rate !== undefined ? Number(body.tax_rate) : 0,
+                  cost_price: costPrice,
+                  updated_at: savedAt,
+                }
+              : null;
+            const outletAssignmentsInput = Array.isArray(body.outlets) ? body.outlets : null;
 
-            // Update Recipe / BOM if provided
-            if (Array.isArray(body.recipe_items)) {
-              const recipeObj = {
-                menu_item_id: id,
-                name: `Resep ${name}`,
-                yield_portions: 1,
-                items: body.recipe_items,
-                updated_at: new Date().toISOString(),
-              };
-
-              const { data: outlets } = await supabaseAdmin
-                .from("outlets")
-                .select("id, settings")
-                .in("business_id", allBusinessIds);
-
-              for (const o of outlets || []) {
-                const cur = (o.settings as any) || {};
-                const menuRecipes = cur.menu_recipes || {};
-                menuRecipes[id] = recipeObj;
-
-                await supabaseAdmin
-                  .from("outlets")
-                  .update({
-                    settings: { ...cur, menu_recipes: menuRecipes },
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq("id", o.id);
-              }
-
-              // Also sync to relational menu_recipes, standalone recipes, and recipe_items tables
-              try {
-                const { data: existingRecs } = await supabaseAdmin
-                  .from("menu_recipes" as any)
-                  .select("id")
-                  .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
-
-                if (existingRecs && existingRecs.length > 0) {
-                  for (const er of existingRecs as any[]) {
-                    await supabaseAdmin
-                      .from("recipe_items" as any)
-                      .delete()
-                      .eq("recipe_id", er.id);
+            // A. outlets.settings: gabungkan resep + kustomisasi + alokasi outlet dalam SATU
+            // update per outlet (dulu hingga 3 pass berurutan per outlet).
+            const syncOutletSettings = async () => {
+              if (!recipeObj && !customizationObj && !outletAssignmentsInput) return;
+              await Promise.all(
+                outletSettingsRows.map(async (o: any) => {
+                  const cur = (o.settings as any) || {};
+                  const nextSettings: any = { ...cur };
+                  let changed = false;
+                  if (recipeObj) {
+                    nextSettings.menu_recipes = { ...(cur.menu_recipes || {}), [id]: recipeObj };
+                    changed = true;
                   }
+                  if (customizationObj) {
+                    nextSettings.menu_customizations = {
+                      ...(cur.menu_customizations || {}),
+                      [id]: customizationObj,
+                    };
+                    changed = true;
+                  }
+                  if (outletAssignmentsInput) {
+                    const oa = outletAssignmentsInput.find((x: any) => x?.outlet_id === o.id);
+                    if (oa) {
+                      nextSettings.outlet_menu_assignments = {
+                        ...(cur.outlet_menu_assignments || {}),
+                        [id]: {
+                          available: oa.available !== false,
+                          selling_price: oa.selling_price || null,
+                        },
+                      };
+                      changed = true;
+                    }
+                  }
+                  if (!changed) return;
                   await supabaseAdmin
+                    .from("outlets")
+                    .update({ settings: nextSettings, updated_at: savedAt })
+                    .eq("id", o.id);
+                }),
+              );
+            };
+
+            // B. Resep relasional: menu_recipes (CASCADE ke recipe_items) + baris legacy `recipes`.
+            // FK recipe_items.recipe_id → menu_recipes(id); JANGAN pernah memakai id `recipes`.
+            const syncRelationalRecipe = async () => {
+              if (!recipeObj) return;
+              const recipeOwnerFilter =
+                productIdForFk && productIdForFk !== id
+                  ? `menu_item_id.eq.${id},product_id.eq.${id},product_id.eq.${productIdForFk}`
+                  : `menu_item_id.eq.${id},product_id.eq.${id}`;
+
+              const { data: existingRecs } = await supabaseAdmin
+                .from("menu_recipes" as any)
+                .select("id")
+                .or(recipeOwnerFilter);
+              const existingRecipeIds = ((existingRecs as any[]) || [])
+                .map((r) => r?.id)
+                .filter(Boolean);
+
+              const cleanupTasks: Array<PromiseLike<unknown>> = [
+                supabaseAdmin
+                  .from("recipes" as any)
+                  .delete()
+                  .or(recipeOwnerFilter),
+              ];
+              if (existingRecipeIds.length > 0) {
+                cleanupTasks.push(
+                  supabaseAdmin
                     .from("menu_recipes" as any)
                     .delete()
-                    .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
-                }
+                    .in("id", existingRecipeIds),
+                );
+              }
+              await Promise.all(cleanupTasks.map((p) => Promise.resolve(p).catch(() => null)));
 
-                try {
-                  const { data: existingStandaloneRecs } = await supabaseAdmin
-                    .from("recipes" as any)
-                    .select("id")
-                    .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
-                  if (existingStandaloneRecs && existingStandaloneRecs.length > 0) {
-                    for (const er of existingStandaloneRecs as any[]) {
-                      await supabaseAdmin
-                        .from("recipe_items" as any)
-                        .delete()
-                        .eq("recipe_id", er.id);
-                    }
-                    await supabaseAdmin
-                      .from("recipes" as any)
-                      .delete()
-                      .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
-                  }
-                } catch {
-                  // ignore
-                }
+              if (!body.recipe_items || body.recipe_items.length === 0) return;
 
-                if (body.recipe_items.length > 0) {
-                  const { data: recData } = await supabaseAdmin
-                    .from("menu_recipes" as any)
+              const { data: recData } = await supabaseAdmin
+                .from("menu_recipes" as any)
+                .insert({
+                  business_id: businessId,
+                  menu_item_id: id,
+                  product_id: productIdForFk,
+                  name: `Resep ${finalName}`,
+                  yield_portions: 1,
+                  total_cost: costPrice,
+                  cost_per_portion: costPrice,
+                })
+                .select("id")
+                .single();
+
+              const menuRecipeRowId = (recData as any)?.id;
+              if (!menuRecipeRowId) return;
+
+              const recItemsToInsert = body.recipe_items.map((r: any) => ({
+                recipe_id: menuRecipeRowId,
+                inventory_item_id: r.inventory_item_id || r.ingredient_id || null,
+                ingredient_id: null,
+                ingredient_name: r.ingredient_name || "",
+                quantity: Number(r.quantity) || 1,
+                unit: r.unit || "gram",
+                cost_estimate: Number(r.cost_estimate) || 0,
+                cost_per_unit:
+                  Number(r.cost_estimate) && Number(r.quantity)
+                    ? Number(r.cost_estimate) / Number(r.quantity)
+                    : 0,
+              }));
+              if (recItemsToInsert.length > 0) {
+                const { error: riUpdErr } = await supabaseAdmin
+                  .from("recipe_items" as any)
+                  .insert(recItemsToInsert);
+                if (riUpdErr) {
+                  console.warn("[api/menu] update recipe_items insert warning:", riUpdErr.message);
+                }
+              }
+            };
+
+            // C. Grup varian relasional: product_id memakai ID products yang valid (bukan
+            // menu_items.id yang tidak punya baris products → FK violation).
+            const syncVariantGroups = async () => {
+              if (!Array.isArray(body.variant_groups)) return;
+              const groupOwnerFilter =
+                productIdForFk && productIdForFk !== id
+                  ? `menu_item_id.eq.${id},product_id.eq.${id},product_id.eq.${productIdForFk}`
+                  : `menu_item_id.eq.${id},product_id.eq.${id}`;
+              await supabaseAdmin
+                .from("menu_variant_groups" as any)
+                .delete()
+                .or(groupOwnerFilter);
+              if (variantGroupsInput.length === 0) return;
+              await Promise.all(
+                variantGroupsInput.map(async (grp: any, gIdx: number) => {
+                  const { data: insertedGroup, error: grpErr } = await supabaseAdmin
+                    .from("menu_variant_groups" as any)
                     .insert({
                       business_id: businessId,
                       menu_item_id: id,
-                      product_id: id,
-                      name: `Resep ${name}`,
-                      yield_portions: 1,
-                      total_cost: Number(body.cost_price) || 0,
-                      cost_per_portion: Number(body.cost_price) || 0,
+                      product_id: productIdForFk,
+                      name: grp.name || `Grup ${gIdx + 1}`,
+                      selection_type: grp.selection_type || "single",
+                      is_required: grp.is_required || false,
+                      sort_order: typeof grp.sort_order === "number" ? grp.sort_order : gIdx,
+                      active: true,
                     })
                     .select("id")
                     .single();
-
-                  let recipeRowId = (recData as any)?.id;
-                  try {
-                    const { data: standaloneRec } = await supabaseAdmin
-                      .from("recipes" as any)
-                      .insert({
-                        business_id: businessId,
-                        product_id: id,
-                        menu_item_id: id,
-                        name: `Resep ${name}`,
-                        yield_portions: 1,
-                        total_cost: Number(body.cost_price) || 0,
-                        cost_per_portion: Number(body.cost_price) || 0,
-                      })
-                      .select("id")
-                      .single();
-                    if ((standaloneRec as any)?.id) {
-                      recipeRowId = (standaloneRec as any).id;
-                    }
-                  } catch {
-                    // recipes fallback
+                  if (grpErr) {
+                    console.warn("[api/menu] menu_variant_groups insert warning:", grpErr.message);
+                    return;
                   }
-
-                  if (recipeRowId) {
-                    const recItemsToInsert = body.recipe_items.map((r: any) => ({
-                      recipe_id: recipeRowId,
-                      inventory_item_id: r.inventory_item_id || r.ingredient_id || null,
-                      ingredient_id: null,
-                      ingredient_name: r.ingredient_name || "",
-                      quantity: Number(r.quantity) || 1,
-                      unit: r.unit || "gram",
-                      cost_estimate: Number(r.cost_estimate) || 0,
-                      cost_per_unit:
-                        Number(r.cost_estimate) && Number(r.quantity)
-                          ? Number(r.cost_estimate) / Number(r.quantity)
-                          : 0,
+                  if (insertedGroup && Array.isArray(grp.options)) {
+                    const optionsToInsert = grp.options.map((opt: any, oIdx: number) => ({
+                      group_id: (insertedGroup as any).id,
+                      name: opt.name || `Pilihan ${oIdx + 1}`,
+                      additional_price: Number(opt.additional_price ?? opt.price_adjustment) || 0,
+                      price_adjustment: Number(opt.additional_price ?? opt.price_adjustment) || 0,
+                      selling_price: Number(opt.additional_price ?? opt.price_adjustment) || 0,
+                      cost_price: Number(opt.cost_price) || 0,
+                      is_default: opt.is_default || false,
+                      sort_order: typeof opt.sort_order === "number" ? opt.sort_order : oIdx,
+                      active: true,
                     }));
-                    const { error: riUpdErr } = await supabaseAdmin
-                      .from("recipe_items" as any)
-                      .insert(recItemsToInsert);
-                    if (riUpdErr) {
-                      console.warn("[api/menu] update recipe_items insert warning:", riUpdErr.message);
+                    if (optionsToInsert.length > 0) {
+                      await supabaseAdmin
+                        .from("menu_variant_options" as any)
+                        .insert(optionsToInsert);
                     }
                   }
-                }
-              } catch (recUpdErr) {
-                console.warn("[api/menu] update relational menu_recipes warning:", recUpdErr);
-              }
-            }
+                }),
+              );
+            };
 
-            const hasImageTransformPayload =
-              body.image_crop_position !== undefined ||
-              body.image_position_x !== undefined ||
-              body.image_position_y !== undefined ||
-              body.image_zoom !== undefined ||
-              body.image_rotation !== undefined ||
-              body.image_aspect_ratio !== undefined;
-
-            // Update Variants & Modifiers Customization (termasuk transform foto — agar persist ke outlets.settings)
-            if (
-              Array.isArray(body.variants) ||
-              Array.isArray(body.modifiers) ||
-              Array.isArray(body.addons) ||
-              Array.isArray(body.variant_groups) ||
-              hasImageTransformPayload ||
-              body.promo_price !== undefined
-            ) {
-              const customizationObj = {
-                menu_item_id: id,
-                price,
-                selling_price: price,
-                variant_groups: variantGroupsInput,
-                variants:
-                  Array.isArray(body.variants) && body.variants.length > 0
-                    ? body.variants
-                    : variantGroupsInput[0]?.options || [],
-                modifiers: Array.isArray(body.modifiers) ? body.modifiers : [],
-                addons: Array.isArray(body.addons) ? body.addons : [],
-                image_crop_position: resolvedCropPos,
-                crop_x: cropX,
-                crop_y: cropY,
-                image_position_x: cropX,
-                image_position_y: cropY,
-                image_zoom: resolvedZoom,
-                zoom: resolvedZoom,
-                image_rotation: resolvedRotation,
-                rotation: resolvedRotation,
-                image_aspect_ratio: resolvedAspectRatio,
-                promo_price: body.promo_price ? Number(body.promo_price) : null,
-                tax_rate: body.tax_rate !== undefined ? Number(body.tax_rate) : 0,
-                cost_price: body.cost_price ? Number(body.cost_price) : 0,
-                updated_at: new Date().toISOString(),
-              };
-
-              // Update relational tables menu_variant_groups & options
-              if (Array.isArray(body.variant_groups)) {
-                try {
-                  await supabaseAdmin
-                    .from("menu_variant_groups" as any)
-                    .delete()
-                    .or(`menu_item_id.eq.${id},product_id.eq.${id}`);
-                  for (const [gIdx, grp] of variantGroupsInput.entries()) {
-                    const { data: insertedGroup, error: grpErr } = await supabaseAdmin
-                      .from("menu_variant_groups" as any)
-                      .insert({
-                        business_id: businessId,
+            // D. Alokasi outlet relasional
+            const syncRelationalOutletAssignments = async () => {
+              if (!outletAssignmentsInput) return;
+              await Promise.all(
+                outletAssignmentsInput.map(async (oa: any) => {
+                  if (!oa?.outlet_id) return;
+                  try {
+                    await supabaseAdmin.from("outlet_menu_items" as any).upsert(
+                      {
+                        outlet_id: oa.outlet_id,
                         menu_item_id: id,
-                        product_id: id,
-                        name: grp.name || `Grup ${gIdx + 1}`,
-                        selection_type: grp.selection_type || "single",
-                        is_required: grp.is_required || false,
-                        sort_order: typeof grp.sort_order === "number" ? grp.sort_order : gIdx,
-                        active: true,
-                      })
-                      .select("id")
-                      .single();
-
-                    if (!grpErr && insertedGroup && Array.isArray(grp.options)) {
-                      const optionsToInsert = grp.options.map((opt: any, oIdx: number) => ({
-                        group_id: (insertedGroup as any).id,
-                        name: opt.name || `Pilihan ${oIdx + 1}`,
-                        additional_price: Number(opt.additional_price ?? opt.price_adjustment) || 0,
-                        price_adjustment: Number(opt.additional_price ?? opt.price_adjustment) || 0,
-                        selling_price: Number(opt.additional_price ?? opt.price_adjustment) || 0,
-                        cost_price: Number(opt.cost_price) || 0,
-                        is_default: opt.is_default || false,
-                        sort_order: typeof opt.sort_order === "number" ? opt.sort_order : oIdx,
-                        active: true,
-                      }));
-                      if (optionsToInsert.length > 0) {
-                        await supabaseAdmin
-                          .from("menu_variant_options" as any)
-                          .insert(optionsToInsert);
-                      }
-                    }
+                        product_id: productIdForFk,
+                        available: oa.available !== false,
+                        selling_price: oa.selling_price || null,
+                        cost_price: costPrice || null,
+                        updated_at: savedAt,
+                      },
+                      { onConflict: "outlet_id, menu_item_id" },
+                    );
+                  } catch {
+                    // relational fallback
                   }
-                } catch (vgUpdErr) {
-                  console.warn("[api/menu] update menu_variant_groups warning:", vgUpdErr);
-                }
-              }
+                }),
+              );
+            };
 
-              const { data: outletsForCust } = await supabaseAdmin
-                .from("outlets")
-                .select("id, settings")
-                .in("business_id", allBusinessIds);
+            // Phase 3: seluruh sinkronisasi sekunder paralel dengan batas waktu per tugas agar
+            // satu tabel bermasalah tidak menahan respons atau memicu timeout fungsi Vercel.
+            await Promise.all([
+              withServerDeadline("settings outlet", syncOutletSettings(), 9_000),
+              withServerDeadline("resep relasional", syncRelationalRecipe(), 9_000),
+              withServerDeadline("grup varian relasional", syncVariantGroups(), 9_000),
+              withServerDeadline(
+                "alokasi outlet relasional",
+                syncRelationalOutletAssignments(),
+                9_000,
+              ),
+            ]);
 
-              for (const o of outletsForCust || []) {
-                const cur = (o.settings as any) || {};
-                const menuCustomizations = cur.menu_customizations || {};
-                menuCustomizations[id] = customizationObj;
-
-                await supabaseAdmin
-                  .from("outlets")
-                  .update({
-                    settings: { ...cur, menu_customizations: menuCustomizations },
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq("id", o.id);
-              }
-            }
-
-            // Update Outlet assignments if provided
-            if (Array.isArray(body.outlets)) {
-              for (const oa of body.outlets) {
-                // Upsert to relational outlet_menu_items table
-                try {
-                  await supabaseAdmin.from("outlet_menu_items" as any).upsert(
-                    {
-                      outlet_id: oa.outlet_id,
-                      menu_item_id: id,
-                      product_id: id,
-                      available: oa.available !== false,
-                      selling_price: oa.selling_price || null,
-                      cost_price: body.cost_price ? Number(body.cost_price) : null,
-                      updated_at: new Date().toISOString(),
-                    },
-                    { onConflict: "outlet_id, menu_item_id" },
-                  );
-                } catch {
-                  // relational fallback
-                }
-
-                const { data: oData } = await supabaseAdmin
-                  .from("outlets")
-                  .select("id, settings")
-                  .eq("id", oa.outlet_id)
-                  .maybeSingle();
-
-                if (oData) {
-                  const cur = (oData.settings as any) || {};
-                  const assignments = cur.outlet_menu_assignments || {};
-                  assignments[id] = {
-                    available: oa.available !== false,
-                    selling_price: oa.selling_price || null,
-                  };
-
-                  await supabaseAdmin
-                    .from("outlets")
-                    .update({
-                      settings: { ...cur, outlet_menu_assignments: assignments },
-                      updated_at: new Date().toISOString(),
-                    })
-                    .eq("id", oa.outlet_id);
-                }
-              }
-            }
-
-            const savedAt = new Date().toISOString();
             let persistedImageUrl: string | null =
               typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null;
-            try {
-              const { data: freshProd } = await supabaseAdmin
-                .from("products")
-                .select("image_url, updated_at")
-                .eq("id", id)
-                .maybeSingle();
-              if (freshProd?.image_url) {
-                persistedImageUrl = freshProd.image_url;
-              }
-            } catch {}
+            const savedImageUrl = (prodSaveRes?.data as any)?.image_url;
+            if (typeof savedImageUrl === "string" && savedImageUrl.trim()) {
+              persistedImageUrl = savedImageUrl;
+            }
 
             const responseImageUrl =
               withMenuImageCacheBust(persistedImageUrl, savedAt) || persistedImageUrl;

@@ -10600,15 +10600,12 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
     "resolveMenuRecipe must query public.recipes joined with recipe_items by menu_item_id or product_id",
   );
 
-  // 2. depleteIngredientStock selects production-valid inventory_items columns (minimum_stock, no min_stock in select)
+  // 2. depleteIngredientStock selects inventory_items columns present in the live schema.
   assert.ok(
     posAppSrc.includes(
-      '.select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")',
-    ) &&
-      !posAppSrc.includes(
-        "yield_per_unit, yield_unit, cost_per_unit, cost_price, category, sku, min_stock",
-      ),
-    "depleteIngredientStock must select production-safe inventory_items columns without PGRST204 columns",
+      '.select("id, stock, name, unit, outlet_id, cost_price, category, minimum_stock")',
+    ),
+    "depleteIngredientStock must select live inventory_items columns and avoid schema-missing columns",
   );
 
   // 3. menu.ts avoids violating recipe_items_ingredient_id_fkey (sets ingredient_id: null and uses inventory_item_id)
@@ -10619,13 +10616,11 @@ test("POS BOM recipes FK resolution, inventory_items production columns, recipe_
     "api/menu.ts must keep ingredient_id null so inventory_item_id never violates recipe_items_ingredient_id_fkey",
   );
 
-  // 4. POS sales_orders payload uses production columns (service_amount, tax_amount, metadata) without PGRST204
+  // 4. POS sales_orders payload is filtered to columns present in the live schema.
   assert.ok(
-    posAppSrc.includes("service_amount: safeServiceCharge,") &&
-      posAppSrc.includes("tax_amount: safeTaxAmount,") &&
-      posAppSrc.includes("cash_received: cashReceivedForOrder,") &&
-      !posAppSrc.includes("service_charge: safeServiceCharge,\n      tax_amount: safeTaxAmount,"),
-    "POS checkout orderPayload must align with public.sales_orders columns so PB1 tax_amount persists without fallback loss",
+    posAppSrc.includes(".insert(toLiveSalesOrderPayload({") &&
+      posAppSrc.includes('import { toLiveSalesOrderPayload } from "@/lib/sales-order-persistence";'),
+    "POS checkout must whitelist public.sales_orders columns supported by the live schema",
   );
 
   // 5. HR service maps clock_in/clock_out <-> check_in_time/check_out_time and queries allBizIds for HQ /staff
@@ -12886,19 +12881,17 @@ test("Alignment migration adds every column the QRIS writer sends", () => {
 });
 
 console.log("\n▶ SHIFT REVENUE LEDGER");
-test("Shift close writes total_sales, total_orders and closed_at", () => {
+test("Shift close writes only live-schema fields and includes non-cash revenue", () => {
   const shiftPageSrc = fs.readFileSync(
     path.join(process.cwd(), "src/pages/pos/PosShiftCashPage.tsx"),
     "utf8",
   );
   assert.ok(
-    shiftPageSrc.includes("total_sales: effectiveShiftTotalSales") &&
-      shiftPageSrc.includes("total_orders: effectiveShiftOrderCount"),
-    "tutup shift harus menulis total_sales & total_orders (cash_sales bukan omzet)",
-  );
-  assert.ok(
-    (shiftPageSrc.match(/closed_at: endTime/g) || []).length >= 2,
-    "closed_at harus ditulis pada update utama DAN pada retry",
+    shiftPageSrc.includes("actual_ending_cash: actual") &&
+      shiftPageSrc.includes("end_time: endTime") &&
+      !shiftPageSrc.includes("total_sales:") &&
+      !shiftPageSrc.includes("closed_at:"),
+    "tutup shift hanya boleh menulis kolom yang tersedia pada pos_shifts live",
   );
   assert.ok(
     shiftPageSrc.includes("liveCashSales + liveNonCashSales"),
@@ -12906,7 +12899,7 @@ test("Shift close writes total_sales, total_orders and closed_at", () => {
   );
 });
 
-test("Checkout increments shift totals from the DB, not from a stale cache", () => {
+test("Checkout syncs live shift cash columns and avoids absent revenue columns", () => {
   const posAppSrc = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
@@ -12916,12 +12909,10 @@ test("Checkout increments shift totals from the DB, not from a stale cache", () 
     "utf8",
   );
   assert.ok(
-    offlineSyncSrc.includes("total_sales, total_orders"),
-    "checkout harus membaca total_sales terbaru dari DB sebelum menambah",
-  );
-  assert.ok(
-    offlineSyncSrc.includes("newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal"),
-    "total_sales harus read-modify-write terhadap DB (bukan mulai dari 0)",
+    offlineSyncSrc.includes("opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash") &&
+      !offlineSyncSrc.includes("total_sales") &&
+      !offlineSyncSrc.includes("total_orders"),
+    "offline checkout hanya boleh membaca kolom pos_shifts yang tersedia di live schema",
   );
   assert.ok(
     !/const prevTotals = shiftTotalsRef\.current\.get/.test(posAppSrc),
@@ -12930,7 +12921,7 @@ test("Checkout increments shift totals from the DB, not from a stale cache", () 
   // Non-cash payments must reach the shift too.
   assert.ok(
     /shiftObj\.totalSales\s*=\s*\n?\s*\(Number\(shiftObj\.totalSales\) \|\| 0\)/.test(posAppSrc),
-    "objek shift lokal harus menambah totalSales untuk SEMUA metode bayar",
+    "objek shift lokal tetap menghitung omzet untuk SEMUA metode bayar",
   );
 });
 
@@ -15999,6 +15990,57 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
   );
 });
 
+test("POS BOM inventory access never queries the absent live sku column", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const start = app.indexOf("async function depleteIngredientStock({");
+  const end = app.indexOf("\nconst UUID_PATTERN", start);
+  const depletionSource = start >= 0 && end > start ? app.slice(start, end) : "";
+  const collectTypeScriptFiles = (directory) =>
+    fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) return collectTypeScriptFiles(entryPath);
+      return /\.tsx?$/.test(entry.name) ? [entryPath] : [];
+    });
+  const inventoryQuerySources = collectTypeScriptFiles(path.resolve(process.cwd(), "src"))
+    .map((filePath) => fs.readFileSync(filePath, "utf8"))
+    .join("\n");
+
+  assert.ok(depletionSource, "BOM inventory depletion function exists");
+  assert.doesNotMatch(
+    depletionSource,
+    /\bsku\b/i,
+    "inventory_items live schema has no sku column",
+  );
+  assert.doesNotMatch(
+    inventoryQuerySources,
+    /\.from\(["']inventory_items["'][\s\S]{0,350}?\.select\(["'`][^"'`)]*\bsku\b/i,
+    "no inventory_items query in src may select the absent sku column",
+  );
+});
+
+test("POS sales-order persistence only sends columns supported by the live schema", async () => {
+  const { toLiveSalesOrderPayload } = await loadTypeScriptModule(
+    "src/lib/sales-order-persistence.ts",
+  );
+
+  assert.deepStrictEqual(
+    toLiveSalesOrderPayload({
+      business_id: "business-id",
+      order_number: "POS-1",
+      total: 25000,
+      created_at: "2026-12-21T00:00:00.000Z",
+      tax_amount: 2500,
+      metadata: { tax_amount: 2500 },
+    }),
+    {
+      business_id: "business-id",
+      order_number: "POS-1",
+      total: 25000,
+      created_at: "2026-12-21T00:00:00.000Z",
+    },
+  );
+});
+
 test("Versi APK, changelog, dan workflow rilis konsisten", () => {
   const releaseVersion = appChangelog.APP_RELEASE_VERSION;
   const packageMetadata = JSON.parse(readSrc("package.json"));
@@ -17457,9 +17499,9 @@ test("Poller notifikasi POS & HQ: proyeksi ringan + limit + hidden-skip", () => 
   // Query shift HQ tidak lagi select('*').
   assert.ok(
     app.includes(
-      '"id,status,start_time,end_time,updated_at,cashier_name,outlet_name,outlet_id,starting_cash,ending_cash,expected_ending_cash"',
+      '"id,status,start_time,cashier_name,opening_cash,cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes"',
     ),
-    "query shift HQ memakai proyeksi kolom eksplisit",
+    "query shift HQ memakai kolom pos_shifts yang tersedia di live schema",
   );
 
   // Throttle pada listener wake.

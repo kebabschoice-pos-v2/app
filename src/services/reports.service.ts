@@ -264,7 +264,7 @@ export function normalizeAnalyticsFilter(filter?: AnalyticsFilter): {
 }
 
 const POS_SHIFT_REPORT_SELECT =
-  "id, business_id, outlet_id, shift_id, starting_cash, opening_cash, opened_at, start_time, closed_at, end_time, total_cash_out, cash_difference, created_at";
+  "id, business_id, outlet_id, opening_cash, start_time, end_time, actual_ending_cash, total_cash_out, cash_difference, created_at";
 const CASH_MOVEMENT_REPORT_SELECT =
   "id, business_id, outlet_id, shift_id, type, amount, reason, description, created_at";
 
@@ -529,12 +529,9 @@ export async function getComprehensiveAnalytics(
     // 5b. Shifts, Cash Movements, and Waste Records from Wave 1
     let shiftsData: any[] = ((shiftsRes?.data as any[]) || []).map((s: any) => ({
       ...s,
-      starting_cash: Number(s.starting_cash ?? s.opening_cash ?? 0),
-      opening_cash: Number(s.opening_cash ?? s.starting_cash ?? 0),
-      opened_at: s.opened_at || s.start_time || null,
-      start_time: s.start_time || s.opened_at || null,
-      closed_at: s.closed_at || s.end_time || null,
-      end_time: s.end_time || s.closed_at || null,
+      starting_cash: Number(s.opening_cash || 0),
+      opened_at: s.start_time || null,
+      closed_at: s.end_time || null,
     }));
 
     const cashMovementsData: any[] = ((cmRes?.data as any[]) || []).map((m: any) => ({

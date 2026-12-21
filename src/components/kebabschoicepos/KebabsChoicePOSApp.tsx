@@ -382,6 +382,7 @@ import {
 import { PosCafeTablesPanel } from "@/components/pos/PosCafeTablesPanel";
 import { PosSplitBillModal, type SplitBillSource } from "@/components/pos/PosSplitBillModal";
 import type { PosCheckoutExtras } from "@/lib/pos-checkout-context";
+import { toLiveSalesOrderPayload } from "@/lib/sales-order-persistence";
 import type { OpenBillLine, OpenBillRecord } from "@/lib/open-bill-types";
 import { openBillLinesSubtotal } from "@/lib/open-bill-types";
 import {
@@ -6098,12 +6099,13 @@ async function depleteIngredientStock({
   // Selecting them up front would fail the WHOLE query with PGRST204 on a
   // database that has not run migration 20261207000000 yet (POS would stop
   // depleting stock entirely), so the safe column list always works first.
-  const YIELD_COLUMNS = "id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock, yield_per_unit, yield_unit";
+  const YIELD_COLUMNS =
+    "id, stock, name, unit, outlet_id, cost_price, category, minimum_stock, yield_per_unit, yield_unit";
 
   let origInvRow: any = null;
   if (ingredient.inventory_item_id) {
     const { data, error: lookupErr } = await (supabase.from("inventory_items" as any) as any)
-      .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
+      .select("id, stock, name, unit, outlet_id, cost_price, category, minimum_stock")
       .eq("id", ingredient.inventory_item_id)
       .eq("business_id", businessId)
       .maybeSingle();
@@ -6116,7 +6118,7 @@ async function depleteIngredientStock({
   // Fallback: search by ingredient_name if not found by id — MUST stay inside the same business
   if (!origInvRow && ingredient.ingredient_name) {
     let nameQuery = (supabase.from("inventory_items" as any) as any)
-      .select("id, stock, name, unit, outlet_id, cost_price, category, sku, minimum_stock")
+      .select("id, stock, name, unit, outlet_id, cost_price, category, minimum_stock")
       .eq("business_id", businessId)
       .ilike("name", ingredient.ingredient_name.trim());
     if (chosenOutletId) {
@@ -6171,31 +6173,16 @@ async function depleteIngredientStock({
   if (chosenOutletId && origInvRow.outlet_id !== chosenOutletId) {
     try {
       let branchSpecificRows: any[] | null = null;
-      if (origInvRow.sku) {
-        const { data: skuMatch, error: skuErr } = await (supabase.from("inventory_items" as any) as any)
-          .select(YIELD_COLUMNS)
-          .eq("business_id", businessId)
-          .eq("outlet_id", chosenOutletId)
-          .eq("sku", origInvRow.sku)
-          .limit(1);
-        if (skuErr) {
-          console.error("[BOM Depletion] Gagal membaca item cabang by SKU:", skuErr.message);
-        }
-        branchSpecificRows = skuMatch;
+      const { data: nameMatch, error: branchNameErr } = await (supabase.from("inventory_items" as any) as any)
+        .select(YIELD_COLUMNS)
+        .eq("business_id", businessId)
+        .eq("outlet_id", chosenOutletId)
+        .ilike("name", origInvRow.name.trim())
+        .limit(1);
+      if (branchNameErr) {
+        console.error("[BOM Depletion] Gagal membaca item cabang by nama:", branchNameErr.message);
       }
-
-      if (!branchSpecificRows || branchSpecificRows.length === 0) {
-        const { data: nameMatch, error: branchNameErr } = await (supabase.from("inventory_items" as any) as any)
-          .select(YIELD_COLUMNS)
-          .eq("business_id", businessId)
-          .eq("outlet_id", chosenOutletId)
-          .ilike("name", origInvRow.name.trim())
-          .limit(1);
-        if (branchNameErr) {
-          console.error("[BOM Depletion] Gagal membaca item cabang by nama:", branchNameErr.message);
-        }
-        branchSpecificRows = nameMatch;
-      }
+      branchSpecificRows = nameMatch;
 
       if (branchSpecificRows && branchSpecificRows.length > 0) {
         targetInvRow = mergeYieldFromMeta(branchSpecificRows[0]);
@@ -6206,7 +6193,6 @@ async function depleteIngredientStock({
           business_id: businessId,
           outlet_id: chosenOutletId,
           name: origInvRow.name,
-          sku: origInvRow.sku || null,
           category: origInvRow.category || "Bahan Baku",
           unit: origInvRow.unit || "kg",
           cost_price: Number(origInvRow.cost_price) || 0,
@@ -6217,7 +6203,6 @@ async function depleteIngredientStock({
           stock: 0,
           minimum_stock: Number(origInvRow.minimum_stock ?? origInvRow.min_stock) || 5,
           active: true,
-          is_active: true,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -6285,9 +6270,6 @@ async function depleteIngredientStock({
     item_name: targetInvRow.name,
     outlet_id: chosenOutletId || targetInvRow.outlet_id || null,
     order_id: orderId || null,
-    reference_id: orderId || orderNumber,
-    reference_type: "pos_order",
-    type: "pos_sale",
     movement_type: "pos_sale",
     quantity: convertedQuantity,
     unit: targetInvRow.unit || ingredient.unit || "gram",
@@ -6324,9 +6306,6 @@ async function depleteIngredientStock({
     inventory_item_id: targetInvRow.id,
     outlet_id: chosenOutletId || targetInvRow.outlet_id || null,
     order_id: orderId || null,
-    reference_id: orderId || orderNumber,
-    reference_type: "pos_order",
-    type: "pos_sale",
     movement_type: "pos_sale",
     quantity: convertedQuantity,
     unit: targetInvRow.unit || ingredient.unit || "gram",
@@ -6348,10 +6327,11 @@ async function depleteIngredientStock({
       business_id: businessId,
       inventory_item_id: targetInvRow.id,
       outlet_id: chosenOutletId || targetInvRow.outlet_id || null,
-      reference_id: orderId || orderNumber,
-      reference_type: "pos_order",
-      type: "pos_sale",
+      order_id: orderId || null,
+      movement_type: "pos_sale",
       quantity: convertedQuantity,
+      unit: targetInvRow.unit || ingredient.unit || "gram",
+      remaining_stock: newStock,
       notes: movementSnapshotNotes,
       created_at: movementCreatedAt,
     });
@@ -6737,8 +6717,8 @@ function PosPage({
           const { data: dbShifts } = await supabase
             .from("pos_shifts" as any)
             .select(
-              "id,cashier_name,outlet_name,outlet_id,starting_cash,start_time,end_time,status," +
-                "cash_sales,total_cash_in,total_cash_out,expected_ending_cash,ending_cash,notes",
+              "id,cashier_name,outlet_name,outlet_id,opening_cash,start_time,end_time,status," +
+                "cash_sales,total_cash_in,total_cash_out,expected_ending_cash,actual_ending_cash,notes",
             )
             .eq("business_id", snapshot.businessId)
             .eq("status", "open")
@@ -6759,14 +6739,14 @@ function PosPage({
               teamMembers: row.team_members,
               outletName: row.outlet_name || matchedOutletName,
               outletId: row.outlet_id || selectedOutletId,
-              startingCash: Number(row.starting_cash) || 0,
+              startingCash: Number(row.opening_cash) || 0,
               startTime: row.start_time,
               status: "open",
               cashSales: Number(row.cash_sales) || 0,
               totalCashIn: Number(row.total_cash_in) || 0,
               totalCashOut: Number(row.total_cash_out) || 0,
               expectedEndingCash:
-                Number(row.expected_ending_cash) || Number(row.starting_cash) || 0,
+                Number(row.expected_ending_cash) || Number(row.opening_cash) || 0,
               notes: row.notes,
             };
             updateActiveShiftIfChanged(liveShift);
@@ -8878,55 +8858,19 @@ function PosPage({
         const paidAtIso = new Date().toISOString();
         let res = await supabase
           .from("sales_orders")
-          .insert({
+          .insert(toLiveSalesOrderPayload({
             ...orderPayload,
+            business_id: businessId,
             total: safeQrisTotal,
-            tax_amount: safeQrisTax,
-            metadata: {
-              ...(orderPayload?.metadata || {}),
-              tax_amount: safeQrisTax,
-              tax_rate: effectiveTaxRate,
-            },
             payment_method: "qris",
             status: "paid",
             paid_at: paidAtIso,
-          })
+          }) as any)
           .select("id")
           .single();
 
         if (res.error) {
-          const coreQrisPayload: Record<string, any> = {
-            business_id: businessId,
-            order_number: orderNumber,
-            total: safeQrisTotal,
-            tax_amount: safeQrisTax,
-            bom_deducted: orderPayload?.bom_deducted !== false,
-            metadata: { tax_amount: safeQrisTax, tax_rate: effectiveTaxRate },
-            payment_method: "qris",
-            status: "paid",
-            channel: orderPayload?.channel || pendingOrder?.orderType || "dine_in",
-            paid_at: paidAtIso,
-          };
-          if (chosenOutletId && isValidUuid(chosenOutletId)) {
-            coreQrisPayload.outlet_id = chosenOutletId;
-          }
-          if (effectiveCustomerId && isValidUuid(effectiveCustomerId)) {
-            coreQrisPayload.customer_id = effectiveCustomerId;
-          }
-          res = await supabase
-            .from("sales_orders")
-            .insert(coreQrisPayload as any)
-            .select("id")
-            .single();
-
-          if (res.error) {
-            delete coreQrisPayload.outlet_id;
-            res = await supabase
-              .from("sales_orders")
-              .insert(coreQrisPayload as any)
-              .select("id")
-              .single();
-          }
+          console.warn("[QRIS] sales_orders insert gagal:", res.error.message);
         }
 
         if (res.error || !res.data?.id) {
@@ -9104,6 +9048,7 @@ function PosPage({
       notes: orderPayload?.notes || null,
       subtotal: safeQrisSubtotal,
       discount_amount: safeQrisDiscount,
+      bom_deducted: orderPayload?.bom_deducted !== false,
       voucher_discount: safeQrisVoucherDiscount,
       loyalty_discount: safeQrisLoyaltyDiscount,
       loyalty_points_redeemed: safeQrisLoyaltyPointsRedeemed,
@@ -10196,6 +10141,7 @@ function PosPage({
       notes: orderPayload.notes || null,
       subtotal: safeSubtotal,
       discount_amount: safeDiscountAmount,
+      bom_deducted: orderPayload?.bom_deducted !== false,
       cashReceived,
       changeAmount,
       items: receiptData.items,
@@ -17384,7 +17330,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           const { data, error } = await supabase
             .from("pos_shifts" as any)
             .select(
-              "id,status,start_time,end_time,updated_at,cashier_name,outlet_name,outlet_id,starting_cash,ending_cash,expected_ending_cash",
+              "id,status,start_time,end_time,updated_at,cashier_name,outlet_name,outlet_id,opening_cash,actual_ending_cash,expected_ending_cash",
             )
             .eq("business_id", businessId)
             .order("updated_at", { ascending: false })
@@ -17494,8 +17440,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           shift.updated_at || shift.end_time || shift.start_time,
         );
         const cashVariance =
-          shift.ending_cash != null && shift.expected_ending_cash != null
-            ? Number(shift.ending_cash) - Number(shift.expected_ending_cash)
+          shift.actual_ending_cash != null && shift.expected_ending_cash != null
+            ? Number(shift.actual_ending_cash) - Number(shift.expected_ending_cash)
             : Number((shift as { cash_difference?: number }).cash_difference || 0);
         if (shift.status === "open") {
           activeShiftCount += 1;
@@ -18224,7 +18170,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     try {
       let openShiftsQuery = supabase
         .from("pos_shifts" as any)
-        .select("id,status,start_time,cashier_name,starting_cash,cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes")
+        .select("id,status,start_time,cashier_name,opening_cash,cash_sales,total_cash_in,total_cash_out,expected_ending_cash,notes")
         .eq("status", "open")
         .eq("outlet_id", out.id);
       if (snapshot.businessId) {
@@ -18243,14 +18189,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           teamMembers: row.team_members,
           outletName: out.name,
           outletId: out.id,
-          startingCash: Number(row.starting_cash) || 0,
+          startingCash: Number(row.opening_cash) || 0,
           startTime: row.start_time,
           status: "open",
           cashSales: Number(row.cash_sales) || 0,
           totalCashIn: Number(row.total_cash_in) || 0,
           totalCashOut: Number(row.total_cash_out) || 0,
           expectedEndingCash:
-            Number(row.expected_ending_cash) || Number(row.starting_cash) || 0,
+            Number(row.expected_ending_cash) || Number(row.opening_cash) || 0,
           notes: row.notes,
         };
         localStorage.setItem(`kebabschoicepos_active_shift_${out.id}`, JSON.stringify(liveShift));

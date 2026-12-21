@@ -476,12 +476,12 @@ async function syncCashMovement(op: OfflineOperation): Promise<void> {
   if (shiftId && (moveType === "in" || moveType === "out") && moveAmount > 0) {
     const { data: shiftRow } = await supabase
       .from("pos_shifts" as any)
-      .select("total_cash_in, total_cash_out, expected_ending_cash, opening_cash, starting_cash, cash_sales")
+      .select("total_cash_in, total_cash_out, expected_ending_cash, opening_cash, cash_sales")
       .eq("id", shiftId)
       .maybeSingle();
     if (shiftRow) {
       const amt = moveAmount;
-      const base = Number((shiftRow as any).opening_cash ?? (shiftRow as any).starting_cash) || 0;
+      const base = Number((shiftRow as any).opening_cash) || 0;
       const cashSales = Number((shiftRow as any).cash_sales) || 0;
       const cashIn = (Number((shiftRow as any).total_cash_in) || 0) + (moveType === "in" ? amt : 0);
       const cashOut = (Number((shiftRow as any).total_cash_out) || 0) + (moveType === "out" ? amt : 0);

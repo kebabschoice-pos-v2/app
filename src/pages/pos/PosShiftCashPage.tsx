@@ -85,9 +85,9 @@ interface PosShift {
   endTime?: string;
   status: "open" | "closed";
   cashSales: number;
-  /** Total revenue (cash + non-cash). Mirrors `pos_shifts.total_sales`. */
+  /** Total revenue (cash + non-cash), calculated for display from paid orders. */
   totalSales?: number;
-  /** Number of paid orders in the shift. Mirrors `pos_shifts.total_orders`. */
+  /** Number of paid orders in the shift, calculated for display. */
   totalOrders?: number;
   totalCashIn: number;
   totalCashOut: number;
@@ -1239,14 +1239,13 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
       if (isOnline()) {
         try {
-          let { data: inserted, error: insertErr } = await supabase
+          const { data: inserted, error: insertErr } = await supabase
             .from("pos_shifts" as any)
             .insert({
               business_id: resolvedBusinessId,
               outlet_id: safeOutletUuid,
               cashier_id: safeUserUuid,
               cashier_name: cashierName,
-              team_members: teamMembers,
               outlet_name: resolvedOutletName,
               opening_cash: startCash,
               start_time: startTimeIso,
@@ -1259,58 +1258,6 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             })
             .select("id")
             .maybeSingle();
-
-          // Fallback to core columns in 20260930000000_pos_shifts_and_cash_movements.sql if team_members column is absent
-          if (insertErr) {
-            console.warn("[pos_shifts] Retrying open shift insert without optional columns:", insertErr.message);
-            const retryRes = await supabase
-              .from("pos_shifts" as any)
-              .insert({
-                business_id: resolvedBusinessId,
-                outlet_id: safeOutletUuid,
-                cashier_id: safeUserUuid,
-                cashier_name: cashierName,
-                outlet_name: resolvedOutletName,
-                opening_cash: startCash,
-                start_time: startTimeIso,
-                status: "open",
-                cash_sales: 0,
-                total_cash_in: 0,
-                total_cash_out: 0,
-                expected_ending_cash: startCash,
-                notes: teamMembers ? `Kru: ${teamMembers}` : null,
-              })
-              .select("id")
-              .maybeSingle();
-            inserted = retryRes.data;
-            insertErr = retryRes.error;
-          }
-
-          // Second fallback for schemas using starting_cash & user_id
-          if (insertErr) {
-            console.warn("[pos_shifts] Retrying open shift insert with starting_cash/user_id schema:", insertErr.message);
-            const retryRes2 = await supabase
-              .from("pos_shifts" as any)
-              .insert({
-                business_id: resolvedBusinessId,
-                outlet_id: safeOutletUuid,
-                user_id: safeUserUuid,
-                cashier_name: cashierName,
-                outlet_name: resolvedOutletName,
-                starting_cash: startCash,
-                start_time: startTimeIso,
-                status: "open",
-                cash_sales: 0,
-                total_cash_in: 0,
-                total_cash_out: 0,
-                expected_ending_cash: startCash,
-                notes: teamMembers ? `Kru: ${teamMembers}` : null,
-              })
-              .select("id")
-              .maybeSingle();
-            inserted = retryRes2.data;
-            insertErr = retryRes2.error;
-          }
 
           if (insertErr || !(inserted as any)?.id) {
             if (isLikelyNetworkError(insertErr)) {
@@ -1569,12 +1516,9 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
     const closePayload = {
       end_time: endTime,
-      closed_at: endTime,
       status: "closed",
       outlet_name: resolvedCloseOutletName,
       cash_sales: effectiveCashSales,
-      total_sales: effectiveShiftTotalSales,
-      total_orders: effectiveShiftOrderCount,
       total_cash_in: totalCashIn,
       total_cash_out: totalCashOut,
       expected_ending_cash: computedExpected,
@@ -1601,20 +1545,13 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
         });
       } else {
       try {
-        let { data: closedRows, error: closeErr } = await supabase
+        const { data: closedRows, error: closeErr } = await supabase
           .from("pos_shifts" as any)
           .update({
             end_time: endTime,
-            // `closed_at` is the column reports read. Writing only `end_time`
-            // left two closed shifts with closed_at = NULL in production.
-            closed_at: endTime,
             status: "closed",
             outlet_name: resolvedCloseOutletName,
             cash_sales: effectiveCashSales,
-            // Total shift revenue. Before this, `total_sales` was never
-            // written, so every shift closed with Rp 0 revenue in the DB.
-            total_sales: effectiveShiftTotalSales,
-            total_orders: effectiveShiftOrderCount,
             total_cash_in: totalCashIn,
             total_cash_out: totalCashOut,
             expected_ending_cash: computedExpected,
@@ -1627,33 +1564,6 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
           .eq("business_id", businessId)
           .eq("status", "open")
           .select("id");
-
-        if (closeErr) {
-          console.warn("[pos_shifts] Retrying close shift with ending_cash schema:", closeErr.message);
-          const retryClose = await supabase
-            .from("pos_shifts" as any)
-            .update({
-              end_time: endTime,
-              closed_at: endTime,
-              status: "closed",
-              outlet_name: resolvedCloseOutletName,
-              cash_sales: effectiveCashSales,
-              total_sales: effectiveShiftTotalSales,
-              total_orders: effectiveShiftOrderCount,
-              total_cash_in: totalCashIn,
-              total_cash_out: totalCashOut,
-              expected_ending_cash: computedExpected,
-              ending_cash: actual,
-              notes: closingNotes,
-              updated_at: endTime,
-            })
-            .eq("id", activeShift.id)
-            .eq("business_id", businessId)
-            .eq("status", "open")
-            .select("id");
-          closedRows = retryClose.data;
-          closeErr = retryClose.error;
-        }
 
         if (closeErr || !closedRows || closedRows.length === 0) {
           if (isLikelyNetworkError(closeErr)) {

@@ -1,4 +1,13 @@
-export const APP_RELEASE_VERSION = "2.0.115";
+export const APP_RELEASE_VERSION = "2.0.116";
+
+export const APP_RELEASE_NOTES_v2_0_116 = {
+  version: "2.0.116",
+  title: "Perbaikan BOM POS dan kolom shift live",
+  bullets: [
+    "Checkout BOM membaca dan mengurangi seluruh bahan resep tanpa meminta kolom inventory_items.sku yang tidak ada di DB live",
+    "Payload order, pergerakan stok, dan shift POS diselaraskan dengan kolom tabel live agar tidak gagal karena kolom yang tidak tersedia",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_115 = {
   version: "2.0.115",
@@ -177,6 +186,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.116",
+    badge: "Perbaikan",
+    title: "Perbaikan BOM POS dan kolom shift live",
+    summary:
+      "Checkout BOM menggunakan semua item resep tanpa kolom inventory_items.sku; payload order, pergerakan stok, dan shift diselaraskan dengan schema DB live.",
+    location: "POS → Checkout & Shift Kasir",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.115",
     badge: "Perbaikan",

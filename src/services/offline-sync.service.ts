@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { toLiveSalesOrderPayload } from "@/lib/sales-order-persistence";
 import { resolveTenantScope } from "@/lib/tenant-scope";
 
 export interface CachedCatalogData {
@@ -606,7 +607,7 @@ export async function syncPendingTransactions(
         const orderPayload = { ...tx.raw_order_payload };
         let { data: newOrder, error: orderErr } = await supabase
           .from("sales_orders")
-          .insert(orderPayload)
+          .insert(toLiveSalesOrderPayload(orderPayload) as any)
           .select("id")
           .single();
 
@@ -764,9 +765,6 @@ export async function syncPendingTransactions(
             inventory_item_id: dep.inventory_item_id,
             outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
             order_id: orderId,
-            reference_id: orderId,
-            reference_type: "pos_order",
-            type: "pos_sale",
             movement_type: "pos_sale",
             quantity: dep.quantity,
             unit: dep.unit,
@@ -782,10 +780,11 @@ export async function syncPendingTransactions(
               business_id: tx.business_id,
               inventory_item_id: dep.inventory_item_id,
               outlet_id: tx.outlet_id && tx.outlet_id !== "all" ? tx.outlet_id : null,
-              reference_id: orderId,
-              reference_type: "pos_order",
-              type: "pos_sale",
+              order_id: orderId,
+              movement_type: "pos_sale",
               quantity: dep.quantity,
+              unit: dep.unit,
+              remaining_stock: progress.remaining_stock,
               notes: progress.notes,
               created_at: progress.created_at,
             });
@@ -849,7 +848,7 @@ export async function syncPendingTransactions(
             const { data: byId, error: byIdError } = await supabase
               .from("pos_shifts" as any)
               .select(
-                "id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash, total_sales, total_orders",
+                "id, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash",
               )
               .eq("id", validShiftUuid)
               .eq("business_id", tx.business_id)
@@ -861,7 +860,7 @@ export async function syncPendingTransactions(
             const { data: byOutlet, error: byOutletError } = await supabase
               .from("pos_shifts" as any)
               .select(
-                "id, starting_cash, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash, total_sales, total_orders",
+                "id, opening_cash, cash_sales, total_cash_in, total_cash_out, expected_ending_cash",
               )
               .eq("business_id", tx.business_id)
               .eq("outlet_id", validOutletUuid)
@@ -873,23 +872,13 @@ export async function syncPendingTransactions(
           }
 
           if (shiftRow?.id) {
-            const baseStartCash = Number(shiftRow.starting_cash ?? shiftRow.opening_cash) || 0;
+            const baseStartCash = Number(shiftRow.opening_cash) || 0;
             const newCashSales = (Number(shiftRow.cash_sales) || 0) + cashToAdd;
             const totalCashIn = Number(shiftRow.total_cash_in) || 0;
             const totalCashOut = Number(shiftRow.total_cash_out) || 0;
             const newExpected = baseStartCash + newCashSales + totalCashIn - totalCashOut;
 
-            // Revenue totals, not just cash: a shift that took QRIS/transfer
-            // used to keep `total_sales = 0` forever.
-            const orderTotal = Number(tx.total) || 0;
-            const newTotalSales = (Number(shiftRow.total_sales) || 0) + orderTotal;
-            const newTotalOrders = (Number(shiftRow.total_orders) || 0) + 1;
-
-            const shiftUpdate: Record<string, unknown> = {
-              total_sales: newTotalSales,
-              total_orders: newTotalOrders,
-              updated_at: new Date().toISOString(),
-            };
+            const shiftUpdate: Record<string, unknown> = { updated_at: new Date().toISOString() };
             if (cashToAdd > 0) {
               shiftUpdate.cash_sales = newCashSales;
               shiftUpdate.expected_ending_cash = newExpected;

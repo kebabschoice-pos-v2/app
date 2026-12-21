@@ -346,7 +346,7 @@ export async function fetchOwnerMonitoring(
 
   const shiftsP = ((supabase.from("pos_shifts" as any) as any) as any)
     .select(
-      "id,outlet_id,cashier_name,ending_cash,actual_ending_cash,expected_ending_cash,end_time,status",
+      "id,outlet_id,cashier_name,actual_ending_cash,expected_ending_cash,end_time,status",
     )
     .eq("business_id", businessId)
     .eq("status", "closed")

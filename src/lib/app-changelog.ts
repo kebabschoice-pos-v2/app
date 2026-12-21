@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.113";
+export const APP_RELEASE_VERSION = "2.0.114";
+
+export const APP_RELEASE_NOTES_v2_0_114 = {
+  version: "2.0.114",
+  title: "Foto menu WYSIWYG di Editor, /menu, dan /pos",
+  bullets: [
+    "Satu komponen MenuPhotoFrame (bingkai 1:1 + object-contain + rumus transform yang sama persis) dipakai di Editor Foto, kartu /menu, dan kartu /pos",
+    "Framing yang diatur di Editor (posisi X/Y, zoom, rotasi) kini 100% WYSIWYG di kartu /menu dan /pos",
+    "Kartu /pos tidak lagi memotong bagian atas foto (dulu object-cover + h-28/aspect-[4/3]); sekarang 1:1 seperti Editor",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_113 = {
   version: "2.0.113",
@@ -157,6 +167,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.114",
+    badge: "Perbaikan",
+    title: "Foto menu WYSIWYG di Editor, /menu, dan /pos",
+    summary:
+      "Editor Foto Menu & Framing POS, kartu daftar HQ /menu, dan kartu produk kasir /pos kini memakai satu komponen gambar bersama (MenuPhotoFrame) dengan bingkai 1:1, object-fit contain, serta rumus translate/scale/rotate yang identik. Framing di Editor (posisi X/Y, zoom, rotasi) jadi 100% WYSIWYG di /menu dan /pos; kartu /pos tidak lagi memotong bagian atas foto.",
+    location: "HQ → Menu, POS → Kasir",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.113",
     badge: "Perbaikan",

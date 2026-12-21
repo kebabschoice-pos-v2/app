@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
-def customVersionCode = project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 20113
-def customVersionName = project.hasProperty('appVersionName') ? project.property('appVersionName').toString() : "2.0.113"
+def customVersionCode = project.hasProperty('appVersionCode') ? project.property('appVersionCode').toInteger() : 20114
+def customVersionName = project.hasProperty('appVersionName') ? project.property('appVersionName').toString() : "2.0.114"
 
 android {
     namespace "com.kebabschoice.pos"

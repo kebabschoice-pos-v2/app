@@ -91,6 +91,8 @@ import {
 import { validateVariantGroupsInput } from "@/lib/menu-variants";
 import { getManagerPermissions, type ManagerPermissions } from "@/services/manager-permissions.service";
 import { cn } from "@/lib/utils";
+import { MenuPhotoFrame } from "@/components/kebabschoicepos/MenuPhotoFrame";
+import { resolveMenuPhotoFraming } from "@/components/kebabschoicepos/menuPhoto";
 
 interface IndonesianPriceInputProps {
   value: number | null | undefined;
@@ -850,25 +852,6 @@ export function MenuManagement() {
       );
     }
     toast.success("Foto menu dan posisi framing 1:1 berhasil diterapkan");
-  }
-
-  // Consistent realtime image transform style helper
-  function computeImageStyle(
-    crop:
-      | { x: number; y: number; image_position_x?: number; image_position_y?: number }
-      | null
-      | undefined,
-    zoom: number | undefined,
-    rotation: number | undefined,
-  ) {
-    const x = crop?.image_position_x ?? crop?.x ?? 50;
-    const y = crop?.image_position_y ?? crop?.y ?? 50;
-    const z = zoom || 1.0;
-    const r = rotation || 0;
-    return {
-      transform: `translate(${x - 50}%, ${y - 50}%) scale(${z}) rotate(${r}deg)`,
-      transformOrigin: "center center",
-    };
   }
 
   async function handleEditorImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1840,32 +1823,19 @@ export function MenuManagement() {
                 className="group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card/90 p-2.5 sm:p-3 shadow-soft transition-all hover:border-primary/40 hover:shadow-md backdrop-blur-xl"
               >
                 <div>
-                  {/* Photo & Status Overlay */}
-                  <div className="relative w-full h-28 sm:h-32 overflow-hidden rounded-xl bg-muted/60 mb-2 border border-border/40">
-                    {item.image_url ? (
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        style={computeImageStyle(
-                          item.image_crop_position ||
-                            (item.image_position_x !== undefined &&
-                            item.image_position_y !== undefined
-                              ? { x: item.image_position_x, y: item.image_position_y }
-                              : item.crop_x !== undefined && item.crop_y !== undefined
-                                ? { x: item.crop_x, y: item.crop_y }
-                                : null),
-                          item.image_zoom ?? item.zoom,
-                          item.image_rotation ?? item.rotation,
-                        )}
-                        className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground/40">
+                  {/* Photo & Status Overlay — bingkai 1:1 bersama (WYSIWYG dengan Editor) */}
+                  <MenuPhotoFrame
+                    src={item.image_url}
+                    alt={item.name}
+                    framing={resolveMenuPhotoFraming(item)}
+                    className="mb-2 w-full rounded-xl border border-border/40"
+                    placeholder={
+                      <div className="flex flex-col items-center justify-center text-muted-foreground/40">
                         <UtensilsCrossed className="size-8 mb-1" />
                         <span className="text-xs font-semibold">Tidak ada foto</span>
                       </div>
-                    )}
-
+                    }
+                  >
                     {/* Status badge */}
                     <div className="absolute top-2 left-2">
                       <span
@@ -1886,7 +1856,7 @@ export function MenuManagement() {
                         {(item.category_name || "").trim() || "Tanpa Kategori"}
                       </span>
                     </div>
-                  </div>
+                  </MenuPhotoFrame>
 
                   {/* Title & SKU */}
                   <div className="flex items-start justify-between gap-2">
@@ -2042,30 +2012,15 @@ export function MenuManagement() {
                     <tr key={item.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-2 pl-4 pr-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-                            {item.image_url ? (
-                              <img
-                                src={item.image_url}
-                                alt={item.name}
-                                style={computeImageStyle(
-                                  item.image_crop_position ||
-                                    (item.image_position_x !== undefined &&
-                                    item.image_position_y !== undefined
-                                      ? { x: item.image_position_x, y: item.image_position_y }
-                                      : item.crop_x !== undefined && item.crop_y !== undefined
-                                        ? { x: item.crop_x, y: item.crop_y }
-                                        : null),
-                                  item.image_zoom ?? item.zoom,
-                                  item.image_rotation ?? item.rotation,
-                                )}
-                                className="h-full w-full object-contain"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-muted-foreground/40">
-                                <UtensilsCrossed className="size-5" />
-                              </div>
-                            )}
-                          </div>
+                          <MenuPhotoFrame
+                            src={item.image_url}
+                            alt={item.name}
+                            framing={resolveMenuPhotoFraming(item)}
+                            className="size-9 shrink-0 rounded-lg border border-border"
+                            placeholder={
+                              <UtensilsCrossed className="size-5 text-muted-foreground/40" />
+                            }
+                          />
                           <div>
                             <p className="font-black text-sm">{item.name}</p>
                             <p className="text-[0.6875rem] font-mono text-muted-foreground">
@@ -2254,28 +2209,31 @@ export function MenuManagement() {
                     {/* Photo Section: Compact Thumbnail + Edit Foto Button */}
                     <div className="rounded-2xl border border-border bg-muted/20 p-4">
                       <div className="flex flex-col sm:flex-row items-center gap-5">
-                        {/* Photo Thumbnail */}
-                        <div className="relative size-32 aspect-square shrink-0 overflow-hidden rounded-2xl border-2 border-border bg-card shadow-sm flex items-center justify-center">
-                          {imageUrl ? (
-                            <img
-                              src={imageUrl}
-                              alt="Foto Menu"
-                              style={computeImageStyle(imageCropPosition, imageZoom, imageRotation)}
-                              className="h-full w-full object-contain transition-transform"
-                            />
-                          ) : (
-                            <div className="flex flex-col items-center justify-center text-muted-foreground/40 text-center p-2">
+                        {/* Photo Thumbnail — bingkai 1:1 bersama */}
+                        <MenuPhotoFrame
+                          src={imageUrl}
+                          alt="Foto Menu"
+                          framing={{
+                            x: imageCropPosition?.x,
+                            y: imageCropPosition?.y,
+                            zoom: imageZoom,
+                            rotation: imageRotation,
+                          }}
+                          className="size-32 shrink-0 rounded-2xl border-2 border-border shadow-sm"
+                          imageClassName="transition-transform"
+                          placeholder={
+                            <div className="flex flex-col items-center justify-center p-2 text-center text-muted-foreground/40">
                               <ImageIcon className="size-8 mb-1" />
                               <span className="text-xs font-semibold">Belum Ada Foto</span>
                             </div>
-                          )}
-
+                          }
+                        >
                           {imageUrl && (
                             <span className="absolute bottom-1 right-1 rounded-md bg-black/75 px-1.5 py-0.5 text-xs font-bold text-white backdrop-blur-xs">
                               1:1 POS
                             </span>
                           )}
-                        </div>
+                        </MenuPhotoFrame>
 
                         {/* Photo Actions & Info */}
                         <div className="flex-1 space-y-2 text-center sm:text-left">
@@ -3372,24 +3330,20 @@ export function MenuManagement() {
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
                         {/* Product Preview Card */}
                         <div className="rounded-2xl border border-border bg-card p-3 space-y-2.5 shadow-sm">
-                          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-border/60 bg-muted">
-                            {imageUrl ? (
-                              <img
-                                src={imageUrl}
-                                alt="POS Preview"
-                                style={computeImageStyle(
-                                  imageCropPosition,
-                                  imageZoom,
-                                  imageRotation,
-                                )}
-                                className="h-full w-full object-contain"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-muted-foreground/40">
-                                <UtensilsCrossed className="size-8" />
-                              </div>
-                            )}
-
+                          <MenuPhotoFrame
+                            src={imageUrl}
+                            alt="POS Preview"
+                            framing={{
+                              x: imageCropPosition?.x,
+                              y: imageCropPosition?.y,
+                              zoom: imageZoom,
+                              rotation: imageRotation,
+                            }}
+                            className="w-full rounded-xl border border-border/60"
+                            placeholder={
+                              <UtensilsCrossed className="size-8 text-muted-foreground/40" />
+                            }
+                          >
                             {promoPrice && promoPrice < price && (
                               <div className="absolute top-2 right-2">
                                 <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-black uppercase tracking-wider text-white shadow-md">
@@ -3397,7 +3351,7 @@ export function MenuManagement() {
                                 </span>
                               </div>
                             )}
-                          </div>
+                          </MenuPhotoFrame>
 
                           <div>
                             <p className="text-xs font-bold text-primary uppercase tracking-wider">
@@ -3986,9 +3940,27 @@ export function MenuManagement() {
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
               {/* Interactive 1:1 POS Canvas with Direct Drag, Mouse Wheel Zoom & Touch Support */}
               <div className="flex flex-col items-center justify-center space-y-3">
-                <div
+                <MenuPhotoFrame
                   ref={canvasRef}
-                  className="relative aspect-square size-64 sm:size-72 overflow-hidden rounded-3xl border-2 border-primary/50 bg-zinc-950 shadow-2xl transition-all cursor-grab active:cursor-grabbing select-none flex items-center justify-center touch-none ring-4 ring-primary/10"
+                  src={editorImageUrl || null}
+                  alt="Preview 1:1 POS Card"
+                  framing={{
+                    x: editorCropPosition.x,
+                    y: editorCropPosition.y,
+                    zoom: editorZoom,
+                    rotation: editorRotation,
+                  }}
+                  className="size-64 sm:size-72 shrink-0 rounded-3xl border-2 border-primary/50 shadow-2xl transition-all cursor-grab active:cursor-grabbing touch-none ring-4 ring-primary/10"
+                  imageClassName="transition-transform duration-75"
+                  placeholder={
+                    <div className="flex h-full w-full flex-col items-center justify-center p-4 text-center text-zinc-500">
+                      <ImageIcon className="size-10 mb-2 opacity-50" />
+                      <p className="text-xs font-bold">Belum ada gambar yang dipilih</p>
+                      <p className="text-xs mt-1 text-zinc-400">
+                        Pilih file atau masukkan URL gambar di bawah
+                      </p>
+                    </div>
+                  }
                   onPointerDown={(e) => {
                     if (e.button !== 0 && e.pointerType === "mouse") return;
                     setIsCanvasDragging(true);
@@ -4035,23 +4007,6 @@ export function MenuManagement() {
                     toast.info("Posisi foto direset ke tengah (1.0x, 0°, 50%/50%)");
                   }}
                 >
-                  {editorImageUrl ? (
-                    <img
-                      src={editorImageUrl}
-                      alt="Preview 1:1 POS Card"
-                      style={computeImageStyle(editorCropPosition, editorZoom, editorRotation)}
-                      className="absolute inset-0 h-full w-full object-contain select-none pointer-events-none transition-transform duration-75"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center text-zinc-500 text-center p-4">
-                      <ImageIcon className="size-10 mb-2 opacity-50" />
-                      <p className="text-xs font-bold">Belum ada gambar yang dipilih</p>
-                      <p className="text-xs mt-1 text-zinc-400">
-                        Pilih file atau masukkan URL gambar di bawah
-                      </p>
-                    </div>
-                  )}
-
                   {/* 1:1 Grid Overlay (Rule of Thirds) */}
                   <div className="pointer-events-none absolute inset-0 border border-white/20">
                     <div className="absolute inset-x-0 top-1/3 border-b border-white/10" />
@@ -4065,7 +4020,7 @@ export function MenuManagement() {
                     1:1 POS Card | X: {editorCropPosition.x}% Y: {editorCropPosition.y}% | Zoom:{" "}
                     {Math.round(editorZoom * 100)}% | Rotasi: {editorRotation}°
                   </div>
-                </div>
+                </MenuPhotoFrame>
               </div>
 
               {/* Source Controls: Upload or URL */}

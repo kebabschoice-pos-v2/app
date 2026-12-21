@@ -168,6 +168,8 @@ const BusinessProfilePage = lazy(() =>
 );
 import { getStaffList, type StaffItem } from "@/services/staff.service";
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
+import { MenuPhotoFrame } from "@/components/kebabschoicepos/MenuPhotoFrame";
+import { resolveMenuPhotoFraming } from "@/components/kebabschoicepos/menuPhoto";
 import {
   autoPrintReceiptForOrder,
   getAutoPrintReceipt,
@@ -10927,21 +10929,19 @@ function PosPage({
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <div className="relative flex w-9 h-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted border border-border/50">
-                          {product.image_url ? (
-                            <img
-                              src={product.image_url}
-                              alt={product.name}
-                              className="w-9 h-9 object-cover pointer-events-none"
-                            />
-                          ) : (
+                        <MenuPhotoFrame
+                          src={product.image_url}
+                          alt={product.name}
+                          framing={resolveMenuPhotoFraming(product)}
+                          className="size-9 shrink-0 rounded-md border border-border/50"
+                          placeholder={
                             <img
                               src="/logo-brand.png?v=2"
                               alt={product.name}
-                              className="w-6 h-6 object-contain opacity-80"
+                              className="h-6 w-6 object-contain opacity-80"
                             />
-                          )}
-                        </div>
+                          }
+                        />
                         <div className="min-w-0 flex items-center gap-1.5">
                           <p className="text-xs font-semibold text-foreground truncate">
                             {product.name}
@@ -11014,37 +11014,27 @@ function PosPage({
                     )}
 
                     <div>
-                      {/* Gambar Kotak Proporsional (rounded-md, tidak mepet garis bingkai atas karena p-2.5 seragam) */}
-                      <div
-                        className={cn(
-                          "relative w-full flex items-center justify-center overflow-hidden rounded-md bg-muted border border-border/50 mb-2",
-                          posViewMode === "compact" ? "aspect-[4/3]" : "h-28",
-                        )}
-                      >
-                        {renderSoldOutBadge(product.id, "absolute bottom-1 left-1")}
-                        {product.image_url ? (
-                          <img
-                            src={product.image_url}
-                            alt={product.name}
-                            style={{
-                              transform: `translate(${(product.image_position_x ?? product.image_crop_position?.x ?? 50) - 50}%, ${(product.image_position_y ?? product.image_crop_position?.y ?? 50) - 50}%) scale(${product.image_zoom || product.zoom || 1}) rotate(${product.image_rotation || product.rotation || 0}deg)`,
-                              transformOrigin: "center center",
-                            }}
-                            className="h-full w-full object-cover pointer-events-none transition-transform group-hover:scale-105"
-                          />
-                        ) : (
+                      {/* Gambar Kotak 1:1 bersama — identik dengan Editor Foto & kartu /menu */}
+                      <MenuPhotoFrame
+                        src={product.image_url}
+                        alt={product.name}
+                        framing={resolveMenuPhotoFraming(product)}
+                        className="mb-2 w-full rounded-md border border-border/50"
+                        placeholder={
                           <img
                             src="/logo-brand.png?v=2"
                             alt={product.name}
                             className="h-9 w-9 object-contain opacity-80"
                           />
-                        )}
+                        }
+                      >
                         {isPromo && (
                           <span className="absolute top-1.5 left-1.5 z-10 rounded-md bg-rose-600 px-1.5 py-0.5 text-[0.5625rem] font-black uppercase tracking-wider text-white shadow-xs">
                             PROMO
                           </span>
                         )}
-                      </div>
+                        {renderSoldOutBadge(product.id, "absolute bottom-1 left-1")}
+                      </MenuPhotoFrame>
 
                       {/* Nama Menu Seimbang */}
                       <p
@@ -12241,21 +12231,13 @@ function PosPage({
               {/* Modal Header Kompak (h-11, thumbnail w-9 h-9, judul text-sm font-bold + harga dasar inline) */}
               <div className="pos-dialog-header flex h-11 shrink-0 items-center justify-between gap-2.5 px-3.5">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="relative w-9 h-9 overflow-hidden rounded-lg bg-primary/10 flex items-center justify-center text-primary font-black shrink-0 border border-border/50">
-                    {customizingProduct.image_url ? (
-                      <img
-                        src={customizingProduct.image_url}
-                        alt={customizingProduct.name}
-                        style={{
-                          transform: `translate(${(customizingProduct.image_position_x ?? customizingProduct.image_crop_position?.x ?? 50) - 50}%, ${(customizingProduct.image_position_y ?? customizingProduct.image_crop_position?.y ?? 50) - 50}%) scale(${customizingProduct.image_zoom || customizingProduct.zoom || 1}) rotate(${customizingProduct.image_rotation || customizingProduct.rotation || 0}deg)`,
-                          transformOrigin: "center center",
-                        }}
-                        className="h-full w-full object-cover pointer-events-none"
-                      />
-                    ) : (
-                      <UtensilsCrossed className="size-4" />
-                    )}
-                  </div>
+                  <MenuPhotoFrame
+                    src={customizingProduct.image_url}
+                    alt={customizingProduct.name}
+                    framing={resolveMenuPhotoFraming(customizingProduct)}
+                    className="size-9 shrink-0 rounded-lg border border-border/50"
+                    placeholder={<UtensilsCrossed className="size-4" />}
+                  />
                   <div className="flex items-baseline gap-2 min-w-0 flex-1">
                     <h3 className="text-sm font-bold text-foreground truncate">
                       {customizingProduct.name}

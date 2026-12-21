@@ -2044,7 +2044,7 @@ test("Image Editor CSS transform calculation translates X/Y in realtime regardle
   const pannedStyle = computeImageStyle({ x: 70, y: 35 }, 1.5, 90);
   assert.strictEqual(pannedStyle, "translate(20%, -15%) scale(1.5) rotate(90deg)");
 
-  // Verify POS App and Menu Management both use identical transform logic
+  // Verify the shared framing helper owns the transform, and every surface renders through it
   const menuMgmt = fs.readFileSync(
     path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
     "utf8",
@@ -2053,11 +2053,22 @@ test("Image Editor CSS transform calculation translates X/Y in realtime regardle
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
+  const menuPhoto = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/menuPhoto.ts"),
+    "utf8",
+  );
 
-  assert.ok(menuMgmt.includes("computeImageStyle"), "MenuManagement must define computeImageStyle");
   assert.ok(
-    posApp.includes("translate("),
-    "KebabsChoicePOSApp must use CSS translate for image positioning",
+    menuPhoto.includes("translate(${round2(x - 50)}%, ${round2(y - 50)}%) scale(${zoom}) rotate(${rotation}deg)"),
+    "menuPhoto.ts must own the single CSS translate/scale/rotate formula",
+  );
+  assert.ok(
+    menuMgmt.includes("MenuPhotoFrame") && menuMgmt.includes("resolveMenuPhotoFraming"),
+    "MenuManagement must render photos via the shared MenuPhotoFrame + resolver",
+  );
+  assert.ok(
+    posApp.includes("MenuPhotoFrame"),
+    "KebabsChoicePOSApp must render product photos via MenuPhotoFrame",
   );
   assert.ok(
     posApp.includes("pointer-events-none"),
@@ -2292,10 +2303,10 @@ test("Photo Menu Editor simplifies to fixed 1:1 POS frame with interactive drag,
     "MenuManagement must provide Reset Posisi ke Tengah button",
   );
 
-  // 3. Object-cover 1:1 rendering in POS & HQ
+  // 3. Shared 1:1 WYSIWYG rendering in POS & HQ
   assert.ok(
-    menuMgmt.includes("computeImageStyle"),
-    "MenuManagement must compute transform styles dynamically",
+    menuMgmt.includes("MenuPhotoFrame") && menuMgmt.includes("resolveMenuPhotoFraming"),
+    "MenuManagement must render/transform photos via the shared MenuPhotoFrame helper",
   );
   assert.ok(
     posApp.includes("image_position_x") || posApp.includes("image_crop_position"),
@@ -6513,9 +6524,10 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
   assert.ok(
     posAppCode.includes("grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5") &&
       posAppCode.includes("rounded-lg border bg-card p-2.5") &&
-      posAppCode.includes("rounded-md bg-muted border border-border/50 mb-2") &&
+      posAppCode.includes("MenuPhotoFrame") &&
+      posAppCode.includes("mb-2 w-full rounded-md border border-border/50") &&
       posAppCode.includes("active:scale-95 transition-transform duration-100"),
-    "Default Kotak Padat catalog must use grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5, rounded-lg card with uniform p-2.5, rounded-md image, and active:scale-95 tactile transition",
+    "Default Kotak Padat catalog must use grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5, rounded-lg card with uniform p-2.5, shared 1:1 rounded-md MenuPhotoFrame image, and active:scale-95 tactile transition",
   );
 
   // 2. Step 1 — Smart Cart <aside> strictly contains ONLY items, summary & Tahan/Bayar (zero customer/channel clutter)
@@ -18727,6 +18739,103 @@ test("Supabase backup crypto round-trip (gzip + AES-256-GCM)", async () => {
   assert(blob.length > 32, "encrypted blob must have payload");
   const out = decryptJsonPayload(blob, key);
   assert.strictEqual(out.tables.businesses[0].name, "Demo");
+});
+
+test("MenuPhotoFrame: editor, /menu, and /pos share one 1:1 contain framing contract (WYSIWYG)", async () => {
+  const menuPhoto = await loadTypeScriptModule(
+    "src/components/kebabschoicepos/menuPhoto.ts",
+  );
+  const frameSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/MenuPhotoFrame.tsx"),
+    "utf8",
+  );
+  const menuMgmt = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/MenuManagement.tsx"),
+    "utf8",
+  );
+  const posApp = fs.readFileSync(
+    path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
+    "utf8",
+  );
+
+  // 1. Shared helper resolves DB columns in the same priority order for /menu and /pos
+  assert.deepStrictEqual(
+    menuPhoto.resolveMenuPhotoFraming({
+      image_position_x: 57,
+      image_position_y: 100,
+      image_zoom: 2.2,
+      image_rotation: 0,
+    }),
+    { x: 57, y: 100, zoom: 2.2, rotation: 0 },
+  );
+  assert.deepStrictEqual(
+    menuPhoto.resolveMenuPhotoFraming({
+      image_crop_position: { x: 30, y: 70 },
+      crop_x: 30,
+      crop_y: 70,
+    }),
+    { x: 30, y: 70, zoom: 1, rotation: 0 },
+  );
+  assert.deepStrictEqual(menuPhoto.resolveMenuPhotoFraming(null), {
+    x: 50,
+    y: 50,
+    zoom: 1,
+    rotation: 0,
+  });
+
+  // 2. The exact same inline style for the editor state and for the stored product/menu
+  const editorStyle = menuPhoto.buildMenuPhotoImageStyle({
+    x: 57,
+    y: 100,
+    zoom: 2.2,
+    rotation: 0,
+  });
+  const storedStyle = menuPhoto.buildMenuPhotoImageStyle(
+    menuPhoto.resolveMenuPhotoFraming({
+      image_position_x: 57,
+      image_position_y: 100,
+      image_zoom: 2.2,
+      image_rotation: 0,
+    }),
+  );
+  assert.deepStrictEqual(editorStyle, storedStyle);
+  assert.strictEqual(editorStyle.objectFit, "contain");
+  assert.strictEqual(editorStyle.objectPosition, "center center");
+  assert.strictEqual(editorStyle.transformOrigin, "center center");
+  assert.strictEqual(editorStyle.transform, "translate(7%, 50%) scale(2.2) rotate(0deg)");
+
+  // 3. Frame contract: always aspect-square + contain, never object-cover, no fixed h-*
+  assert.ok(
+    frameSrc.includes('MENU_PHOTO_ASPECT_CLASS') &&
+      frameSrc.includes('buildMenuPhotoImageStyle(framing)'),
+    "MenuPhotoFrame must render the 1:1 frame with the shared image style",
+  );
+  assert.ok(
+    menuPhoto.MENU_PHOTO_ASPECT_CLASS === "aspect-square" &&
+      menuPhoto.MENU_PHOTO_FIT === "contain",
+    "framing constants must be aspect-square + contain",
+  );
+  assert.ok(
+    !posApp.includes("object-cover pointer-events-none") &&
+      !menuMgmt.includes("h-28 sm:h-32 overflow-hidden rounded-xl bg-muted/60") &&
+      !menuMgmt.includes("aspect-[4/3] w-full overflow-hidden rounded-xl border border-border/60"),
+    "Legacy non-1:1/cover photo containers must be gone from /menu and /pos",
+  );
+
+  // 4. All photo surfaces render through MenuPhotoFrame
+  assert.ok(
+    menuMgmt.includes("MenuPhotoFrame") &&
+      menuMgmt.includes("resolveMenuPhotoFraming(item)") &&
+      menuMgmt.includes("Preview 1:1 POS Card") &&
+      menuMgmt.includes("ref={canvasRef}"),
+    "Editor preview and HQ /menu cards/thumbnails must use MenuPhotoFrame",
+  );
+  assert.ok(
+    posApp.includes("MenuPhotoFrame") &&
+      posApp.includes("resolveMenuPhotoFraming(product)") &&
+      posApp.includes("resolveMenuPhotoFraming(customizingProduct)"),
+    "POS product cards, list rows, and variant modal must use MenuPhotoFrame",
+  );
 });
 
 await settleAsyncTests();

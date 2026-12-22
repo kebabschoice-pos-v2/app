@@ -23,6 +23,7 @@ import {
   formatReceiptAmount,
   formatReceiptItem,
   formatReceiptPaymentMethod,
+  formatReceiptStoreTitle,
   getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "../lib/receipt-format.ts";
@@ -1186,7 +1187,14 @@ export async function renderThermalReceiptWysiwygRaster(
   const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
-  const storeTitle = (settings.store_name ?? payload.storeName ?? "").trim();
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId,
+  );
+  const storeTitle = formatReceiptStoreTitle(
+    settings.store_name ?? payload.storeName ?? "",
+    effectiveOutletName,
+  );
   const addressText = settings.address ?? payload.branchAddress ?? payload.address ?? "";
   const phoneText = settings.phone ?? payload.phone ?? "";
   const headerMessage =
@@ -1340,22 +1348,10 @@ export async function renderThermalReceiptWysiwygRaster(
       y += 2;
     }
 
-    // 3. Header info: Cabang, Alamat, Telp, Ucapan Awal
+    // 3. Header info: Alamat, Telp, Ucapan Awal
     ctx.font = `500 ${headerInfoPx}px ${fontStack}`;
     ctx.textAlign = "center";
     ctx.fillStyle = "#000000";
-
-    const effectiveOutletName = resolveActivePosOutletName(
-      payload.outletName,
-      payload.outletId,
-    );
-    if (effectiveOutletName) {
-      const wrapped = wrapCanvasText(ctx, `Cabang: ${effectiveOutletName}`, CONTENT_W);
-      for (const l of wrapped) {
-        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
-        y += Math.round(headerInfoPx * 1.2);
-      }
-    }
 
     if (showAddress && addressText) {
       const wrapped = wrapCanvasText(ctx, addressText, CONTENT_W);
@@ -1796,11 +1792,14 @@ export function encodeEscPosReceipt(
     "58mm";
 
   // Settings from HQ /receipt-settings take priority #1 (including deliberately cleared fields)
-  const storeTitle = (
-    settings.store_name ??
-    payload.storeName ??
-    ""
-  ).trim();
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId,
+  );
+  const storeTitle = formatReceiptStoreTitle(
+    settings.store_name ?? payload.storeName ?? "",
+    effectiveOutletName,
+  );
 
   const addressText =
     settings.address ??
@@ -1892,14 +1891,6 @@ export function encodeEscPosReceipt(
   appendBytes(ESC_POS.FONT_A);
   appendBytes(ESC_POS.TEXT_NORMAL);
 
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId,
-  );
-  if (effectiveOutletName) {
-    const wrappedOutlet = wrapWordBoundaryText(`Cabang: ${effectiveOutletName}`, headerWrapChars);
-    for (const l of wrappedOutlet) appendLine(l);
-  }
   if (showAddress !== false && addressText) {
     const wrappedAddr = wrapWordBoundaryText(addressText, headerWrapChars);
     for (const l of wrappedAddr) appendLine(l);

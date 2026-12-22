@@ -81,6 +81,40 @@ export function sanitizeEscPosText(text: unknown): string {
     .replace(/[^\x20-\x7E\n]/g, "");
 }
 
+/**
+ * Formats a single receipt header title combining store name and active outlet name
+ * without duplicating either name or emitting a separate "Cabang:" line.
+ */
+export function formatReceiptStoreTitle(
+  storeName?: string | null,
+  outletName?: string | null,
+): string {
+  const base = String(storeName ?? "").trim();
+  const branch = String(outletName ?? "")
+    .trim()
+    .replace(/^cabang\s*:\s*/i, "")
+    .trim();
+
+  if (!branch) return base;
+  if (!base) return branch;
+
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+
+  const normBase = normalize(base);
+  const normBranch = normalize(branch);
+  if (!normBranch || normBase === normBranch || normBase.includes(normBranch)) {
+    return base;
+  }
+  if (normBranch.includes(normBase)) {
+    return branch;
+  }
+  return `${base} - ${branch}`;
+}
+
 function parseVariantParts(value?: string | null): string[] {
   return String(value || "")
     .split(/[•·|,;\n]+/)

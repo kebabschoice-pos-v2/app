@@ -6052,8 +6052,8 @@ test("Manual top-up on one operational jar does not change sibling jars; waterfa
     "Section headers (operasional & gaji) must use flex-col gap-3 + flex-wrap actions row",
   );
   assert.ok(
-    moneyCode.includes("totalOpPaidInScope"),
-    "Owner profit base must subtract paid operational amounts, not accumulated jar float",
+    moneyCode.includes("labaBersihRiilWaterfall - currentSalaryPaid - totalCashOut"),
+    "Owner profit base must equal Laba Bersih Riil minus salary and cash out (deducting Celengan Operasional)",
   );
 
   function normalizeOutletId(outletId) {
@@ -10433,9 +10433,14 @@ await (async () => {
       { show_cashier: false, feed_lines: 0 },
     );
     const escHiddenStr = Buffer.from(escHiddenCashier).toString("utf8");
+    const escHiddenFlat = escHiddenStr.replace(/\s+/g, " ");
     assert.ok(
-      escHiddenStr.includes("Cabang: kebab pasar jumat"),
-      "Thermal ESC/POS must print active outlet 'kebab pasar jumat'",
+      escHiddenFlat.includes("Kebab's Choice Official - kebab pasar jumat"),
+      "Thermal ESC/POS must print single combined store/outlet header 'Kebab's Choice Official - kebab pasar jumat'",
+    );
+    assert.ok(
+      !escHiddenStr.includes("Cabang:"),
+      "Thermal ESC/POS must not print a separate 'Cabang:' header line",
     );
     assert.ok(!escHiddenStr.includes("Flagship"), "Thermal ESC/POS must never print 'Flagship'");
     assert.ok(
@@ -19166,6 +19171,100 @@ test("UI: Login Activity memakai WIB dan zoom halaman tidak dikunci", () => {
   assert.ok(
     !bundle.includes("maximum-scale=1") && !bundle.includes("user-scalable=no"),
     "template bundle dist juga tidak boleh mengunci zoom",
+  );
+});
+
+// --- RILIS 2.0.119: Header struk 1 baris, simpan receipt_settings live, rumus Laba Bersih Owner ---
+console.log("\n▶ RILIS 2.0.119: HEADER STRUK, SIMPAN RECEIPT_SETTINGS & LABA BERSIH OWNER");
+
+test("Header struk 1 baris tanpa label cabang terpisah atau duplikasi nama", async () => {
+  const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Pasar Jum'at"),
+    "Kebab's Choice - Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice - Pasar Jum'at", "Pasar Jum'at"),
+    "Kebab's Choice - Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Kebab's Choice - Pasar Jum'at"),
+    "Kebab's Choice - Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang: Pasar Jum'at"),
+    "Kebab's Choice - Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Kebab's Choice"),
+    "Kebab's Choice",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", undefined),
+    "Kebab's Choice",
+  );
+
+  const paperView = readSrcLf("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  const thermal = readSrcLf("src/services/thermal-printer.service.ts");
+  const receiptImg = readSrcLf("src/lib/receipt-image.ts");
+  assert.ok(
+    paperView.includes("formatReceiptStoreTitle") && !paperView.includes("Cabang: {"),
+    "ReceiptPaperView harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
+  );
+  assert.ok(
+    thermal.includes("formatReceiptStoreTitle") && !thermal.includes("Cabang: ${"),
+    "thermal-printer.service (Mode Presisi & Mode Cepat) harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
+  );
+  assert.ok(
+    receiptImg.includes("formatReceiptStoreTitle") && !receiptImg.includes("Cabang: ${"),
+    "receipt-image.ts harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
+  );
+});
+
+test("Simpan receipt_settings hanya mengirim kolom live (tanpa phone/address) dan aman dari duplikat/23505", () => {
+  for (const rel of ["src/services/receipt.service.ts", "src/routes/api/receipt-settings.ts"]) {
+    const src = readSrcLf(rel);
+    const cleanMatch = src.match(/const cleanPayload = \{([\s\S]*?)\n\s*\};/);
+    assert.ok(cleanMatch, `${rel} harus mendefinisikan cleanPayload`);
+    const cleanBlock = cleanMatch[1];
+    assert.ok(
+      !/\b(phone|address|business_name)\s*:/.test(cleanBlock),
+      `${rel} cleanPayload untuk tabel receipt_settings tidak boleh memuat kolom yang tidak ada di DB live (phone/address/business_name)`,
+    );
+    assert.ok(
+      cleanBlock.includes("logo_shape:") && cleanBlock.includes("feed_lines:"),
+      `${rel} cleanPayload harus tetap menyertakan logo_shape dan feed_lines`,
+    );
+    assert.ok(
+      src.includes("const cleanJsonPayload = {") &&
+        src.includes("phone: resolvedPhone") &&
+        src.includes("address: resolvedAddress"),
+      `${rel} cleanJsonPayload harus tetap menyimpan phone & address untuk outlets.settings.receipt`,
+    );
+    assert.ok(
+      /\.order\("updated_at",\s*\{\s*ascending:\s*false\s*\}\)\s*\.limit\(1\)/.test(src),
+      `${rel} lookup receipt_settings harus memakai order + limit(1) agar aman dari PGRST116`,
+    );
+    assert.ok(
+      src.includes('=== "23505"'),
+      `${rel} insert receipt_settings harus menangani konflik unik 23505 dengan re-select + update`,
+    );
+  }
+});
+
+test("Kartu 5. Laba Bersih Owner mengurangi Celengan Operasional (Laba Bersih Riil − Kas & Gaji Keluar)", () => {
+  const money = readSrcLf("src/pages/money/MoneyAllocationPage.tsx");
+  assert.ok(
+    money.includes("labaBersihRiilWaterfall - currentSalaryPaid - totalCashOut"),
+    "MoneyAllocationPage baseProfit harus dihitung dari labaBersihRiilWaterfall - currentSalaryPaid - totalCashOut",
+  );
+  assert.ok(
+    !money.includes("totalOpPaidInScope"),
+    "MoneyAllocationPage tidak boleh lagi memakai totalOpPaidInScope yang melewatkan Celengan Operasional",
+  );
+  assert.ok(
+    money.includes("Omzet − HPP − operasional − gaji/kas keluar"),
+    "Keterangan kartu 5 harus tetap selaras dengan rumus",
   );
 });
 

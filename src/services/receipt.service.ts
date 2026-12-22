@@ -648,6 +648,10 @@ export async function updateReceiptSettings(
       String(rawOutletId).trim().toLowerCase() === "null";
     const targetOutletId = isHqMode ? null : String(rawOutletId).trim();
 
+    const resolvedPhone =
+      typeof payload.phone === "string" ? payload.phone.trim() : (activeBus.phone || null);
+    const resolvedAddress =
+      typeof payload.address === "string" ? payload.address.trim() : (activeBus.address || null);
     const cleanPayload = {
       store_name:
         typeof payload.store_name === "string"
@@ -656,8 +660,6 @@ export async function updateReceiptSettings(
       receipt_header: typeof payload.receipt_header === "string" ? payload.receipt_header.trim() : "",
       receipt_footer: typeof payload.receipt_footer === "string" ? payload.receipt_footer.trim() : "",
       logo_url: payload.logo_url ?? null,
-      phone: typeof payload.phone === "string" ? payload.phone.trim() : (activeBus.phone || null),
-      address: typeof payload.address === "string" ? payload.address.trim() : (activeBus.address || null),
       show_business_name: payload.show_business_name !== false,
       show_logo: payload.show_logo !== false,
       show_address: payload.show_address !== false,
@@ -680,15 +682,29 @@ export async function updateReceiptSettings(
       print_mode: normalizeReceiptPrintMode(payload.print_mode) as ReceiptPrintMode,
       logo_shape: normalizeLogoShape(payload.logo_shape),
       logo_width_px: Number.isFinite(Number(payload.logo_width_px))
-        ? Number(payload.logo_width_px)
+        ? Math.round(Number(payload.logo_width_px))
         : (payload.paper_size === "80mm" ? 200 : 150),
-      store_name_px: Number.isFinite(Number(payload.store_name_px)) ? Number(payload.store_name_px) : 20,
-      header_info_px: Number.isFinite(Number(payload.header_info_px)) ? Number(payload.header_info_px) : 12,
-      meta_text_px: Number.isFinite(Number(payload.meta_text_px)) ? Number(payload.meta_text_px) : 11,
-      item_text_px: Number.isFinite(Number(payload.item_text_px)) ? Number(payload.item_text_px) : 13,
-      total_text_px: Number.isFinite(Number(payload.total_text_px)) ? Number(payload.total_text_px) : 16,
-      footer_text_px: Number.isFinite(Number(payload.footer_text_px)) ? Number(payload.footer_text_px) : 11,
-      qr_size_px: Number.isFinite(Number(payload.qr_size_px)) ? Number(payload.qr_size_px) : 150,
+      store_name_px: Number.isFinite(Number(payload.store_name_px))
+        ? Math.round(Number(payload.store_name_px))
+        : 20,
+      header_info_px: Number.isFinite(Number(payload.header_info_px))
+        ? Math.round(Number(payload.header_info_px))
+        : 12,
+      meta_text_px: Number.isFinite(Number(payload.meta_text_px))
+        ? Math.round(Number(payload.meta_text_px))
+        : 11,
+      item_text_px: Number.isFinite(Number(payload.item_text_px))
+        ? Math.round(Number(payload.item_text_px))
+        : 13,
+      total_text_px: Number.isFinite(Number(payload.total_text_px))
+        ? Math.round(Number(payload.total_text_px))
+        : 16,
+      footer_text_px: Number.isFinite(Number(payload.footer_text_px))
+        ? Math.round(Number(payload.footer_text_px))
+        : 11,
+      qr_size_px: Number.isFinite(Number(payload.qr_size_px))
+        ? Math.round(Number(payload.qr_size_px))
+        : 150,
       feed_lines: Number.isFinite(Number(payload.feed_lines))
         ? Math.max(0, Math.min(6, Math.floor(Number(payload.feed_lines))))
         : 2,
@@ -697,6 +713,8 @@ export async function updateReceiptSettings(
     const resolvedAutoPrint = Boolean(payload.auto_print_receipt ?? payload.auto_print ?? false);
     const cleanJsonPayload = {
       ...cleanPayload,
+      phone: resolvedPhone,
+      address: resolvedAddress,
       auto_print_receipt: resolvedAutoPrint,
       auto_print: resolvedAutoPrint,
     };
@@ -706,6 +724,8 @@ export async function updateReceiptSettings(
     // Method 1: Save via authenticated server API route
     let apiSavedToTable = false;
     let clientSavedToTable = false;
+    let lastApiError: string | null = null;
+    let lastClientError: string | null = null;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
@@ -729,15 +749,20 @@ export async function updateReceiptSettings(
           responseJson?.success === true &&
           responseJson?.savedToTable === true;
         if (!apiSavedToTable) {
-          console.warn("[receipt.service] API save route status:", res.status);
+          lastApiError =
+            typeof responseJson?.error === "string"
+              ? responseJson.error
+              : `HTTP ${res.status}`;
+          console.warn("[receipt.service] API save route status:", res.status, lastApiError);
         }
       }
     } catch (apiErr) {
+      lastApiError = apiErr instanceof Error ? apiErr.message : String(apiErr);
       console.warn("[receipt.service] API save route fallback to client query:", apiErr);
     }
 
     // Method 1b: Direct client persistence to `receipt_settings` table
-    const persistClientReceiptSettings = async (targetRowOutletId: string | null) => {
+    const findExistingClientRow = async (targetRowOutletId: string | null) => {
       let query = supabase
         .from("receipt_settings" as any)
         .select("id")
@@ -749,30 +774,41 @@ export async function updateReceiptSettings(
         query = query.eq("outlet_id", targetRowOutletId);
       }
 
-      const { data: existingRow, error: lookupErr } = (await query.maybeSingle()) as {
-        data: any;
+      const { data: rows, error: lookupErr } = (await query
+        .order("updated_at", { ascending: false })
+        .limit(1)) as {
+        data: any[] | null;
         error: any;
       };
       if (lookupErr) throw new Error(`Gagal membaca konfigurasi struk: ${lookupErr.message}`);
+      return rows?.[0] || null;
+    };
+
+    const updateClientReceiptRow = async (rowId: string, targetRowOutletId: string | null) => {
+      const { error: updateErr } = await supabase
+        .from("receipt_settings" as any)
+        .update({ ...cleanPayload, outlet_id: targetRowOutletId })
+        .eq("id", rowId);
+
+      if (updateErr) {
+        console.warn("[receipt.service] Update error, retrying without feed_lines / base fallback:", updateErr);
+        const { feed_lines, ...withoutFeed } = cleanPayload;
+        const { error: retryErr } = await supabase
+          .from("receipt_settings" as any)
+          .update({ ...withoutFeed, outlet_id: targetRowOutletId })
+          .eq("id", rowId);
+
+        if (retryErr) {
+          throw new Error(`Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`);
+        }
+      }
+    };
+
+    const persistClientReceiptSettings = async (targetRowOutletId: string | null) => {
+      const existingRow = await findExistingClientRow(targetRowOutletId);
 
       if (existingRow?.id) {
-        const { error: updateErr } = await supabase
-          .from("receipt_settings" as any)
-          .update({ ...cleanPayload, outlet_id: targetRowOutletId })
-          .eq("id", existingRow.id);
-
-        if (updateErr) {
-          console.warn("[receipt.service] Update error, retrying without feed_lines / base fallback:", updateErr);
-          const { feed_lines, ...withoutFeed } = cleanPayload;
-          const { error: retryErr } = await supabase
-            .from("receipt_settings" as any)
-            .update({ ...withoutFeed, outlet_id: targetRowOutletId })
-            .eq("id", existingRow.id);
-
-          if (retryErr) {
-            throw new Error(`Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`);
-          }
-        }
+        await updateClientReceiptRow(existingRow.id, targetRowOutletId);
       } else {
         const { error: insertErr } = await supabase
           .from("receipt_settings" as any)
@@ -783,6 +819,13 @@ export async function updateReceiptSettings(
           });
 
         if (insertErr) {
+          if (insertErr.code === "23505") {
+            const racedRow = await findExistingClientRow(targetRowOutletId);
+            if (racedRow?.id) {
+              await updateClientReceiptRow(racedRow.id, targetRowOutletId);
+              return;
+            }
+          }
           console.warn("[receipt.service] Insert error, retrying without feed_lines / base fallback:", insertErr);
           const { feed_lines, ...withoutFeed } = cleanPayload;
           const { error: retryInsertErr } = await supabase
@@ -808,6 +851,7 @@ export async function updateReceiptSettings(
         await persistClientReceiptSettings(null);
         clientSavedToTable = true;
       } catch (err) {
+        lastClientError = err instanceof Error ? err.message : String(err);
         console.warn("[receipt.service] Failed to persist HQ row:", err);
       }
 
@@ -832,8 +876,6 @@ export async function updateReceiptSettings(
               receipt_header: cleanPayload.receipt_header,
               receipt_footer: cleanPayload.receipt_footer,
               logo_url: cleanPayload.logo_url,
-              phone: cleanPayload.phone,
-              address: cleanPayload.address,
               show_business_name: cleanPayload.show_business_name,
               show_logo: cleanPayload.show_logo,
               show_address: cleanPayload.show_address,
@@ -876,15 +918,15 @@ export async function updateReceiptSettings(
                     printer_settings: {
                       ...(existingSettings?.printer_settings || {}),
                       storeName: cleanPayload.store_name,
-                      branchAddress: cleanPayload.address || "",
+                      branchAddress: cleanJsonPayload.address || "",
                       footerMessage: cleanPayload.receipt_footer,
                       paperSize: cleanPayload.paper_size || "58mm",
                       auto_print_receipt: resolvedAutoPrint,
                       autoPrint: resolvedAutoPrint,
                     },
                   },
-                  address: cleanPayload.address || existingSettings?.address,
-                  phone: cleanPayload.phone || existingSettings?.phone,
+                  address: cleanJsonPayload.address || existingSettings?.address,
+                  phone: cleanJsonPayload.phone || existingSettings?.phone,
                 })
                 .eq("id", o.id);
           }
@@ -898,6 +940,7 @@ export async function updateReceiptSettings(
         await persistClientReceiptSettings(targetOutletId);
         clientSavedToTable = true;
       } catch (err) {
+        lastClientError = err instanceof Error ? err.message : String(err);
         console.warn("[receipt.service] Failed to persist branch row:", err);
       }
 
@@ -919,15 +962,15 @@ export async function updateReceiptSettings(
               printer_settings: {
                 ...(existingSettings?.printer_settings || {}),
                 storeName: cleanPayload.store_name,
-                branchAddress: cleanPayload.address || "",
+                branchAddress: cleanJsonPayload.address || "",
                 footerMessage: cleanPayload.receipt_footer,
                 paperSize: cleanPayload.paper_size || "58mm",
                 auto_print_receipt: resolvedAutoPrint,
                 autoPrint: resolvedAutoPrint,
               },
             },
-            address: cleanPayload.address || existingSettings?.address,
-            phone: cleanPayload.phone || existingSettings?.phone,
+            address: cleanJsonPayload.address || existingSettings?.address,
+            phone: cleanJsonPayload.phone || existingSettings?.phone,
           })
           .eq("id", targetOutletId as string)
           .eq("business_id", targetBusinessId);
@@ -937,8 +980,11 @@ export async function updateReceiptSettings(
     }
 
     if (!apiSavedToTable && !clientSavedToTable) {
+      const detail = lastClientError || lastApiError;
       throw new Error(
-        "Pengaturan struk tidak tersimpan ke database. Periksa koneksi, migrasi database, dan izin akun.",
+        detail
+          ? `Pengaturan struk tidak tersimpan ke database: ${detail}`
+          : "Pengaturan struk tidak tersimpan ke database. Periksa koneksi, migrasi database, dan izin akun.",
       );
     }
 
@@ -951,8 +997,8 @@ export async function updateReceiptSettings(
       business_id: targetBusinessId,
       outlet_id: targetOutletId,
       business_name: activeBus.name,
-      address: cleanPayload.address || undefined,
-      phone: cleanPayload.phone || undefined,
+      address: cleanJsonPayload.address || undefined,
+      phone: cleanJsonPayload.phone || undefined,
     };
     // Setting struk disimpan → cache in-memory `getReceiptSettings` dibuang agar
     // pembacaan berikutnya mengambil nilai baru, bukan nilai 5 menit lalu.

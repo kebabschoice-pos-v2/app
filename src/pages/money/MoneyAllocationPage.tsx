@@ -2051,12 +2051,8 @@ export function MoneyAllocationPage({
     [totalNetOmzet, totalBomFromSales, rawTotalOpSavings],
   );
 
-  const totalOpPaidInScope = computedOpPockets.reduce(
-    (sum, op) => sum + (Number(op.total_paid) || 0),
-    0,
-  );
   const baseProfit = Math.round(
-    totalNetOmzet - totalBomFromSales - totalOpPaidInScope - currentSalaryPaid - totalCashOut,
+    labaBersihRiilWaterfall - currentSalaryPaid - totalCashOut,
   );
   const labaBersihMurni = Math.round(baseProfit - ownerProfitTransferDeduction);
 

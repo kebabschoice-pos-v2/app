@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.118";
+export const APP_RELEASE_VERSION = "2.0.119";
+
+export const APP_RELEASE_NOTES_v2_0_119 = {
+  version: "2.0.119",
+  title: "Header struk satu baris, simpan receipt_settings bersih & rumus Laba Bersih Owner",
+  bullets: [
+    "Header Struk: hilangkan baris label cabang terpisah/dobel di preview HQ, cetak thermal Mode Cepat & Mode Presisi, serta gambar struk PNG; tampilkan satu judul gabungan nama toko/cabang",
+    "Pengaturan Struk: hapus kolom phone dan address dari payload write tabel receipt_settings (tidak ada di skema live 40 kolom) sambil tetap menyimpannya di outlets.settings.receipt, perkuat lookup duplikat & race 23505 agar simpan sukses bersih tanpa error palsu",
+    "Alokasi Kas: rumus kartu 5. Laba Bersih Owner diselaraskan menjadi Laba Bersih Riil − Kas & Gaji Keluar (ikut memotong Celengan Operasional sesuai keterangan kartu)",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_118 = {
   version: "2.0.118",
@@ -211,6 +221,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.119",
+    badge: "Perbaikan",
+    title: "Header struk satu baris, simpan receipt_settings & rumus Laba Bersih Owner",
+    summary:
+      "Header struk (preview HQ, cetak thermal Mode Cepat & Mode Presisi, serta gambar PNG) menampilkan satu baris judul nama toko/cabang tanpa baris cabang terpisah atau dobel. Simpan Pengaturan Struk hanya menulis kolom live tabel receipt_settings (tanpa phone/address yang tidak ada di skema 40 kolom) sambil tetap menyimpannya di outlets.settings.receipt sehingga tidak lagi melempar error palsu. Kartu 5. Laba Bersih Owner di Alokasi Kas kini menghitung Laba Bersih Riil − Kas & Gaji Keluar agar konsisten memotong Celengan Operasional.",
+    location: "HQ → Pengaturan Struk & Alokasi Kas; POS → Cetak Struk",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.118",
     badge: "Perbaikan",

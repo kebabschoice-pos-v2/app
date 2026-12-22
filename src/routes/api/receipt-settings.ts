@@ -340,13 +340,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
             );
           }
 
+          const resolvedPhone = typeof body.phone === "string" ? body.phone.trim() : null;
+          const resolvedAddress = typeof body.address === "string" ? body.address.trim() : null;
           const cleanPayload = {
             store_name: typeof body.store_name === "string" ? body.store_name.trim() : "",
             receipt_header: typeof body.receipt_header === "string" ? body.receipt_header.trim() : "",
             receipt_footer: typeof body.receipt_footer === "string" ? body.receipt_footer.trim() : "",
             logo_url: body.logo_url ?? null,
-            phone: typeof body.phone === "string" ? body.phone.trim() : null,
-            address: typeof body.address === "string" ? body.address.trim() : null,
             show_business_name: body.show_business_name !== false,
             show_logo: body.show_logo !== false,
             show_address: body.show_address !== false,
@@ -369,15 +369,29 @@ export const Route = createFileRoute("/api/receipt-settings")({
             print_mode: normalizeReceiptPrintMode(body.print_mode),
             logo_shape: normalizeLogoShape(body.logo_shape),
             logo_width_px: Number.isFinite(Number(body.logo_width_px))
-              ? Number(body.logo_width_px)
+              ? Math.round(Number(body.logo_width_px))
               : (body.paper_size === "80mm" ? 200 : 150),
-            store_name_px: Number.isFinite(Number(body.store_name_px)) ? Number(body.store_name_px) : 20,
-            header_info_px: Number.isFinite(Number(body.header_info_px)) ? Number(body.header_info_px) : 12,
-            meta_text_px: Number.isFinite(Number(body.meta_text_px)) ? Number(body.meta_text_px) : 11,
-            item_text_px: Number.isFinite(Number(body.item_text_px)) ? Number(body.item_text_px) : 13,
-            total_text_px: Number.isFinite(Number(body.total_text_px)) ? Number(body.total_text_px) : 16,
-            footer_text_px: Number.isFinite(Number(body.footer_text_px)) ? Number(body.footer_text_px) : 11,
-            qr_size_px: Number.isFinite(Number(body.qr_size_px)) ? Number(body.qr_size_px) : 150,
+            store_name_px: Number.isFinite(Number(body.store_name_px))
+              ? Math.round(Number(body.store_name_px))
+              : 20,
+            header_info_px: Number.isFinite(Number(body.header_info_px))
+              ? Math.round(Number(body.header_info_px))
+              : 12,
+            meta_text_px: Number.isFinite(Number(body.meta_text_px))
+              ? Math.round(Number(body.meta_text_px))
+              : 11,
+            item_text_px: Number.isFinite(Number(body.item_text_px))
+              ? Math.round(Number(body.item_text_px))
+              : 13,
+            total_text_px: Number.isFinite(Number(body.total_text_px))
+              ? Math.round(Number(body.total_text_px))
+              : 16,
+            footer_text_px: Number.isFinite(Number(body.footer_text_px))
+              ? Math.round(Number(body.footer_text_px))
+              : 11,
+            qr_size_px: Number.isFinite(Number(body.qr_size_px))
+              ? Math.round(Number(body.qr_size_px))
+              : 150,
             feed_lines: Number.isFinite(Number(body.feed_lines))
               ? Math.max(0, Math.min(6, Math.floor(Number(body.feed_lines))))
               : 2,
@@ -386,6 +400,8 @@ export const Route = createFileRoute("/api/receipt-settings")({
           const resolvedAutoPrint = Boolean(body.auto_print_receipt ?? body.auto_print ?? false);
           const cleanJsonPayload = {
             ...cleanPayload,
+            phone: resolvedPhone,
+            address: resolvedAddress,
             auto_print_receipt: resolvedAutoPrint,
             auto_print: resolvedAutoPrint,
           };
@@ -393,9 +409,10 @@ export const Route = createFileRoute("/api/receipt-settings")({
           console.log("RECEIPT SAVE PAYLOAD:", cleanJsonPayload);
 
           let savedToTable = false;
+          let tableError: string | null = null;
 
-          // Helper to persist a specific row to receipt_settings
-          const persistToReceiptSettings = async (targetRowOutletId: string | null) => {
+          // Helper to persist a specific row to receipt_settings (live schema has no phone/address columns)
+          const findExistingRow = async (targetRowOutletId: string | null) => {
             let query = supabaseAdmin
               .from("receipt_settings" as any)
               .select("id")
@@ -407,32 +424,43 @@ export const Route = createFileRoute("/api/receipt-settings")({
               query = query.eq("outlet_id", targetRowOutletId);
             }
 
-            const { data: existingRow, error: lookupErr } = (await query.maybeSingle()) as {
-              data: any;
+            const { data: rows, error: lookupErr } = (await query
+              .order("updated_at", { ascending: false })
+              .limit(1)) as {
+              data: any[] | null;
               error: any;
             };
             if (lookupErr) throw new Error(`Gagal membaca konfigurasi struk: ${lookupErr.message}`);
+            return rows?.[0] || null;
+          };
+
+          const updateReceiptSettingsRow = async (rowId: string, targetRowOutletId: string | null) => {
+            const { error: updateErr } = await supabaseAdmin
+              .from("receipt_settings" as any)
+              .update({ ...cleanPayload, outlet_id: targetRowOutletId })
+              .eq("id", rowId);
+
+            if (updateErr) {
+              console.warn("[api/receipt-settings] Update error, retrying without feed_lines / base fallback:", updateErr);
+              const { feed_lines, ...withoutFeed } = cleanPayload;
+              const { error: retryErr } = await supabaseAdmin
+                .from("receipt_settings" as any)
+                .update({ ...withoutFeed, outlet_id: targetRowOutletId })
+                .eq("id", rowId);
+
+              if (retryErr) {
+                throw new Error(
+                  `Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`,
+                );
+              }
+            }
+          };
+
+          const persistToReceiptSettings = async (targetRowOutletId: string | null) => {
+            const existingRow = await findExistingRow(targetRowOutletId);
 
             if (existingRow?.id) {
-              const { error: updateErr } = await supabaseAdmin
-                .from("receipt_settings" as any)
-                .update({ ...cleanPayload, outlet_id: targetRowOutletId })
-                .eq("id", existingRow.id);
-
-              if (updateErr) {
-                console.warn("[api/receipt-settings] Update error, retrying without feed_lines / base fallback:", updateErr);
-                const { feed_lines, ...withoutFeed } = cleanPayload;
-                const { error: retryErr } = await supabaseAdmin
-                  .from("receipt_settings" as any)
-                  .update({ ...withoutFeed, outlet_id: targetRowOutletId })
-                  .eq("id", existingRow.id);
-
-                if (retryErr) {
-                  throw new Error(
-                    `Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`,
-                  );
-                }
-              }
+              await updateReceiptSettingsRow(existingRow.id, targetRowOutletId);
             } else {
               const { error: insertErr } = await supabaseAdmin
                 .from("receipt_settings" as any)
@@ -443,6 +471,13 @@ export const Route = createFileRoute("/api/receipt-settings")({
                 });
 
               if (insertErr) {
+                if (insertErr.code === "23505") {
+                  const racedRow = await findExistingRow(targetRowOutletId);
+                  if (racedRow?.id) {
+                    await updateReceiptSettingsRow(racedRow.id, targetRowOutletId);
+                    return;
+                  }
+                }
                 console.warn("[api/receipt-settings] Insert error, retrying without feed_lines / base fallback:", insertErr);
                 const { feed_lines, ...withoutFeed } = cleanPayload;
                 const { error: retryInsertErr } = await supabaseAdmin
@@ -469,6 +504,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
               await persistToReceiptSettings(null);
               savedToTable = true;
             } catch (err) {
+              tableError = err instanceof Error ? err.message : String(err);
               console.warn("[api/receipt-settings] Failed to upsert HQ row:", err);
             }
 
@@ -493,8 +529,6 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     receipt_header: cleanPayload.receipt_header,
                     receipt_footer: cleanPayload.receipt_footer,
                     logo_url: cleanPayload.logo_url,
-                    phone: cleanPayload.phone,
-                    address: cleanPayload.address,
                     show_business_name: cleanPayload.show_business_name,
                     show_logo: cleanPayload.show_logo,
                     show_address: cleanPayload.show_address,
@@ -537,15 +571,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                         printer_settings: {
                           ...(existingSettings.printer_settings || {}),
                           storeName: cleanPayload.store_name,
-                          branchAddress: cleanPayload.address || "",
+                          branchAddress: cleanJsonPayload.address || "",
                           footerMessage: cleanPayload.receipt_footer,
                           paperSize: cleanPayload.paper_size || "58mm",
                           auto_print_receipt: resolvedAutoPrint,
                           autoPrint: resolvedAutoPrint,
                         },
                       },
-                      address: cleanPayload.address || existingSettings.address,
-                      phone: cleanPayload.phone || existingSettings.phone,
+                      address: cleanJsonPayload.address || existingSettings.address,
+                      phone: cleanJsonPayload.phone || existingSettings.phone,
                     })
                     .eq("id", o.id);
                 }
@@ -559,12 +593,17 @@ export const Route = createFileRoute("/api/receipt-settings")({
               await persistToReceiptSettings(targetOutletId);
               savedToTable = true;
             } catch (err) {
+              tableError = err instanceof Error ? err.message : String(err);
               console.warn("[api/receipt-settings] Failed to upsert branch in receipt_settings:", err);
             }
 
             if (!savedToTable) {
               return Response.json(
-                { error: "Pengaturan struk tidak tersimpan ke tabel receipt_settings." },
+                {
+                  error:
+                    tableError ||
+                    "Pengaturan struk tidak tersimpan ke tabel receipt_settings.",
+                },
                 { status: 500 },
               );
             }
@@ -586,15 +625,15 @@ export const Route = createFileRoute("/api/receipt-settings")({
                     printer_settings: {
                       ...(existingSettings.printer_settings || {}),
                       storeName: cleanPayload.store_name,
-                      branchAddress: cleanPayload.address || "",
+                      branchAddress: cleanJsonPayload.address || "",
                       footerMessage: cleanPayload.receipt_footer,
                       paperSize: cleanPayload.paper_size || "58mm",
                       auto_print_receipt: resolvedAutoPrint,
                       autoPrint: resolvedAutoPrint,
                     },
                   },
-                  address: cleanPayload.address || existingSettings.address,
-                  phone: cleanPayload.phone || existingSettings.phone,
+                  address: cleanJsonPayload.address || existingSettings.address,
+                  phone: cleanJsonPayload.phone || existingSettings.phone,
                 })
                 .eq("id", targetOutletId as string);
             } catch (outletErr) {
@@ -607,6 +646,7 @@ export const Route = createFileRoute("/api/receipt-settings")({
           return Response.json({
             success: true,
             savedToTable,
+            ...(tableError ? { error: tableError } : {}),
             data: {
               ...cleanJsonPayload,
               business_id: targetBusinessId,

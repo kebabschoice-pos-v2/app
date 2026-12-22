@@ -13,6 +13,7 @@ import {
   formatReceiptAmount,
   formatReceiptItem,
   formatReceiptPaymentMethod,
+  formatReceiptStoreTitle,
   getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "@/lib/receipt-format";
@@ -165,11 +166,14 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       };
     }, [showLogo, activeLogoUrl]);
 
-    const storeTitle = (
-      settings.store_name ??
-      settings.business_name ??
-      ""
-    ).trim();
+    const effectiveOutletName = resolveActivePosOutletName(
+      data.outletName,
+      settings.outlet_id || null,
+    );
+    const storeTitle = formatReceiptStoreTitle(
+      settings.store_name ?? settings.business_name ?? "",
+      effectiveOutletName,
+    );
 
     const printableStoreTitle = sanitizeEscPosText(storeTitle);
     const addressText = sanitizeEscPosText(settings.address || "");
@@ -271,21 +275,6 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               {printableStoreTitle}
             </h3>
           )}
-
-          {(() => {
-            const effectiveOutletName = resolveActivePosOutletName(
-              data.outletName,
-              settings.outlet_id || null,
-            );
-            return effectiveOutletName ? (
-              <p
-                style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-                className="leading-tight text-zinc-700"
-              >
-                Cabang: {effectiveOutletName}
-              </p>
-            ) : null;
-          })()}
 
           {showAddress && addressText && (
             <p

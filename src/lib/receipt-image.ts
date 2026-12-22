@@ -15,6 +15,7 @@ import {
   formatReceiptAmount,
   formatReceiptItem,
   formatReceiptOrderNumber,
+  formatReceiptStoreTitle,
   getReceiptItemPriceBreakdown,
   type ReceiptItemInput,
 } from "./receipt-format.ts";
@@ -181,7 +182,14 @@ function layoutReceipt(
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
 
-  const storeTitle = (payload.storeName ?? settings.store_name ?? "").trim();
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId || settings.outlet_id || null,
+  );
+  const storeTitle = formatReceiptStoreTitle(
+    payload.storeName ?? settings.store_name ?? "",
+    effectiveOutletName,
+  );
   const addressText = payload.branchAddress ?? payload.address ?? settings.address ?? "";
   const phoneText = payload.phone ?? settings.phone ?? "";
   const headerText = payload.receiptHeader ?? settings.receipt_header ?? "";
@@ -278,11 +286,6 @@ function layoutReceipt(
   const headerFontPx = settings.header_info_px
     ? Math.round(settings.header_info_px * 1.35)
     : (headerFontSize === "md" ? 20 : 16);
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId || settings.outlet_id || null,
-  );
-  if (effectiveOutletName) centered(`Cabang: ${effectiveOutletName}`, headerFontPx, 600, INK);
   if (showAddress !== false && addressText) centered(addressText, headerFontPx, 400, MUTED);
   if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, headerFontPx, 400, MUTED);
   if (headerText) centered(`"${headerText}"`, headerFontPx, 500, MUTED, 8);

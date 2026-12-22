@@ -17,7 +17,20 @@ let cachedAuthUser: User | null = null;
 let cachedAt = 0;
 let listenerRegistered = false;
 let loginVerificationInProgress = false;
+let explicitSignOutInProgress = false;
+let connectivityListenersRegistered = false;
 const AUTH_CACHE_TTL_MS = 30_000;
+const VERIFIED_CASHIER_SESSION_KEY = "kebabschoicepos_verified_cashier_session_v1";
+const SB_AUTH_BACKUP_KEY = "kebabschoicepos_sb_auth_backup_v1";
+
+/** Dipanggil tepat sebelum `supabase.auth.signOut()` dari UI logout agar event SIGNED_OUT tidak di-restore. */
+export function markExplicitSignOutInProgress(active: boolean): void {
+  explicitSignOutInProgress = active;
+}
+
+export function isExplicitSignOutInProgress(): boolean {
+  return explicitSignOutInProgress;
+}
 
 /**
  * Menandai bahwa proses verifikasi kredensial + role sedang berlangsung di formulir login,
@@ -62,6 +75,136 @@ function isRetryableNetworkAuthError(err: unknown): boolean {
  * GoTrueClient._isValidSession), sehingga sisa snapshot/outlet/role basi tanpa token auth
  * TIDAK PERNAH dianggap sebagai sesi login aktif.
  */
+function findSupabaseAuthStorageKey(): string | null {
+  if (typeof window === "undefined" || typeof localStorage === "undefined") return null;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith("sb-") && key.endsWith("-auth-token")) return key;
+  }
+  return null;
+}
+
+function backupSupabaseAuthSession(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const key = findSupabaseAuthStorageKey();
+    if (!key) return;
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.user?.id || !parsed?.access_token) return;
+    localStorage.setItem(
+      SB_AUTH_BACKUP_KEY,
+      JSON.stringify({ storageKey: key, session: parsed, backedUpAt: Date.now() }),
+    );
+    persistVerifiedCashierSession(parsed.user as User);
+  } catch {}
+}
+
+function restoreSupabaseAuthSessionFromBackup(): boolean {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(SB_AUTH_BACKUP_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as {
+      storageKey?: string;
+      session?: StoredSupabaseSession;
+    };
+    const session = parsed?.session;
+    const storageKey = parsed?.storageKey || findSupabaseAuthStorageKey();
+    if (!storageKey || !session?.user?.id || !session.access_token) return false;
+    if (readValidStoredSupabaseSession()) return true;
+    localStorage.setItem(storageKey, JSON.stringify(session));
+    return readValidStoredSupabaseSession() !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Snapshot user/outlet terverifikasi — hanya dibersihkan saat logout eksplisit. */
+export function persistVerifiedCashierSession(user: User): void {
+  if (typeof localStorage === "undefined" || !user?.id) return;
+  try {
+    const outletId =
+      localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+      localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+      null;
+    const businessId = localStorage.getItem("kebabschoicepos_active_business_id") || null;
+    const role = localStorage.getItem("kebabschoicepos_user_role") || null;
+    localStorage.setItem(
+      VERIFIED_CASHIER_SESSION_KEY,
+      JSON.stringify({
+        userId: user.id,
+        email: user.email ?? null,
+        outletId,
+        businessId,
+        role,
+        savedAt: Date.now(),
+      }),
+    );
+  } catch {}
+}
+
+export function readVerifiedCashierSessionUser(): User | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(VERIFIED_CASHIER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.userId) return null;
+    return {
+      id: parsed.userId,
+      email: parsed.email ?? undefined,
+      app_metadata: {},
+      user_metadata: {},
+      aud: "authenticated",
+      created_at: new Date(0).toISOString(),
+    } as User;
+  } catch {
+    return null;
+  }
+}
+
+export function clearVerifiedCashierSessionArtifacts(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(VERIFIED_CASHIER_SESSION_KEY);
+    localStorage.removeItem(SB_AUTH_BACKUP_KEY);
+  } catch {}
+}
+
+/**
+ * Jangan invalidate route / redirect login untuk SIGNED_OUT yang disebabkan
+ * refresh token gagal saat jaringan putus (bukan logout eksplisit).
+ */
+export function shouldIgnoreAuthRouterInvalidation(event: string): boolean {
+  if (event !== "SIGNED_OUT") return false;
+  if (explicitSignOutInProgress) return false;
+  if (isOfflineRuntime()) return true;
+  if (readValidStoredSupabaseSession()) return true;
+  if (restoreSupabaseAuthSessionFromBackup()) return true;
+  if (readVerifiedCashierSessionUser()) return true;
+  return false;
+}
+
+/** Hentikan auto-refresh token saat offline agar refresh gagal tidak memicu SIGNED_OUT. */
+export function registerSupabaseAuthConnectivityGuards(): void {
+  if (connectivityListenersRegistered || typeof window === "undefined") return;
+  connectivityListenersRegistered = true;
+  const sync = () => {
+    try {
+      if (isOfflineRuntime()) {
+        void supabase.auth.stopAutoRefresh();
+      } else {
+        void supabase.auth.startAutoRefresh();
+      }
+    } catch {}
+  };
+  sync();
+  window.addEventListener("online", sync);
+  window.addEventListener("offline", sync);
+}
+
 function readValidStoredSupabaseSession(): StoredSupabaseSession | null {
   if (typeof window === "undefined" || typeof localStorage === "undefined") return null;
   try {
@@ -94,9 +237,23 @@ function readValidStoredSupabaseSession(): StoredSupabaseSession | null {
 function ensureAuthCacheListener() {
   if (listenerRegistered || typeof window === "undefined") return;
   listenerRegistered = true;
+  registerSupabaseAuthConnectivityGuards();
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
-      if (isOfflineRuntime() && readValidStoredSupabaseSession()) {
+      if (explicitSignOutInProgress) {
+        cachedAuthUser = null;
+        cachedAt = 0;
+        return;
+      }
+      if (restoreSupabaseAuthSessionFromBackup() || readValidStoredSupabaseSession()) {
+        const saved = getOfflineSavedUser();
+        if (saved) {
+          cachedAuthUser = saved;
+          cachedAt = Date.now();
+        }
+        return;
+      }
+      if (isOfflineRuntime() || readVerifiedCashierSessionUser()) {
         return;
       }
       cachedAuthUser = null;
@@ -104,6 +261,9 @@ function ensureAuthCacheListener() {
     } else if (session?.user?.id) {
       cachedAuthUser = session.user;
       cachedAt = Date.now();
+      backupSupabaseAuthSession();
+    } else if (event === "TOKEN_REFRESHED" && session?.user?.id) {
+      backupSupabaseAuthSession();
     }
   });
 }
@@ -114,6 +274,7 @@ function ensureAuthCacheListener() {
 export function clearAuthSessionCache(): void {
   cachedAuthUser = null;
   cachedAt = 0;
+  clearVerifiedCashierSessionArtifacts();
 }
 
 /**
@@ -168,11 +329,18 @@ export async function resolveEffectiveSession(): Promise<EffectiveSession | null
 
   // 1. Fast-path OFFLINE: jangan panggil network, validasi dari token auth lokal yang utuh
   if (isOfflineRuntime()) {
+    restoreSupabaseAuthSessionFromBackup();
     const offlineUser = getOfflineSavedUser();
     if (offlineUser) {
       cachedAuthUser = offlineUser;
       cachedAt = Date.now();
       return { user: offlineUser, source: "offline_local" };
+    }
+    const verified = readVerifiedCashierSessionUser();
+    if (verified) {
+      cachedAuthUser = verified;
+      cachedAt = Date.now();
+      return { user: verified, source: "offline_local" };
     }
     cachedAuthUser = null;
     cachedAt = 0;
@@ -195,6 +363,7 @@ export async function resolveEffectiveSession(): Promise<EffectiveSession | null
     if (sessionData?.session?.user?.id) {
       cachedAuthUser = sessionData.session.user;
       cachedAt = Date.now();
+      backupSupabaseAuthSession();
       return { user: sessionData.session.user, source: "supabase" };
     }
     if (sessionError && isRetryableNetworkAuthError(sessionError)) {
@@ -208,11 +377,18 @@ export async function resolveEffectiveSession(): Promise<EffectiveSession | null
 
   // 4. Jika Wi-Fi nyala tetapi internet mati (network error saat refresh) & token lokal utuh masih ada:
   if (networkFailed || isOfflineRuntime()) {
+    restoreSupabaseAuthSessionFromBackup();
     const savedOfflineUser = getOfflineSavedUser();
     if (savedOfflineUser) {
       cachedAuthUser = savedOfflineUser;
       cachedAt = Date.now();
       return { user: savedOfflineUser, source: "offline_local" };
+    }
+    const verified = readVerifiedCashierSessionUser();
+    if (verified) {
+      cachedAuthUser = verified;
+      cachedAt = Date.now();
+      return { user: verified, source: "offline_local" };
     }
   }
 

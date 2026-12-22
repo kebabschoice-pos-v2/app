@@ -7819,6 +7819,21 @@ function PosPage({
     });
   };
 
+  /** Tutup layar QRIS dan kembali ke panel metode pembayaran tanpa mengosongkan keranjang / data pelanggan. */
+  const handleReturnFromQrisToPaymentMethod = () => {
+    playPosSound("tap");
+    setIsQrisModalOpen(false);
+    setQrisModalData(null);
+    setQrisOpenedAtMs(0);
+    setQrisStatus("PENDING");
+    setIsCheckingQris(false);
+    setIsSettlingQris(false);
+    setQrisSettlementRef("");
+    setQrisPersistError(null);
+    setIsPaymentModalOpen(true);
+    setIsCustomerStepModalOpen(false);
+  };
+
   const handleRestoreHeldOrder = (held: HeldOrder) => {
     if (cart.length > 0) {
       if (!confirm("Keranjang saat ini berisi pesanan aktif. Timpa dengan antrean tersimpan ini?")) {
@@ -8895,7 +8910,52 @@ function PosPage({
     }
 
     let order: { id: string } | null = null;
-    try {
+    if (!isOnline()) {
+      const idempotencyKey =
+        (orderPayload as { idempotency_key?: string } | null | undefined)?.idempotency_key ||
+        `offline-qris-${orderNumber}`;
+      const offlineTx: OfflineTransaction = {
+        idempotency_key: idempotencyKey,
+        order_number: orderNumber,
+        business_id: businessId,
+        outlet_id: chosenOutletId || "all",
+        shift_id: activeShift?.id || null,
+        cash_amount: 0,
+        cashier_name: effectiveCashierName,
+        customer_id: effectiveCustomerId,
+        customer_name: effectiveCustomerName,
+        payment_method: "qris",
+        total: safeQrisTotal,
+        created_at: new Date().toISOString(),
+        items: cartItems,
+        status: "pending",
+        retry_count: 0,
+        raw_order_payload: {
+          ...orderPayload,
+          business_id: businessId,
+          total: safeQrisTotal,
+          payment_method: "qris",
+          status: "paid",
+          paid_at: new Date().toISOString(),
+        },
+        raw_order_items_payload: orderItemsPayload,
+        stock_depletions: [],
+        product_depletions: [],
+      };
+      try {
+        await queueOfflineTransaction(offlineTx);
+        order = { id: idempotencyKey };
+        setQrisPersistError(null);
+        toast.warning("Transaksi QRIS Disimpan Offline", {
+          description: `Order #${orderNumber} tersimpan di antrean lokal & akan disinkronkan saat online.`,
+        });
+      } catch (queueErr: unknown) {
+        failQrisPersist(
+          queueErr instanceof Error ? queueErr.message : "antrean offline gagal menyimpan transaksi",
+        );
+        return;
+      }
+    } else try {
       // Idempotent retry: reuse the order row if a previous attempt already created it
       const { data: existingOrder } = await supabase
         .from("sales_orders")
@@ -12591,7 +12651,19 @@ function PosPage({
 
       {/* DYNAMIC QRIS REALTIME PAYMENT MODAL (TAHAP 4) */}
       {isQrisModalOpen && qrisModalData && (
-        <div className="pos-dialog-scrim fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pembayaran QRIS"
+          className="pos-dialog-scrim fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              handleReturnFromQrisToPaymentMethod();
+            }
+          }}
+        >
           <div className="pos-dialog-panel pos-modal-enter relative flex max-h-[95vh] w-full max-w-md flex-col rounded-2xl overflow-hidden">
             {/* Header */}
             <div className="pos-dialog-header flex items-center justify-between px-6 py-4">
@@ -12896,13 +12968,7 @@ function PosPage({
                   type="button"
                   variant="ghost"
                   className="w-full text-xs text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    setIsQrisModalOpen(false);
-                    setQrisModalData(null);
-                    setQrisPendingOrder(null);
-                    setQrisOpenedAtMs(0);
-                    setQrisStatus("PENDING");
-                  }}
+                  onClick={handleReturnFromQrisToPaymentMethod}
                 >
                   Batal / Ganti Metode Pembayaran
                 </Button>

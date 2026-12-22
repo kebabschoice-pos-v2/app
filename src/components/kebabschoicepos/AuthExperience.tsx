@@ -11,6 +11,8 @@ import {
   resolveEffectiveSession,
   clearAuthSessionCache,
   setLoginVerificationInProgress,
+  markExplicitSignOutInProgress,
+  persistVerifiedCashierSession,
 } from "@/integrations/supabase/auth-guard";
 import {
   checkActiveLoginRedirect,
@@ -28,24 +30,31 @@ import { unregisterPushNotifications } from "@/services/push-notifications.servi
 type Props = { loginType?: LoginType };
 
 async function performCleanPortalSignOut() {
-  clearAuthSessionCache();
-  // Hapus token push perangkat ini sebelum sesi Supabase dicabut.
-  await unregisterPushNotifications().catch(() => {});
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.removeItem("kebabschoicepos_swr_snapshot_v1");
-      localStorage.removeItem("kebabschoicepos_swr_profile_v1");
-      localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
-      localStorage.removeItem("kebabschoicepos_user_role");
-      localStorage.removeItem("kebabschoicepos_active_shift");
-      localStorage.removeItem("kebabschoicepos_active_business_id");
-      localStorage.removeItem("kebabschoicepos_business_identity");
-      localStorage.removeItem("kebabschoicepos_selected_outlet_id");
-      localStorage.removeItem("kebabschoicepos_active_outlet_id");
-      localStorage.removeItem("kebabschoicepos_active_outlet");
-    } catch {}
+  markExplicitSignOutInProgress(true);
+  try {
+    clearAuthSessionCache();
+    // Hapus token push perangkat ini sebelum sesi Supabase dicabut.
+    await unregisterPushNotifications().catch(() => {});
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("kebabschoicepos_swr_snapshot_v1");
+        localStorage.removeItem("kebabschoicepos_swr_profile_v1");
+        localStorage.removeItem("kebabschoicepos_swr_user_role_v1");
+        localStorage.removeItem("kebabschoicepos_user_role");
+        localStorage.removeItem("kebabschoicepos_active_shift");
+        localStorage.removeItem("kebabschoicepos_active_business_id");
+        localStorage.removeItem("kebabschoicepos_business_identity");
+        localStorage.removeItem("kebabschoicepos_selected_outlet_id");
+        localStorage.removeItem("kebabschoicepos_active_outlet_id");
+        localStorage.removeItem("kebabschoicepos_active_outlet");
+        localStorage.removeItem("kebabschoicepos_sb_auth_backup_v1");
+        localStorage.removeItem("kebabschoicepos_verified_cashier_session_v1");
+      } catch {}
+    }
+    await supabase.auth.signOut().catch(() => {});
+  } finally {
+    markExplicitSignOutInProgress(false);
   }
-  await supabase.auth.signOut().catch(() => {});
 }
 
 export function AuthExperience({ loginType }: Props) {
@@ -162,6 +171,7 @@ export function AuthExperience({ loginType }: Props) {
           localStorage.setItem("kebabschoicepos_user_role", role);
         } catch {}
       }
+      persistVerifiedCashierSession(currentUser);
 
       let targetRoute = resolved.targetRoute;
       if (effectiveLoginType === "hq" && role === "manager") {

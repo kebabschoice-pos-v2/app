@@ -9227,6 +9227,18 @@ console.log("\n▶ 127. TRUE OFFLINE-FIRST APK BUNDLE, OFFLINE BOOT & ANTI-LOGOU
       authGuard.includes("savedOfflineUser") || authGuard.includes("offlineUser"),
       "auth-guard.ts resolveAuthenticatedUser must fallback to saved user when offline without forcing logout",
     );
+    assert.ok(
+      authGuard.includes("export function shouldIgnoreAuthRouterInvalidation") &&
+        authGuard.includes("export function registerSupabaseAuthConnectivityGuards") &&
+        authGuard.includes("export function markExplicitSignOutInProgress"),
+      "auth-guard.ts v2.0.122 must export anti-logout router guards",
+    );
+    const rootRoute = fs.readFileSync(path.join(process.cwd(), "src/routes/__root.tsx"), "utf8");
+    assert.ok(
+      rootRoute.includes("registerSupabaseAuthConnectivityGuards()") &&
+        rootRoute.includes("shouldIgnoreAuthRouterInvalidation(event)"),
+      "__root.tsx must register auth connectivity guards and skip router invalidate when offline SIGNED_OUT is benign",
+    );
 
     // 5. role-resolver.ts offline session bypass for login screen
     assert.ok(
@@ -12809,6 +12821,7 @@ test("logStaticQrisConfirmation propagates a rejected write end-to-end", async (
   const factory = new Function(
     "QT",
     "supabase",
+    "isQrisOffline",
     "assertQrisLedgerWritten",
     "buildQrisInsertPayload",
     "buildQrisSettlementUpdate",
@@ -12822,6 +12835,7 @@ test("logStaticQrisConfirmation propagates a rejected write end-to-end", async (
   const mod = factory(
     "qris_transactions",
     { from: rejectAll },
+    () => false,
     qrisSchema.assertQrisLedgerWritten,
     qrisSchema.buildQrisInsertPayload,
     qrisSchema.buildQrisSettlementUpdate,
@@ -19866,6 +19880,78 @@ test("Simpan Pengaturan Struk (/receipt-settings) tidak pernah macet di 'Menyimp
   assert.ok(
     /finally\s*\{\s*setSubmitting\(false\);\s*\}/.test(saveBody),
     "setSubmitting(false) wajib berada di blok finally handleSave",
+  );
+});
+
+// --- RILIS 2.0.122: QRIS batal, QRIS offline, anti auto-logout tablet ---
+console.log(
+  "\n▶ RILIS 2.0.122: QRIS BATAL, QRIS OFFLINE SETTLEMENT & ANTI AUTO-LOGOUT",
+);
+
+test("v2.0.122: Batal/Ganti metode QRIS kembali ke panel pembayaran tanpa reset keranjang", () => {
+  const posApp = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    posApp.includes("const handleReturnFromQrisToPaymentMethod"),
+    "POS must define handleReturnFromQrisToPaymentMethod",
+  );
+  assert.ok(
+    posApp.includes("onClick={handleReturnFromQrisToPaymentMethod}") &&
+      posApp.includes("Batal / Ganti Metode Pembayaran"),
+    "Tombol Batal/Ganti Metode QRIS wajib memakai handleReturnFromQrisToPaymentMethod",
+  );
+  const handlerMatch = posApp.match(
+    /const handleReturnFromQrisToPaymentMethod = \(\) => \{[\s\S]*?\n  \};/,
+  );
+  assert.ok(handlerMatch, "handleReturnFromQrisToPaymentMethod body must exist");
+  const handlerBody = handlerMatch[0];
+  assert.ok(
+    handlerBody.includes("setIsPaymentModalOpen(true)") &&
+      handlerBody.includes("setIsQrisModalOpen(false)"),
+    "Handler must close QRIS modal and reopen payment method panel",
+  );
+  assert.ok(!handlerBody.includes("setCart([])"), "Batal QRIS must not clear cart");
+  assert.ok(
+    !handlerBody.includes("setCustomerQueueName") &&
+      !handlerBody.includes("setIsCustomerStepModalOpen(true)"),
+    "Batal QRIS must not reset customer step or queue name",
+  );
+});
+
+test("v2.0.122: Konfirmasi QRIS offline masuk antrean lokal (finalizePaidQrisOrder + logStatic)", () => {
+  const posApp = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const qrisSvc = readSrcLf("src/services/qris.service.ts");
+  assert.ok(
+    /async function finalizePaidQrisOrder[\s\S]*!isOnline\(\)[\s\S]*queueOfflineTransaction/.test(
+      posApp,
+    ),
+    "finalizePaidQrisOrder must queue offline transaction when !isOnline()",
+  );
+  assert.ok(
+    /export async function logStaticQrisConfirmation[\s\S]*if \(isQrisOffline\(\)\)[\s\S]*persistFallbackTx/.test(
+      qrisSvc,
+    ),
+    "logStaticQrisConfirmation must persist ledger fallback locally when offline",
+  );
+});
+
+test("v2.0.122: Auth offline guard mempertahankan sesi saat network error", () => {
+  const authGuard = readSrcLf("src/integrations/supabase/auth-guard.ts");
+  assert.ok(
+    authGuard.includes("export function persistVerifiedCashierSession") &&
+      authGuard.includes("VERIFIED_CASHIER_SESSION_KEY"),
+    "auth-guard must persist verified cashier snapshot for offline reuse",
+  );
+  assert.ok(
+    /resolveEffectiveSession[\s\S]*isRetryableNetworkAuthError[\s\S]*getOfflineSavedUser/.test(
+      authGuard,
+    ),
+    "resolveEffectiveSession must treat network errors as non-fatal and reuse saved user",
+  );
+  assert.ok(
+    authGuard.includes("stopAutoRefresh") &&
+      authGuard.includes("offline") &&
+      authGuard.includes("startAutoRefresh"),
+    "auth-guard must pause Supabase auto-refresh while offline and resume when online",
   );
 });
 

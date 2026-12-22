@@ -409,6 +409,30 @@ export async function logStaticQrisConfirmation(params: {
 }): Promise<void> {
   const now = new Date().toISOString();
   const reference = params.referenceId || `QRIS-STATIC-${Date.now()}`;
+  const settlementReference = `CASHIER-${Date.now()}`;
+  if (isQrisOffline()) {
+    loadFallbackStore();
+    persistFallbackTx({
+      business_id: params.businessId,
+      outlet_id: params.outletId || null,
+      order_number: params.orderNumber,
+      external_reference_id: reference,
+      amount: params.amount,
+      qris_payload: "STATIC_QRIS_OFFICIAL",
+      status: "PAID",
+      payment_time: now,
+      settlement_reference: settlementReference,
+      metadata: {
+        mode: "static",
+        source: "cashier_confirmation_offline",
+        confirmed_by: params.confirmedBy || null,
+        merchant_name: null,
+      },
+      created_at: now,
+      updated_at: now,
+    });
+    return;
+  }
   const result = await insertQrisRow(
     {
       business_id: params.businessId,

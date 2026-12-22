@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.121";
+export const APP_RELEASE_VERSION = "2.0.122";
+
+export const APP_RELEASE_NOTES_v2_0_122 = {
+  version: "2.0.122",
+  title: "Tablet offline: QRIS aman, batal pembayaran utuh, sesi kasir tidak auto-logout",
+  bullets: [
+    "Batal atau Ganti Metode Pembayaran dari layar QRIS mengembalikan kasir ke panel Tunai/QRIS/kartu tanpa mengosongkan keranjang, nama pelanggan, voucher, atau langkah checkout",
+    "Bayar QRIS offline memakai snapshot merchant tersimpan (NMID + payload 010211), menghasilkan QR dinamis lokal (tag 54 + CRC16), konfirmasi lunas masuk antrean sync, dan pesan jelas jika belum pernah sync QRIS saat online",
+    "Sesi kasir bertahan saat jaringan putus: error refresh/getSession tidak menghapus token lokal, refresh token ditunda offline, backup sesi dipulihkan, dan router tidak melempar ke login kecuali logout eksplisit atau server menolak token saat online",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_121 = {
   version: "2.0.121",
@@ -241,6 +251,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.122",
+    badge: "Perbaikan",
+    title: "Tablet offline: QRIS, batal bayar & sesi kasir stabil",
+    summary:
+      "Di tablet Android, membatalkan atau mengganti metode dari layar QRIS kini kembali ke panel pembayaran dengan keranjang dan data pelanggan tetap utuh. Alur QRIS offline memakai snapshot merchant yang disimpan saat online, menampilkan QR nominal otomatis 100% lokal, dan menyelesaikan transaksi lewat antrean sync. Sesi kasir tidak lagi ter-logout otomatis saat offline: token dan snapshot profil/outlet dipertahankan, refresh auth ditunda, dan error jaringan tidak memicu redirect ke login.",
+    location: "POS → Bayar QRIS & Login POS",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.121",
     badge: "Perbaikan",

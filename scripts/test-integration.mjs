@@ -10438,12 +10438,12 @@ await (async () => {
     const escHiddenStr = Buffer.from(escHiddenCashier).toString("utf8");
     const escHiddenFlat = escHiddenStr.replace(/\s+/g, " ");
     assert.ok(
-      escHiddenFlat.includes("Kebab's Choice Official - kebab pasar jumat"),
-      "Thermal ESC/POS must print single combined store/outlet header 'Kebab's Choice Official - kebab pasar jumat'",
+      escHiddenFlat.includes("Kebab's Choice Official kebab pasar jumat"),
+      "Thermal ESC/POS must print single combined store/outlet header 'Kebab's Choice Official kebab pasar jumat'",
     );
     assert.ok(
-      !escHiddenStr.includes("Cabang:"),
-      "Thermal ESC/POS must not print a separate 'Cabang:' header line",
+      !/cabang/i.test(escHiddenStr),
+      "Thermal ESC/POS must never print the word 'Cabang' or a 'Cabang:' header line",
     );
     assert.ok(!escHiddenStr.includes("Flagship"), "Thermal ESC/POS must never print 'Flagship'");
     assert.ok(
@@ -10462,7 +10462,12 @@ await (async () => {
       items: [{ name: "Kebab Original", quantity: 1, price: 15000, subtotal: 15000 }],
       total: 15000,
     });
-    assert.ok(waHiddenStr.includes("Cabang: kebab pasar jumat") && !waHiddenStr.includes("Kasir:"));
+    assert.ok(
+      waHiddenStr.includes("kebab pasar jumat") &&
+        !/cabang/i.test(waHiddenStr) &&
+        !waHiddenStr.includes("Kasir:"),
+      "WhatsApp text must print the combined store/outlet title without the word 'Cabang'",
+    );
 
     // ------------------------------------------------------------------
     // 4. BOTTOM PAPER TRIM: 0 FEED BYTES ON feed_lines === 0 & MAX 2PX RASTER CROP
@@ -19180,23 +19185,32 @@ test("UI: Login Activity memakai WIB dan zoom halaman tidak dikunci", () => {
 // --- RILIS 2.0.119: Header struk 1 baris, simpan receipt_settings live, rumus Laba Bersih Owner ---
 console.log("\n▶ RILIS 2.0.119: HEADER STRUK, SIMPAN RECEIPT_SETTINGS & LABA BERSIH OWNER");
 
-test("Header struk 1 baris tanpa label cabang terpisah atau duplikasi nama", async () => {
+test("Header struk 1 baris tanpa label/kata cabang terpisah atau duplikasi nama", async () => {
   const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+  // v2.0.121: judul struk satu baris langsung nama brand + nama outlet, tanpa kata "Cabang" dan tanpa "-" pemisah.
   assert.strictEqual(
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Pasar Jum'at"),
-    "Kebab's Choice - Pasar Jum'at",
+    "Kebab's Choice Pasar Jum'at",
   );
   assert.strictEqual(
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice - Pasar Jum'at", "Pasar Jum'at"),
-    "Kebab's Choice - Pasar Jum'at",
+    "Kebab's Choice Pasar Jum'at",
   );
   assert.strictEqual(
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Kebab's Choice - Pasar Jum'at"),
-    "Kebab's Choice - Pasar Jum'at",
+    "Kebab's Choice Pasar Jum'at",
   );
   assert.strictEqual(
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang: Pasar Jum'at"),
-    "Kebab's Choice - Pasar Jum'at",
+    "Kebab's Choice Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang Pasar Jum'at"),
+    "Kebab's Choice Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Pasar Jum'at - Cabang"),
+    "Kebab's Choice Pasar Jum'at",
   );
   assert.strictEqual(
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Kebab's Choice"),
@@ -19206,21 +19220,62 @@ test("Header struk 1 baris tanpa label cabang terpisah atau duplikasi nama", asy
     receiptFormat.formatReceiptStoreTitle("Kebab's Choice", undefined),
     "Kebab's Choice",
   );
+  // Outlet lain (bukan hanya Pasar Jum'at) juga bersih dari kata "Cabang".
+  for (const [storeName, outletName] of [
+    ["Kebab's Choice", "Cabang: Tenjolaya Bogor Barat"],
+    ["Kebab's Choice", "Cabang Depok"],
+    ["Kebab's Choice Cabang Depok", "Cabang: Depok"],
+    ["Kebab's Choice", "Cabang Margonda"],
+    ["Kebab's Choice", "Cabang: Pasar Minggu"],
+  ]) {
+    const title = receiptFormat.formatReceiptStoreTitle(storeName, outletName);
+    assert.ok(title, `judul struk tidak boleh kosong untuk ${storeName} / ${outletName}`);
+    assert.ok(
+      !/cabang/i.test(title),
+      `judul struk "${title}" tidak boleh mengandung kata Cabang`,
+    );
+    assert.ok(
+      !title.includes(" - "),
+      `judul struk "${title}" tidak boleh memakai pemisah '-'`,
+    );
+    assert.strictEqual(
+      title,
+      title.replace(/\s+/g, " ").trim(),
+      "judul struk harus rapi satu spasi",
+    );
+  }
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang: Tenjolaya Bogor Barat"),
+    "Kebab's Choice Tenjolaya Bogor Barat",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice Cabang Depok", "Cabang: Depok"),
+    "Kebab's Choice Depok",
+  );
 
   const paperView = readSrcLf("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   const thermal = readSrcLf("src/services/thermal-printer.service.ts");
   const receiptImg = readSrcLf("src/lib/receipt-image.ts");
+  const waReceipt = readSrcLf("src/lib/whatsapp-receipt.ts");
   assert.ok(
     paperView.includes("formatReceiptStoreTitle") && !paperView.includes("Cabang: {"),
     "ReceiptPaperView harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
   );
   assert.ok(
-    thermal.includes("formatReceiptStoreTitle") && !thermal.includes("Cabang: ${"),
+    thermal.includes("formatReceiptStoreTitle") &&
+      !thermal.includes("Cabang: ${") &&
+      !thermal.includes('`Cabang'),
     "thermal-printer.service (Mode Presisi & Mode Cepat) harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
   );
   assert.ok(
-    receiptImg.includes("formatReceiptStoreTitle") && !receiptImg.includes("Cabang: ${"),
+    receiptImg.includes("formatReceiptStoreTitle") &&
+      !receiptImg.includes("Cabang: ${") &&
+      !receiptImg.includes('`Cabang'),
     "receipt-image.ts harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
+  );
+  assert.ok(
+    waReceipt.includes("formatReceiptStoreTitle") && !waReceipt.includes("Cabang:"),
+    "whatsapp-receipt.ts harus memakai formatReceiptStoreTitle dan tidak boleh mencetak baris 'Cabang:'",
   );
 });
 
@@ -19811,6 +19866,167 @@ test("Simpan Pengaturan Struk (/receipt-settings) tidak pernah macet di 'Menyimp
   assert.ok(
     /finally\s*\{\s*setSubmitting\(false\);\s*\}/.test(saveBody),
     "setSubmitting(false) wajib berada di blok finally handleSave",
+  );
+});
+
+// --- RILIS 2.0.121: Struk bebas kata "Cabang" & kontrol px teks hanya di Mode Presisi ---
+console.log(
+  "\n▶ RILIS 2.0.121: STRUK BEBAS KATA CABANG & KONTROL PX TEKS HANYA DI MODE PRESISI",
+);
+
+test("v2.0.121: formatReceiptStoreTitle bebas kata 'Cabang' dan pemisah '-' untuk semua outlet", async () => {
+  const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+  assert.strictEqual(typeof receiptFormat.formatReceiptStoreTitle, "function");
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Pasar Jum'at"),
+    "Kebab's Choice Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang: Pasar Jum'at"),
+    "Kebab's Choice Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang Pasar Jum'at"),
+    "Kebab's Choice Pasar Jum'at",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice", "Cabang: Tenjolaya Bogor Barat"),
+    "Kebab's Choice Tenjolaya Bogor Barat",
+  );
+  assert.strictEqual(
+    receiptFormat.formatReceiptStoreTitle("Kebab's Choice Cabang Depok", "Cabang: Depok"),
+    "Kebab's Choice Depok",
+  );
+  for (const outletName of [
+    "Cabang Pasar Jum'at",
+    "Cabang: Pasar Jum'at",
+    "Cabang Margonda",
+    "Cabang: Depok",
+    "Kebabs Pasar",
+    "Tenjolaya",
+  ]) {
+    const title = receiptFormat.formatReceiptStoreTitle("Kebab's Choice", outletName);
+    assert.ok(
+      !/cabang/i.test(title),
+      `judul struk untuk outlet "${outletName}" tidak boleh memuat kata Cabang: "${title}"`,
+    );
+    assert.ok(
+      !title.includes(" - "),
+      `judul struk untuk outlet "${outletName}" tidak boleh memuat pemisah '-': "${title}"`,
+    );
+    assert.ok(
+      title.startsWith("Kebab's Choice") && title.length > "Kebab's Choice".length,
+      `judul struk harus memuat brand + nama outlet: "${title}"`,
+    );
+  }
+
+  const paperView = readSrcLf("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  const thermal = readSrcLf("src/services/thermal-printer.service.ts");
+  const receiptImg = readSrcLf("src/lib/receipt-image.ts");
+  const waReceipt = readSrcLf("src/lib/whatsapp-receipt.ts");
+  assert.ok(
+    paperView.includes("formatReceiptStoreTitle") && !/Cabang:/.test(paperView),
+    "ReceiptPaperView (preview POS, modal struk, ReceiptSettingsPage) harus memakai formatReceiptStoreTitle tanpa 'Cabang:'",
+  );
+  assert.ok(
+    thermal.includes("formatReceiptStoreTitle") &&
+      (thermal.match(/formatReceiptStoreTitle\(/g) || []).length >= 2 &&
+      !/Cabang:/.test(thermal) &&
+      !/`Cabang/.test(thermal),
+    "thermal-printer.service Mode Cepat & Mode Presisi harus memakai formatReceiptStoreTitle tanpa 'Cabang'",
+  );
+  assert.ok(
+    receiptImg.includes("formatReceiptStoreTitle") && !/`?Cabang:/.test(receiptImg),
+    "receipt-image.ts harus memakai formatReceiptStoreTitle tanpa 'Cabang'",
+  );
+  assert.ok(
+    waReceipt.includes("formatReceiptStoreTitle") && !waReceipt.includes("Cabang:"),
+    "whatsapp-receipt.ts harus memakai formatReceiptStoreTitle tanpa baris 'Cabang:'",
+  );
+});
+
+test("v2.0.121: kontrol px teks disembunyikan di Mode Cepat dan tampil lagi di Mode Presisi tanpa menghapus nilai", async () => {
+  const normalizeMod = await loadTypeScriptModule("src/lib/receipt-normalize.ts");
+  assert.strictEqual(
+    normalizeMod.shouldShowReceiptTextPxControls("fast_text"),
+    false,
+    "Mode Cepat (fast_text) harus menyembunyikan kontrol px teks",
+  );
+  assert.strictEqual(
+    normalizeMod.shouldShowReceiptTextPxControls("fast"),
+    false,
+    "alias 'fast' juga harus menyembunyikan kontrol px teks",
+  );
+  assert.strictEqual(
+    normalizeMod.shouldShowReceiptTextPxControls("wysiwyg_image"),
+    true,
+    "Mode Presisi (wysiwyg_image) harus menampilkan kontrol px teks",
+  );
+  assert.strictEqual(
+    normalizeMod.shouldShowReceiptTextPxControls("precision"),
+    true,
+    "alias 'precision' harus menampilkan kontrol px teks",
+  );
+  assert.strictEqual(
+    normalizeMod.shouldShowReceiptTextPxControls(undefined),
+    true,
+    "default (tanpa mode) diperlakukan sebagai Mode Presisi",
+  );
+  assert.deepStrictEqual(
+    [...normalizeMod.RECEIPT_TEXT_PX_FIELDS],
+    [
+      "store_name_px",
+      "header_info_px",
+      "meta_text_px",
+      "item_text_px",
+      "total_text_px",
+      "footer_text_px",
+    ],
+    "enam kontrol px teks yang dikendalikan mode harus lengkap",
+  );
+
+  const settingsPage = readSrcLf("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  assert.ok(
+    settingsPage.includes("shouldShowReceiptTextPxControls(form.print_mode)"),
+    "ReceiptSettingsPage harus menurunkan visibilitas kontrol px dari print_mode",
+  );
+  const pxGuardCount = (settingsPage.match(/\{showTextPxControls && \(/g) || []).length;
+  assert.strictEqual(
+    pxGuardCount,
+    6,
+    `keenam kontrol px teks (store_name_px, header_info_px, meta_text_px, item_text_px, total_text_px, footer_text_px) harus dibungkus showTextPxControls (ditemukan ${pxGuardCount})`,
+  );
+  for (const field of normalizeMod.RECEIPT_TEXT_PX_FIELDS) {
+    assert.ok(
+      settingsPage.includes(`form.${field}`) || settingsPage.includes(`form.${field}:`),
+      `control ${field} harus tetap ada di ReceiptSettingsPage`,
+    );
+  }
+  // Keterangan satu baris saat Mode Cepat + arahan ke Mode Presisi.
+  assert.ok(
+    settingsPage.includes("Ukuran teks otomatis mengikuti preset Mode Cepat") &&
+      settingsPage.includes("gunakan Mode Presisi"),
+    "Mode Cepat harus menampilkan keterangan ukuran teks otomatis + arahan ke Mode Presisi",
+  );
+  // Nilai px tersimpan tidak boleh di-reset oleh tombol Reset saat Mode Cepat.
+  const resetStart = settingsPage.indexOf("Reset Ukuran Default");
+  const resetBlock = settingsPage.slice(
+    settingsPage.lastIndexOf("onClick={() => {", resetStart),
+    settingsPage.indexOf("toast.success(\"Ukuran elemen berhasil direset", resetStart),
+  );
+  assert.ok(
+    resetBlock.includes("showTextPxControls") &&
+      resetBlock.includes("textPxDefaults") &&
+      resetBlock.includes(": {}"),
+    "tombol Reset harus melewati reset px teks saat Mode Cepat agar nilai tersimpan tidak terhapus",
+  );
+  // Handler simpan mengirim seluruh form (termasuk field px) tanpa conditional yang menghapus px.
+  const saveStart = settingsPage.indexOf("async function handleSave(");
+  const saveEnd = settingsPage.indexOf("async function compressLogoToBase64(", saveStart);
+  const saveBody = settingsPage.slice(saveStart, saveEnd);
+  assert.ok(
+    saveBody.includes("...form") && saveBody.includes("updateReceiptSettings({"),
+    "handleSave harus tetap mengirim seluruh form (termasuk nilai px) sehingga tersimpan di Mode Cepat",
   );
 });
 

@@ -2,7 +2,7 @@ import {
   getActiveReceiptSettings,
   resolveActivePosOutletName,
 } from "./receipt-settings-cache.ts";
-import { formatReceiptOrderNumber } from "./receipt-format.ts";
+import { formatReceiptOrderNumber, formatReceiptStoreTitle } from "./receipt-format.ts";
 
 export interface WhatsAppReceiptItem {
   name: string;
@@ -94,7 +94,14 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
   const showFooter = payload.showFooter ?? settings.show_footer ?? true;
 
-  const storeTitle = (payload.storeName ?? settings.store_name ?? "").trim();
+  const effectiveOutletName = resolveActivePosOutletName(
+    payload.outletName,
+    payload.outletId || null,
+  );
+  const storeTitle = formatReceiptStoreTitle(
+    payload.storeName ?? settings.store_name ?? "",
+    effectiveOutletName,
+  );
   const addressText = payload.branchAddress ?? payload.address ?? settings.address ?? "";
   const phoneText = payload.phone ?? settings.phone ?? "";
   const headerMessage = payload.receiptHeader ?? settings.receipt_header ?? "";
@@ -122,16 +129,8 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
 
   const lines: string[] = [];
 
-  if (showBusinessName !== false) {
+  if (showBusinessName !== false && storeTitle) {
     lines.push(`*${storeTitle}*`);
-  }
-
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId || null,
-  );
-  if (effectiveOutletName) {
-    lines.push(`Cabang: ${effectiveOutletName}`);
   }
 
   if (showAddress !== false && addressText) {

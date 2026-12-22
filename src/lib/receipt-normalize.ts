@@ -14,6 +14,32 @@ export function normalizeReceiptPrintMode(
   return "wysiwyg_image";
 }
 
+export type ReceiptTextPxField =
+  | "store_name_px"
+  | "header_info_px"
+  | "meta_text_px"
+  | "item_text_px"
+  | "total_text_px"
+  | "footer_text_px";
+
+/** Enam kontrol ukuran teks px yang hanya relevan pada Mode Presisi (WYSIWYG). */
+export const RECEIPT_TEXT_PX_FIELDS: readonly ReceiptTextPxField[] = [
+  "store_name_px",
+  "header_info_px",
+  "meta_text_px",
+  "item_text_px",
+  "total_text_px",
+  "footer_text_px",
+];
+
+/**
+ * Mode Cepat (`fast_text`) memakai font bawaan ESC/POS sehingga kontrol px teks
+ * disembunyikan; Mode Presisi (`wysiwyg_image`) menampilkannya kembali.
+ */
+export function shouldShowReceiptTextPxControls(mode?: string | null): boolean {
+  return normalizeReceiptPrintMode(mode) !== "fast_text";
+}
+
 export function normalizeLogoShape(shape?: string | null): LogoShape {
   if (shape === "circle" || shape === "rounded") return shape;
   return "square";

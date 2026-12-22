@@ -57,6 +57,7 @@ import {
   logoShapePreviewClass,
   normalizeLogoShape,
   normalizeReceiptPrintMode,
+  shouldShowReceiptTextPxControls,
 } from "@/lib/receipt-normalize";
 import { RECEIPT_SETTINGS_PREVIEW_ITEMS } from "@/lib/receipt-format";
 import { getActiveReceiptSettings } from "@/lib/receipt-settings-cache";
@@ -132,6 +133,9 @@ export function ReceiptSettingsPage() {
   });
 
   const canEdit = isOwnerOrAdminRole(userRole);
+  // v2.0.121: Mode Cepat (fast_text) memakai font bawaan ESC/POS, jadi kontrol ukuran teks px
+  // disembunyikan. Nilai px tetap dipertahankan di state form/DB agar tidak hilang saat berganti mode.
+  const showTextPxControls = shouldShowReceiptTextPxControls(form.print_mode);
 
   function applyReceiptSettingsToForm(settings: ReceiptSettings) {
     setForm({
@@ -1137,7 +1141,7 @@ export function ReceiptSettingsPage() {
                     <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 text-[0.7rem] text-muted-foreground leading-relaxed flex items-start gap-2">
                       <Info className="size-3.5 text-primary shrink-0 mt-0.5" />
                       <div>
-                        <span className="font-semibold text-foreground">Catatan Mode Cepat:</span> Slider ukuran px teks berlaku penuh di Live Preview, Struk WA/PNG, dan Mode Presisi. Printer thermal fisik mencetak teks murni berkecepatan tinggi (~0,5 detik) menggunakan skala font ESC/POS, sedangkan Logo dan QR tetap mengikuti ukuran piksel (px).
+                        <span className="font-semibold text-foreground">Catatan Mode Cepat:</span> Ukuran teks otomatis mengikuti preset Mode Cepat (font bawaan ESC/POS). Untuk mengatur ukuran teks per bagian (px), gunakan Mode Presisi.
                       </div>
                     </div>
                   )}
@@ -1150,15 +1154,21 @@ export function ReceiptSettingsPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        // v2.0.121: di Mode Cepat hanya reset ukuran logo/QR; nilai px teks tersimpan dibiarkan.
+                        const textPxDefaults = showTextPxControls
+                          ? {
+                              store_name_px: 20,
+                              header_info_px: 12,
+                              meta_text_px: 11,
+                              item_text_px: 13,
+                              total_text_px: 16,
+                              footer_text_px: 11,
+                            }
+                          : {};
                         setForm({
                           ...form,
+                          ...textPxDefaults,
                           logo_width_px: form.paper_size === "80mm" ? 200 : 150,
-                          store_name_px: 20,
-                          header_info_px: 12,
-                          meta_text_px: 11,
-                          item_text_px: 13,
-                          total_text_px: 16,
-                          footer_text_px: 11,
                           qr_size_px: 150,
                           logo_size: "md",
                           store_name_size: "lg",
@@ -1227,7 +1237,8 @@ export function ReceiptSettingsPage() {
                       </div>
                     </div>
 
-                    {/* Judul / Nama Toko */}
+                    {/* Judul / Nama Toko — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Nama Toko / Judul</span>
@@ -1251,8 +1262,10 @@ export function ReceiptSettingsPage() {
                         <span>32 px</span>
                       </div>
                     </div>
+                    )}
 
-                    {/* Info Header / Cabang / Alamat */}
+                    {/* Info Header / Cabang / Alamat — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Info Header / Cabang / Alamat / Telp</span>
@@ -1276,8 +1289,10 @@ export function ReceiptSettingsPage() {
                         <span>18 px</span>
                       </div>
                     </div>
+                    )}
 
-                    {/* Metadata Pesanan */}
+                    {/* Metadata Pesanan — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Metadata Pesanan (No, Waktu, Kasir, dsb)</span>
@@ -1301,8 +1316,10 @@ export function ReceiptSettingsPage() {
                         <span>16 px</span>
                       </div>
                     </div>
+                    )}
 
-                    {/* Daftar Menu */}
+                    {/* Daftar Menu — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Daftar Menu &amp; Ringkasan Subtotal</span>
@@ -1326,8 +1343,10 @@ export function ReceiptSettingsPage() {
                         <span>20 px</span>
                       </div>
                     </div>
+                    )}
 
-                    {/* Baris Total Tagihan */}
+                    {/* Baris Total Tagihan — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Baris Total Tagihan</span>
@@ -1351,8 +1370,10 @@ export function ReceiptSettingsPage() {
                         <span>24 px</span>
                       </div>
                     </div>
+                    )}
 
-                    {/* Teks Footer */}
+                    {/* Teks Footer — hanya Mode Presisi (v2.0.121) */}
+                    {showTextPxControls && (
                     <div className="rounded-xl border border-input/80 bg-muted/15 p-3">
                       <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                         <span className="text-foreground/90">Teks Footer (Pesan Penutup)</span>
@@ -1376,6 +1397,7 @@ export function ReceiptSettingsPage() {
                         <span>16 px</span>
                       </div>
                     </div>
+                    )}
 
                     {/* Ukuran QR (jika QR aktif) */}
                     {form.show_qr && (

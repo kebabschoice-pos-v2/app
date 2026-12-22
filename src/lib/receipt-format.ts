@@ -82,18 +82,34 @@ export function sanitizeEscPosText(text: unknown): string {
 }
 
 /**
+ * Membersihkan nama toko / nama outlet untuk header struk:
+ * - menghapus kata "Cabang" (di awal, tengah, atau akhir) beserta label "Cabang:"
+ * - mengubah pemisah "-" / ":" yang tersisa menjadi spasi agar judul satu baris
+ *   seperti "Kebab's Choice Pasar Jum'at" tanpa kata "Cabang".
+ */
+export function normalizeReceiptHeaderLabel(value?: string | null): string {
+  return String(value ?? "")
+    .replace(/\r?\n/g, " ")
+    .replace(/[–—]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(^|[\s:|\-])cabang(?:\s*[:\-]\s*|\s+|$)/gi, "$1")
+    .replace(/\s+-\s+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s:|\-]+|[\s:|\-]+$/g, "")
+    .trim();
+}
+
+/**
  * Formats a single receipt header title combining store name and active outlet name
- * without duplicating either name or emitting a separate "Cabang:" line.
+ * without duplicating either name or emitting "Cabang" / "Cabang:" anywhere.
  */
 export function formatReceiptStoreTitle(
   storeName?: string | null,
   outletName?: string | null,
 ): string {
-  const base = String(storeName ?? "").trim();
-  const branch = String(outletName ?? "")
-    .trim()
-    .replace(/^cabang\s*:\s*/i, "")
-    .trim();
+  const base = normalizeReceiptHeaderLabel(storeName);
+  const branch = normalizeReceiptHeaderLabel(outletName);
 
   if (!branch) return base;
   if (!base) return branch;
@@ -112,7 +128,7 @@ export function formatReceiptStoreTitle(
   if (normBranch.includes(normBase)) {
     return branch;
   }
-  return `${base} - ${branch}`;
+  return `${base} ${branch}`;
 }
 
 function parseVariantParts(value?: string | null): string[] {

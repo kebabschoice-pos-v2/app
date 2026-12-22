@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.120";
+export const APP_RELEASE_VERSION = "2.0.121";
+
+export const APP_RELEASE_NOTES_v2_0_121 = {
+  version: "2.0.121",
+  title: "Header struk bebas kata Cabang & kontrol ukuran teks px hanya di Mode Presisi",
+  bullets: [
+    "Header struk (preview HQ, modal struk POS, PosReceiptPage, cetak thermal Mode Cepat & Mode Presisi, gambar struk PNG, dan teks struk WA) tidak lagi menampilkan kata \"Cabang\" / \"Cabang:\" atau pemisah \"-\": judul satu baris langsung nama brand + nama outlet, misalnya \"Kebab's Choice Pasar Jum'at\"; nama outlet lain yang masih berawalan \"Cabang \" atau \"Cabang: \" dinormalisasi otomatis",
+    "Pengaturan Struk: saat Mode Cepat (fast_text) dipilih, keenam kontrol ukuran teks px (Nama Toko, Info Header, Metadata, Daftar Menu, Total, Footer) disembunyikan dengan keterangan satu baris bahwa ukuran teks otomatis mengikuti preset Mode Cepat dan dapat diatur per bagian lewat Mode Presisi; berpindah ke Mode Presisi menampilkan kembali kontrol dengan nilai tersimpan",
+    "Nilai px yang sudah tersimpan tidak di-reset saat menyimpan atau mengklik Reset Ukuran Default dalam Mode Cepat sehingga tetap utuh ketika kembali ke Mode Presisi",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_120 = {
   version: "2.0.120",
@@ -231,6 +241,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.121",
+    badge: "Perbaikan",
+    title: "Header struk bebas kata Cabang & kontrol ukuran teks px hanya di Mode Presisi",
+    summary:
+      "Struk di semua output (preview HQ, modal struk POS, PosReceiptPage, cetak thermal Mode Cepat dan Mode Presisi, gambar PNG, serta teks WhatsApp) kini tampil satu baris sebagai nama brand + nama outlet tanpa kata \"Cabang\" / \"Cabang:\" dan tanpa pemisah \"-\", misalnya \"Kebab's Choice Pasar Jum'at\". Nama outlet yang di database masih berawalan \"Cabang \" atau \"Cabang: \" dibersihkan otomatis untuk semua outlet. Di Pengaturan Struk, saat Mode Cepat dipilih keenam kontrol ukuran teks px (Nama Toko, Info Header, Metadata, Daftar Menu, Total, Footer) disembunyikan dengan keterangan bahwa ukuran teks mengikuti preset Mode Cepat dan dapat diatur lewat Mode Presisi; berpindah ke Mode Presisi menampilkan kembali kontrol tersebut dengan nilai tersimpan, dan nilai px tidak terhapus saat menyimpan maupun Reset di Mode Cepat.",
+    location: "HQ → Pengaturan Struk; POS → Cetak Struk & Modal Struk",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.120",
     badge: "Perbaikan",

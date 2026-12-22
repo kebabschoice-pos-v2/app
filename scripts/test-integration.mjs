@@ -9136,10 +9136,13 @@ console.log(
         settingsPage.includes("if (!result.success)"),
       "Thermal logo shape and browser Test Print must use the active preview and report failure",
     );
+    // Rilis 2.0.120: cetak ulang harus refresh DB lewat resolveReceiptSettingsForPrint
+    // (dibatasi 1500 ms + fallback cache) sehingga tidak pernah memblokir cetak.
     assert.ok(
-      posReceipt.includes("await loadActiveReceiptSettings(") &&
+      posReceipt.includes("resolveReceiptSettingsForPrint(") &&
+        posReceipt.includes("loadActiveReceiptSettings(") &&
         posReceipt.includes("...printSettings"),
-      "POS manual printing must refresh DB receipt settings instead of trusting an old local cache",
+      "POS manual printing must refresh DB receipt settings through the bounded offline-first resolver instead of trusting an old local cache",
     );
 
     console.log(`  ✅ [PASS] ${name}`);
@@ -19265,6 +19268,549 @@ test("Kartu 5. Laba Bersih Owner mengurangi Celengan Operasional (Laba Bersih Ri
   assert.ok(
     money.includes("Omzet − HPP − operasional − gaji/kas keluar"),
     "Keterangan kartu 5 harus tetap selaras dengan rumus",
+  );
+});
+
+// --- RILIS 2.0.120: POS offline-first — cetak struk, QRIS lokal, simpan pengaturan struk anti-macet ---
+console.log(
+  "\n▶ RILIS 2.0.120: POS OFFLINE-FIRST — CETAK STRUK, QRIS LOKAL & SIMPAN PENGATURAN STRUK ANTI-MACET",
+);
+
+await (async () => {
+  totalTests++;
+  const name =
+    "Cetak struk offline: offline memakai cache 0 ms, online refresh dibatasi 1500 ms lalu fallback diam-diam";
+  const prevNav = globalThis.navigator;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  try {
+    const mem = new Map();
+    const mockStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() {
+        return mem.size;
+      },
+      key: (i) => Array.from(mem.keys())[i] ?? null,
+    };
+    globalThis.localStorage = mockStorage;
+    globalThis.window = {
+      localStorage: mockStorage,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CustomEvent: class {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+    };
+
+    const printSettingsMod = await import("../src/lib/receipt-print-settings.ts");
+    const rsCache = await import("../src/lib/receipt-settings-cache.ts");
+    const logoSettings = await import("../src/lib/receipt-logo-cache.ts");
+    assert.strictEqual(
+      printSettingsMod.RECEIPT_PRINT_SETTINGS_TIMEOUT_MS,
+      1500,
+      "buffer refresh receipt_settings untuk cetak maksimal 1500 ms",
+    );
+
+    const cached = rsCache.cacheReceiptSettingsLocally(
+      "11111111-1111-1111-1111-111111111111",
+      "22222222-2222-2222-2222-222222222222",
+      { store_name: "Kebab's Choice Offline", print_mode: "wysiwyg_image", show_logo: true },
+    );
+    assert.strictEqual(cached.store_name, "Kebab's Choice Offline");
+
+    // 1. Offline: cache langsung, refresh TIDAK dipanggil sama sekali (0 ms).
+    globalThis.navigator = { onLine: false };
+    let refreshCalls = 0;
+    const offlineStart = performance.now();
+    const offlineSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      refresh: async () => {
+        refreshCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return { ...cached, store_name: "SERVER LAMBAT" };
+      },
+    });
+    const offlineElapsed = performance.now() - offlineStart;
+    assert.strictEqual(refreshCalls, 0, "offline: refresh server tidak boleh dipanggil");
+    assert.strictEqual(offlineSettings.store_name, "Kebab's Choice Offline");
+    assert.ok(offlineElapsed < 50, `offline harus seketika (${offlineElapsed.toFixed(1)} ms)`);
+
+    // 2. Online + server lambat/hang: batas waktu (pakai timeoutMs kecil agar test cepat) -> fallback cache.
+    globalThis.navigator = { onLine: true };
+    const hangStart = performance.now();
+    const timeoutSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      timeoutMs: 120,
+      refresh: () => new Promise(() => {}), // never resolves
+    });
+    const timeoutElapsed = performance.now() - hangStart;
+    assert.strictEqual(timeoutSettings.store_name, "Kebab's Choice Offline");
+    assert.ok(
+      timeoutElapsed >= 100 && timeoutElapsed < 1500,
+      `timeout refresh harus memotong tunggu (${timeoutElapsed.toFixed(1)} ms)`,
+    );
+
+    // 3. Online + server gagal/timeout melempar error: fallback diam-diam ke cache, tidak melempar.
+    const fallbackSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      timeoutMs: 300,
+      refresh: async () => {
+        throw new Error("network down");
+      },
+    });
+    assert.strictEqual(fallbackSettings.store_name, "Kebab's Choice Offline");
+
+    // 4. Online + server cepat: hasil segar dipakai.
+    const freshSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      refresh: async () => ({ ...cached, store_name: "Kebab's Choice Segar" }),
+    });
+    assert.strictEqual(freshSettings.store_name, "Kebab's Choice Segar");
+
+    // 5. Cache logo struk lokal: data URL dikembalikan seketika; offline tanpa cache dilewati (null).
+    logoSettings.clearReceiptLogoCacheForTesting();
+    const remoteLogo = "https://cdn.example.com/logo.png";
+    const dataUrl = `data:image/png;base64,${Buffer.from("fakelogopng").toString("base64")}`;
+    assert.strictEqual(
+      await logoSettings.ensureReceiptLogoDataUrl("data:image/png;base64,AAAA"),
+      "data:image/png;base64,AAAA",
+      "data URL sudah lokal -> langsung dipakai",
+    );
+    assert.strictEqual(logoSettings.saveReceiptLogoToCache(remoteLogo, dataUrl), true);
+    globalThis.navigator = { onLine: false };
+    assert.strictEqual(
+      logoSettings.getCachedReceiptLogo(remoteLogo),
+      dataUrl,
+      "logo remote yang sudah di-cache tersedia offline",
+    );
+    assert.strictEqual(
+      await logoSettings.ensureReceiptLogoDataUrl(remoteLogo),
+      dataUrl,
+      "offline + cached -> logo tetap tampil di Mode Presisi",
+    );
+    assert.strictEqual(
+      await logoSettings.ensureReceiptLogoDataUrl("https://cdn.example.com/uncached.png"),
+      null,
+      "offline + logo belum tersedia -> dilewati rapi (null), cetak tetap lanjut",
+    );
+
+    // 6. Source checks: cetak tidak pernah menunggu server tanpa batas / membatalkan cetak.
+    const posApp = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    const posReceiptPage = readSrcLf("src/pages/pos/PosReceiptPage.tsx");
+    const thermal = readSrcLf("src/services/thermal-printer.service.ts");
+    const receiptService = readSrcLf("src/services/receipt.service.ts");
+    assert.ok(
+      posApp.includes("resolveReceiptSettingsForPrint({") &&
+        !posApp.includes('toast.error("Pengaturan struk gagal dimuat"'),
+      "ReceiptModal wajib memakai resolver offline-first dan tidak lagi membatalkan cetak karena settings gagal dimuat",
+    );
+    assert.ok(
+      posReceiptPage.includes("resolveReceiptSettingsForPrint({") &&
+        !posReceiptPage.includes('toast.error("Pengaturan struk gagal dimuat"'),
+      "PosReceiptPage wajib memakai resolver offline-first saat cetak ulang",
+    );
+    assert.ok(
+      thermal.includes("ensureReceiptLogoDataUrl("),
+      "thermal-printer.service wajib me-resolve logo dari cache lokal (Mode Presisi & Mode Cepat)",
+    );
+    assert.ok(
+      receiptService.includes("RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS = 2000") &&
+        receiptService.includes("if (isBrowserOffline())") &&
+        receiptService.includes("boundReceiptSettingsRefresh("),
+      "loadActiveReceiptSettings wajib offline-first dan terbatasi timeout",
+    );
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  } finally {
+    if (prevNav === undefined) delete globalThis.navigator;
+    else globalThis.navigator = prevNav;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+
+  console.log(`  ✅ [PASS] ${name}`);
+  passedTests++;
+})();
+
+await (async () => {
+  totalTests++;
+  const name =
+    "Bayar QRIS offline: snapshot merchant + generateDynamicQris 100% lokal (010211 + tag 54 + CRC16), timeout server 2000 ms";
+  const prevNav = globalThis.navigator;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  try {
+    const mem = new Map();
+    const mockStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+      clear: () => mem.clear(),
+      get length() {
+        return mem.size;
+      },
+      key: (i) => Array.from(mem.keys())[i] ?? null,
+    };
+    globalThis.localStorage = mockStorage;
+    globalThis.window = {
+      localStorage: mockStorage,
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      CustomEvent: class {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+    };
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      throw new Error("offline: fetch must not be called");
+    };
+
+    const { formatTLV, computeCrc16Ccitt, verifyQrisCrc, validateQrisPayload } =
+      qrisEmvHelpers;
+    const qrisOffline = await import("../src/lib/qris-offline-cache.ts");
+
+    // Fixture QRIS statis resmi (010211...)
+    const staticBody =
+      formatTLV("00", "01") +
+      formatTLV("01", "11") +
+      formatTLV(
+        "51",
+        formatTLV("00", "ID.CO.QRIS.WWW") +
+          formatTLV("02", "ID1025334455667") +
+          formatTLV("03", "UMI"),
+      ) +
+      formatTLV("52", "5812") +
+      formatTLV("53", "360") +
+      formatTLV("58", "ID") +
+      formatTLV("59", "KEBABS CHOICE") +
+      formatTLV("60", "JAKARTA") +
+      "6304";
+    const staticPayload = `${staticBody}${computeCrc16Ccitt(staticBody)}`;
+    assert.ok(verifyQrisCrc(staticPayload), "fixture QRIS statis CRC valid");
+
+    // Snapshot disimpan saat sync online.
+    globalThis.navigator = { onLine: true };
+    qrisOffline.clearQrisMerchantSnapshotForTesting();
+    const saved = qrisOffline.saveQrisMerchantSnapshot(
+      {
+        qrisNmid: "ID1025334455667",
+        qrisMerchantName: "KEBABS CHOICE PASAR JUMAT",
+        qrisStaticPayload: staticPayload,
+        qrisConversionMode: "static_with_amount",
+        city: "DEPOK",
+      },
+      {
+        businessId: "biz-qris-1",
+        outletId: "out-qris-1",
+      },
+    );
+    assert.ok(saved && saved.staticPayload === staticPayload, "snapshot QRIS tersimpan");
+    const loadedSnap = qrisOffline.getQrisMerchantSnapshot("out-qris-1", "biz-qris-1");
+    assert.strictEqual(loadedSnap.staticPayload, staticPayload);
+    assert.strictEqual(loadedSnap.nmid, "ID1025334455667");
+
+    // 1. Offline: buildOfflineQrisResponse -> QR dinamis lokal 010211 + tag 54 nominal + CRC16 valid.
+    globalThis.navigator = { onLine: false };
+    const offlineRes = qrisOffline.buildOfflineQrisResponse({
+      businessId: "biz-qris-1",
+      outletId: "out-qris-1",
+      orderNumber: "KP-OFFLINE-001",
+      amount: 27000,
+      merchantName: "KEBABS CHOICE PASAR JUMAT",
+    });
+    assert.ok(offlineRes, "QRIS offline wajib berhasil dibuat dari snapshot");
+    assert.ok(
+      offlineRes.qris_payload.includes("010211"),
+      "mode static_with_amount mempertahankan 010211",
+    );
+    assert.ok(
+      offlineRes.qris_payload.includes("540527000"),
+      "tag 54 nominal Rp 27.000 wajib disisipkan (540527000)",
+    );
+    assert.ok(verifyQrisCrc(offlineRes.qris_payload), "CRC16 QRIS offline wajib valid");
+    assert.strictEqual(offlineRes.auto_amount, true);
+    assert.strictEqual(offlineRes.amount, 27000);
+
+    // 2. Jalankan generateDynamicQris nyata via harness stubbed (qris.service.ts).
+    const serviceSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/services/qris.service.ts"),
+      "utf8",
+    );
+    const stripped = serviceSrc
+      .replace(/^import[^;]*;$/gm, "")
+      .replace(/^export \* from[^;]*;$/gm, "")
+      .replace(/^export \{[\s\S]*?\};?$/gm, "")
+      .replace(/^export\s+/gm, "")
+      .replace(/import\.meta\.env\?\.PROD/g, "undefined");
+    const { outputText } = ts.transpileModule(stripped, {
+      compilerOptions: {
+        module: ts.ModuleKind.None,
+        target: ts.ScriptTarget.ES5,
+        esModuleInterop: true,
+      },
+    });
+    const qrisEmvMod = await import("../src/lib/qris-emv.ts");
+    let supabaseCalls = 0;
+    const makeSupabaseStub = (behavior) => ({
+      from: (table) => {
+        supabaseCalls += 1;
+        return behavior(table);
+      },
+      auth: { getSession: async () => ({ data: { session: null } }) },
+      removeChannel: async () => {},
+    });
+    const buildService = (supabaseStub) => {
+      const body = `const { QRIS_API_TIMEOUT_MS, buildOfflineQrisResponse, getQrisMerchantSnapshot, isQrisOffline, saveQrisMerchantSnapshot } = qrisOffline;
+const { applyQrisConversionMode, computeCrc16Ccitt, convertStaticQrisToDynamic, convertStaticQrisWithAmount, formatTLV, isTemporaryDynamicQrisPayload, normalizeQrisConversionMode, normalizeQrisPayload, validateQrisPayload } = qrisEmv;
+${outputText}
+return { generateDynamicQris, buildAutoAmountQrisPayload, generateQrisPayload };`;
+      return new Function(
+        "supabase",
+        "QRIS_FALLBACK_POLL_INTERVAL_MS",
+        "qrisOffline",
+        "assertQrisLedgerWritten",
+        "buildQrisInsertPayload",
+        "buildQrisSettlementUpdate",
+        "isUnknownColumnError",
+        "readQrisPaymentTime",
+        "qrisEmv",
+        body,
+      )(
+        supabaseStub,
+        10000,
+        qrisOffline,
+        qrisSchema.assertQrisLedgerWritten,
+        qrisSchema.buildQrisInsertPayload,
+        qrisSchema.buildQrisSettlementUpdate,
+        qrisSchema.isUnknownColumnError,
+        qrisSchema.readQrisPaymentTime,
+        qrisEmvMod,
+      );
+    };
+
+    // 2a. Offline: nol akses Supabase, payload langsung dibuat lokal.
+    globalThis.navigator = { onLine: false };
+    supabaseCalls = 0;
+    const offlineSvc = buildService(
+      makeSupabaseStub(() => {
+        throw new Error("offline: Supabase must not be queried");
+      }),
+    );
+    const offlineDynamic = await offlineSvc.generateDynamicQris({
+      businessId: "biz-qris-1",
+      outletId: "out-qris-1",
+      orderNumber: "KP-OFFLINE-002",
+      amount: 45000,
+      customerName: "Budi",
+    });
+    assert.strictEqual(supabaseCalls, 0, "offline: generateDynamicQris tidak boleh query Supabase");
+    assert.strictEqual(fetchCalls, 0, "offline: tidak boleh memanggil fetch");
+    assert.ok(
+      offlineDynamic.qris_payload.includes("540545000") &&
+        offlineDynamic.qris_payload.includes("010211") &&
+        verifyQrisCrc(offlineDynamic.qris_payload),
+      "QRIS offline dari generateDynamicQris wajib 010211 + tag 54 Rp 45.000 + CRC16 valid",
+    );
+    assert.ok(
+      offlineDynamic.external_reference_id.startsWith("QRIS-OFFLINE-"),
+      "referensi QRIS offline ditandai QRIS-OFFLINE-",
+    );
+
+    // 2b. Online tetapi Supabase gagal: fallback ke snapshot lokal (tanpa error ke kasir).
+    globalThis.navigator = { onLine: true };
+    supabaseCalls = 0;
+    const failingSvc = buildService(
+      makeSupabaseStub(() => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              throw new Error("Supabase down");
+            },
+            limit: async () => {
+              throw new Error("Supabase down");
+            },
+          }),
+          order: () => ({ limit: async () => ({ data: null, error: { message: "down" } }) }),
+        }),
+        insert: async () => ({ error: { message: "down" } }),
+      })),
+    );
+    const failedOnline = await failingSvc.generateDynamicQris({
+      businessId: "biz-qris-1",
+      outletId: "out-qris-1",
+      orderNumber: "KP-FALLBACK-003",
+      amount: 18000,
+    });
+    assert.ok(
+      failedOnline.qris_payload.includes("540518000") &&
+        verifyQrisCrc(failedOnline.qris_payload),
+      "saat API/Supabase gagal, QRIS tetap dibuat dari snapshot lokal dengan nominal benar",
+    );
+
+    // 2c. Bugdet waktu refresh server: maksimal QRIS_API_TIMEOUT_MS (2000 ms) saat server hang.
+    assert.strictEqual(qrisOffline.QRIS_API_TIMEOUT_MS, 2000, "timeout API QRIS maksimal 2000 ms");
+    const hangStart = performance.now();
+    const hangingSvc = buildService(
+      makeSupabaseStub(() => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => new Promise(() => {}), // hung server
+            limit: () => new Promise(() => {}),
+          }),
+          order: () => ({ limit: () => new Promise(() => {}) }),
+        }),
+        insert: () => new Promise(() => {}),
+      })),
+    );
+    const hungResult = await hangingSvc.generateDynamicQris({
+      businessId: "biz-qris-1",
+      outletId: "out-qris-1",
+      orderNumber: "KP-HANG-004",
+      amount: 33000,
+    });
+    const hungElapsed = performance.now() - hangStart;
+    assert.ok(
+      hungResult.qris_payload.includes("540533000") && verifyQrisCrc(hungResult.qris_payload),
+      "server hang -> QRIS lokal dengan nominal Rp 33.000 tetap tampil",
+    );
+    assert.ok(
+      hungElapsed < 2600,
+      `generateDynamicQris tidak boleh tertahan > 2000 ms (terukur ${hungElapsed.toFixed(0)} ms)`,
+    );
+
+    // 2d. Mode NMID dinamis saja (tanpa payload statis): dibuat lokal bila staticPayload kosong.
+    qrisOffline.clearQrisMerchantSnapshotForTesting();
+    qrisOffline.saveQrisMerchantSnapshot(
+      { qrisNmid: "ID1025334455667", qrisMerchantName: "KEBABS CHOICE" },
+      { businessId: "biz-qris-2", outletId: "out-qris-2" },
+    );
+    const nmidOffline = qrisOffline.buildOfflineQrisResponse({
+      businessId: "biz-qris-2",
+      outletId: "out-qris-2",
+      orderNumber: "KP-NMID-005",
+      amount: 12000,
+    });
+    assert.ok(
+      nmidOffline.qris_payload.includes("540512000") &&
+        verifyQrisCrc(nmidOffline.qris_payload) &&
+        validateQrisPayload(nmidOffline.qris_payload).ok,
+      "snapshot NMID saja -> payload dinamis lokal valid dengan tag 54",
+    );
+
+    // 3. QRIS rendering 100% lokal (tidak ada layanan QR eksternal) + snapshot di POS sync.
+    const posApp = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(
+      !posApp.includes("api.qrserver.com"),
+      "POS tidak boleh memakai layanan QR eksternal (api.qrserver.com) untuk QRIS",
+    );
+    assert.ok(
+      posApp.includes("generateQrDataUrl(") && posApp.includes("saveQrisMerchantSnapshot("),
+      "POS wajib render QR lokal (generateQrDataUrl) dan menyimpan snapshot QRIS saat sync online",
+    );
+    assert.ok(
+      readSrcLf("src/services/qris.service.ts").includes('from "@/lib/qris-offline-cache"'),
+      "qris.service wajib memakai cache QRIS offline",
+    );
+  } catch (err) {
+    console.error(`  ❌ [FAIL] ${name}:`, err.message);
+    throw err;
+  } finally {
+    if (prevNav === undefined) delete globalThis.navigator;
+    else globalThis.navigator = prevNav;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+  }
+
+  console.log(`  ✅ [PASS] ${name}`);
+  passedTests++;
+})();
+
+test("Simpan Pengaturan Struk (/receipt-settings) tidak pernah macet di 'Menyimpan...' (timeout + finally + try/catch)", () => {
+  const receiptService = readSrcLf("src/services/receipt.service.ts");
+  const settingsPage = readSrcLf("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+
+  // 1. Semua langkah jaringan di updateReceiptSettings wajib dibungkus withTimeout/fetchWithTimeout.
+  assert.ok(
+    receiptService.includes("export const RECEIPT_SAVE_STEP_TIMEOUT_MS = 9000"),
+    "batas timeout tiap langkah simpan struk harus 9 detik (8–10 dtk)",
+  );
+  const updateStart = receiptService.indexOf("export async function updateReceiptSettings(");
+  const uploadStart = receiptService.indexOf("export async function uploadReceiptLogo(", updateStart);
+  assert.ok(updateStart > 0 && uploadStart > updateStart, "blok updateReceiptSettings ditemukan");
+  const updateBody = receiptService.slice(updateStart, uploadStart);
+
+  assert.ok(
+    updateBody.includes("withTimeout(") && updateBody.includes("fetchWithTimeout("),
+    "updateReceiptSettings wajib memakai withTimeout & fetchWithTimeout",
+  );
+  // Tidak boleh ada `await supabase...` atau `await fetch(` tanpa dibungkus timeout.
+  const rawAwaits = updateBody.match(/await\s+(supabase|fetch)\(/g) || [];
+  assert.strictEqual(
+    rawAwaits.length,
+    0,
+    `masih ada await network tanpa timeout di updateReceiptSettings: ${rawAwaits.join(", ")}`,
+  );
+  assert.ok(
+    updateBody.includes("resolveActiveBusinessId(") &&
+      updateBody.includes('"Memuat data bisnis"'),
+    "resolveActiveBusinessId wajib dibatasi timeout dengan fallback business_id lokal",
+  );
+  assert.ok(
+    (updateBody.match(/RECEIPT_SAVE_STEP_TIMEOUT_MS/g) || []).length >= 12,
+    "setiap langkah jaringan (API route, upsert receipt_settings, update outlets.settings.receipt) wajib memakai timeout",
+  );
+
+  // 2. Handler simpan: try/catch/finally + batas keras + toast sukses/error spesifik.
+  assert.ok(
+    settingsPage.includes("withAsyncTimeout(") &&
+      settingsPage.includes("updateReceiptSettings({") &&
+      settingsPage.includes("RECEIPT_SETTINGS_SAVE_TIMEOUT_MS"),
+    "handler simpan ReceiptSettingsPage wajib membungkus updateReceiptSettings dengan timeout",
+  );
+  assert.ok(
+    /try\s*\{[\s\S]*?toast\.success\([\s\S]*?\}\s*catch\s*\([\s\S]*?toast\.error\([\s\S]*?\}\s*finally\s*\{\s*setSubmitting\(false\);\s*\}/.test(
+      settingsPage,
+    ),
+    "handler simpan wajib try/catch/finally dengan setSubmitting(false) di finally",
+  );
+  assert.ok(
+    settingsPage.includes("Server lambat merespons") &&
+      settingsPage.includes("Tombol Simpan sudah aktif kembali"),
+    "toast error spesifik saat timeout harus menjelaskan tombol sudah aktif kembali",
+  );
+
+  // 3. Pastikan tidak ada `setSubmitting(false)` yang hilang dari handler handleSave.
+  const saveStart = settingsPage.indexOf("async function handleSave(");
+  const saveEnd = settingsPage.indexOf("async function compressLogoToBase64(", saveStart);
+  const saveBody = settingsPage.slice(saveStart, saveEnd);
+  assert.ok(saveStart > 0 && saveEnd > saveStart, "handleSave ditemukan");
+  assert.ok(
+    /finally\s*\{\s*setSubmitting\(false\);\s*\}/.test(saveBody),
+    "setSubmitting(false) wajib berada di blok finally handleSave",
   );
 });
 

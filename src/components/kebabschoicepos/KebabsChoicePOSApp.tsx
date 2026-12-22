@@ -294,6 +294,9 @@ import {
   RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
   settleWithTimeout,
 } from "@/lib/receipt-settings-timeout";
+import { resolveReceiptSettingsForPrint } from "@/lib/receipt-print-settings";
+import { prefetchReceiptLogo } from "@/lib/receipt-logo-cache";
+import { saveQrisMerchantSnapshot } from "@/lib/qris-offline-cache";
 import {
   buildVariantGroupsByItemMap,
   collectCatalogIdAliases,
@@ -5196,6 +5199,8 @@ function ReceiptModal({
       .then((fresh) => {
         if (!isCancelled && fresh) {
           setReceiptSettings(fresh);
+          // Simpan/cache logo struk secara lokal saat online agar Mode Presisi tetap jalan offline.
+          prefetchReceiptLogo(fresh.logo_url || activeLogo || null);
         }
       })
       .catch((err) => {
@@ -5525,22 +5530,36 @@ function ReceiptModal({
                 isPrintingRef.current = true;
                 setIsPrintingReceipt(true);
                 try {
+                  // v2.0.120: cetak struk tidak boleh terblokir server.
+                  // Offline -> cache lokal seketika; online -> refresh maks 1500 ms,
+                  // timeout/gagal -> diam-diam fallback ke cache & tetap cetak.
                   let printSettings: ReceiptSettings;
                   try {
-                    printSettings = await loadActiveReceiptSettings(
+                    printSettings = await resolveReceiptSettingsForPrint({
+                      businessId: effectiveBizId || undefined,
+                      outletId: effectiveOutId || null,
+                      cachedSettings: getActiveReceiptSettings(
+                        effectiveBizId || undefined,
+                        effectiveOutId || null,
+                      ),
+                      refresh: () =>
+                        loadActiveReceiptSettings(
+                          effectiveBizId || undefined,
+                          effectiveOutId || null,
+                        ),
+                    });
+                  } catch (settingsError) {
+                    console.warn("[ReceiptModal] Gagal refresh receipt settings, memakai cache:", settingsError);
+                    printSettings = getActiveReceiptSettings(
                       effectiveBizId || undefined,
                       effectiveOutId || null,
                     );
-                  } catch (settingsError) {
-                    toast.error("Pengaturan struk gagal dimuat", {
-                      description:
-                        settingsError instanceof Error
-                          ? settingsError.message
-                          : "Periksa koneksi sebelum mencetak agar mode cetak terbaru digunakan.",
-                    });
-                    return;
                   }
                   setReceiptSettings(printSettings);
+                  // Cache logo struk saat online agar Mode Presisi tetap menampilkan logo offline.
+                  prefetchReceiptLogo(
+                    printSettings.logo_url || activeLogo || receiptSettings.logo_url || null,
+                  );
                   const res = await printReceipt({
                     businessId: receiptSettings.business_id,
                     outletId: receiptSettings.outlet_id || effectiveOutId || undefined,
@@ -7003,10 +7022,17 @@ function PosPage({
 
     let receiptPrintPromise: Promise<void> = Promise.resolve();
     if (getAutoPrintReceipt()) {
-      receiptPrintPromise = loadActiveReceiptSettings(
-        snapshot.businessId || undefined,
-        selectedOutletId || null,
-      ).then((latestSettings) => {
+      receiptPrintPromise = resolveReceiptSettingsForPrint({
+        businessId: snapshot.businessId || undefined,
+        outletId: selectedOutletId || null,
+        cachedSettings: getActiveReceiptSettings(
+          snapshot.businessId || undefined,
+          selectedOutletId || null,
+        ),
+        refresh: () =>
+          loadActiveReceiptSettings(snapshot.businessId || undefined, selectedOutletId || null),
+      }).then((latestSettings) => {
+        prefetchReceiptLogo(latestSettings.logo_url || snapshot.logo || null);
         const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
           receiptPayload,
           latestSettings,
@@ -7285,12 +7311,9 @@ function PosPage({
         if (!cancelled) setQrisGeneratedQrSrc(url);
       })
       .catch((err) => {
-        console.warn("[QRIS] Render QR lokal gagal, fallback ke layanan QR online:", err);
-        if (!cancelled) {
-          setQrisGeneratedQrSrc(
-            `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(payload)}`,
-          );
-        }
+        // v2.0.120: jangan pernah jatuh ke layanan QR eksternal — QRIS harus 100% lokal/offline.
+        console.error("[QRIS] Render QR lokal gagal:", err);
+        if (!cancelled) setQrisGeneratedQrSrc("");
       });
     return () => {
       cancelled = true;
@@ -8123,6 +8146,41 @@ function PosPage({
         }
         return next;
       });
+
+      // v2.0.120: simpan snapshot konfigurasi QRIS merchant setiap sync online
+      // (NMID, nama merchant, payload statis 010211..., gambar statis, mode) agar
+      // tombol Bayar QRIS tetap dapat membuat QR dinamis 100% lokal saat offline.
+      try {
+        const activeMergedPay = { ...(outletPay || {}), ...(fallbackOutletPay || {}), ...(mergedPay || {}) };
+        const snapshotMerchantName = String(
+          activeMergedPay.qrisMerchantName ||
+            activeMergedPay.merchantName ||
+            activeOutlet?.name ||
+            "",
+        ).trim();
+        saveQrisMerchantSnapshot(
+          {
+            qrisNmid: nextQrisNmid,
+            qrisMerchantName: snapshotMerchantName,
+            staticPayload: nextStaticPayload,
+            staticImageUrl: nextStaticImg,
+            conversionMode: nextConversionMode,
+            city: (activeOutlet as any)?.city || activeMergedPay.city || "JAKARTA",
+          },
+          {
+            businessId: snapshot.businessId || null,
+            outletId: selectedOutletId && selectedOutletId !== "all" ? selectedOutletId : null,
+          },
+        );
+        prefetchReceiptLogo(
+          getActiveReceiptSettings(
+            snapshot.businessId || undefined,
+            selectedOutletId && selectedOutletId !== "all" ? selectedOutletId : null,
+          ).logo_url || null,
+        );
+      } catch (qrisSnapErr) {
+        console.warn("[POS] Gagal menyimpan snapshot QRIS lokal:", qrisSnapErr);
+      }
     };
 
     syncSettings();
@@ -8676,7 +8734,13 @@ function PosPage({
   // Realtime QRIS status listener (Tahap 4 — khusus QRIS Dinamis non-statis)
   useEffect(() => {
     const extRef = String(qrisModalData?.external_reference_id || "");
-    if (!isQrisModalOpen || !extRef || extRef.startsWith("QRIS-STATIC-")) return;
+    if (
+      !isQrisModalOpen ||
+      !extRef ||
+      extRef.startsWith("QRIS-STATIC-") ||
+      extRef.startsWith("QRIS-OFFLINE-")
+    )
+      return;
 
     let unsub: (() => void) | undefined;
     try {

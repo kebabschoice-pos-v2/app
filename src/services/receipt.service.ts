@@ -13,6 +13,44 @@ import {
   normalizeLogoShape,
   normalizeReceiptPrintMode,
 } from "../lib/receipt-normalize.ts";
+import { withAsyncTimeout } from "@/lib/async-timeout";
+
+/** Strict per-step network budget for saving receipt settings (ms). */
+export const RECEIPT_SAVE_STEP_TIMEOUT_MS = 9000;
+/** Bounded wait for background receipt-settings refreshes before falling back to cache. */
+export const RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS = 2000;
+
+function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
+  return withAsyncTimeout(promise, ms, label);
+}
+
+function isBrowserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+/** fetch() bounded by AbortController + timeout so a stalled endpoint can never hang. */
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  ms: number,
+  label: string,
+): Promise<Response> {
+  let controller: AbortController | undefined;
+  try {
+    controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+  } catch {
+    controller = undefined;
+  }
+  const request = fetch(input, controller ? { ...init, signal: controller.signal } : init);
+  try {
+    return await withTimeout(request, ms, label);
+  } catch (err) {
+    try {
+      controller?.abort();
+    } catch {}
+    throw err;
+  }
+}
 
 export * from "../lib/receipt-settings-cache.ts";
 
@@ -602,14 +640,58 @@ export async function getReceiptSettings(
 
 const activeReceiptSettingsInflight = new Map<string, Promise<ReceiptSettings>>();
 
+/** Bound a receipt-settings refresh to `RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS`, falling back to cache. */
+function boundReceiptSettingsRefresh(
+  work: Promise<ReceiptSettings>,
+  fallback: ReceiptSettings,
+  onTimeout?: () => void,
+): Promise<ReceiptSettings> {
+  return new Promise<ReceiptSettings>((resolve) => {
+    let settled = false;
+    const finish = (value: ReceiptSettings) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      console.warn(
+        `[receipt.service] loadActiveReceiptSettings timeout ${RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS}ms — memakai cache lokal`,
+      );
+      onTimeout?.();
+      finish(fallback);
+    }, RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS);
+
+    work.then(
+      (settings) => finish(settings),
+      (err) => {
+        console.warn("[receipt.service] loadActiveReceiptSettings gagal — memakai cache lokal:", err);
+        finish(fallback);
+      },
+    );
+  });
+}
+
 /**
- * Load Active Receipt Settings from Supabase and sync to localStorage cache & printer settings
+ * Load Active Receipt Settings from Supabase and sync to localStorage cache & printer settings.
+ *
+ * v2.0.120: NEVER blocks longer than RECEIPT_SETTINGS_ACTIVE_TIMEOUT_MS. Offline returns the
+ * local cache immediately; a slow/hung network resolves with the cache while the request keeps
+ * running in the background to refresh the cache for the next render.
  */
 export async function loadActiveReceiptSettings(
   businessId?: string,
   outletId?: string | null,
 ): Promise<ReceiptSettings> {
   const key = `${businessId || "auto"}:${outletId ?? "hq"}`;
+  const cached = getActiveReceiptSettings(businessId, outletId);
+
+  // Offline: serve the local cache immediately — never wait on the network.
+  if (isBrowserOffline()) {
+    return cached;
+  }
+
+  // Any caller sharing an in-flight refresh still gets the bounded promise.
   const existing = activeReceiptSettingsInflight.get(key);
   if (existing) return existing;
 
@@ -619,11 +701,19 @@ export async function loadActiveReceiptSettings(
     return settings;
   })();
 
-  activeReceiptSettingsInflight.set(key, work);
+  const bounded = boundReceiptSettingsRefresh(work, cached, () => {
+    if (activeReceiptSettingsInflight.get(key) === bounded) {
+      activeReceiptSettingsInflight.delete(key);
+    }
+  });
+  activeReceiptSettingsInflight.set(key, bounded);
+
   try {
-    return await work;
+    return await bounded;
   } finally {
-    activeReceiptSettingsInflight.delete(key);
+    if (activeReceiptSettingsInflight.get(key) === bounded) {
+      activeReceiptSettingsInflight.delete(key);
+    }
   }
 }
 
@@ -636,7 +726,35 @@ export async function updateReceiptSettings(
   payload: Partial<ReceiptSettingsInput>,
 ): Promise<ReceiptSettings> {
   try {
-    const activeBus = await resolveActiveBusinessId(payload.business_id);
+    // v2.0.120: setiap langkah jaringan dibatasi RECEIPT_SAVE_STEP_TIMEOUT_MS agar
+    // tombol "Simpan Pengaturan" tidak pernah tertahan di "Menyimpan...".
+    let activeBus: Awaited<ReturnType<typeof resolveActiveBusinessId>>;
+    try {
+      activeBus = await withTimeout(
+        resolveActiveBusinessId(payload.business_id),
+        RECEIPT_SAVE_STEP_TIMEOUT_MS,
+        "Memuat data bisnis",
+      );
+    } catch (busErr) {
+      console.warn(
+        "[receipt.service] resolveActiveBusinessId timeout/gagal — memakai business_id lokal:",
+        busErr,
+      );
+      const fallbackBizId =
+        typeof payload.business_id === "string" && payload.business_id.trim()
+          ? payload.business_id.trim()
+          : typeof window !== "undefined"
+            ? localStorage.getItem("kebabschoicepos_active_business_id") || "default"
+            : "default";
+      activeBus = {
+        id: fallbackBizId,
+        allIds: [fallbackBizId],
+        name: "",
+        logo: null,
+        address: null,
+        phone: null,
+      };
+    }
     const targetBusinessId = activeBus.id;
     const allBizIds = activeBus.allIds;
     const rawOutletId = payload.outlet_id;
@@ -727,23 +845,38 @@ export async function updateReceiptSettings(
     let lastApiError: string | null = null;
     let lastClientError: string | null = null;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
+      const { data: sessionData } = await withTimeout(
+        Promise.resolve(supabase.auth.getSession()),
+        RECEIPT_SAVE_STEP_TIMEOUT_MS,
+        "Membaca sesi login",
+      );
+      const token = sessionData?.session?.access_token;
 
       if (token) {
-        const res = await fetch(resolveApiUrl("/api/receipt-settings"), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
+        const res = await fetchWithTimeout(
+          resolveApiUrl("/api/receipt-settings"),
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              business_id: targetBusinessId,
+              outlet_id: targetOutletId,
+              ...cleanJsonPayload,
+            }),
           },
-          body: JSON.stringify({
-            business_id: targetBusinessId,
-            outlet_id: targetOutletId,
-            ...cleanJsonPayload,
-          }),
-        });
-        const responseJson = isJsonResponse(res) ? await tryParseApiJson(res) : null;
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Menyimpan pengaturan struk ke server",
+        );
+        const responseJson = isJsonResponse(res)
+          ? await withTimeout(
+              tryParseApiJson(res),
+              RECEIPT_SAVE_STEP_TIMEOUT_MS,
+              "Membaca respons server",
+            ).catch(() => null)
+          : null;
         apiSavedToTable =
           res.ok &&
           responseJson?.success === true &&
@@ -774,9 +907,11 @@ export async function updateReceiptSettings(
         query = query.eq("outlet_id", targetRowOutletId);
       }
 
-      const { data: rows, error: lookupErr } = (await query
-        .order("updated_at", { ascending: false })
-        .limit(1)) as {
+      const { data: rows, error: lookupErr } = (await withTimeout(
+        Promise.resolve(query.order("updated_at", { ascending: false }).limit(1)),
+        RECEIPT_SAVE_STEP_TIMEOUT_MS,
+        "Membaca konfigurasi struk",
+      )) as {
         data: any[] | null;
         error: any;
       };
@@ -785,18 +920,30 @@ export async function updateReceiptSettings(
     };
 
     const updateClientReceiptRow = async (rowId: string, targetRowOutletId: string | null) => {
-      const { error: updateErr } = await supabase
-        .from("receipt_settings" as any)
-        .update({ ...cleanPayload, outlet_id: targetRowOutletId })
-        .eq("id", rowId);
+      const { error: updateErr } = await withTimeout(
+        Promise.resolve(
+          supabase
+            .from("receipt_settings" as any)
+            .update({ ...cleanPayload, outlet_id: targetRowOutletId })
+            .eq("id", rowId),
+        ),
+        RECEIPT_SAVE_STEP_TIMEOUT_MS,
+        "Memperbarui receipt_settings",
+      );
 
       if (updateErr) {
         console.warn("[receipt.service] Update error, retrying without feed_lines / base fallback:", updateErr);
         const { feed_lines, ...withoutFeed } = cleanPayload;
-        const { error: retryErr } = await supabase
-          .from("receipt_settings" as any)
-          .update({ ...withoutFeed, outlet_id: targetRowOutletId })
-          .eq("id", rowId);
+        const { error: retryErr } = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("receipt_settings" as any)
+              .update({ ...withoutFeed, outlet_id: targetRowOutletId })
+              .eq("id", rowId),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Memperbarui receipt_settings (fallback)",
+        );
 
         if (retryErr) {
           throw new Error(`Gagal menyimpan pengaturan struk lengkap: ${retryErr.message}`);
@@ -810,13 +957,19 @@ export async function updateReceiptSettings(
       if (existingRow?.id) {
         await updateClientReceiptRow(existingRow.id, targetRowOutletId);
       } else {
-        const { error: insertErr } = await supabase
-          .from("receipt_settings" as any)
-          .insert({
-            business_id: targetBusinessId,
-            outlet_id: targetRowOutletId,
-            ...cleanPayload,
-          });
+        const { error: insertErr } = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("receipt_settings" as any)
+              .insert({
+                business_id: targetBusinessId,
+                outlet_id: targetRowOutletId,
+                ...cleanPayload,
+              }),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Menyimpan receipt_settings",
+        );
 
         if (insertErr) {
           if (insertErr.code === "23505") {
@@ -828,13 +981,19 @@ export async function updateReceiptSettings(
           }
           console.warn("[receipt.service] Insert error, retrying without feed_lines / base fallback:", insertErr);
           const { feed_lines, ...withoutFeed } = cleanPayload;
-          const { error: retryInsertErr } = await supabase
-            .from("receipt_settings" as any)
-            .insert({
-              business_id: targetBusinessId,
-              outlet_id: targetRowOutletId,
-              ...withoutFeed,
-            });
+          const { error: retryInsertErr } = await withTimeout(
+            Promise.resolve(
+              supabase
+                .from("receipt_settings" as any)
+                .insert({
+                  business_id: targetBusinessId,
+                  outlet_id: targetRowOutletId,
+                  ...withoutFeed,
+                }),
+            ),
+            RECEIPT_SAVE_STEP_TIMEOUT_MS,
+            "Menyimpan receipt_settings (fallback)",
+          );
 
           if (retryInsertErr) {
             throw new Error(
@@ -857,18 +1016,30 @@ export async function updateReceiptSettings(
 
       // 2. Overwrite all branch rows in receipt_settings across all associated businesses
       try {
-        const { error: updateBranchErr } = await supabase
-          .from("receipt_settings" as any)
-          .update(cleanPayload)
-          .in("business_id", allBizIds);
+        const { error: updateBranchErr } = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("receipt_settings" as any)
+              .update(cleanPayload)
+              .in("business_id", allBizIds),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Menyimpan pengaturan struk cabang",
+        );
 
         if (updateBranchErr) {
           console.warn("[receipt.service] Update branches error, retrying without feed_lines / base fallback:", updateBranchErr);
           const { feed_lines, ...withoutFeed } = cleanPayload;
-          const { error: retryBranchErr } = await supabase
-            .from("receipt_settings" as any)
-            .update(withoutFeed)
-            .in("business_id", allBizIds);
+          const { error: retryBranchErr } = await withTimeout(
+            Promise.resolve(
+              supabase
+                .from("receipt_settings" as any)
+                .update(withoutFeed)
+                .in("business_id", allBizIds),
+            ),
+            RECEIPT_SAVE_STEP_TIMEOUT_MS,
+            "Menyimpan pengaturan struk cabang (fallback)",
+          );
 
           if (retryBranchErr) {
             const baseCols = {
@@ -889,10 +1060,16 @@ export async function updateReceiptSettings(
               font_size: cleanPayload.font_size,
               updated_at: cleanPayload.updated_at,
             };
-            await supabase
-              .from("receipt_settings" as any)
-              .update(baseCols)
-              .in("business_id", allBizIds);
+            await withTimeout(
+              Promise.resolve(
+                supabase
+                  .from("receipt_settings" as any)
+                  .update(baseCols)
+                  .in("business_id", allBizIds),
+              ),
+              RECEIPT_SAVE_STEP_TIMEOUT_MS,
+              "Menyimpan pengaturan struk cabang (dasar)",
+            );
           }
         }
       } catch (err) {
@@ -901,34 +1078,46 @@ export async function updateReceiptSettings(
 
       // 3. Overwrite outlets.settings.receipt on ALL outlets across all associated businesses
       try {
-        const { data: outlets } = await supabase
-          .from("outlets")
-          .select("id, settings")
-          .in("business_id", allBizIds);
+        const { data: outlets } = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("outlets")
+              .select("id, settings")
+              .in("business_id", allBizIds),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Memuat daftar outlet",
+        );
 
         if (outlets && outlets.length > 0) {
           for (const o of outlets) {
             const existingSettings = (o.settings as any) || {};
-              await supabase
-                .from("outlets")
-                .update({
-                  settings: {
-                    ...existingSettings,
-                    receipt: cleanJsonPayload,
-                    printer_settings: {
-                      ...(existingSettings?.printer_settings || {}),
-                      storeName: cleanPayload.store_name,
-                      branchAddress: cleanJsonPayload.address || "",
-                      footerMessage: cleanPayload.receipt_footer,
-                      paperSize: cleanPayload.paper_size || "58mm",
-                      auto_print_receipt: resolvedAutoPrint,
-                      autoPrint: resolvedAutoPrint,
-                    },
-                  },
-                  address: cleanJsonPayload.address || existingSettings?.address,
-                  phone: cleanJsonPayload.phone || existingSettings?.phone,
-                })
-                .eq("id", o.id);
+              await withTimeout(
+                Promise.resolve(
+                  supabase
+                    .from("outlets")
+                    .update({
+                      settings: {
+                        ...existingSettings,
+                        receipt: cleanJsonPayload,
+                        printer_settings: {
+                          ...(existingSettings?.printer_settings || {}),
+                          storeName: cleanPayload.store_name,
+                          branchAddress: cleanJsonPayload.address || "",
+                          footerMessage: cleanPayload.receipt_footer,
+                          paperSize: cleanPayload.paper_size || "58mm",
+                          auto_print_receipt: resolvedAutoPrint,
+                          autoPrint: resolvedAutoPrint,
+                        },
+                      },
+                      address: cleanJsonPayload.address || existingSettings?.address,
+                      phone: cleanJsonPayload.phone || existingSettings?.phone,
+                    })
+                    .eq("id", o.id),
+                ),
+                RECEIPT_SAVE_STEP_TIMEOUT_MS,
+                "Memperbarui outlet",
+              );
           }
         }
       } catch (outletErr) {
@@ -945,35 +1134,47 @@ export async function updateReceiptSettings(
       }
 
       try {
-        const { data: curOutlet } = await supabase
-          .from("outlets")
-          .select("settings")
-          .eq("id", targetOutletId as string)
-          .eq("business_id", targetBusinessId)
-          .maybeSingle();
+        const { data: curOutlet } = await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("outlets")
+              .select("settings")
+              .eq("id", targetOutletId as string)
+              .eq("business_id", targetBusinessId)
+              .maybeSingle(),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Memuat outlet cabang",
+        );
 
         const existingSettings = (curOutlet?.settings as any) || {};
-        await supabase
-          .from("outlets")
-          .update({
-            settings: {
-              ...existingSettings,
-              receipt: cleanJsonPayload,
-              printer_settings: {
-                ...(existingSettings?.printer_settings || {}),
-                storeName: cleanPayload.store_name,
-                branchAddress: cleanJsonPayload.address || "",
-                footerMessage: cleanPayload.receipt_footer,
-                paperSize: cleanPayload.paper_size || "58mm",
-                auto_print_receipt: resolvedAutoPrint,
-                autoPrint: resolvedAutoPrint,
-              },
-            },
-            address: cleanJsonPayload.address || existingSettings?.address,
-            phone: cleanJsonPayload.phone || existingSettings?.phone,
-          })
-          .eq("id", targetOutletId as string)
-          .eq("business_id", targetBusinessId);
+        await withTimeout(
+          Promise.resolve(
+            supabase
+              .from("outlets")
+              .update({
+                settings: {
+                  ...existingSettings,
+                  receipt: cleanJsonPayload,
+                  printer_settings: {
+                    ...(existingSettings?.printer_settings || {}),
+                    storeName: cleanPayload.store_name,
+                    branchAddress: cleanJsonPayload.address || "",
+                    footerMessage: cleanPayload.receipt_footer,
+                    paperSize: cleanPayload.paper_size || "58mm",
+                    auto_print_receipt: resolvedAutoPrint,
+                    autoPrint: resolvedAutoPrint,
+                  },
+                },
+                address: cleanJsonPayload.address || existingSettings?.address,
+                phone: cleanJsonPayload.phone || existingSettings?.phone,
+              })
+              .eq("id", targetOutletId as string)
+              .eq("business_id", targetBusinessId),
+          ),
+          RECEIPT_SAVE_STEP_TIMEOUT_MS,
+          "Memperbarui outlet cabang",
+        );
       } catch (outletErr) {
         console.warn("[receipt.service] Failed to update outlet:", outletErr);
       }

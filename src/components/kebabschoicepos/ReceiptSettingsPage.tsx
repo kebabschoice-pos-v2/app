@@ -64,6 +64,10 @@ import {
   RECEIPT_SETTINGS_LOAD_TIMEOUT_MS,
   settleWithTimeout,
 } from "@/lib/receipt-settings-timeout";
+import { withAsyncTimeout } from "@/lib/async-timeout";
+
+/** Hard ceiling (ms) for the UI "Simpan Pengaturan" handler so it can never hang. */
+const RECEIPT_SETTINGS_SAVE_TIMEOUT_MS = 45_000;
 
 export function ReceiptSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -381,14 +385,21 @@ export function ReceiptSettingsPage() {
           : undefined;
       const autoPrintVal = Boolean(form.auto_print_receipt ?? form.auto_print ?? false);
       setAutoPrintReceipt(autoPrintVal);
-      await updateReceiptSettings({
-        ...form,
-        auto_print_receipt: autoPrintVal,
-        auto_print: autoPrintVal,
-        business_id: storedBizId,
-        logo_url: effectiveLogo,
-        outlet_id: selectedOutletId || null,
-      });
+      // v2.0.120: batas keras di level UI — setiap langkah jaringan di dalam
+      // updateReceiptSettings juga sudah dibungkus timeout 9 detik, dan race ini
+      // memastikan state `submitting` PASTI selesai (tidak pernah macet di "Menyimpan...").
+      await withAsyncTimeout(
+        updateReceiptSettings({
+          ...form,
+          auto_print_receipt: autoPrintVal,
+          auto_print: autoPrintVal,
+          business_id: storedBizId,
+          logo_url: effectiveLogo,
+          outlet_id: selectedOutletId || null,
+        }),
+        RECEIPT_SETTINGS_SAVE_TIMEOUT_MS,
+        "Simpan Pengaturan Struk",
+      );
 
       toast.success(
         selectedOutletId
@@ -397,7 +408,18 @@ export function ReceiptSettingsPage() {
       );
     } catch (err) {
       console.error("[ReceiptSettingsPage] Save error:", err);
-      toast.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan struk");
+      const message = err instanceof Error ? err.message : "Gagal menyimpan pengaturan struk";
+      toast.error(
+        message.includes("timeout")
+          ? "Server lambat merespons — pengaturan belum tersimpan"
+          : message,
+        {
+          description: message.includes("timeout")
+            ? "Periksa koneksi lalu coba lagi. Tombol Simpan sudah aktif kembali."
+            : message,
+          duration: 8000,
+        },
+      );
     } finally {
       setSubmitting(false);
     }

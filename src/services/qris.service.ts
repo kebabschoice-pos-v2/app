@@ -1,6 +1,14 @@
 import { supabase } from "@/integrations/supabase/client";
 import { QRIS_FALLBACK_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 import {
+  QRIS_API_TIMEOUT_MS,
+  buildOfflineQrisResponse,
+  getQrisMerchantSnapshot,
+  isQrisOffline,
+  saveQrisMerchantSnapshot,
+  type QrisMerchantSnapshot,
+} from "@/lib/qris-offline-cache";
+import {
   assertQrisLedgerWritten,
   buildQrisInsertPayload,
   buildQrisSettlementUpdate,
@@ -161,7 +169,59 @@ function resolveOutletPaySettings(settings: any): any | null {
   return merged;
 }
 
-async function loadOutletPaymentSettings(
+/**
+ * Bounds any QRIS server read to `QRIS_API_TIMEOUT_MS` (2000 ms). When the server is slow
+ * or offline, the caller receives the local snapshot fallback and the QRIS is generated
+ * 100% on-device instead of making the cashier wait.
+ */
+function withQrisTimeout<T>(promise: Promise<T>, fallback: T, label: string): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: T) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+    timer = setTimeout(() => {
+      console.warn(`[QRIS] ${label} timeout ${QRIS_API_TIMEOUT_MS}ms; memakai konfigurasi QRIS lokal`);
+      finish(fallback);
+    }, QRIS_API_TIMEOUT_MS);
+    Promise.resolve(promise).then(
+      (value) => finish(value === undefined || value === null ? fallback : value),
+      (err) => {
+        console.warn(`[QRIS] ${label} gagal; memakai konfigurasi QRIS lokal:`, err);
+        finish(fallback);
+      },
+    );
+  });
+}
+
+/** Convert the cached merchant snapshot into the legacy outlet payment_settings shape. */
+function snapshotToPaymentSettings(snapshot: QrisMerchantSnapshot | null): any | null {
+  if (!snapshot) return null;
+  const merged: Record<string, any> = {};
+  if (snapshot.nmid) {
+    merged.qrisNmid = snapshot.nmid;
+    merged.qris_nmid = snapshot.nmid;
+    merged.nmid = snapshot.nmid;
+  }
+  if (snapshot.staticPayload) {
+    merged.qrisStaticPayload = snapshot.staticPayload;
+    merged.qris_static_payload = snapshot.staticPayload;
+  }
+  if (snapshot.staticImageUrl) {
+    merged.qrisStaticImageUrl = snapshot.staticImageUrl;
+    merged.qris_static_image_url = snapshot.staticImageUrl;
+  }
+  merged.qris_conversion_mode = snapshot.conversionMode;
+  merged.qrisConversionMode = snapshot.conversionMode;
+  merged.qrisMerchantName = snapshot.merchantName;
+  return merged;
+}
+
+async function loadOutletPaymentSettingsFromDb(
   outletId?: string | null,
   businessId?: string | null,
 ): Promise<any | null> {
@@ -221,6 +281,24 @@ async function loadOutletPaymentSettings(
     console.warn("[QRIS] Gagal membaca payment_settings outlet:", err);
     return null;
   }
+}
+
+async function loadOutletPaymentSettings(
+  outletId?: string | null,
+  businessId?: string | null,
+): Promise<any | null> {
+  // Offline: never touch the network; serve the cached merchant snapshot instantly.
+  if (isQrisOffline()) {
+    return snapshotToPaymentSettings(getQrisMerchantSnapshot(outletId, businessId));
+  }
+  const fromDb = await withQrisTimeout(
+    loadOutletPaymentSettingsFromDb(outletId, businessId),
+    null,
+    "Baca pengaturan QRIS outlet",
+  );
+  if (fromDb) return fromDb;
+  // Server slow / failed / empty -> cached snapshot so QRIS still renders locally.
+  return snapshotToPaymentSettings(getQrisMerchantSnapshot(outletId, businessId));
 }
 
 export function extractStaticQris(cfg: any): StaticQrisSettings | null {
@@ -498,12 +576,85 @@ export async function generateDynamicQris(params: {
   const randomSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
   const expiresAt = new Date(timestamp + 15 * 60 * 1000).toISOString(); // 15 mins expiry
 
+  const offlineNow = isQrisOffline();
   const outletSettings = await loadOutletPaymentSettings(params.outletId, params.businessId);
   const localSettings = loadLocalPaymentSettings();
   const configuredMerchantName = String(
     outletSettings?.qrisMerchantName || localSettings?.qrisMerchantName || "",
   ).trim();
   const merchantName = configuredMerchantName || params.merchantName || "KEBABS CHOICE";
+
+  // Cache the outlet QRIS merchant config (NMID, merchant name, static payload/image, mode)
+  // so an offline checkout can regenerate the exact QRIS locally without any server call.
+  // Server/outlet values win; device-local settings only fill in what the server did not send.
+  if (!offlineNow && (outletSettings || localSettings)) {
+    try {
+      saveQrisMerchantSnapshot(
+        {
+          qrisNmid:
+            outletSettings?.qrisNmid ??
+            outletSettings?.qris_nmid ??
+            outletSettings?.nmid ??
+            localSettings?.qrisNmid ??
+            localSettings?.qris_nmid ??
+            localSettings?.nmid,
+          qrisMerchantName: configuredMerchantName || localSettings?.qrisMerchantName,
+          staticPayload:
+            outletSettings?.qrisStaticPayload ??
+            outletSettings?.qris_static_payload ??
+            localSettings?.qrisStaticPayload ??
+            localSettings?.qris_static_payload,
+          staticImageUrl:
+            outletSettings?.qrisStaticImageUrl ??
+            outletSettings?.qris_static_image_url ??
+            localSettings?.qrisStaticImageUrl ??
+            localSettings?.qris_static_image_url,
+          conversionMode:
+            outletSettings?.qris_conversion_mode ??
+            outletSettings?.qrisConversionMode ??
+            localSettings?.qris_conversion_mode ??
+            localSettings?.qrisConversionMode,
+        },
+        { businessId: params.businessId, outletId: params.outletId || null },
+      );
+    } catch (cacheErr) {
+      console.warn("[QRIS] Gagal menyimpan snapshot QRIS lokal:", cacheErr);
+    }
+  }
+
+  // Offline / server unavailable -> generate the QRIS payload 100% locally.
+  if (offlineNow) {
+    try {
+      const offlineRes = buildOfflineQrisResponse({
+        businessId: params.businessId,
+        outletId: params.outletId,
+        orderNumber: params.orderNumber,
+        amount: params.amount,
+        customerName: params.customerName,
+        merchantName: configuredMerchantName || params.merchantName,
+        city: params.city,
+      });
+      if (offlineRes) {
+        persistFallbackTx({
+          business_id: params.businessId,
+          outlet_id: params.outletId || null,
+          order_id: params.orderId || null,
+          order_number: params.orderNumber,
+          external_reference_id: offlineRes.external_reference_id,
+          amount: offlineRes.amount,
+          qris_payload: offlineRes.qris_payload,
+          status: "PENDING",
+          customer_name: params.customerName || null,
+          metadata: { ...params.metadata, offline_generated: true, merchant_name: offlineRes.merchant_name },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        return offlineRes;
+      }
+    } catch (offlineErr) {
+      console.warn("[QRIS] Gagal membuat QRIS lokal saat offline:", offlineErr);
+    }
+  }
 
   // Official static QRIS of the store (uploaded/configured by the Owner for this outlet).
   // Respects outlets.settings.qris_conversion_mode (static_with_amount | static_raw | dynamic_010212).
@@ -601,19 +752,18 @@ export async function generateDynamicQris(params: {
   // Persist locally first for offline instant access
   persistFallbackTx(txData);
 
-  // Persist to Supabase qris_transactions table if online. `expires_at` already
-  // exists in production; keep it in its own column instead of burying it in
-  // `metadata`, so the two do not drift apart again.
-  try {
-    const { ok, error } = await insertQrisRow(
-      { ...txData, expires_at: expiresAt },
-      txData.created_at as string,
-    );
-    if (!ok) {
-      console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase:", error);
-    }
-  } catch (err) {
-    console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase (network):", err);
+  // Persist to Supabase qris_transactions in the background. Never await this before
+  // returning the QR to the cashier: a slow/offline Supabase must not block the QRIS modal.
+  // `expires_at` already exists in production; keep it in its own column instead of burying
+  // it in `metadata`, so the two do not drift apart again.
+  if (!isQrisOffline()) {
+    void insertQrisRow({ ...txData, expires_at: expiresAt }, txData.created_at as string)
+      .then(({ ok, error }) => {
+        if (!ok) console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase:", error);
+      })
+      .catch((err) => {
+        console.error("[QRIS] Gagal menyimpan transaksi QRIS ke Supabase (network):", err);
+      });
   }
 
   return {

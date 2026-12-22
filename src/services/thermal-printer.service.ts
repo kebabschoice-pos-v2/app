@@ -13,6 +13,7 @@ import {
   type ReceiptSettings,
 } from "../lib/receipt-settings-cache.ts";
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
+import { ensureReceiptLogoDataUrl } from "../lib/receipt-logo-cache.ts";
 import {
   encodeEscPosReceiptItemBlock,
   formatTwoColumn,
@@ -1202,41 +1203,45 @@ export async function renderThermalReceiptWysiwygRaster(
   const footerMessage =
     settings.receipt_footer ?? payload.footerMessage ?? payload.receiptFooter ?? "";
 
-  // Preload logo image
+  // Preload logo image (offline-first: use the locally cached data URL; a missing logo
+  // must never cancel or stall the WYSIWYG/Mode Presisi print).
   let logoImg: HTMLImageElement | null = null;
   if (showLogo) {
     const rawLogo = settings.logo_url || payload.logoUrl || "/logo-brand.png?v=2";
     if (rawLogo && typeof rawLogo === "string") {
       try {
-        const croppedSrc = await cropImageWhitespace(rawLogo, 2);
-        logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
-          let settled = false;
-          const timer = setTimeout(() => {
-            if (!settled) {
-              settled = true;
-              resolve(null);
+        const resolvedLogo = await ensureReceiptLogoDataUrl(rawLogo);
+        if (resolvedLogo) {
+          const croppedSrc = await cropImageWhitespace(resolvedLogo, 2);
+          logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                resolve(null);
+              }
+            }, 1500);
+            const img = new Image();
+            if (!rawLogo.startsWith("data:") && !rawLogo.startsWith("blob:")) {
+              img.crossOrigin = "anonymous";
             }
-          }, 3000);
-          const img = new Image();
-          if (!rawLogo.startsWith("data:") && !rawLogo.startsWith("blob:")) {
-            img.crossOrigin = "anonymous";
-          }
-          img.onload = () => {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              resolve(img);
-            }
-          };
-          img.onerror = () => {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              resolve(null);
-            }
-          };
-          img.src = croppedSrc || rawLogo;
-        });
+            img.onload = () => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(img);
+              }
+            };
+            img.onerror = () => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(null);
+              }
+            };
+            img.src = croppedSrc || resolvedLogo;
+          });
+        }
       } catch {}
     }
   }
@@ -2127,12 +2132,15 @@ export async function encodeEscPosReceiptAsync(
       // Keep reference for test suite: const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(
-          logoUrl,
-          logoWidthSetting || targetDims.width,
-          undefined,
-          settings.logo_shape,
-        );
+        const resolvedLogoUrl = await ensureReceiptLogoDataUrl(logoUrl);
+        if (resolvedLogoUrl) {
+          logoBytes = await imageToEscPosRasterBytes(
+            resolvedLogoUrl,
+            logoWidthSetting || targetDims.width,
+            undefined,
+            settings.logo_shape,
+          );
+        }
       }
     } catch (err) {
       console.warn("[ThermalPrinter] Failed to encode logo async:", err);
@@ -2734,6 +2742,8 @@ async function printReceiptInternal(
 
   // Convert logo to ESC/POS monochrome raster bitmap if show_logo is enabled
   // Anti-buffer-overflow: 144px for 58mm, 192px for 80mm (matches imageToEscPosRasterBytes caps)
+  // Offline-first: resolve the logo through the local cache (data URL); when no logo is
+  // available offline, skip it cleanly — printing must never be cancelled by a logo.
   let logoBytes: Uint8Array | null = effectivePayload.logoRasterBytes || null;
   if (!logoBytes && effectivePayload.showLogo !== false && isClient()) {
     try {
@@ -2748,12 +2758,15 @@ async function printReceiptInternal(
         payload.logoUrl ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
-        logoBytes = await imageToEscPosRasterBytes(
-          logoUrl,
-          logoWidthSetting || dims.width,
-          undefined,
-          effectiveSettings.logo_shape,
-        );
+        const resolvedLogoUrl = await ensureReceiptLogoDataUrl(logoUrl);
+        if (resolvedLogoUrl) {
+          logoBytes = await imageToEscPosRasterBytes(
+            resolvedLogoUrl,
+            logoWidthSetting || dims.width,
+            undefined,
+            effectiveSettings.logo_shape,
+          );
+        }
       }
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);

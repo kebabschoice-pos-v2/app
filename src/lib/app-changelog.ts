@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.119";
+export const APP_RELEASE_VERSION = "2.0.120";
+
+export const APP_RELEASE_NOTES_v2_0_120 = {
+  version: "2.0.120",
+  title: "POS offline-first: cetak struk, QRIS lokal, dan simpan pengaturan struk anti-macet",
+  bullets: [
+    "Cetak Struk POS: tidak pernah menunggu server — saat offline langsung memakai cache lokal (0 ms), saat online refresh receipt_settings dibatasi 1500 ms lalu fallback diam-diam ke cache; logo struk di-cache lokal (data URL) agar Mode Presisi tetap tampil, dan logo yang belum tersedia offline dilewati tanpa membatalkan cetak",
+    "Bayar QRIS: payload merchant (NMID, nama merchant, QRIS statis 010211..., mode) disimpan ke snapshot lokal tiap sync online; saat offline atau /api/qris gagal/timeout (maks 2000 ms), string QRIS dinamis (010211 + tag 54 nominal + CRC16) dibuat 100% di perangkat dan QR dirender lokal tanpa layanan QR eksternal",
+    "Simpan Pengaturan Struk (/receipt-settings): setiap langkah jaringan (API route, upsert receipt_settings, update outlets.settings.receipt) dibungkus timeout + try/catch/finally sehingga tombol tidak pernah macet di 'Menyimpan...' dan selalu menampilkan toast sukses hijau atau error spesifik",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_119 = {
   version: "2.0.119",
@@ -221,6 +231,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.120",
+    badge: "Perbaikan",
+    title: "POS offline-first: cetak struk, QRIS lokal & simpan pengaturan struk anti-macet",
+    summary:
+      "Cetak struk di POS kini 100% tahan offline dan sinyal lambat: saat offline langsung memakai cache receipt_settings seketika, saat online refresh dibatasi 1500 ms lalu fallback diam-diam ke cache dan tetap mencetak. Logo struk di-cache lokal agar Mode Presisi tetap tampil offline, dan logo yang belum tersedia dilewati rapi. Bayar QRIS menyimpan snapshot merchant (NMID, nama merchant, QRIS statis 010211..., mode) tiap sync online sehingga saat offline atau /api/qris gagal/timeout (maks 2000 ms) string QRIS dinamis (010211 + tag 54 nominal + CRC16) dibuat 100% lokal dan QR dirender di perangkat. Tombol Simpan Pengaturan di /receipt-settings tidak pernah tertahan di 'Menyimpan...' karena setiap langkah jaringan dibungkus timeout + finally dengan toast sukses/error spesifik.",
+    location: "POS → Cetak Struk & Bayar QRIS; HQ → Pengaturan Struk",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.119",
     badge: "Perbaikan",

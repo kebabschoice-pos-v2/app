@@ -31,6 +31,8 @@ import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import { getUserRole } from "@/integrations/supabase/role-resolver";
 import { shareReceiptImage } from "@/lib/receipt-image";
 import { normalizeLogoShape, normalizeReceiptPrintMode } from "@/lib/receipt-normalize";
+import { resolveReceiptSettingsForPrint } from "@/lib/receipt-print-settings";
+import { prefetchReceiptLogo } from "@/lib/receipt-logo-cache";
 import {
   printReceipt,
   kickCashDrawer,
@@ -451,22 +453,24 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
     isPrintingRef.current = true;
     setIsPrinting(true);
     try {
+      // v2.0.120: cetak ulang struk tidak boleh terblokir server. Offline -> cache seketika;
+      // online -> refresh maks 1500 ms lalu fallback diam-diam ke cache dan tetap lanjut cetak.
+      const printBizId = snapshot?.businessId || businessProfile?.id || undefined;
+      const printOutId = selectedOrder.outlet_id || null;
       let printSettings: ReceiptSettings;
       try {
-        printSettings = await loadActiveReceiptSettings(
-          snapshot?.businessId || businessProfile?.id,
-          selectedOrder.outlet_id || null,
-        );
-      } catch (settingsError) {
-        toast.error("Pengaturan struk gagal dimuat", {
-          description:
-            settingsError instanceof Error
-              ? settingsError.message
-              : "Periksa koneksi sebelum mencetak agar mode cetak terbaru digunakan.",
+        printSettings = await resolveReceiptSettingsForPrint({
+          businessId: printBizId,
+          outletId: printOutId,
+          cachedSettings: getActiveReceiptSettings(printBizId, printOutId),
+          refresh: () => loadActiveReceiptSettings(printBizId, printOutId),
         });
-        return;
+      } catch (settingsError) {
+        console.warn("[PosReceiptPage] Gagal refresh receipt settings, memakai cache:", settingsError);
+        printSettings = getActiveReceiptSettings(printBizId, printOutId);
       }
       setReceiptSettings(printSettings);
+      prefetchReceiptLogo(printSettings.logo_url || businessProfile?.logo || null);
 
       const printerConfig = getSavedPrinterConfig();
       const headerTitle =

@@ -105,27 +105,43 @@ export function reportNetworkSuccess(): void {
   }
 }
 
+function isLikelyTransportNetworkError(error?: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const anyErr = error as { name?: string; message?: string; status?: number };
+  if (anyErr.name === "AuthRetryableFetchError" || anyErr.name === "AbortError") return true;
+  if (typeof anyErr.status === "number" && anyErr.status > 0) return false;
+  const msg = String(anyErr.message || "").toLowerCase();
+  return (
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network request failed") ||
+    msg.includes("load failed") ||
+    msg.includes("timeout")
+  );
+}
+
 export function reportNetworkFailure(error?: any): void {
-  // STRICT RULE: Only mark offline if the browser's navigator.onLine is explicitly false!
-  // Never mark offline due to Supabase query, schema, RLS, 400, or 404 errors.
-  if (
+  // Mode "degraded": Wi‑Fi aktif tetapi auth/API gagal (mis. Failed to fetch), atau navigator offline.
+  const navigatorOffline =
     typeof window !== "undefined" &&
     typeof navigator !== "undefined" &&
-    navigator.onLine === false
-  ) {
-    lastServerRequestSuccess = false;
-    if (currentNetworkStatus.isOnline || currentNetworkStatus.online) {
-      currentNetworkStatus.isOnline = false;
-      currentNetworkStatus.online = false;
-      notifyStatusSubscribers();
-    }
+    navigator.onLine === false;
+  const transportFailure = isLikelyTransportNetworkError(error);
+  if (!navigatorOffline && !transportFailure) return;
+
+  lastServerRequestSuccess = false;
+  const shouldMarkOffline = navigatorOffline || transportFailure;
+  if (shouldMarkOffline && (currentNetworkStatus.isOnline || currentNetworkStatus.online)) {
+    currentNetworkStatus.isOnline = false;
+    currentNetworkStatus.online = false;
+    notifyStatusSubscribers();
   }
 }
 
 export function isOnline(): boolean {
   if (typeof window === "undefined" || typeof navigator === "undefined") return true;
-  // Strictly return true unless the browser navigator explicitly reports false
-  return navigator.onLine !== false;
+  if (navigator.onLine !== false && lastServerRequestSuccess !== false) return true;
+  return false;
 }
 
 // In-memory status state

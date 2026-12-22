@@ -5222,8 +5222,8 @@ test("Balances 5-card money allocation equation, binds transferred stock branch 
   assert.ok(
     authGuardCode.includes("getSession") &&
       posIndexRouteCode.includes("ssr: false") &&
-      posIndexRouteCode.includes("resolveAuthenticatedUser"),
-    "/pos routes and auth-guard.ts must use ssr: false and resolveAuthenticatedUser (getSession first)",
+      posIndexRouteCode.includes("resolveEffectiveSession"),
+    "/pos routes and auth-guard.ts must use ssr: false and resolveEffectiveSession (getSession first, no blocking getUser in beforeLoad)",
   );
 });
 
@@ -19952,6 +19952,61 @@ test("v2.0.122: Auth offline guard mempertahankan sesi saat network error", () =
       authGuard.includes("offline") &&
       authGuard.includes("startAutoRefresh"),
     "auth-guard must pause Supabase auto-refresh while offline and resume when online",
+  );
+});
+
+// --- RILIS 2.0.123: anti auto-logout Wi-Fi tanpa internet & masuk offline dari login ---
+console.log(
+  "\n▶ RILIS 2.0.123: SESI KASIR TAHAN FAILED TO FETCH & MASUK OFFLINE DARI /login/pos",
+);
+
+test("v2.0.123: POS refresh tidak redirect login saat sesi lokal / jaringan degradasi", () => {
+  const posApp = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const posRoute = readSrcLf("src/routes/_authenticated/pos/index.tsx");
+  assert.ok(
+    posApp.includes("isAuthSessionRetentionActive") &&
+      posApp.includes("hasRecoverableCashierSession") &&
+      /tidak redirect ke login/.test(posApp),
+    "KebabsChoicePOSApp refresh must retain POS session on network degradation instead of navigating to login",
+  );
+  assert.ok(
+    !posRoute.includes("resolveAuthenticatedUser"),
+    "/pos beforeLoad must rely on resolveEffectiveSession only (no duplicate resolveAuthenticatedUser)",
+  );
+});
+
+test("v2.0.123: auth-guard & offline-sync memperlakukan Failed to fetch sebagai non-fatal", () => {
+  const authGuard = readSrcLf("src/integrations/supabase/auth-guard.ts");
+  const offlineSvc = readSrcLf("src/services/offline-sync.service.ts");
+  assert.ok(
+    authGuard.includes("export function isAuthSessionRetentionActive") &&
+      authGuard.includes("export function noteAuthNetworkFailure") &&
+      authGuard.includes("export function restoreVerifiedCashierOfflineSession"),
+    "auth-guard must export session retention + offline restore APIs for v2.0.123",
+  );
+  assert.ok(
+    /failed to fetch/i.test(offlineSvc) && offlineSvc.includes("lastServerRequestSuccess"),
+    "offline-sync must mark transport failures (Failed to fetch) using lastServerRequestSuccess",
+  );
+  assert.ok(
+    authGuard.includes("isAuthSessionRetentionActive()") &&
+      !/if \(isOfflineRuntime\(\)\) \{\s*void supabase\.auth\.stopAutoRefresh/.test(authGuard),
+    "auth connectivity guard must key off isAuthSessionRetentionActive, not navigator.onLine alone",
+  );
+});
+
+test("v2.0.123: Login POS menawarkan Masuk Kembali (Mode Offline)", () => {
+  const authUi = readSrcLf("src/components/kebabschoicepos/AuthExperience.tsx");
+  assert.ok(
+    authUi.includes("Masuk Kembali (Mode Offline)") &&
+      authUi.includes("restoreVerifiedCashierOfflineSession") &&
+      authUi.includes("hasRecoverableCashierSession"),
+    "AuthExperience POS login must restore verified cashier session offline without network",
+  );
+  assert.ok(
+    !/toast\.error\([^)]*Failed to fetch/i.test(authUi) &&
+      authUi.includes("formatLoginErrorMessage"),
+    "login errors must be humanized instead of raw Failed to fetch toast",
   );
 });
 

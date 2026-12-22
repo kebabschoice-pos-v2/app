@@ -3,7 +3,10 @@ import {
   resolveEffectiveSession,
   resolveAuthenticatedUser,
   hasSavedCashierSession,
+  hasRecoverableCashierSession,
+  isAuthSessionRetentionActive,
   isLoginVerificationInProgress,
+  isSupabaseAuthReachable,
 } from "@/integrations/supabase/auth-guard";
 import {
   DEFAULT_MANAGER_PERMISSIONS,
@@ -104,8 +107,15 @@ export async function getUserRole(userId: string): Promise<AppRole> {
 
   // Outlet device account fallback (outlets.settings.outlet_login_email / outlet_login_account)
   try {
-    const { data: authData } = await supabase.auth.getUser();
-    const userEmailLower = authData?.user?.email?.trim().toLowerCase() || "";
+    let userEmailLower = "";
+    if (isSupabaseAuthReachable()) {
+      const { data: authData } = await supabase.auth.getUser();
+      userEmailLower = authData?.user?.email?.trim().toLowerCase() || "";
+    }
+    if (!userEmailLower) {
+      const localUser = await resolveAuthenticatedUser();
+      userEmailLower = localUser?.email?.trim().toLowerCase() || "";
+    }
     const { data: outletRows } = await supabase
       .from("outlets")
       .select("id, settings")
@@ -545,9 +555,9 @@ export async function checkActiveLoginRedirect(loginType?: LoginType): Promise<s
       new URLSearchParams(window.location.search).get("logged_out") === "1";
     if (isLoggedOutParam) return null;
 
-    // Jika sedang offline dengan sesi lokal valid (hasSavedCashierSession), langsung masuk ke /pos
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      if (hasSavedCashierSession()) {
+    // Offline atau auth server tidak terjangkau: pulihkan ke /pos jika sesi kasir masih ada
+    if (isAuthSessionRetentionActive()) {
+      if (hasSavedCashierSession() || hasRecoverableCashierSession()) {
         return "/pos";
       }
       return null;

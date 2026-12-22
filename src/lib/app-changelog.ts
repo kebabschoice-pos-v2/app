@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.122";
+export const APP_RELEASE_VERSION = "2.0.123";
+
+export const APP_RELEASE_NOTES_v2_0_123 = {
+  version: "2.0.123",
+  title: "Tablet offline: tidak auto-logout & masuk kembali tanpa internet",
+  bullets: [
+    "Sesi kasir di /pos tetap bertahan saat Wi‑Fi tanpa internet (Failed to fetch): error jaringan auth tidak menghapus token lokal, poller refresh tidak melempar ke /login, dan verifikasi Supabase ke server hanya di background saat koneksi benar-benar sehat",
+    "Halaman Login POS menampilkan pesan offline yang jelas dan tombol Masuk Kembali (Mode Offline) untuk memulihkan sesi kasir terverifikasi di perangkat tanpa koneksi internet",
+    "Deteksi offline nyata memperhitungkan kegagalan transport (bukan hanya navigator.onLine) agar badge status dan sinkronisasi selaras dengan kondisi jaringan di lapangan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_122 = {
   version: "2.0.122",
@@ -251,6 +261,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.123",
+    badge: "Perbaikan",
+    title: "Tablet offline: sesi kasir & masuk kembali tanpa internet",
+    summary:
+      "Perbaikan lanjutan dari uji tablet: kasir tidak lagi terlempar ke login saat Wi‑Fi aktif tetapi internet atau auth Supabase gagal (Failed to fetch). Poller refresh di POS mempertahankan sesi lokal dan snapshot kerja; route /pos hanya memverifikasi lewat resolveEffectiveSession tanpa pemanggilan getUser berulang. Di /login/pos tersedia tombol Masuk Kembali (Mode Offline) untuk memulihkan sesi kasir terverifikasi tanpa koneksi.",
+    location: "Login POS & Halaman POS (tablet Android)",
+    targetRoute: "/login/pos",
+  },
   {
     version: "2.0.122",
     badge: "Perbaikan",

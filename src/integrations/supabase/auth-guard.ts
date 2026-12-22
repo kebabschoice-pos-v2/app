@@ -1,4 +1,5 @@
 import type { User } from "@supabase/supabase-js";
+import { reportNetworkFailure, reportNetworkSuccess } from "@/services/offline-sync.service";
 import { supabase } from "./client";
 
 export interface EffectiveSession {
@@ -19,7 +20,10 @@ let listenerRegistered = false;
 let loginVerificationInProgress = false;
 let explicitSignOutInProgress = false;
 let connectivityListenersRegistered = false;
+let authNetworkDegraded = false;
 const AUTH_CACHE_TTL_MS = 30_000;
+const AUTH_NETWORK_DEGRADED_TTL_MS = 45_000;
+let authNetworkDegradedUntil = 0;
 const VERIFIED_CASHIER_SESSION_KEY = "kebabschoicepos_verified_cashier_session_v1";
 const SB_AUTH_BACKUP_KEY = "kebabschoicepos_sb_auth_backup_v1";
 
@@ -49,7 +53,58 @@ function isOfflineRuntime(): boolean {
   return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
-function isRetryableNetworkAuthError(err: unknown): boolean {
+function isAuthNetworkDegraded(): boolean {
+  if (isOfflineRuntime()) return true;
+  return authNetworkDegraded && Date.now() < authNetworkDegradedUntil;
+}
+
+export function noteAuthNetworkFailure(err?: unknown): void {
+  if (!isRetryableNetworkAuthError(err)) return;
+  authNetworkDegraded = true;
+  authNetworkDegradedUntil = Date.now() + AUTH_NETWORK_DEGRADED_TTL_MS;
+  reportNetworkFailure(err);
+}
+
+function noteAuthNetworkSuccess(): void {
+  authNetworkDegraded = false;
+  authNetworkDegradedUntil = 0;
+  reportNetworkSuccess();
+}
+
+/** Wi‑Fi aktif tetapi internet/auth server tidak terjangkau, atau browser melaporkan offline. */
+export function isAuthSessionRetentionActive(): boolean {
+  return isAuthNetworkDegraded() || isOfflineRuntime();
+}
+
+/** Supabase Auth dapat diverifikasi ke server (bukan mode pertahankan sesi lokal). */
+export function isSupabaseAuthReachable(): boolean {
+  return !isAuthSessionRetentionActive();
+}
+
+export function hasRecoverableCashierSession(): boolean {
+  return Boolean(readValidStoredSupabaseSession() || readVerifiedCashierSessionUser());
+}
+
+/** Pulihkan sesi kasir terverifikasi dari backup/token lokal (tanpa jaringan). */
+export function restoreVerifiedCashierOfflineSession(): User | null {
+  restoreSupabaseAuthSessionFromBackup();
+  const fromToken = getOfflineSavedUser();
+  if (fromToken?.id) {
+    cachedAuthUser = fromToken;
+    cachedAt = Date.now();
+    persistVerifiedCashierSession(fromToken);
+    return fromToken;
+  }
+  const verified = readVerifiedCashierSessionUser();
+  if (verified?.id) {
+    cachedAuthUser = verified;
+    cachedAt = Date.now();
+    return verified;
+  }
+  return null;
+}
+
+export function isRetryableNetworkAuthError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const anyErr = err as { name?: string; message?: string; status?: number };
   if (anyErr.name === "AuthRetryableFetchError") return true;
@@ -180,7 +235,7 @@ export function clearVerifiedCashierSessionArtifacts(): void {
 export function shouldIgnoreAuthRouterInvalidation(event: string): boolean {
   if (event !== "SIGNED_OUT") return false;
   if (explicitSignOutInProgress) return false;
-  if (isOfflineRuntime()) return true;
+  if (isAuthSessionRetentionActive()) return true;
   if (readValidStoredSupabaseSession()) return true;
   if (restoreSupabaseAuthSessionFromBackup()) return true;
   if (readVerifiedCashierSessionUser()) return true;
@@ -193,7 +248,7 @@ export function registerSupabaseAuthConnectivityGuards(): void {
   connectivityListenersRegistered = true;
   const sync = () => {
     try {
-      if (isOfflineRuntime()) {
+      if (isAuthSessionRetentionActive()) {
         void supabase.auth.stopAutoRefresh();
       } else {
         void supabase.auth.startAutoRefresh();
@@ -253,7 +308,8 @@ function ensureAuthCacheListener() {
         }
         return;
       }
-      if (isOfflineRuntime() || readVerifiedCashierSessionUser()) {
+      if (isAuthSessionRetentionActive() || readVerifiedCashierSessionUser()) {
+        restoreSupabaseAuthSessionFromBackup();
         return;
       }
       cachedAuthUser = null;
@@ -296,18 +352,24 @@ export function getOfflineSavedUser(): User | null {
 export function hasSavedCashierSession(): boolean {
   if (typeof window === "undefined" || typeof localStorage === "undefined") return false;
   const stored = readValidStoredSupabaseSession();
-  if (!stored) return false;
+  if (stored) {
+    if (isOfflineRuntime() || isAuthNetworkDegraded()) {
+      return true;
+    }
 
-  if (isOfflineRuntime()) {
-    return true;
+    if (
+      cachedAuthUser &&
+      cachedAuthUser.id === stored.user.id &&
+      Date.now() - cachedAt < AUTH_CACHE_TTL_MS
+    ) {
+      return true;
+    }
+
+    // Saat online, anggap sinkron-valid hanya jika access_token belum melewati waktu kadaluarsa
+    return stored.expires_at * 1000 > Date.now() + 10_000;
   }
 
-  if (cachedAuthUser && cachedAuthUser.id === stored.user.id && Date.now() - cachedAt < AUTH_CACHE_TTL_MS) {
-    return true;
-  }
-
-  // Saat online, anggap sinkron-valid hanya jika access_token belum melewati waktu kadaluarsa
-  return stored.expires_at * 1000 > Date.now() + 10_000;
+  return isAuthSessionRetentionActive() && readVerifiedCashierSessionUser() !== null;
 }
 
 /**
@@ -327,8 +389,8 @@ export async function resolveEffectiveSession(): Promise<EffectiveSession | null
 
   ensureAuthCacheListener();
 
-  // 1. Fast-path OFFLINE: jangan panggil network, validasi dari token auth lokal yang utuh
-  if (isOfflineRuntime()) {
+  // 1. Fast-path OFFLINE / auth server tidak terjangkau: hindari getSession yang memicu refresh
+  if (isAuthSessionRetentionActive()) {
     restoreSupabaseAuthSessionFromBackup();
     const offlineUser = getOfflineSavedUser();
     if (offlineUser) {
@@ -364,19 +426,22 @@ export async function resolveEffectiveSession(): Promise<EffectiveSession | null
       cachedAuthUser = sessionData.session.user;
       cachedAt = Date.now();
       backupSupabaseAuthSession();
+      noteAuthNetworkSuccess();
       return { user: sessionData.session.user, source: "supabase" };
     }
     if (sessionError && isRetryableNetworkAuthError(sessionError)) {
       networkFailed = true;
+      noteAuthNetworkFailure(sessionError);
     }
   } catch (err) {
     if (isRetryableNetworkAuthError(err)) {
       networkFailed = true;
+      noteAuthNetworkFailure(err);
     }
   }
 
   // 4. Jika Wi-Fi nyala tetapi internet mati (network error saat refresh) & token lokal utuh masih ada:
-  if (networkFailed || isOfflineRuntime()) {
+  if (networkFailed || isAuthSessionRetentionActive()) {
     restoreSupabaseAuthSessionFromBackup();
     const savedOfflineUser = getOfflineSavedUser();
     if (savedOfflineUser) {

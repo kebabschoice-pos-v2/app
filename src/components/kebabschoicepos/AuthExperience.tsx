@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Loader2, ArrowLeft, Eye, EyeOff, Shield, ShoppingBag } from "lucide-react";
+import { Loader2, ArrowLeft, Eye, EyeOff, Shield, ShoppingBag, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,10 @@ import {
   setLoginVerificationInProgress,
   markExplicitSignOutInProgress,
   persistVerifiedCashierSession,
+  hasRecoverableCashierSession,
+  restoreVerifiedCashierOfflineSession,
+  isAuthSessionRetentionActive,
+  isRetryableNetworkAuthError,
 } from "@/integrations/supabase/auth-guard";
 import {
   checkActiveLoginRedirect,
@@ -28,6 +32,14 @@ import { consumePosRevokedNotice } from "@/lib/pos-tenant-access";
 import { unregisterPushNotifications } from "@/services/push-notifications.service";
 
 type Props = { loginType?: LoginType };
+
+function formatLoginErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "Login gagal");
+  if (isRetryableNetworkAuthError(error) || /failed to fetch/i.test(raw)) {
+    return "Perangkat sedang offline atau koneksi ke server tidak tersedia. Gunakan tombol Masuk Kembali (Mode Offline) jika pernah login di perangkat ini.";
+  }
+  return raw;
+}
 
 async function performCleanPortalSignOut() {
   markExplicitSignOutInProgress(true);
@@ -71,6 +83,29 @@ export function AuthExperience({ loginType }: Props) {
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [message, setMessage] = useState("");
   const [showGoToHqButton, setShowGoToHqButton] = useState(false);
+  const [showOfflineReentry, setShowOfflineReentry] = useState(false);
+  const [offlineBanner, setOfflineBanner] = useState("");
+
+  useEffect(() => {
+    if (loginType !== "pos" || typeof window === "undefined") return;
+    const syncOfflineUi = () => {
+      const canReenter = hasRecoverableCashierSession();
+      const offlineLike = isAuthSessionRetentionActive() || navigator.onLine === false;
+      setShowOfflineReentry(canReenter && offlineLike);
+      if (canReenter && offlineLike) {
+        setOfflineBanner(
+          "Perangkat sedang offline. Sesi kasir terverifikasi masih tersimpan di perangkat ini.",
+        );
+      }
+    };
+    syncOfflineUi();
+    window.addEventListener("online", syncOfflineUi);
+    window.addEventListener("offline", syncOfflineUi);
+    return () => {
+      window.removeEventListener("online", syncOfflineUi);
+      window.removeEventListener("offline", syncOfflineUi);
+    };
+  }, [loginType]);
 
   useEffect(() => {
     if (loginType === "pos") {
@@ -107,6 +142,18 @@ export function AuthExperience({ loginType }: Props) {
       isMounted = false;
     };
   }, [loginType, navigate]);
+
+  async function handleOfflineReentry() {
+    if (loginType !== "pos") return;
+    const user = restoreVerifiedCashierOfflineSession();
+    if (!user?.id) {
+      toast.error("Sesi kasir terverifikasi tidak ditemukan di perangkat ini.");
+      return;
+    }
+    setLoginVerificationInProgress(false);
+    toast.success("Sesi kasir dipulihkan — mode offline");
+    await navigate({ to: "/pos", replace: true });
+  }
 
   async function handleEmailSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -211,8 +258,14 @@ export function AuthExperience({ loginType }: Props) {
 
       await navigate({ to: targetRoute as any, replace: true });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Login gagal";
+      const msg = formatLoginErrorMessage(error);
       setMessage(msg);
+      if (loginType === "pos" && hasRecoverableCashierSession()) {
+        setShowOfflineReentry(true);
+        setOfflineBanner(
+          "Koneksi ke server gagal. Anda masih bisa masuk kembali dengan sesi kasir yang tersimpan di perangkat ini.",
+        );
+      }
       toast.error(msg);
     } finally {
       setLoginVerificationInProgress(false);
@@ -321,7 +374,23 @@ export function AuthExperience({ loginType }: Props) {
             </button>
           </div>
         </div>
+        {offlineBanner && loginType === "pos" ? (
+          <p className="text-sm font-medium text-muted-foreground rounded-md border border-border bg-muted/50 px-3 py-2">
+            {offlineBanner}
+          </p>
+        ) : null}
         {message ? <p className="text-sm font-medium text-destructive">{message}</p> : null}
+        {showOfflineReentry && loginType === "pos" ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full gap-2 font-semibold"
+            onClick={() => void handleOfflineReentry()}
+          >
+            <WifiOff className="h-4 w-4" />
+            Masuk Kembali (Mode Offline)
+          </Button>
+        ) : null}
         {showGoToHqButton ? (
           <Button
             type="button"

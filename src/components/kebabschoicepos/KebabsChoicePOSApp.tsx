@@ -139,7 +139,13 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import {
   resolveAuthenticatedUser,
+  resolveEffectiveSession,
   clearAuthSessionCache,
+  hasRecoverableCashierSession,
+  isAuthSessionRetentionActive,
+  isSupabaseAuthReachable,
+  getOfflineSavedUser,
+  readVerifiedCashierSessionUser,
 } from "@/integrations/supabase/auth-guard";
 import {
   forcePosSignOutDeviceRevoked,
@@ -18540,15 +18546,25 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   async function refresh() {
     try {
-      const isCurrentlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-      const authUser = await resolveAuthenticatedUser();
+      const isCurrentlyOffline = isAuthSessionRetentionActive();
+      const retainLocalSession =
+        isCurrentlyOffline ||
+        (isPosMode && (hasRecoverableCashierSession() || Boolean(readSwrSnapshot().hasCache)));
+      const effective = await resolveEffectiveSession();
+      const authUser =
+        effective?.user ??
+        getOfflineSavedUser() ??
+        readVerifiedCashierSessionUser() ??
+        (retainLocalSession && isPosMode ? await resolveAuthenticatedUser() : null);
       if (!authUser) {
-        if (isCurrentlyOffline) {
-          console.warn("[refresh] Offline: mempertahankan snapshot cache & tetap di POS");
+        if (retainLocalSession && isPosMode) {
+          console.warn("[refresh] Sesi lokal dipertahankan — tidak redirect ke login");
           return;
         }
-        clearSwrSnapshot();
-        await navigate({ to: isPosMode ? "/login/pos" : "/auth", replace: true });
+        if (isSupabaseAuthReachable()) {
+          clearSwrSnapshot();
+          await navigate({ to: isPosMode ? "/login/pos" : "/auth", replace: true });
+        }
         return;
       }
 
@@ -18564,8 +18580,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       const nextProfile: UserProfile = { email: userEmail, displayName: nameFromMetadata };
       setProfile(nextProfile);
 
-      // Fast-path offline: gunakan cache lokal dan hindari network request yang gagal/stuck
-      if (isCurrentlyOffline) {
+      // Fast-path offline / jaringan degradasi: gunakan cache lokal, hindari request yang gagal
+      if (retainLocalSession) {
         const swr = readSwrSnapshot();
         if (swr.hasCache && swr.snapshot.businessId) {
           if (!swr.snapshot.products || swr.snapshot.products.length === 0) {
@@ -18583,7 +18599,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
       const nextSnapshot = await loadSnapshot(authUser.id, nextProfile);
 
-      if (isPosMode && !isCurrentlyOffline) {
+      if (isPosMode && isSupabaseAuthReachable()) {
         const storedBizId =
           typeof window !== "undefined"
             ? localStorage.getItem("kebabschoicepos_active_business_id")

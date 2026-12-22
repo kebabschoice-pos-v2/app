@@ -96,6 +96,75 @@ async function loadQrisTransaction(params: {
   }
 }
 
+interface SalesOrderReconcileResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Tandai sales order terkait transaksi QRIS sebagai lunas (`paid`).
+ * Idempoten: order yang sudah `paid` dianggap sukses. Order yang sudah
+ * dibatalkan/refund TIDAK boleh ditimpa menjadi paid — itu anomali yang
+ * harus dilaporkan (webhook gagal + dicatat), bukan disembunyikan.
+ */
+async function reconcileSalesOrderPaid(
+  orderNumber: string,
+  businessId: string,
+  paidAt: string,
+): Promise<SalesOrderReconcileResult> {
+  try {
+    const { data: orderRow, error: readErr } = await supabaseAdmin
+      .from("sales_orders")
+      .select("id, status")
+      .eq("order_number", orderNumber)
+      .eq("business_id", businessId)
+      .maybeSingle();
+
+    if (readErr) {
+      return { ok: false, error: `Gagal membaca sales_orders: ${readErr.message}` };
+    }
+    if (!orderRow) {
+      return {
+        ok: false,
+        error: `Sales order ${orderNumber} tidak ditemukan di bisnis transaksi QRIS`,
+      };
+    }
+
+    const row = orderRow as any;
+    const currentStatus = String(row.status || "").toLowerCase();
+    if (currentStatus === "paid") {
+      return { ok: true };
+    }
+    if (["refunded", "cancelled", "void"].includes(currentStatus)) {
+      return {
+        ok: false,
+        error: `Sales order ${orderNumber} berstatus ${currentStatus.toUpperCase()}; pembayaran QRIS tidak boleh menandainya lunas`,
+      };
+    }
+
+    // CAS: hanya ubah bila status belum berubah sejak dibaca.
+    let updateQuery = supabaseAdmin
+      .from("sales_orders")
+      .update({ status: "paid", paid_at: paidAt, updated_at: paidAt } as any)
+      .eq("id", row.id)
+      .eq("business_id", businessId);
+    if (row.status !== null && row.status !== undefined) {
+      updateQuery = updateQuery.eq("status", row.status);
+    }
+
+    const { error: updErr } = await updateQuery;
+    if (updErr) {
+      return { ok: false, error: `Gagal update sales_orders: ${updErr.message}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export const Route = createFileRoute("/api/qris-webhook")({
   server: {
     handlers: {
@@ -185,6 +254,33 @@ export const Route = createFileRoute("/api/qris-webhook")({
 
           // 2. Idempotency Check: Verify if transaction was already marked as PAID
           if (transaction.status === "PAID") {
+            // Rekonsiliasi saat webhook ulang: QRIS sudah PAID, tetapi bila
+            // sebelumnya sales_orders gagal diperbarui, ulangi sinkronisasi
+            // agar order POS benar-benar lunas sebelum menyatakan selesai.
+            const linkedOrderNumber = orderNumber || transaction.order_number;
+            if (linkedOrderNumber && transaction.business_id) {
+              const reconciliation = await reconcileSalesOrderPaid(
+                String(linkedOrderNumber).trim(),
+                transaction.business_id,
+                transaction.payment_time || new Date().toISOString(),
+              );
+              if (!reconciliation.ok) {
+                console.error(
+                  "[Webhook] Rekonsiliasi (idempotent) sales_orders gagal:",
+                  reconciliation.error,
+                );
+                return Response.json(
+                  {
+                    error:
+                      "Transaksi QRIS sudah PAID tetapi status sales_orders belum tersinkron ke POS. Webhook akan dicoba ulang.",
+                    detail: reconciliation.error,
+                    status: "PAID",
+                    external_reference_id: targetRef,
+                  },
+                  { status: 500 },
+                );
+              }
+            }
             return Response.json({
               success: true,
               message: "Transaction already settled (idempotent)",
@@ -270,23 +366,32 @@ export const Route = createFileRoute("/api/qris-webhook")({
           }
 
           // Also ensure the owning sales order is updated — scoped to the QRIS business.
+          // sales_orders wajib lunas agar transaksi tidak dianggap selesai setengah jalan:
+          // bila gagal, balas 500 supaya gateway mengulang (jalur idempotent di atas
+          // akan merekonsiliasi ulang sales_orders).
           const linkedOrderNumber = orderNumber || transaction.order_number;
           if (linkedOrderNumber && transaction.business_id) {
-            try {
-              const { error: soErr } = await supabaseAdmin
-                .from("sales_orders")
-                .update({
-                  status: "paid",
-                  paid_at: paidAt,
-                  updated_at: paidAt,
-                } as any)
-                .eq("order_number", String(linkedOrderNumber).trim())
-                .eq("business_id", transaction.business_id);
-              if (soErr) {
-                console.warn("[Webhook] Warning updating sales_orders:", soErr.message);
-              }
-            } catch (soErr) {
-              console.warn("[Webhook] Warning updating sales_orders:", soErr);
+            const reconciliation = await reconcileSalesOrderPaid(
+              String(linkedOrderNumber).trim(),
+              transaction.business_id,
+              paidAt,
+            );
+            if (!reconciliation.ok) {
+              console.error(
+                "[Webhook] QRIS PAID tetapi rekonsiliasi sales_orders gagal:",
+                reconciliation.error,
+              );
+              return Response.json(
+                {
+                  error:
+                    "Pembayaran QRIS tercatat PAID, tetapi status sales_orders gagal disinkronkan ke POS. Webhook akan dicoba ulang.",
+                  detail: reconciliation.error,
+                  status: "PAID",
+                  external_reference_id: targetRef,
+                  payment_time: paidAt,
+                },
+                { status: 500 },
+              );
             }
           }
 

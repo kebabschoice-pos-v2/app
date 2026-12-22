@@ -88,6 +88,7 @@ function normalizeOpenBill(row: Record<string, unknown>): OpenBillRecord {
     split_group_id: meta.split_group_id ? String(meta.split_group_id) : null,
     split_next_index: meta.split_next_index != null ? Number(meta.split_next_index) : undefined,
     split_total_parts: meta.split_total_parts != null ? Number(meta.split_total_parts) : undefined,
+    pending_sync: row.pending_sync === true || meta.pending_sync === true,
   };
 }
 
@@ -245,13 +246,13 @@ export async function saveOpenBill(
       split_total_parts: bill.split_total_parts,
     },
   };
-  if (bill.id) payload.id = bill.id;
+  if (bill.id && !String(bill.id).startsWith("local_")) payload.id = bill.id;
 
   const cacheKey = `${OPEN_BILLS_CACHE_PREFIX}${bill.outlet_id}`;
 
   try {
     let data;
-    if (bill.id) {
+    if (bill.id && !String(bill.id).startsWith("local_")) {
       const res = await supabase
         .from("open_bills" as any)
         .update(payload as never)
@@ -282,6 +283,12 @@ export async function saveOpenBill(
     return normalized;
   } catch (err) {
     if (!isMissingRelationError(err)) console.warn("[table-bill] saveOpenBill:", err);
+
+    // Gagal tulis ke Supabase. Mengembalikan record lokal dengan id asli
+    // seolah-olah ID itu ada di server adalah sukses palsu: pembayaran
+    // berikutnya akan menargetkan baris yang tidak pernah ada. Semua record
+    // fallback memakai id `local_` + penanda `pending_sync: true` agar
+    // pemanggil dapat membedakan "tersimpan di server" vs "hanya lokal".
     const local: OpenBillRecord = {
       id: bill.id || `local_${Date.now()}`,
       business_id: bill.business_id,
@@ -308,11 +315,13 @@ export async function saveOpenBill(
       split_group_id: bill.split_group_id ?? null,
       split_next_index: bill.split_next_index,
       split_total_parts: bill.split_total_parts,
+      pending_sync: true,
     };
     const cached = readCache<OpenBillRecord[]>(cacheKey) || [];
+    const replaced = cached.filter((b) => b.id !== local.id && b.id !== bill.id);
     writeCache(
       cacheKey,
-      [local, ...cached.filter((b) => b.id !== local.id)].filter(
+      [local, ...replaced].filter(
         (b) => b.status === "open" || b.status === "partially_paid",
       ),
     );

@@ -7560,7 +7560,18 @@ function PosPage({
       discount_amount: Math.round(discountAmount),
       status: "open",
     });
-    if (bill) setActiveOpenBill(bill);
+    if (bill) {
+      // `pending_sync` = bill hanya ada di cache lokal (DB gagal). Jangan
+      // perlakukan seolah tersimpan di server; tampilkan peringatan eksplisit.
+      if (bill.pending_sync || String(bill.id).startsWith("local_")) {
+        toast.warning("Open bill tersimpan sementara di perangkat ini", {
+          description:
+            "Koneksi ke server gagal. Tagihan meja ini belum tersinkron — segera sambungkan ulang sebelum pembayaran.",
+          duration: 12000,
+        });
+      }
+      setActiveOpenBill(bill);
+    }
     return bill;
   };
 
@@ -7628,6 +7639,13 @@ function PosPage({
         if (saved?.status === "settled") {
           setActiveOpenBill(null);
           setTableNumber("");
+          if (saved.pending_sync || String(saved.id).startsWith("local_")) {
+            toast.warning("Status lunas split bill belum tersinkron ke server", {
+              description:
+                "Pembayaran tercatat lokal. Periksa koneksi — tagihan meja dapat tampil lagi sebagai belum lunas di perangkat lain.",
+              duration: 12000,
+            });
+          }
         } else if (saved) {
           setActiveOpenBill(saved);
           setCart(openBillLinesToCartItems(saved.items));
@@ -7685,6 +7703,13 @@ function PosPage({
             setActiveOpenBill(null);
             setTableNumber("");
             nominalSplitMetaRef.current = null;
+            if (next.pending_sync || String(next.id).startsWith("local_")) {
+              toast.warning("Status lunas split bill belum tersinkron ke server", {
+                description:
+                  "Pembayaran tercatat lokal. Periksa koneksi — tagihan meja dapat tampil lagi sebagai belum lunas di perangkat lain.",
+                duration: 12000,
+              });
+            }
           } else if (next) {
             setActiveOpenBill(next);
             nominalSplitMetaRef.current = {
@@ -10215,7 +10240,20 @@ function PosPage({
               const settled = await applyOpenBillPayment(activeOpenBill, checkoutTotal, []);
               if (settled?.status === "settled") {
                 setActiveOpenBill(null);
-                toast.success("Tagihan meja lunas");
+                if (settled.pending_sync || String(settled.id).startsWith("local_")) {
+                  toast.warning("Tagihan meja lunas tercatat lokal — belum tersinkron ke server", {
+                    description:
+                      "Periksa koneksi internet. Status meja di perangkat lain dapat masih tampil belum lunas.",
+                    duration: 12000,
+                  });
+                } else {
+                  toast.success("Tagihan meja lunas");
+                }
+              } else if (settled?.pending_sync || (settled && String(settled.id).startsWith("local_"))) {
+                toast.warning("Pembayaran meja tersimpan lokal — belum tersinkron ke server", {
+                  description: "Periksa koneksi internet lalu muat ulang daftar meja.",
+                  duration: 12000,
+                });
               }
             }
           } catch (billErr) {
@@ -14874,6 +14912,10 @@ function OrdersPage({
 
       const newStatus = (persistedDbStatus === "cancelled" ? "void" : uiStatus) as SalesOrder["status"];
       const resolvedOutletId = currentOrderRow.outlet_id || targetOutletId;
+      // Kegagalan langkah lanjutan (kas shift / cash_movements / reversal stok).
+      // Status order sudah tersimpan, tetapi jangan klaim "sukses penuh" bila
+      // ledger kas atau stok gagal diperbarui.
+      const reversalWarnings: string[] = [];
 
       // 2. Adjust active shift cash if order was paid in cash (strictly per-outlet key)
       if (actionModal.order.payment_method?.toLowerCase() === "cash") {
@@ -14939,6 +14981,7 @@ function OrdersPage({
                 .eq("status", "open");
               if (shiftUpdErr) {
                 console.warn("[Shift] pos_shifts reversal update warning:", shiftUpdErr.message);
+                reversalWarnings.push(`Kas shift pos_shifts gagal diperbarui: ${shiftUpdErr.message}`);
               }
             }
           }
@@ -14981,6 +15024,9 @@ function OrdersPage({
                 "| fallback:",
                 coreMovErr.message,
               );
+              reversalWarnings.push(
+                `cash_movements gagal dicatat: ${coreMovErr.message}`,
+              );
               toast.warning("Catatan kas keluar gagal disimpan ke server", {
                 description: `Pesanan ${ordNumber} tetap tercatat. Laporkan: ${coreMovErr.message}`,
                 duration: 10000,
@@ -14989,6 +15035,9 @@ function OrdersPage({
           }
         } catch (shiftErr) {
           console.warn("[Shift] Cash adjust note:", shiftErr);
+          reversalWarnings.push(
+            `Penyesuaian kas shift gagal: ${shiftErr instanceof Error ? shiftErr.message : String(shiftErr)}`,
+          );
         }
       }
 
@@ -15034,11 +15083,17 @@ function OrdersPage({
 
               if (invRow) {
                 const restoredStock = (Number(invRow.stock) || 0) + qty;
-                await supabase
+                const { error: invRestoreErr } = await supabase
                   .from("inventory_items")
                   .update({ stock: restoredStock, updated_at: new Date().toISOString() })
                   .eq("id", mov.inventory_item_id)
                   .eq("business_id", businessId);
+                if (invRestoreErr) {
+                  console.warn("[StockReversal] inventory_items restore warning:", invRestoreErr.message);
+                  reversalWarnings.push(
+                    `Stok bahan baku gagal dikembalikan: ${invRestoreErr.message}`,
+                  );
+                }
 
                 const revPayload = {
                   business_id: businessId,
@@ -15056,7 +15111,11 @@ function OrdersPage({
                 };
 
                 // Log reversal stock movement in DB & local procurement_store
-                await supabase.from("stock_movements" as any).insert(revPayload);
+                const { error: revMovErr } = await supabase.from("stock_movements" as any).insert(revPayload);
+                if (revMovErr) {
+                  console.warn("[StockReversal] stock_movements insert warning:", revMovErr.message);
+                  reversalWarnings.push(`stock_movements gagal dicatat: ${revMovErr.message}`);
+                }
                 recordLocalProcurementReversal(revPayload);
               }
             }
@@ -15191,10 +15250,16 @@ function OrdersPage({
                   row.yield_unit,
                 );
                 const restoredStock = (Number(row.stock) || 0) + convertedQty;
-                await (supabase.from("inventory_items" as any) as any)
+                const { error: invRestoreErr } = await (supabase.from("inventory_items" as any) as any)
                   .update({ stock: restoredStock, updated_at: new Date().toISOString() })
                   .eq("id", row.id)
                   .eq("business_id", businessId);
+                if (invRestoreErr) {
+                  console.warn("[StockReversal] inventory_items restore warning:", invRestoreErr.message);
+                  reversalWarnings.push(
+                    `Stok ${row.name || "bahan baku"} gagal dikembalikan: ${invRestoreErr.message}`,
+                  );
+                }
 
                 const revPayload = {
                   business_id: businessId,
@@ -15210,7 +15275,11 @@ function OrdersPage({
                   notes: `${actionModal.mode.toUpperCase()} Reversal #${ordNumber}: Pengembalian ${itm.quantity}x ${itm.name} (Otorisasi: ${authorizedBy})`,
                   created_at: new Date().toISOString(),
                 };
-                await supabase.from("stock_movements" as any).insert(revPayload);
+                const { error: revMovErr } = await supabase.from("stock_movements" as any).insert(revPayload);
+                if (revMovErr) {
+                  console.warn("[StockReversal] stock_movements insert warning:", revMovErr.message);
+                  reversalWarnings.push(`stock_movements gagal dicatat: ${revMovErr.message}`);
+                }
                 recordLocalProcurementReversal(revPayload);
               }
             }
@@ -15233,16 +15302,23 @@ function OrdersPage({
               .maybeSingle();
             if (prodRow) {
               const newProdStock = (Number(prodRow.stock) || 0) + (Number(itm.quantity) || 1);
-              await supabase
+              const { error: prodRestoreErr } = await supabase
                 .from("products")
                 .update({ stock: newProdStock, updated_at: new Date().toISOString() })
                 .eq("id", itm.product_id)
                 .eq("business_id", businessId);
+              if (prodRestoreErr) {
+                console.warn("[StockReversal] products restore warning:", prodRestoreErr.message);
+                reversalWarnings.push(`Stok produk gagal dikembalikan: ${prodRestoreErr.message}`);
+              }
             }
           }
         }
       } catch (stockRevErr) {
         console.warn("[StockReversal] Stock reversal warning:", stockRevErr);
+        reversalWarnings.push(
+          `Reversal stok gagal: ${stockRevErr instanceof Error ? stockRevErr.message : String(stockRevErr)}`,
+        );
       }
 
       // 3. Immediate local update with authorized_by and actionReason + sync localStorage recent_orders
@@ -15296,10 +15372,23 @@ function OrdersPage({
         });
       }
 
-      toast.success(
-        `Order #${ordNumber} berhasil di-${actionModal.mode === "refund" ? "Refund" : "Void"}!`,
-        { description: `Otorisasi: ${authorizedBy} • Alasan: ${actionReason.trim()}` },
-      );
+      if (reversalWarnings.length > 0) {
+        // Status order & status lokal sudah berubah, tetapi ada langkah kas/stok
+        // yang gagal. Jangan tampilkan "berhasil" polos — operator harus tahu
+        // ledger kas/stok belum seimbang dan perlu ditindaklanjuti.
+        toast.warning(
+          `Order #${ordNumber} di-${actionModal.mode === "refund" ? "Refund" : "Void"}, tetapi ${reversalWarnings.length} langkah reversal gagal`,
+          {
+            description: `${reversalWarnings.join(" • ")} — Otorisasi: ${authorizedBy}`,
+            duration: 15000,
+          },
+        );
+      } else {
+        toast.success(
+          `Order #${ordNumber} berhasil di-${actionModal.mode === "refund" ? "Refund" : "Void"}!`,
+          { description: `Otorisasi: ${authorizedBy} • Alasan: ${actionReason.trim()}` },
+        );
+      }
 
       setActionModal({ isOpen: false, mode: "refund", order: null });
       if (onRefresh) await onRefresh();

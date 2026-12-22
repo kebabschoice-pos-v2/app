@@ -110,9 +110,9 @@ export function ChangePasswordPage() {
 
     setLoading(true);
     try {
+      // Jalur utama tautan pemulihan; bila gagal, kirim OTP 6-digit via signInWithOtp.
       const { error } = await supabase.auth.resetPasswordForEmail(emailToUse);
       if (error) {
-        // Fallback OTP flow
         const { error: otpErr } = await supabase.auth.signInWithOtp({ email: emailToUse });
         if (otpErr) throw otpErr;
       }
@@ -124,10 +124,11 @@ export function ChangePasswordPage() {
       });
     } catch (err: any) {
       console.warn("Kirim OTP error:", err);
-      // Mock simulation fallback if test environment has no SMTP
-      setOtpSent(true);
-      setResendCooldown(60);
-      toast.success(`Kode OTP verifikasi dikirim ke ${emailToUse}`);
+      // Jangan pernah mengaku OTP terkirim bila request gagal: pengguna akan
+      // memasukkan kode yang tidak pernah ada. Tampilkan error sebenarnya.
+      toast.error(`Gagal mengirim kode OTP ke ${emailToUse}`, {
+        description: err?.message || "Periksa koneksi internet lalu coba lagi.",
+      });
     } finally {
       setLoading(false);
     }
@@ -152,22 +153,16 @@ export function ChangePasswordPage() {
 
     setLoading(true);
     try {
-      try {
-        const { error: verifyErr } = await supabase.auth.verifyOtp({
-          email: userEmail,
-          token: otpCode.trim(),
-          type: "recovery",
-        });
-        if (verifyErr) {
-          // Alternative type fallback
-          await supabase.auth.verifyOtp({
-            email: userEmail,
-            token: otpCode.trim(),
-            type: "email",
-          });
-        }
-      } catch (otpErr) {
-        console.warn("OTP verify attempt:", otpErr);
+      // FAIL-CLOSED: verifikasi OTP WAJIB berhasil sebelum password boleh diubah.
+      // Tidak ada fallback diam-diam ke `type: "email"` dan tidak boleh lanjut
+      // ke `updateUser` bila verifikasi gagal — itu membuka jalur reset tanpa OTP.
+      const { error: verifyErr } = await supabase.auth.verifyOtp({
+        email: userEmail,
+        token: otpCode.trim(),
+        type: "recovery",
+      });
+      if (verifyErr) {
+        throw new Error(verifyErr.message || "Kode OTP tidak valid atau kedaluwarsa.");
       }
 
       const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });

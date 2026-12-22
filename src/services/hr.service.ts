@@ -1929,39 +1929,40 @@ export async function updatePayrollStatus(
 ): Promise<boolean> {
   const businessId = await resolveBusinessId();
   const nowIso = new Date().toISOString();
-  let targetItem: StaffPayroll | null = null;
 
+  // 1. Baca item dari cache lokal TANPA memodifikasinya. Cache hanya cermin:
+  //    status "paid" baru boleh dianggap berhasil setelah tulis Supabase sukses.
+  let cachedItem: StaffPayroll | null = null;
   if (typeof window !== "undefined") {
     const list: StaffPayroll[] = JSON.parse(
       localStorage.getItem(LOCAL_STORAGE_PAYROLLS_KEY) || "[]",
     );
     const idx = list.findIndex((p) => p.id === payrollId);
     if (idx !== -1 && list[idx]) {
-      const item = list[idx]!;
-      item.status = status;
-      if (status === "paid") {
-        item.payment_date = nowIso;
-      }
-      if (bonusAmount !== undefined) {
-        const safeBonus = Number(bonusAmount) || 0;
-        item.bonus_amount = safeBonus;
-        item.net_salary = Math.max(
-          0,
-          Math.round(
-            Number(item.base_salary || 0) +
-              Number(item.allowance_amount || 0) +
-              safeBonus -
-              Number(item.deduction_amount || 0),
-          ),
-        );
-      }
-      targetItem = item;
-      localStorage.setItem(LOCAL_STORAGE_PAYROLLS_KEY, JSON.stringify(list));
+      cachedItem = { ...list[idx]! };
     }
   }
 
-  // Persist status & bonus update directly to Supabase staff_payrolls table
+  const safeBonusInput = bonusAmount !== undefined ? Number(bonusAmount) || 0 : undefined;
+  const computeNet = (
+    row: { base_salary?: number; allowance_amount?: number; deduction_amount?: number },
+    bonus: number,
+  ) =>
+    Math.max(
+      0,
+      Math.round(
+        Number(row.base_salary || 0) +
+          Number(row.allowance_amount || 0) +
+          bonus -
+          Number(row.deduction_amount || 0),
+      ),
+    );
+
+  // 2. FAIL-CLOSED: tulis ke Supabase dulu. Bila gagal, jangan ubah cache lokal
+  //    dan kembalikan false agar UI tidak menampilkan "berhasil" palsu.
   let persistedDb = false;
+  let persistedRowId: string | null = null;
+
   if (businessId) {
     try {
       let existingDbRow: any = null;
@@ -1973,33 +1974,27 @@ export async function updatePayrollStatus(
           .eq("business_id", businessId)
           .maybeSingle();
         existingDbRow = data;
-      } else if (targetItem) {
+      } else if (cachedItem) {
         const { data } = await supabase
           .from("staff_payrolls" as any)
           .select("*")
           .eq("business_id", businessId)
-          .eq("user_id", targetItem.user_id)
-          .eq("period_month", targetItem.period_month)
-          .eq("period_year", targetItem.period_year)
+          .eq("user_id", cachedItem.user_id)
+          .eq("period_month", cachedItem.period_month)
+          .eq("period_year", cachedItem.period_year)
           .maybeSingle();
         existingDbRow = data;
       }
 
-      const sourceRow = existingDbRow || targetItem;
+      const sourceRow = existingDbRow || cachedItem;
       if (sourceRow) {
         const safeBonus =
-          bonusAmount !== undefined
-            ? Number(bonusAmount) || 0
-            : Number(sourceRow.bonus_amount || 0);
-        const computedNet = Math.max(
-          0,
-          Math.round(
-            Number(sourceRow.base_salary || 0) +
-              Number(sourceRow.allowance_amount || 0) +
-              safeBonus -
-              Number(sourceRow.deduction_amount || 0),
-          ),
-        );
+          safeBonusInput !== undefined ? safeBonusInput : Number(sourceRow.bonus_amount || 0);
+        const computedNet = computeNet(sourceRow, safeBonus);
+        const paymentDate =
+          status === "paid"
+            ? nowIso
+            : (existingDbRow?.payment_date ?? cachedItem?.payment_date ?? null);
 
         const updatePayload: Record<string, any> = {
           status,
@@ -2019,28 +2014,29 @@ export async function updatePayrollStatus(
             console.error("[updatePayrollStatus] staff_payrolls update error:", updErr.message);
           } else {
             persistedDb = true;
+            persistedRowId = existingDbRow.id;
           }
-        } else if (targetItem) {
+        } else if (cachedItem) {
           const { data: inserted, error: insErr } = await supabase
             .from("staff_payrolls" as any)
             .insert({
               business_id: businessId,
-              outlet_id: isValidUuid(targetItem.outlet_id) ? targetItem.outlet_id : null,
-              user_id: targetItem.user_id,
-              staff_name: targetItem.staff_name,
-              period_month: targetItem.period_month,
-              period_year: targetItem.period_year,
-              base_salary: targetItem.base_salary,
-              total_days_present: targetItem.total_days_present,
-              total_times_late: targetItem.total_times_late,
-              total_days_absent: targetItem.total_days_absent,
-              allowance_amount: targetItem.allowance_amount,
-              deduction_amount: targetItem.deduction_amount,
+              outlet_id: isValidUuid(cachedItem.outlet_id) ? cachedItem.outlet_id : null,
+              user_id: cachedItem.user_id,
+              staff_name: cachedItem.staff_name,
+              period_month: cachedItem.period_month,
+              period_year: cachedItem.period_year,
+              base_salary: cachedItem.base_salary,
+              total_days_present: cachedItem.total_days_present,
+              total_times_late: cachedItem.total_times_late,
+              total_days_absent: cachedItem.total_days_absent,
+              allowance_amount: cachedItem.allowance_amount,
+              deduction_amount: cachedItem.deduction_amount,
               bonus_amount: safeBonus,
               net_salary: computedNet,
               status,
-              payment_date: status === "paid" ? nowIso : targetItem.payment_date,
-              notes: targetItem.notes,
+              payment_date: paymentDate,
+              notes: cachedItem.notes,
               created_at: nowIso,
               updated_at: nowIso,
             })
@@ -2050,14 +2046,42 @@ export async function updatePayrollStatus(
             console.error("[updatePayrollStatus] staff_payrolls insert error:", insErr.message);
           } else {
             persistedDb = true;
-            if ((inserted as any)?.id && targetItem) {
-              targetItem.id = (inserted as any).id;
-            }
+            persistedRowId = (inserted as any)?.id || null;
           }
         }
       }
     } catch (dbErr) {
       console.error("[updatePayrollStatus] Supabase error:", dbErr);
+    }
+
+    // Gagal tulis ke DB pada mode bisnis → gagal total; cache lokal tidak disentuh.
+    if (!persistedDb) {
+      return false;
+    }
+  }
+
+  // 3. Supabase sukses (atau tidak ada businessId → mode lokal): baru perbarui cache.
+  let targetItem: StaffPayroll | null = null;
+  if (typeof window !== "undefined" && cachedItem) {
+    const list: StaffPayroll[] = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_PAYROLLS_KEY) || "[]",
+    );
+    const idx = list.findIndex((p) => p.id === payrollId);
+    if (idx !== -1 && list[idx]) {
+      const item = list[idx]!;
+      item.status = status;
+      if (status === "paid") {
+        item.payment_date = nowIso;
+      }
+      if (safeBonusInput !== undefined) {
+        item.bonus_amount = safeBonusInput;
+        item.net_salary = computeNet(item, safeBonusInput);
+      }
+      if (persistedRowId && isValidUuid(persistedRowId)) {
+        item.id = persistedRowId;
+      }
+      targetItem = { ...item };
+      localStorage.setItem(LOCAL_STORAGE_PAYROLLS_KEY, JSON.stringify(list));
     }
   }
 
@@ -2065,7 +2089,9 @@ export async function updatePayrollStatus(
     window.dispatchEvent(new CustomEvent("hr:payroll-updated", { detail: targetItem }));
   }
 
-  return persistedDb || Boolean(targetItem);
+  // Dengan businessId: sukses hanya bila DB benar-benar terpersist (persistedDb
+  // pasti true di titik ini). Tanpa businessId (offline): sukses lokal bila item ada.
+  return businessId ? persistedDb : Boolean(targetItem);
 }
 
 // -------------------------------------------------------------

@@ -1692,12 +1692,20 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
 
   async function handlePaySalary(payroll: StaffPayroll) {
     try {
-      await updatePayrollStatus(payroll.id, "paid");
+      const ok = await updatePayrollStatus(payroll.id, "paid");
+      if (!ok) {
+        toast.error(`Gagal menandai gaji ${payroll.staff_name} dibayar`, {
+          description: "Status gaji tidak tersimpan ke server. Periksa koneksi lalu coba lagi.",
+        });
+        return;
+      }
       toast.success(`Gaji ${payroll.staff_name} berhasil ditandai dibayar!`);
       await loadData();
     } catch (err) {
       console.error("[handlePaySalary] Error:", err);
-      toast.error("Gagal memproses pembayaran gaji");
+      toast.error(`Gagal memproses pembayaran gaji ${payroll.staff_name}`, {
+        description: err instanceof Error ? err.message : "Kesalahan server",
+      });
     }
   }
 

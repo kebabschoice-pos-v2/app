@@ -149,6 +149,32 @@ export async function incrementVoucherUsedCount(
   businessId?: string,
 ): Promise<void> {
   if (!voucherId) return;
+
+  // 1. Jalur atomik (RPC): satu UPDATE ... used_count = used_count + 1 AND
+  //    (usage_limit IS NULL OR used_count < usage_limit) — bebas race
+  //    read-modify-write saat dua checkout memakai voucher yang sama.
+  const rpcRes = await supabase.rpc("increment_voucher_used_count" as any, {
+    p_voucher_id: voucherId,
+  });
+  const rpcErr = rpcRes.error as
+    | { message?: string; code?: string }
+    | null
+    | undefined;
+  if (!rpcErr) {
+    void businessId;
+    return;
+  }
+
+  // RPC belum ada (migrasi belum diterapkan) → fallback ke UPDATE lama, dengan
+  // peringatan jelas. Fallback lain tidak boleh diam-diam dianggap atomic.
+  const rpcMissing =
+    isMissingSchemaError(rpcErr) ||
+    String(rpcErr.message || "").toLowerCase().includes("could not find the function") ||
+    String(rpcErr.message || "").toLowerCase().includes("increment_voucher_used_count");
+  if (!rpcMissing) {
+    console.warn("[voucher.service] increment_voucher_used_count RPC error:", rpcErr);
+  }
+
   const voucher = await supabase
     .from("vouchers" as any)
     .select("used_count, business_id")

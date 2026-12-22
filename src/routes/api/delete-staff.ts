@@ -140,9 +140,31 @@ export const Route = createFileRoute("/api/delete-staff")({
           const stillRegistered =
             (remainingMemberships ?? []).length > 0 || (remainingOwned ?? []).length > 0;
 
+          let authAccountDeleted = false;
+          let authAccountError: string | null = null;
+
           if (!stillRegistered) {
             await supabaseAdmin.from("user_roles").delete().eq("user_id", targetUserId);
             await supabaseAdmin.from("profiles").delete().eq("user_id", targetUserId);
+
+            // Staff ini tidak lagi terikat ke bisnis mana pun → akun Auth Supabase
+            // yang dibuat untuk login staff harus dicabut. Jika dibiarkan, mantan
+            // karyawan masih dapat login (kredensial masih valid). Hanya akun milik
+            // caller sendiri yang sudah dicegah di atas; target selalu staf.
+            try {
+              const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(
+                targetUserId,
+              );
+              if (authDeleteError) {
+                authAccountError = authDeleteError.message;
+                console.warn("[delete-staff] auth.admin.deleteUser warning:", authDeleteError);
+              } else {
+                authAccountDeleted = true;
+              }
+            } catch (authErr) {
+              authAccountError = authErr instanceof Error ? authErr.message : String(authErr);
+              console.warn("[delete-staff] auth.admin.deleteUser exception:", authErr);
+            }
           }
 
           // Remove targetUserId from outlets.settings.assigned_staff_ids (scoped outlets only)
@@ -173,10 +195,16 @@ export const Route = createFileRoute("/api/delete-staff")({
           }
 
           console.log(
-            `[delete-staff] Successfully deleted user ${targetUserId} by caller ${callerId}`,
+            `[delete-staff] Successfully deleted user ${targetUserId} by caller ${callerId} (stillRegistered=${stillRegistered}, authDeleted=${authAccountDeleted})`,
           );
 
-          return Response.json({ success: true, deleted_id: targetUserId });
+          return Response.json({
+            success: true,
+            deleted_id: targetUserId,
+            still_registered: stillRegistered,
+            auth_account_deleted: authAccountDeleted,
+            auth_account_error: authAccountError,
+          });
         } catch (err) {
           console.error("[delete-staff] Error:", err);
           return Response.json(

@@ -54,18 +54,33 @@ function parseUserAgent(): { deviceName: string; isMobileOrTablet: boolean } {
 function formatLoginTime(isoString?: string | null): string {
   const d = isoString ? new Date(isoString) : new Date();
   const now = new Date();
-  const isToday = d.toDateString() === now.toDateString();
-  const timeStr = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 
-  if (isToday) {
+  // Semua perbandingan & tampilan memakai WIB (Asia/Jakarta), bukan zona
+  // perangkat: label "WIB" hanya benar bila komponen tanggal/jam benar-benar
+  // dikonversi ke zona itu (perangkat bisa saja di-set ke zona lain).
+  const wibDateKey = (date: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+
+  const timeStr = d.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
+
+  const dKey = wibDateKey(d);
+  if (dKey === wibDateKey(now)) {
     return `Hari ini, ${timeStr} WIB`;
   }
-  const yesterday = new Date();
-  yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === yesterday.toDateString()) {
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  if (dKey === wibDateKey(yesterday)) {
     return `Kemarin, ${timeStr} WIB`;
   }
-  return `${d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}, ${timeStr} WIB`;
+  return `${d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" })}, ${timeStr} WIB`;
 }
 
 export function LoginActivityPage() {

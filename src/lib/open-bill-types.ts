@@ -46,6 +46,13 @@ export type OpenBillRecord = {
   split_group_id?: string | null;
   split_next_index?: number;
   split_total_parts?: number;
+  /**
+   * `true` = baris ini HANYA ada di cache lokal karena penulisan ke Supabase
+   * gagal (offline / error server). ID diawali `local_`. Pemanggil wajib
+   * memperlakukan ini sebagai belum tersinkron — jangan tampilkan sebagai
+   * sukses tersimpan di server.
+   */
+  pending_sync?: boolean;
 };
 
 export type OutletTableRecord = {

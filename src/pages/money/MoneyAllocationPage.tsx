@@ -27,8 +27,10 @@ import {
   ArrowDownLeft,
   Calendar,
   ChevronDown,
+  ChevronRight,
   ReceiptText,
 } from "lucide-react";
+import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -214,6 +216,22 @@ export function MoneyAllocationPage({
 }) {
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
   const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
+  const [bomCelenganOpen, setBomCelenganOpen] = useState(false);
+  const [opCelenganOpen, setOpCelenganOpen] = useState(false);
+  const [salaryCelenganOpen, setSalaryCelenganOpen] = useState(false);
+
+  const moneyPeriodFilter = useMemo(
+    () => ({
+      dateRange,
+      outletId: selectedOutletId,
+      ...(dateRange === "custom"
+        ? { startDate: startDate || undefined, endDate: endDate || undefined }
+        : {}),
+    }),
+    [dateRange, selectedOutletId, startDate, endDate],
+  );
   const [managerPermissions, setManagerPermissions] = useState<ManagerPermissions | null>(null);
   const [userRole, setUserRole] = useState<string>("owner");
   const [loading, setLoading] = useState(true);
@@ -451,7 +469,7 @@ export function MoneyAllocationPage({
         return;
       }
 
-      const periodFilter = { dateRange, outletId: selectedOutletId };
+      const periodFilter = moneyPeriodFilter;
       const { startIso: periodStartIso, endIso: periodEndIso } =
         resolveFilterDateBounds(periodFilter);
       const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
@@ -536,7 +554,9 @@ export function MoneyAllocationPage({
           : withTimeout(
               getComprehensiveAnalytics(bId, {
                 outletId: selectedOutletId,
-                dateRange: dateRange,
+                dateRange,
+                startDate: dateRange === "custom" ? startDate || undefined : undefined,
+                endDate: dateRange === "custom" ? endDate || undefined : undefined,
               }),
               4500,
               null,
@@ -1279,7 +1299,7 @@ export function MoneyAllocationPage({
         setLoading(false);
       }
     }
-  }, [snapshot?.businessId, selectedOutletId, dateRange]);
+  }, [snapshot?.businessId, selectedOutletId, moneyPeriodFilter, dateRange, startDate, endDate]);
 
   useEffect(() => {
     // SAFETY TIMER CONTRACT: only releases the spinner so a stalled network cannot lock the
@@ -1451,7 +1471,7 @@ export function MoneyAllocationPage({
   // 1. Compute Real Sales Days for Operational Allocation (Strict Non-Void & Consistently Filtered by Period)
   // Normalize order outlet_ids so null/orphaned historical transactions attribute to primary active outlet
   const normalizedSalesOrders = useMemo(() => {
-    const periodFilter = { dateRange };
+    const periodFilter = moneyPeriodFilter;
     return filterRevenueOrders(salesOrders, (ord) =>
       isDateWithinFilter(getOrderReportTimestamp(ord), periodFilter),
     ).map((ord) => ({
@@ -1462,12 +1482,11 @@ export function MoneyAllocationPage({
         orderMetaMap[ord.id]?.outlet_id,
       ),
     }));
-  }, [salesOrders, outletsList, orderMetaMap, dateRange]);
+  }, [salesOrders, outletsList, orderMetaMap, moneyPeriodFilter]);
 
   const periodFilteredStockMovements = useMemo(() => {
-    const periodFilter = { dateRange };
-    return stockMovements.filter((m) => isDateWithinFilter(m.created_at, periodFilter));
-  }, [stockMovements, dateRange]);
+    return stockMovements.filter((m) => isDateWithinFilter(m.created_at, moneyPeriodFilter));
+  }, [stockMovements, moneyPeriodFilter]);
 
   const operationalDaysWithSales = useMemo(() => {
     return getOperationalDaysForOutlet(
@@ -2522,14 +2541,36 @@ export function MoneyAllocationPage({
                   onChange={(e) => setDateRange(e.target.value as DateRangePreset)}
                   className="p-0 m-0 pl-0 bg-transparent appearance-none leading-tight font-semibold text-sm text-foreground focus:outline-none cursor-pointer mt-0.5"
                 >
-                  <option value="all">Semua Waktu (Akumulasi Aktif)</option>
-                  <option value="this_month">Bulan Ini</option>
-                  <option value="last_7_days">7 Hari Terakhir</option>
                   <option value="today">Hari Ini</option>
+                  <option value="yesterday">Kemarin</option>
+                  <option value="last_7_days">7 Hari Terakhir</option>
+                  <option value="this_month">Bulan Ini</option>
+                  <option value="all">Semua Waktu (Akumulasi Aktif)</option>
+                  <option value="custom">Pilih Tanggal / Rentang</option>
                 </select>
               </div>
               <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0 self-center pointer-events-none" />
             </div>
+
+            {dateRange === "custom" && (
+              <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-background px-2.5 py-1.5 shadow-xs">
+                <input
+                  type="date"
+                  aria-label="Tanggal mulai periode WIB"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-foreground focus:outline-none cursor-pointer"
+                />
+                <span className="text-muted-foreground text-xs font-bold">—</span>
+                <input
+                  type="date"
+                  aria-label="Tanggal akhir periode WIB"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-foreground focus:outline-none cursor-pointer"
+                />
+              </div>
+            )}
 
             <div className="flex items-center gap-2.5 rounded-2xl border border-border bg-background px-3.5 py-2 shadow-xs">
               <Store className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -2896,43 +2937,63 @@ export function MoneyAllocationPage({
       {/* 3. Section 1: Celengan Belanja Bahan Baku (BOM Repurchase Pocket) */}
       <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
         <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
-          <div className="w-full min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/75 shrink-0">
-                <Boxes className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setBomCelenganOpen((v) => !v)}
+            className="w-full text-left rounded-xl -m-1 p-1 hover:bg-muted/40 transition-colors"
+            aria-expanded={bomCelenganOpen}
+          >
+            <div className="w-full min-w-0 space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/75 shrink-0">
+                  <Boxes className="w-4 h-4" />
+                </div>
+                <h2 className="text-base font-black text-foreground leading-snug flex-1">
+                  Celengan Belanja Bahan Baku (Sinkron Inventory HQ)
+                </h2>
+                {bomCelenganOpen ? (
+                  <ChevronDown className="w-5 h-5 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                )}
               </div>
-              <h2 className="text-base font-black text-foreground leading-snug">
-                Celengan Belanja Bahan Baku (Sinkron Inventory HQ)
-              </h2>
+              {bomCelenganOpen ? (
+                <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
+                  Terkoneksi langsung ke database <strong>Inventory Management</strong>. Saat menu
+                  kebab terjual di POS, stok berkurang dan saldo celengan bahan baku otomatis
+                  terakumulasi per porsi untuk belanja kembali.
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-foreground">
+                  {computedBomPockets.length} bahan baku • Total saldo{" "}
+                  <span className="font-mono tabular-nums">{formatRupiah(totalBomSavings)}</span>
+                </p>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Terkoneksi langsung ke database <strong>Inventory Management</strong>. Saat menu kebab
-              terjual di POS, stok berkurang dan saldo celengan bahan baku otomatis terakumulasi per
-              porsi untuk belanja kembali.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            {computedBomPockets.length > 0 && (
-              <Button
-                size="sm"
-                className="rounded-xl font-bold text-xs gap-1.5 shadow-brand bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
-                onClick={() => setIsAddingItemModal(true)}
+          </button>
+          {bomCelenganOpen && (
+            <div className="flex flex-wrap items-center gap-2 w-full">
+              {computedBomPockets.length > 0 && (
+                <Button
+                  size="sm"
+                  className="rounded-xl font-bold text-xs gap-1.5 shadow-brand bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
+                  onClick={() => setIsAddingItemModal(true)}
+                >
+                  <PackagePlus className="size-3.5 shrink-0" />
+                  Tambah Bahan Baku &amp; Setting Kemasan
+                </Button>
+              )}
+              <Badge
+                variant="outline"
+                className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
               >
-                <PackagePlus className="size-3.5 shrink-0" />
-                Tambah Bahan Baku &amp; Setting Kemasan
-              </Button>
-            )}
-            <Badge
-              variant="outline"
-              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
-            >
-              Total Saldo BOM: {formatRupiah(totalBomSavings)}
-            </Badge>
-          </div>
+                Total Saldo BOM: {formatRupiah(totalBomSavings)}
+              </Badge>
+            </div>
+          )}
         </div>
 
-        {/* Empty State Jika Inventory Kosong */}
-        {computedBomPockets.length === 0 ? (
+        {bomCelenganOpen && computedBomPockets.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-10 text-center space-y-3">
             <div className="mx-auto size-12 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground">
               <Boxes className="size-6" />
@@ -2955,7 +3016,7 @@ export function MoneyAllocationPage({
               Tambah Bahan Baku Sekarang
             </Button>
           </div>
-        ) : (
+        ) : bomCelenganOpen ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {computedBomPockets.map((pocket) => (
               <div
@@ -3097,78 +3158,73 @@ export function MoneyAllocationPage({
               </div>
             ))}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* 4. Section 2: Celengan Biaya Operasional Harian (Sewa Kios, Listrik, Parkir) */}
       <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
         <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
-          <div className="w-full min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
-                <Zap className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setOpCelenganOpen((v) => !v)}
+            className="w-full text-left rounded-xl -m-1 p-1 hover:bg-muted/40 transition-colors"
+            aria-expanded={opCelenganOpen}
+          >
+            <div className="w-full min-w-0 space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/75 shrink-0">
+                  <ReceiptText className="w-4 h-4" />
+                </div>
+                <h2 className="text-base font-black text-foreground leading-snug flex-1">
+                  Celengan Biaya Operasional Harian
+                </h2>
+                {opCelenganOpen ? (
+                  <ChevronDown className="w-5 h-5 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                )}
               </div>
-              <h2 className="text-base font-black text-foreground leading-snug">
-                Celengan Biaya Operasional Harian Cabang
-              </h2>
+              {opCelenganOpen ? (
+                <p className="text-xs text-muted-foreground w-full leading-relaxed">
+                  Alokasi tiap pos terhitung otomatis dari hari penjualan aktif (
+                  {operationalDaysWithSales} hari, zona WIB). Top-up tambahan tersedia secara
+                  opsional dan tidak mengubah pos lain. Pos terpisah per cabang agar pembayaran
+                  sewa/listrik tidak tercampur.
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-foreground">
+                  {computedOpPockets.length} pos biaya • Total saldo{" "}
+                  <span className="font-mono tabular-nums">{formatRupiah(totalOpSavings)}</span>
+                </p>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Alokasi tiap pos terhitung otomatis dari hari penjualan aktif (
-              {operationalDaysWithSales} hari, zona WIB). Top-up tambahan tersedia secara opsional
-              dan tidak mengubah pos lain.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            <Button
-              size="sm"
-              variant="outline"
-              className="rounded-xl font-bold text-xs gap-1.5 whitespace-nowrap shrink-0"
-              onClick={() => {
-                const defaultOutId =
-                  selectedOutletId !== "all"
-                    ? selectedOutletId
-                    : resolvePrimaryOutletId(outletsList) || outletsList[0]?.id || "";
-                setRatioModalOutletId(defaultOutId);
-                setEditOpRatioPct(getOutletOpRatioPct(defaultOutId));
-                setIsRatioModalOpen(true);
-              }}
+          </button>
+          {opCelenganOpen && (
+            <motion.div
+              className="flex flex-wrap items-center gap-2 w-full"
+              layout="position"
+              transition={{ duration: 0.2, ease: "easeOut" }}
             >
-              <Settings className="size-3.5" />
-              Atur Rasio Alokasi ({activeOpRatioPct}% / {activeOwnerRatioPct}%)
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="rounded-xl font-bold text-xs gap-1 whitespace-nowrap shrink-0"
-              onClick={() => {
-                const defaultOutId =
-                  selectedOutletId !== "all"
-                    ? selectedOutletId
-                    : resolvePrimaryOutletId(outletsList) || outletsList[0]?.id || "";
-                if (defaultOutId) setNewOpOutletId(defaultOutId);
-                setIsAddingOp(!isAddingOp);
-              }}
-            >
-              <Plus className="size-3.5" />
-              Tambah Pos Biaya
-            </Button>
-            <Badge
-              variant="outline"
-              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
-            >
-              Total Target: {formatRupiah(totalMonthlyOpTarget)}/bln
-            </Badge>
-            <Badge
-              variant="outline"
-              className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
-            >
-              Total Saldo: {formatRupiah(totalOpSavings)}
-            </Badge>
-          </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
+                onClick={() => setIsAddingOp(true)}
+              >
+                <Plus className="size-3.5 shrink-0" />
+                Tambah Pos Operasional Baru
+              </Button>
+              <Badge
+                variant="outline"
+                className="text-xs font-bold font-mono whitespace-nowrap shrink-0"
+              >
+                Total Saldo: {formatRupiah(totalOpSavings)}
+              </Badge>
+            </motion.div>
+          )}
         </div>
 
-        {/* Form Tambah Pos Operasional (Per Cabang) */}
-        {isAddingOp && (
+        {opCelenganOpen && isAddingOp && (
           <div className="rounded-2xl border border-border/60 bg-muted/40 p-4 space-y-3">
             <h4 className="font-bold text-xs text-foreground">
               Buat Pos Celengan Operasional Baru (Per Cabang)
@@ -3265,6 +3321,7 @@ export function MoneyAllocationPage({
         )}
 
         {/* Daftar Celengan Operasional */}
+        {opCelenganOpen && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {computedOpPockets.map((op) => (
             <div
@@ -3388,54 +3445,77 @@ export function MoneyAllocationPage({
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* 5. Section 3: Celengan Gaji & Tunjangan Tim Cabang (Sinkron HR & Absensi) */}
       <div className="bg-card rounded-2xl border border-border/60 shadow-sm p-6 space-y-4 overflow-hidden min-w-0">
         <div className="flex flex-col gap-3 border-b border-border/60 pb-3">
-          <div className="w-full min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
-                <Users className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setSalaryCelenganOpen((v) => !v)}
+            className="w-full text-left rounded-xl -m-1 p-1 hover:bg-muted/40 transition-colors"
+            aria-expanded={salaryCelenganOpen}
+          >
+            <div className="w-full min-w-0 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <div className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground/70 shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <h2 className="text-base font-black text-foreground leading-snug flex-1">
+                  Celengan Gaji &amp; Tunjangan Tim Cabang
+                </h2>
+                {salaryCelenganOpen ? (
+                  <ChevronDown className="w-5 h-5 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                )}
               </div>
-              <h2 className="text-base font-black text-foreground leading-snug">
-                Celengan Gaji &amp; Tunjangan Tim Cabang
-              </h2>
+              {salaryCelenganOpen ? (
+                <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
+                  Dicadangkan otomatis per hari operasional aktif ({operationalDaysWithSales} hari)
+                  berdasarkan data profil gaji &amp; tunjangan karyawan cabang.
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-foreground">
+                  {branchStaffProfiles.length} staf •{" "}
+                  {formatRupiah(dailyStaffSalaryTotal)}/hari • Saldo{" "}
+                  <span className="font-mono tabular-nums">{formatRupiah(totalSalarySavings)}</span>
+                </p>
+              )}
             </div>
-            <p className="text-xs text-muted-foreground w-full leading-relaxed max-w-3xl">
-              Dicadangkan otomatis per hari operasional aktif ({operationalDaysWithSales} hari)
-              berdasarkan data profil gaji &amp; tunjangan karyawan cabang.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            <Button
-              size="sm"
-              className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
-              disabled={totalSalarySavings <= 0}
-              onClick={() => {
-                setPaySalaryAmount(totalSalarySavings);
-                setPaySalaryModal(true);
-              }}
-            >
-              <Banknote className="size-3.5" />
-              Cairkan Gaji &amp; Tunjangan Tim
-            </Button>
-            <Badge
-              variant="secondary"
-              className="rounded-full text-xs font-bold font-mono whitespace-nowrap shrink-0"
-            >
-              {branchStaffProfiles.length} Staf Aktif • {formatRupiah(dailyStaffSalaryTotal)}/hari
-            </Badge>
-            <Badge
-              variant="outline"
-              className="rounded-full text-xs font-bold font-mono whitespace-nowrap shrink-0"
-            >
-              Saldo Cadangan: {formatRupiah(totalSalarySavings)}
-            </Badge>
-          </div>
+          </button>
+          {salaryCelenganOpen && (
+            <div className="flex flex-wrap items-center gap-2 w-full">
+              <Button
+                size="sm"
+                className="rounded-xl font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground whitespace-nowrap shrink-0"
+                disabled={totalSalarySavings <= 0}
+                onClick={() => {
+                  setPaySalaryAmount(totalSalarySavings);
+                  setPaySalaryModal(true);
+                }}
+              >
+                <Banknote className="size-3.5" />
+                Cairkan Gaji &amp; Tunjangan Tim
+              </Button>
+              <Badge
+                variant="secondary"
+                className="rounded-full text-xs font-bold font-mono whitespace-nowrap shrink-0"
+              >
+                {branchStaffProfiles.length} Staf Aktif • {formatRupiah(dailyStaffSalaryTotal)}/hari
+              </Badge>
+              <Badge
+                variant="outline"
+                className="rounded-full text-xs font-bold font-mono whitespace-nowrap shrink-0"
+              >
+                Saldo Cadangan: {formatRupiah(totalSalarySavings)}
+              </Badge>
+            </div>
+          )}
         </div>
 
-        {branchStaffProfiles.length === 0 ? (
+        {salaryCelenganOpen && (branchStaffProfiles.length === 0 ? (
           <div className="p-6 text-center text-xs text-muted-foreground">
             Belum ada data staf/karyawan yang ditugaskan di cabang ini pada modul Karyawan &amp; HR.
           </div>
@@ -3499,7 +3579,7 @@ export function MoneyAllocationPage({
               );
             })}
           </div>
-        )}
+        ))}
 
         {/* Ringkasan Gaji Cabang */}
         <div className="rounded-2xl bg-muted/40 p-3.5 border border-border/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">

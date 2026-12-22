@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Table as TableIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { OpenBillRecord, OutletTableRecord } from "@/lib/open-bill-types";
@@ -135,6 +136,13 @@ export function PosCafeTablesPanel({
       customer_queue_name: customerQueueName,
     });
     if (saved) {
+      if (saved.pending_sync || String(saved.id).startsWith("local_")) {
+        toast.warning("Tagihan meja belum tersinkron ke server", {
+          description:
+            "Data tersimpan sementara di perangkat ini karena koneksi gagal. Sambungkan ulang sebelum menerima pembayaran.",
+          duration: 12000,
+        });
+      }
       const delta = openBillKitchenDelta(prevItems, nextItems);
       if (delta.length) onKitchenDelta(saved.bill_label || table.table_number, delta);
       onLoadCart([], saved);
@@ -147,6 +155,12 @@ export function PosCafeTablesPanel({
     if (moveMode && selectedBill && table.status === "available") {
       void moveOpenBillToTable(selectedBill, table).then((moved) => {
         if (moved) {
+          if (moved.pending_sync || String(moved.id).startsWith("local_")) {
+            toast.warning("Pemindahan meja belum tersinkron ke server", {
+              description: "Perpindahan tagihan hanya tersimpan lokal karena koneksi gagal.",
+              duration: 12000,
+            });
+          }
           setMoveMode(false);
           setSelectedBill(moved);
           void refresh();
@@ -156,6 +170,12 @@ export function PosCafeTablesPanel({
     }
     if (mergeMode && mergeSource && bill && mergeSource.id !== bill.id) {
       void mergeOpenBillsInto(bill, mergeSource).then((merged) => {
+        if (merged?.pending_sync || (merged && String(merged.id).startsWith("local_"))) {
+          toast.warning("Penggabungan meja belum tersinkron ke server", {
+            description: "Hasil gabung hanya tersimpan lokal karena koneksi gagal.",
+            duration: 12000,
+          });
+        }
         setMergeMode(false);
         setMergeSource(null);
         setSelectedBill(merged);

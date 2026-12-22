@@ -18913,6 +18913,264 @@ test("MenuPhotoFrame: editor, /menu, and /pos share one 1:1 contain framing cont
 
 await settleAsyncTests();
 
+// --- RILIS 2.0.118: Alokasi & Celengan WIB + 8 temuan audit ---
+
+const readSrcLf = (rel) => readSrc(rel).replace(/\r\n/g, "\n");
+console.log("\n▶ RILIS 2.0.118: ALOKASI WIB & INTEGRITAS DATA");
+
+test("Alokasi Kas memakai filter periode WIB dengan opsi Kemarin dan Rentang Kalender", () => {
+  const money = readSrcLf("src/pages/money/MoneyAllocationPage.tsx");
+  assert.ok(
+    money.includes('option value="yesterday"') && money.includes('option value="custom"'),
+    "MoneyAllocationPage harus menyediakan preset Kemarin dan Rentang Kalender (custom)",
+  );
+  assert.ok(
+    money.includes('timeZone: "Asia/Jakarta"'),
+    "batas hari laporan Alokasi Kas harus dihitung dalam WIB (Asia/Jakarta)",
+  );
+  // Batas hari harus memakai rentang 00:00:00–23:59:59.999 WIB dari helper
+  // bersama (wibDayStart → wibDayEnd), dan halaman memakai filter bersama itu.
+  assert.ok(
+    money.includes("resolveFilterDateBounds") && money.includes("isDateWithinFilter"),
+    "MoneyAllocationPage harus memakai helper filter tanggal bersama (WIB)",
+  );
+  const indonesiaDate = readSrcLf("src/lib/indonesia-date.ts");
+  assert.ok(
+    indonesiaDate.includes("export function wibDayEnd") &&
+      indonesiaDate.includes("MS_PER_DAY - 1"),
+    "wibDayEnd harus mencakup akhir hari 23:59:59.999 WIB",
+  );
+  assert.doesNotMatch(
+    money,
+    /new Date\([^)]*\)\.toISOString\(\)\.slice\(0,\s*10\)/,
+    "tanggal filter tidak boleh dibentuk dengan toISOString().slice(0,10) (UTC)",
+  );
+
+  // Shared helper WIB: preset yesterday di indonesia-date.ts.
+  assert.ok(
+    indonesiaDate.includes('"yesterday"') && indonesiaDate.includes("addWibDays"),
+    "helper tanggal Indonesia harus mendukung preset yesterday berbasis WIB",
+  );
+  const reports = readSrcLf("src/services/reports.service.ts");
+  assert.ok(
+    reports.includes('"yesterday"') && reports.includes("resolveFilterDateBounds"),
+    "reports.service harus memakai batas tanggal WIB dan preset yesterday",
+  );
+});
+
+test("Tiga kartu celengan Alokasi Kas dapat di-accordion dengan aria-expanded", () => {
+  const money = readSrcLf("src/pages/money/MoneyAllocationPage.tsx");
+  assert.ok(
+    money.includes("bomCelenganOpen") &&
+      money.includes("opCelenganOpen") &&
+      money.includes("salaryCelenganOpen"),
+    "state accordion untuk celengan Bahan Baku, Operasional, dan Gaji harus ada",
+  );
+  const expandedCount = (money.match(/aria-expanded=/g) || []).length;
+  assert.ok(expandedCount >= 3, "ketiga header celengan wajib memakai aria-expanded");
+  assert.ok(
+    money.includes("{bomCelenganOpen &&") &&
+      money.includes("{opCelenganOpen &&") &&
+      money.includes("{salaryCelenganOpen &&"),
+    "konten celengan harus dirender kondisional (tersembunyi saat tertutup)",
+  );
+});
+
+test("Payroll: status dibayar fail-closed (tulis DB dulu, UI cek boolean)", () => {
+  const hr = readSrcLf("src/services/hr.service.ts");
+  const start = hr.indexOf("export async function updatePayrollStatus(");
+  const end = hr.indexOf("\n// -------------------------------------------------------------\n// 6. WEEKLY ROSTER", start);
+  const fn = start >= 0 && end > start ? hr.slice(start, end) : "";
+  assert.ok(fn, "updatePayrollStatus harus ada");
+  assert.ok(
+    fn.includes("if (!persistedDb)") && fn.includes("return businessId ? persistedDb"),
+    "updatePayrollStatus harus fail-closed: gagal DB → false, tidak dianggap sukses karena cache lokal",
+  );
+  assert.ok(
+    fn.indexOf("if (!persistedDb)") < fn.indexOf('dispatchEvent(new CustomEvent("hr:payroll-updated"'),
+    "cache lokal & event hanya diperbarui setelah DB sukses",
+  );
+  const staffUi = readSrcLf("src/components/kebabschoicepos/StaffManagement.tsx");
+  assert.ok(
+    staffUi.includes("const ok = await updatePayrollStatus(payroll.id, \"paid\")") &&
+      staffUi.includes("if (!ok)"),
+    "StaffManagement.handlePaySalary wajib memeriksa boolean hasil updatePayrollStatus",
+  );
+});
+
+test("OTP reset password fail-closed: tanpa fallback type=email dan tanpa sukses palsu", () => {
+  const page = readSrcLf("src/pages/account/ChangePasswordPage.tsx");
+  // Buang komentar dulu: komentar yang menyebut "type: email" bukan kode.
+  const pageCode = page.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(
+    pageCode.includes('type: "recovery"') && !pageCode.includes('type: "email"'),
+    "verifikasi OTP tidak boleh fallback diam-diam ke type email",
+  );
+  assert.ok(
+    !pageCode.includes("Mock simulation"),
+    "pengiriman OTP tidak boleh mengaku terkirim lewat simulasi palsu",
+  );
+  const verifyIdx = page.indexOf("verifyOtp(");
+  const updateIdx = page.indexOf("updateUser({ password: newPassword })", verifyIdx);
+  assert.ok(verifyIdx > 0 && updateIdx > verifyIdx, "updateUser harus dipanggil setelah verifyOtp");
+  assert.ok(
+    page.includes("if (verifyErr) {\n        throw new Error"),
+    "verifyOtp yang error wajib menghentikan alur sebelum updateUser",
+  );
+});
+
+test("Hapus staf mencabut akun Auth bila tidak ada keanggotaan bisnis lain", () => {
+  const route = readSrcLf("src/routes/api/delete-staff.ts");
+  assert.ok(
+    route.includes("supabaseAdmin.auth.admin.deleteUser("),
+    "delete-staff harus memanggil auth.admin.deleteUser untuk staf yang tidak terikat bisnis",
+  );
+  const stillIdx = route.indexOf("if (!stillRegistered)");
+  const authIdx = route.indexOf("supabaseAdmin.auth.admin.deleteUser(");
+  assert.ok(stillIdx > 0 && authIdx > stillIdx, "deleteUser hanya boleh dipanggil saat !stillRegistered");
+  assert.ok(
+    route.includes("auth_account_deleted: authAccountDeleted"),
+    "respons API harus melaporkan status pencabutan akun Auth",
+  );
+  const staffService = readSrcLf("src/services/staff.service.ts");
+  assert.ok(
+    staffService.includes("if (!res.ok)") && staffService.includes("Gagal menghapus staff"),
+    "deleteStaffAccount harus melempar error bila API menolak",
+  );
+});
+
+test("Refund/Void POS melaporkan kegagalan kas shift & reversal stok sebagai peringatan", () => {
+  const app = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const start = app.indexOf("const handleConfirmAction = async () => {");
+  assert.ok(start > 0, "handleConfirmAction harus ada");
+  const fn = app.slice(start, start + 40000);
+  assert.ok(fn.includes("const reversalWarnings: string[] = []"), "handleConfirmAction harus mengumpulkan peringatan reversal");
+  for (const marker of [
+    "Kas shift pos_shifts gagal diperbarui",
+    "cash_movements gagal dicatat",
+    "Stok bahan baku gagal dikembalikan",
+    "Reversal stok gagal",
+  ]) {
+    assert.ok(fn.includes(marker), `peringatan reversal hilang: ${marker}`);
+  }
+  assert.ok(
+    fn.includes("if (reversalWarnings.length > 0)") && fn.includes("toast.warning("),
+    "toast sukses harus bergantung pada reversalWarnings kosong",
+  );
+  assert.ok(
+    fn.indexOf("if (reversalWarnings.length > 0)") < fn.indexOf("toast.success(\n          `Order #${ordNumber} berhasil"),
+    "toast.success tidak boleh tampil tanpa syarat saat ada peringatan reversal",
+  );
+});
+
+test("Webhook QRIS mensinkronkan sales_orders dan merekonsiliasi saat webhook ulang", () => {
+  const webhook = readSrcLf("src/routes/api/qris-webhook.ts");
+  assert.ok(
+    webhook.includes("async function reconcileSalesOrderPaid"),
+    "webhook QRIS harus punya fungsi rekonsiliasi sales_orders",
+  );
+  const idempotentIdx = webhook.indexOf('if (transaction.status === "PAID")');
+  const reconcileCallCount = (webhook.match(/await reconcileSalesOrderPaid\(/g) || []).length;
+  assert.ok(reconcileCallCount >= 2, "reconcileSalesOrderPaid dipanggil di jalur idempotent dan jalur awal");
+  assert.ok(
+    webhook.indexOf("const reconciliation = await reconcileSalesOrderPaid(") > idempotentIdx &&
+      idempotentIdx > 0,
+    "jalur idempotent harus merekonsiliasi order yang tertinggal",
+  );
+  assert.ok(
+    webhook.includes('["refunded", "cancelled", "void"].includes(currentStatus)'),
+    "order yang sudah dibatalkan/refund tidak boleh ditandai lunas oleh webhook",
+  );
+  assert.ok(
+    webhook.includes("status: 500") && webhook.includes("belum tersinkron ke POS"),
+    "webhook harus membalas 500 agar gateway mengulang saat sales_orders gagal",
+  );
+});
+
+test("Open bill meja: kegagalan DB ditandai pending_sync, bukan sukses palsu", () => {
+  const service = readSrcLf("src/services/table-bill.service.ts");
+  assert.ok(
+    service.includes("pending_sync: true") && service.includes("id: bill.id || `local_${Date.now()}`"),
+    "fallback local saveOpenBill wajib memiliki penanda pending_sync",
+  );
+  assert.ok(
+    service.includes('!String(bill.id).startsWith("local_")') &&
+      (service.match(/!String\(bill\.id\)\.startsWith\("local_"\)/g) || []).length >= 1,
+    "saveOpenBill tidak boleh update baris ber-id local_ di Supabase",
+  );
+  const panel = readSrcLf("src/components/pos/PosCafeTablesPanel.tsx");
+  assert.ok(
+    panel.includes("saved.pending_sync") && panel.includes("toast.warning("),
+    "PosCafeTablesPanel wajib menampilkan peringatan pending-sync",
+  );
+  const app = readSrcLf("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    app.includes("bill.pending_sync") && app.includes("Tagihan meja lunas"),
+    "POS wajib membedakan status lunas server vs lokal",
+  );
+  const held = readSrcLf("src/services/held-orders.service.ts");
+  assert.ok(
+    held.includes("bill?.pending_sync") && held.includes("queueOfflineOpenBillUpsert"),
+    "held-orders harus mengantrekan bill pending-sync ke offline sync",
+  );
+  const types = readSrcLf("src/lib/open-bill-types.ts");
+  assert.ok(types.includes("pending_sync?: boolean"), "tipe OpenBillRecord wajib punya pending_sync");
+});
+
+test("Increment voucher used_count atomik lewat RPC + migrasi", () => {
+  const voucher = readSrcLf("src/services/voucher.service.ts");
+  assert.ok(
+    voucher.includes('.rpc("increment_voucher_used_count"'),
+    "voucher.service harus memakai RPC increment_voucher_used_count",
+  );
+  assert.ok(
+    voucher.includes("increment_voucher_used_count") && voucher.includes("RPC belum ada"),
+    "fallback read-modify-write harus hanya untuk migrasi yang belum diterapkan",
+  );
+  const migration = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20261222130000_atomic_voucher_used_count.sql"),
+    "utf8",
+  );
+  assert.ok(
+    migration.includes("CREATE OR REPLACE FUNCTION public.increment_voucher_used_count") &&
+      migration.includes("COALESCE(used_count, 0) + 1") &&
+      migration.includes("usage_limit IS NULL OR COALESCE(used_count, 0) < usage_limit"),
+    "migrasi RPC harus menaikkan used_count secara atomik dan dibatasi usage_limit",
+  );
+});
+
+test("UI: Login Activity memakai WIB dan zoom halaman tidak dikunci", () => {
+  const login = readSrcLf("src/pages/account/LoginActivityPage.tsx");
+  const fnStart = login.indexOf("function formatLoginTime(");
+  const fnEnd = login.indexOf("export function LoginActivityPage", fnStart);
+  const fn = fnStart >= 0 && fnEnd > fnStart ? login.slice(fnStart, fnEnd) : "";
+  assert.ok(fn, "formatLoginTime harus ada");
+  assert.ok(
+    fn.includes('timeZone: "Asia/Jakarta"') &&
+      fn.includes("wibDateKey") &&
+      fn.includes("Hari ini,") &&
+      fn.includes("Kemarin,"),
+    "formatLoginTime wajib memakai Asia/Jakarta untuk label Hari ini/Kemarin & WIB",
+  );
+  assert.ok(!fn.includes("toDateString()"), "perbandingan hari tidak boleh memakai zona perangkat");
+  const root = readSrcLf("src/routes/__root.tsx");
+  assert.ok(
+    !root.includes("maximum-scale=1") && !root.includes("user-scalable=no"),
+    "viewport root tidak boleh mengunci zoom",
+  );
+  assert.ok(
+    root.includes('content: "width=device-width, initial-scale=1, viewport-fit=cover"'),
+    "viewport root harus tetap memakai viewport-fit=cover",
+  );
+  const bundle = readSrcLf("scripts/build-dist-bundle.mjs");
+  assert.ok(
+    !bundle.includes("maximum-scale=1") && !bundle.includes("user-scalable=no"),
+    "template bundle dist juga tidak boleh mengunci zoom",
+  );
+});
+
+await settleAsyncTests();
+
 console.log("\n==================================================");
 console.log(`RESULTS: ${passedTests}/${totalTests} TESTS PASSED (100% SUCCESS)`);
 console.log("==================================================\n");

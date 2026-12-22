@@ -97,6 +97,18 @@ export async function syncHeldOrderToOpenBill(input: {
 
   try {
     const bill = await saveOpenBill(billInput);
+    // `pending_sync` = saveOpenBill gagal ke Supabase dan hanya menimpan lokal
+    // dengan id `local_...`. Jangan kembalikan id itu sebagai openBillId server;
+    // antrekan ke offline-sync agar tersinkron ulang saat koneksi pulih.
+    if (bill?.pending_sync || (bill && String(bill.id).startsWith("local_"))) {
+      await queueOfflineOpenBillUpsert({
+        idempotency_key: idempotency,
+        business_id: input.businessId,
+        outlet_id: input.outletId,
+        payload: { hold_id: input.hold.id, bill: billInput },
+      });
+      return null;
+    }
     return bill?.id ?? null;
   } catch (err) {
     if (isLikelyNetworkError(err as { message?: string })) {

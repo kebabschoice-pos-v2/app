@@ -696,12 +696,36 @@ export async function deleteStaffAccount(userId: string): Promise<boolean> {
   // 1. Try deleting via API if it's an auth user
   try {
     const headers = await getAuthHeader();
-    await fetch(resolveApiUrl("/api/delete-staff"), {
+    const res = await fetch(resolveApiUrl("/api/delete-staff"), {
       method: "POST",
       headers,
       body: JSON.stringify({ user_id: userId }),
     });
+    let payload: any = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+    if (!res.ok) {
+      // API menolak (mis. 403 bukan admin / target owner) → jangan lanjut
+      // menganggap terhapus. Lempar agar pemanggil menampilkan error nyata.
+      throw new Error(payload?.error || `Gagal menghapus staff (HTTP ${res.status})`);
+    }
+    // Staff masih terdaftar di bisnis lain → akun Auth sengaja tidak dicabut.
+    // Pembersihan lokal untuk bisnis ini tetap dilanjutkan.
+    if (payload?.still_registered && payload?.auth_account_error) {
+      console.warn(
+        "[staff.service] delete-staff: akun Auth tidak dicabut:",
+        payload.auth_account_error,
+      );
+    }
   } catch (err) {
+    // Hanya kegagalan jaringan/API yang dilaporkan sebagai warning bila API
+    // tak terhubung; penolakan 4xx/5xx dari server harus naik ke pemanggil.
+    if (err instanceof Error && err.message.startsWith("Gagal menghapus staff")) {
+      throw err;
+    }
     console.warn("[staff.service] API delete-staff warning (may be non-auth staff):", err);
   }
 

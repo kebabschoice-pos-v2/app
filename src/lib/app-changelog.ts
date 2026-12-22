@@ -1,4 +1,19 @@
-export const APP_RELEASE_VERSION = "2.0.117";
+export const APP_RELEASE_VERSION = "2.0.118";
+
+export const APP_RELEASE_NOTES_v2_0_118 = {
+  version: "2.0.118",
+  title: "Alokasi & celengan WIB, integritas data kas, stok, payroll & QRIS",
+  bullets: [
+    "Alokasi Kas: filter periode berbasis WIB (Hari Ini, Kemarin, 7 Hari, Bulan Ini, Semua Waktu, Rentang Kalender) dengan batas 00:00–23:59 WIB; tiga kartu celengan (Bahan Baku, Biaya Operasional, Gaji) dapat dibuka/tutup",
+    "Refund/Void POS: kegagalan update kas shift, cash_movements, atau reversal stok kini dilaporkan sebagai peringatan jelas, bukan toast sukses polos",
+    "Payroll: status gaji 'dibayar' hanya dianggap sukses setelah tersimpan di server; toko error spesifik bila gagal",
+    "Staf: menghapus staf yang tidak lagi terikat bisnis mana pun mencabut akun Auth Supabase; akun yang masih terdaftar di bisnis lain tidak dicabut",
+    "Reset password OTP: verifikasi OTP wajib berhasil sebelum password diubah; pengiriman OTP yang gagal tidak lagi diklaim terkirim",
+    "Webhook QRIS: sales_orders wajib ikut lunas; webhook ulang merekonsiliasi order yang tertinggal",
+    "Open bill meja: kegagalan simpan ke server ditandai pending-sync dan diberi peringatan, tidak lagi tampil seolah tersimpan",
+    "Voucher: increment used_count atomik lewat RPC + migrasi, dibatasi usage_limit; Login Activity memakai zone Asia/Jakarta; zoom halaman tidak lagi dikunci",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_117 = {
   version: "2.0.117",
@@ -196,6 +211,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.118",
+    badge: "Perbaikan",
+    title: "Alokasi & celengan WIB, integritas kas, stok, payroll & QRIS",
+    summary:
+      "Alokasi Kas memakai filter periode WIB (Hari Ini, Kemarin, 7 Hari Terakhir, Bulan Ini, Semua Waktu, Rentang Kalender) dengan batas hari 00:00–23:59 WIB, dan tiga kartu celengan dapat dibuka/tutup. Refund/Void POS menampilkan peringatan bila update kas shift, cash_movements, atau reversal stok gagal. Payroll hanya sukses setelah status tersimpan server; hapus staf mencabut akun Auth yang tidak lagi terikat bisnis; OTP reset password wajib terverifikasi; webhook QRIS merekonsiliasi sales_orders; open bill yang gagal simpan ditandai pending-sync; increment voucher atomik dibatasi usage_limit; Login Activity memakai Asia/Jakarta; zoom halaman tidak lagi dikunci.",
+    location: "HQ → Alokasi Kas, Staf, Pengaturan Akun & Aktivitas Login; POS → Pesanan, Meja & QRIS",
+    targetRoute: "/money-allocation",
+  },
   {
     version: "2.0.117",
     badge: "Perbaikan",

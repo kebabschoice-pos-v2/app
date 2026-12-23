@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { toLiveSalesOrderPayload } from "@/lib/sales-order-persistence";
+import { prefetchMenuPhotosFromProducts } from "@/lib/menu-photo-cache";
 import { resolveTenantScope } from "@/lib/tenant-scope";
 
 export interface CachedCatalogData {
@@ -62,7 +63,7 @@ type TransactionSyncedHandler = (
 ) => void | Promise<void>;
 
 const DB_NAME = "kebabschoicepos_offline_db";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const FALLBACK_TX_STORAGE_KEY = "kebabschoicepos_pending_transactions_fallback";
 const transactionSyncedHandlers = new Map<string, TransactionSyncedHandler>();
 let syncRequestedWhileRunning = false;
@@ -202,6 +203,9 @@ export function openOfflineDatabase(): Promise<IDBDatabase | null> {
           opStore.createIndex("kind", "kind", { unique: false });
           opStore.createIndex("created_at", "created_at", { unique: false });
         }
+        if (!db.objectStoreNames.contains("menu_photo_cache")) {
+          db.createObjectStore("menu_photo_cache", { keyPath: "url" });
+        }
       };
 
       request.onsuccess = () => {
@@ -263,7 +267,12 @@ export async function cacheOutletCatalog(
       const tx = db.transaction("cached_catalog", "readwrite");
       const store = tx.objectStore("cached_catalog");
       store.put(entry);
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => {
+        if (isOnline()) {
+          prefetchMenuPhotosFromProducts(entry.products || []);
+        }
+        resolve();
+      };
       tx.onerror = () => resolve();
     } catch (e) {
       console.warn("[OfflineDB] cacheOutletCatalog error:", e);
@@ -1012,12 +1021,56 @@ export function startOfflineAutoSync(): () => void {
   };
   document.addEventListener("visibilitychange", handleVisibility);
 
+  const handleOnline = () => {
+    reportNetworkSuccess();
+    drain("online");
+  };
+  window.addEventListener("online", handleOnline);
+
+  let removeNetworkListener: (() => void) | null = null;
+  // @ts-expect-error Optional Capacitor plugin — present on native APK builds only.
+  import(/* @vite-ignore */ "@capacitor/network")
+    .then((mod: {
+      Network?: {
+        addListener: (
+          eventName: string,
+          listenerFunc: (status: { connected: boolean }) => void,
+        ) => Promise<{ remove: () => void }>;
+      };
+    }) => {
+      const Network = mod.Network;
+      if (!Network || stopped) return;
+      Network.addListener("networkStatusChange", (status: { connected: boolean }) => {
+        if (status.connected) {
+          reportNetworkSuccess();
+          drain("network-status");
+        }
+      })
+        .then((handle: { remove: () => void }) => {
+          removeNetworkListener = () => {
+            try {
+              handle.remove();
+            } catch {
+              // Listener already gone.
+            }
+          };
+        })
+        .catch(() => {});
+    })
+    .catch(() => {});
+
   return () => {
     stopped = true;
     window.clearTimeout(bootTimer);
     document.removeEventListener("visibilitychange", handleVisibility);
+    window.removeEventListener("online", handleOnline);
     try {
       removeAppListener?.();
+    } catch {
+      // Listener already gone.
+    }
+    try {
+      removeNetworkListener?.();
     } catch {
       // Listener already gone.
     }

@@ -3281,17 +3281,25 @@ test("IndexedDB stores, idempotency keys, offline queueing, sequential synchroni
     "setLastReceiptNotice({ ...receiptData, autoPrintEligible: false })",
     queuedAt,
   );
-  const cartClearAt = checkoutCode.indexOf("setCart([])", receiptAt);
+  const successModalAt = checkoutCode.indexOf(
+    "setCompletedReceipt({ ...receiptData, autoPrintEligible: true })",
+    receiptAt,
+  );
   assert.ok(
     posApp.includes("if (checkoutInFlightRef.current) return;") &&
       queuedAt >= 0 &&
       receiptAt > queuedAt &&
-      cartClearAt > receiptAt &&
-      checkoutCode.includes("setCompletedReceipt(null)") &&
+      successModalAt > receiptAt &&
+      !checkoutCode.includes("setCart([])") &&
       checkoutCode.includes("registerOfflineTransactionSyncedHandler") &&
       checkoutCode.includes("(syncedTransaction, persistedOrderId)") &&
       !checkoutCode.includes('await supabase.from("sales_orders").insert(orderPayload)'),
-    "checkout must guard duplicate taps, persist locally before clearing the cart, and sync server-side in the background",
+    "checkout must guard duplicate taps, persist locally, open success receipt modal, and sync server-side in the background",
+  );
+  assert.ok(
+    posApp.includes('dismissLabel={t("pos.new_order", "Pesanan Baru")}') &&
+      posApp.includes("checkoutSuccess"),
+    "POS must show checkout success receipt modal with Pesanan Baru dismiss",
   );
   assert.ok(
     serviceContent.includes("reject(new Error") &&
@@ -16397,8 +16405,9 @@ test("Audit localStorage #3–#4: offline shift backfill, cash movements, stock 
   );
   assert.ok(ops.includes("cash_movement"), "antrean cash_movement wajib ada");
   assert.ok(ops.includes("stock_request"), "antrean stock_request wajib ada");
-  assert.ok(sync.includes("DB_VERSION = 2"), "IndexedDB v2 untuk pending_operations");
+  assert.ok(sync.includes("DB_VERSION = 3"), "IndexedDB v3 dengan pending_operations & menu_photo_cache");
   assert.ok(sync.includes("pending_operations"), "store pending_operations wajib ada");
+  assert.ok(sync.includes("menu_photo_cache"), "store menu_photo_cache wajib ada");
   assert.ok(sync.includes("syncPendingOperations"), "flush operasi sebelum transaksi");
   assert.ok(
     shiftPage.includes("queueOfflineShiftOpenFromTablet"),
@@ -17949,7 +17958,10 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
     "ESC E 0 must follow the menu row and precede modifiers",
   );
 
-  const text = new TextDecoder().decode(bytes).replace(/\x1bE[\x00\x01]/g, "");
+  const text = new TextDecoder()
+    .decode(bytes)
+    .replace(/\x1b\x45[\x00\x01]/g, "")
+    .replace(/\x1d\x21[\x00-\xff]/g, "");
   const lines = text.split("\n").filter(Boolean);
   assert.ok(lines.length >= 3);
   assert.ok(
@@ -18935,6 +18947,73 @@ test("MenuPhotoFrame: editor, /menu, and /pos share one 1:1 contain framing cont
       posApp.includes("resolveMenuPhotoFraming(product)") &&
       posApp.includes("resolveMenuPhotoFraming(customizingProduct)"),
     "POS product cards, list rows, and variant modal must use MenuPhotoFrame",
+  );
+});
+
+console.log(
+  "\n▶ RILIS 2.0.124: tes fisik tablet — struk Laporan, keranjang, foto menu, sukses bayar, struk 58mm",
+);
+
+test("v2.0.124: Laporan reprint memuat item menu lewat resolveSalesOrderItemRowsForReceipt", () => {
+  const posApp = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const reportItems = readSrc("src/lib/report-receipt-items.ts");
+  assert.ok(
+    posApp.includes("resolveSalesOrderItemRowsForReceipt") &&
+      posApp.includes("getPendingTransactions") &&
+      reportItems.includes("export async function resolveSalesOrderItemRowsForReceipt"),
+    "Laporan receipt must resolve full sales_order_items from DB, snapshot, recent_orders, and offline queue",
+  );
+  assert.ok(
+    !posApp.includes("name: `Order POS #${order.order_number}`") ||
+      posApp.includes("buildReceiptItems(rows)"),
+    "Laporan receipt builder must map resolved rows, not only order title placeholder",
+  );
+});
+
+test("v2.0.124: addToCart menggabungkan item identik di indeks asli", () => {
+  const posApp = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const cartKey = readSrc("src/lib/pos-cart-line-key.ts");
+  assert.ok(
+    cartKey.includes("export function findMatchingCartItemIndex") &&
+      posApp.includes("findMatchingCartItemIndex(current, newItem)") &&
+      posApp.includes("findMatchingCartItemIndex(current, probe)"),
+    "Cart merge must use stable identity key for customized and quick-add paths",
+  );
+});
+
+test("v2.0.124: Mode Cepat — item block pakai double-height + bold", () => {
+  const tools = readSrc("src/lib/receipt-text-tools.ts");
+  assert.ok(
+    tools.includes("0x1d, 0x21, 0x01") &&
+      tools.includes("encodeEscPosReceiptItemBlock"),
+    "ESC/POS item block must enable double-height emphasis",
+  );
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(
+    thermal.includes("TEXT_DOUBLE_HEIGHT") &&
+      thermal.includes('formatTwoColumn("TOTAL"'),
+    "Thermal receipt must emphasize TOTAL with double-height",
+  );
+});
+
+test("v2.0.124: logo crop rapat & foto menu offline cache", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(
+    thermal.includes("cropImageWhitespace") &&
+      !thermal.includes("restore center alignment for store header\n      appendLine();"),
+    "Logo raster path must crop whitespace and avoid extra blank line after logo",
+  );
+  const menuFrame = readSrc("src/components/kebabschoicepos/MenuPhotoFrame.tsx");
+  const menuCache = readSrc("src/lib/menu-photo-cache.ts");
+  assert.ok(
+    menuFrame.includes("menuPhotoPlaceholderLabel") &&
+      menuCache.includes("prefetchMenuPhotosFromProducts"),
+    "Menu photos must use light placeholder offline and prefetch when online",
+  );
+  const offline = readSrc("src/services/offline-sync.service.ts");
+  assert.ok(
+    offline.includes("networkStatusChange") && offline.includes("prefetchMenuPhotosFromProducts"),
+    "Offline sync must listen for Capacitor network and refresh menu photo cache",
   );
 });
 

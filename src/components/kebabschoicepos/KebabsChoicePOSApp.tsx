@@ -257,6 +257,7 @@ import {
   startOfflineAutoSync,
   cacheOutletCatalog,
   getCachedOutletCatalog,
+  getPendingTransactions,
   type NetworkSyncStatus,
   type OfflineTransaction,
 } from "@/services/offline-sync.service";
@@ -291,6 +292,8 @@ import {
   isRevenueOrderStatus,
   sumReportOrderRevenue,
 } from "@/lib/order-reporting";
+import { findMatchingCartItemIndex } from "@/lib/pos-cart-line-key";
+import { resolveSalesOrderItemRowsForReceipt } from "@/lib/report-receipt-items";
 import {
   fetchSalesOrdersForAccessibleBusinesses,
   resolveSalesOrderBusinessId,
@@ -5126,6 +5129,8 @@ function ReceiptModal({
   autoPrintTrackerSet,
   kitchenPrintTrackerSet,
   drinkLabelCategories = [],
+  dismissLabel,
+  checkoutSuccess = false,
   onClose,
 }: {
   data: ReceiptData | null;
@@ -5138,6 +5143,8 @@ function ReceiptModal({
   autoPrintTrackerSet?: Set<string>;
   kitchenPrintTrackerSet?: Set<string>;
   drinkLabelCategories?: DrinkLabelCategory[];
+  dismissLabel?: string;
+  checkoutSuccess?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -5349,7 +5356,7 @@ function ReceiptModal({
       >
         <div className="flex items-center justify-center gap-2 pb-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
           <SuccessCheckAnimation className="size-9 rounded-xl [&_svg]:size-6" />
-          <span>Pembayaran lunas</span>
+          <span>{checkoutSuccess ? "Sukses Transaksi" : "Pembayaran lunas"}</span>
         </div>
         {/* Printable Struk Area - Unified Thermal Paper Component (TOTAL TAGIHAN, Tunai Diterima:, Kembalian:) */}
         <div className="flex-1 min-h-0 overflow-y-auto">
@@ -5443,7 +5450,7 @@ function ReceiptModal({
               className="h-8 sm:h-9 rounded-lg text-xs font-bold px-2.5"
               onClick={onClose}
             >
-              {t("common.close", "Tutup")}
+              {dismissLabel || t("common.close", "Tutup")}
             </Button>
             <Button
               type="button"
@@ -8324,15 +8331,19 @@ function PosPage({
     playSound("tap_item");
     const effectivePrice = product.promo_price && product.promo_price < product.price ? product.promo_price : product.price;
     setCart((current) => {
-      const existingIdx = current.findIndex(
-        (item) =>
-          item.id === product.id &&
-          !item.selected_variant &&
-          (!item.selected_variant_groups || item.selected_variant_groups.length === 0) &&
-          (!item.selected_modifiers || item.selected_modifiers.length === 0) &&
-          (!item.selected_addons || item.selected_addons.length === 0) &&
-          !item.notes,
-      );
+      const probe: CartItem = {
+        ...product,
+        cart_item_id: "_probe",
+        quantity: 1,
+        base_price: product.price,
+        unit_price: effectivePrice,
+        price: effectivePrice,
+        selected_variant: null,
+        selected_variant_groups: [],
+        selected_modifiers: [],
+        selected_addons: [],
+      };
+      const existingIdx = findMatchingCartItemIndex(current, probe);
       if (existingIdx >= 0) {
         return current.map((item, idx) =>
           idx === existingIdx ? { ...item, quantity: item.quantity + 1 } : item,
@@ -8616,7 +8627,16 @@ function PosPage({
     };
 
     playSound("tap_item");
-    setCart((current) => [...current, newItem]);
+    setCart((current) => {
+      const existingIdx = findMatchingCartItemIndex(current, newItem);
+      if (existingIdx >= 0) {
+        const addQty = newItem.quantity;
+        return current.map((line, idx) =>
+          idx === existingIdx ? { ...line, quantity: line.quantity + addQty } : line,
+        );
+      }
+      return [...current, newItem];
+    });
     setCustomizingProduct(null);
   };
   const handleConfirmVariant = handleConfirmAddToCart;
@@ -8684,24 +8704,23 @@ function PosPage({
       const price = resolveCatalogBaseForOrderChannel(matchedProduct, orderType);
 
       setCart((current) => {
-        const existingIdx = current.findIndex(
-          (it) =>
-            it.id === matchedProduct.id &&
-            !it.variant_name &&
-            (!it.selected_addons || it.selected_addons.length === 0) &&
-            (!it.selected_modifiers || it.selected_modifiers.length === 0),
-        );
-
+        const probe: CartItem = {
+          ...matchedProduct,
+          cart_item_id: "_probe",
+          quantity: 1,
+          base_price: matchedProduct.price,
+          unit_price: price,
+          price,
+          selected_variant: null,
+          selected_variant_groups: [],
+          selected_modifiers: [],
+          selected_addons: [],
+        };
+        const existingIdx = findMatchingCartItemIndex(current, probe);
         if (existingIdx >= 0) {
-          const updated = [...current];
-          const existingItem = updated[existingIdx];
-          if (existingItem) {
-            updated[existingIdx] = {
-              ...existingItem,
-              quantity: existingItem.quantity + 1,
-            };
-          }
-          return updated;
+          return current.map((line, idx) =>
+            idx === existingIdx ? { ...line, quantity: line.quantity + 1 } : line,
+          );
         }
 
         const cartItemId = `${matchedProduct.id}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -9171,6 +9190,7 @@ function PosPage({
       loyalty_discount: safeQrisLoyaltyDiscount,
       loyalty_points_redeemed: safeQrisLoyaltyPointsRedeemed,
       voucher_code: safeQrisVoucherCode,
+      items: receiptData.items,
     };
 
     if (snapshot.orders) {
@@ -9200,8 +9220,8 @@ function PosPage({
     setQrisModalData(null);
     setQrisPendingOrder(null);
     setQrisStatus("PENDING");
-    setCompletedReceipt(null);
     setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
+    setCompletedReceipt({ ...receiptData, autoPrintEligible: true });
 
     // Auto-print struk otomatis setelah QRIS lunas (Manual maupun Auto-Lunas Shopee Partner)
     triggerAutoPrintAfterCheckout(resolvedQrisOrderId, receiptData);
@@ -9209,7 +9229,6 @@ function PosPage({
     const paidFromNotification = autoConfirmedOrderRef.current !== null;
     playSound(paidFromNotification ? "qris_auto_paid" : "payment_success");
     if (paidFromNotification) autoConfirmedOrderRef.current = null;
-    setCart([]);
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
@@ -9502,6 +9521,12 @@ function PosPage({
     total,
   ]);
 
+  const clearCartAfterWaOrderPark = () => {
+    setCart([]);
+    setDiscountValue(0);
+    setAppliedVoucher(null);
+  };
+
   // Checkout transaction
   async function runCheckout() {
     if (activeShift?.status !== "open") {
@@ -9780,9 +9805,7 @@ function PosPage({
           orderNumber,
           customerName: effectiveCustomerName,
         });
-        setCart([]);
-        setDiscountValue(0);
-        setAppliedVoucher(null);
+        clearCartAfterWaOrderPark();
         setIsPaymentModalOpen(false);
         setIsCustomerStepModalOpen(false);
         playSound("payment_success");
@@ -10287,29 +10310,13 @@ function PosPage({
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
     }
 
-    // Return to the cashier screen immediately; printing continues in the background.
-    setCompletedReceipt(null);
     setLastReceiptNotice({ ...receiptData, autoPrintEligible: false });
+    setCompletedReceipt({ ...receiptData, autoPrintEligible: true });
 
     playSound("payment_success");
-    posCheckoutExtrasRef.current = null;
-    setCart([]);
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
-    setActiveCartPopover(null);
-    setOrderType("take_away");
-    setCustomerQueueName("");
-    setOjolOrderCode("");
-    if (!activeOpenBill) setTableNumber("");
-    setSelectedCustomerId("");
-    setMemberSearchQuery("");
-    setNewCustomerName("");
-    setNewCustomerPhone("");
-    setCustomerMode("public");
-    setCashTendered(0);
-    setCashTenderedInput("");
-    setDiscountValue(0);
 
     if (paymentMethod === "cash") {
       toast.success(`Pembayaran Tunai Berhasil (${formatRupiah(checkoutTotal)})`, {
@@ -13188,7 +13195,26 @@ function PosPage({
         autoPrintTrackerSet={lastAutoPrintedOrderId.current}
         kitchenPrintTrackerSet={lastAutoPrintedKitchenOrderId.current}
         drinkLabelCategories={getDrinkLabelCategories()}
-        onClose={() => setCompletedReceipt(null)}
+        checkoutSuccess
+        dismissLabel={t("pos.new_order", "Pesanan Baru")}
+        onClose={() => {
+          setCompletedReceipt(null);
+          posCheckoutExtrasRef.current = null;
+          setCart([]);
+          setActiveCartPopover(null);
+          setOrderType("take_away");
+          setCustomerQueueName("");
+          setOjolOrderCode("");
+          if (!activeOpenBill) setTableNumber("");
+          setSelectedCustomerId("");
+          setMemberSearchQuery("");
+          setNewCustomerName("");
+          setNewCustomerPhone("");
+          setCustomerMode("public");
+          setCashTendered(0);
+          setCashTenderedInput("");
+          setDiscountValue(0);
+        }}
       />
     </div>
   );
@@ -14723,7 +14749,6 @@ function OrdersPage({
   const handleOpenOrderReceipt = async (order: SalesOrder) => {
     setSelectedDetailOrder(null);
     const displayMeta = resolveOrderDisplayMeta(order as any);
-    const snapshotItems = (snapshot.orderItems || []).filter((it: any) => it.order_id === order.id);
     const buildReceiptItems = (rows: any[]) =>
       rows.length > 0
         ? rows.map(mapHistoryItemToReceiptLine)
@@ -14753,34 +14778,44 @@ function OrdersPage({
       subtotal: displayMeta.subtotal,
       discountAmount: displayMeta.discountAmount,
       taxAmount: displayMeta.taxAmount,
-      items: buildReceiptItems(snapshotItems),
+      items: buildReceiptItems([]),
       total: order.total,
     };
     setReceiptModalData(initialPayload);
 
     try {
-      const { data: dbItems, error } = await supabase
-        .from("sales_order_items")
-        .select("*")
-        .eq("order_id", order.id);
-      if (!error && dbItems && dbItems.length > 0) {
-        const firstMeta = (dbItems[0] as any)?.selected_options?.order_meta;
-        setReceiptModalData((curr) =>
-          curr && curr.orderNumber === order.order_number
-            ? {
-                ...curr,
-                customerPhone: firstMeta?.customer_phone || curr.customerPhone,
-                subtotal: Number(firstMeta?.subtotal ?? curr.subtotal) || curr.total,
-                discountAmount: Number(firstMeta?.discount_amount ?? curr.discountAmount) || 0,
-                serviceChargeAmount: Number(firstMeta?.service_charge ?? 0) || 0,
-                taxAmount: Number(firstMeta?.tax_amount ?? curr.taxAmount) || 0,
-                cashReceived: firstMeta?.cash_received ?? curr.cashReceived,
-                changeAmount: firstMeta?.change_amount ?? curr.changeAmount,
-                items: buildReceiptItems(dbItems),
-              }
-            : curr,
-        );
-      }
+      const rows = await resolveSalesOrderItemRowsForReceipt({
+        order: order as Record<string, unknown>,
+        orderId: order.id,
+        orderNumber: order.order_number,
+        snapshotOrderItems: snapshot.orderItems || [],
+        outletRecentStorageKey: getOutletRecentOrdersKey(order.outlet_id),
+        getPendingTransactions,
+        fetchDbItems: async (orderId) => {
+          const { data: dbItems, error } = await supabase
+            .from("sales_order_items")
+            .select("*")
+            .eq("order_id", orderId);
+          if (error || !dbItems) return null;
+          return dbItems;
+        },
+      });
+      const firstMeta = (rows[0] as any)?.selected_options?.order_meta;
+      setReceiptModalData((curr) =>
+        curr && curr.orderNumber === order.order_number
+          ? {
+              ...curr,
+              customerPhone: firstMeta?.customer_phone || curr.customerPhone,
+              subtotal: Number(firstMeta?.subtotal ?? curr.subtotal) || curr.total,
+              discountAmount: Number(firstMeta?.discount_amount ?? curr.discountAmount) || 0,
+              serviceChargeAmount: Number(firstMeta?.service_charge ?? 0) || 0,
+              taxAmount: Number(firstMeta?.tax_amount ?? curr.taxAmount) || 0,
+              cashReceived: firstMeta?.cash_received ?? curr.cashReceived,
+              changeAmount: firstMeta?.change_amount ?? curr.changeAmount,
+              items: buildReceiptItems(rows),
+            }
+          : curr,
+      );
     } catch {}
   };
 

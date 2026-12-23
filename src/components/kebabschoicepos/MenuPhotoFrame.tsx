@@ -1,5 +1,10 @@
-import type { HTMLAttributes, ReactNode, Ref } from "react";
+import { useEffect, useState, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/utils";
+import {
+  getCachedMenuPhotoObjectUrl,
+  menuPhotoPlaceholderLabel,
+  normalizeMenuPhotoUrl,
+} from "@/lib/menu-photo-cache";
 import {
   MENU_PHOTO_ASPECT_CLASS,
   buildMenuPhotoImageStyle,
@@ -28,15 +33,21 @@ export type MenuPhotoFrameProps = Omit<HTMLAttributes<HTMLDivElement>, "children
   ref?: Ref<HTMLDivElement>;
 };
 
+function DefaultLightPlaceholder({ alt }: { alt: string }) {
+  const label = menuPhotoPlaceholderLabel(alt);
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-zinc-100 px-2 text-center dark:bg-zinc-200/90">
+      <span className="text-lg font-bold uppercase tracking-wide text-zinc-500">{label}</span>
+      <span className="line-clamp-2 text-[10px] font-medium text-zinc-400">{alt}</span>
+    </div>
+  );
+}
+
 /**
  * MenuPhotoFrame — SATU komponen gambar bersama untuk:
  *  1) Preview Editor Foto Menu & Framing POS (/menu)
  *  2) Kartu daftar / tabel menu di HQ /menu
  *  3) Kartu produk / modal di kasir /pos
- *
- * Bingkai selalu 1:1 (`aspect-square`), gambar selalu `object-contain` dengan
- * rumus transform yang sama persis (lihat `menuPhoto.ts`). Framing yang diatur
- * di editor jadi 100% WYSIWYG di /menu dan /pos.
  */
 export function MenuPhotoFrame({
   src,
@@ -50,7 +61,33 @@ export function MenuPhotoFrame({
   ...rest
 }: MenuPhotoFrameProps) {
   const imageStyle = buildMenuPhotoImageStyle(framing);
-  const hasImage = Boolean(src && src.trim());
+  const normalizedSrc = normalizeMenuPhotoUrl(src);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(normalizedSrc);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setLoadFailed(false);
+    const remote = normalizedSrc;
+    if (!remote) {
+      setResolvedSrc(null);
+      return;
+    }
+    if (remote.startsWith("data:") || remote.startsWith("blob:")) {
+      setResolvedSrc(remote);
+      return;
+    }
+    let cancelled = false;
+    setResolvedSrc(remote);
+    void getCachedMenuPhotoObjectUrl(remote).then((cached) => {
+      if (cancelled) return;
+      if (cached) setResolvedSrc(cached);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [normalizedSrc]);
+
+  const showImage = Boolean(resolvedSrc && !loadFailed);
 
   return (
     <div
@@ -58,17 +95,18 @@ export function MenuPhotoFrame({
       className={cn(
         "relative block overflow-hidden",
         MENU_PHOTO_ASPECT_CLASS,
-        hasImage ? "bg-zinc-950" : "bg-muted/60",
+        showImage ? "bg-zinc-100" : "bg-zinc-100",
         className,
       )}
       {...rest}
     >
-      {hasImage ? (
+      {showImage ? (
         <img
-          src={src ?? undefined}
+          src={resolvedSrc ?? undefined}
           alt={alt}
           draggable={false}
           style={imageStyle}
+          onError={() => setLoadFailed(true)}
           className={cn(
             "pointer-events-none absolute inset-0 h-full w-full select-none",
             imageClassName,
@@ -78,7 +116,11 @@ export function MenuPhotoFrame({
         <div className="absolute inset-0 flex h-full w-full items-center justify-center">
           {placeholder}
         </div>
-      ) : null}
+      ) : (
+        <div className="absolute inset-0">
+          <DefaultLightPlaceholder alt={alt} />
+        </div>
+      )}
       {children}
     </div>
   );

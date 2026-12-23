@@ -248,7 +248,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* 1. Header (Center) */}
         <div className="text-center space-y-1">
           {showLogo && (croppedLogoUrl || activeLogoUrl) && (
-            <div className="flex justify-center pb-1">
+            <div className="flex justify-center pb-0">
               <img
                 src={croppedLogoUrl || activeLogoUrl}
                 alt="Logo Struk"

@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.123";
+export const APP_RELEASE_VERSION = "2.0.124";
+
+export const APP_RELEASE_NOTES_v2_0_124 = {
+  version: "2.0.124",
+  title: "Tes fisik tablet: struk Laporan, keranjang, foto menu, sukses bayar & struk 58mm",
+  bullets: [
+    "Cetak ulang dari Laporan memuat seluruh baris menu (online, snapshot, antrean offline, cache recent orders)",
+    "Menambah menu identik di keranjang menaikkan qty pada baris yang sama, bukan baris baru",
+    "Foto menu di-cache saat online dengan placeholder terang offline; auto-sync saat online/kembali aktif",
+    "Setelah bayar tunai/QRIS tampil modal Sukses Transaksi (Cetak, WhatsApp, Pesanan Baru)",
+    "Struk thermal 58mm: logo rapat ke header, daftar item & total lebih besar/tebal di Mode Cepat dan Presisi",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_123 = {
   version: "2.0.123",
@@ -261,6 +273,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.124",
+    badge: "Perbaikan",
+    title: "Tes fisik tablet POS (struk, keranjang, foto, sukses bayar)",
+    summary:
+      "Perbaikan lima temuan uji tablet: cetak dari Laporan menampilkan item menu lengkap; item identik digabung qty di keranjang; foto menu tidak hitam offline dengan prefetch & sinkron otomatis saat online; modal Sukses Transaksi setelah checkout; layout struk 58mm dengan logo rapat dan teks item/total menonjol.",
+    location: "POS & Laporan Transaksi (tablet)",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.123",
     badge: "Perbaikan",

@@ -1873,7 +1873,6 @@ export function encodeEscPosReceipt(
       appendBytes(ESC_POS.LINE_FEED);       // 0x0A — flush raster
       appendBytes(ESC_POS.INIT);            // ESC @ — full re-init, exits raster mode
       appendBytes(ESC_POS.ALIGN_CENTER);    // restore center alignment for store header
-      appendLine();
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to append logo raster bytes:", logoErr);
     }
@@ -2014,7 +2013,9 @@ export function encodeEscPosReceipt(
   }
 
   appendBytes(ESC_POS.BOLD_ON);
+  appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
   appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));
+  appendBytes(ESC_POS.TEXT_NORMAL);
   appendBytes(ESC_POS.BOLD_OFF);
 
   const isCashPayment = /^(cash|tunai)$/i.test(payload.paymentMethod || "");

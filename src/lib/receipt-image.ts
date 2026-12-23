@@ -273,7 +273,7 @@ function layoutReceipt(
       ctx.drawImage(logoImg, dx, y, drawW, drawH);
       ctx.restore();
     }
-    y += drawH + 12;
+    y += drawH + 4;
   }
 
   // ---- Header: Nama Outlet + Alamat ----

@@ -114,6 +114,7 @@ export interface EscPosReceiptItemBlock {
 export function encodeEscPosReceiptItemBlock(
   item: EscPosReceiptItemBlock,
   width: number,
+  options?: { emphasize?: boolean },
 ): Uint8Array {
   const maxChars = Math.max(1, Math.floor(width));
   const encoder = new TextEncoder();
@@ -121,9 +122,11 @@ export function encodeEscPosReceiptItemBlock(
   const appendText = (text: string) => bytes.push(...encoder.encode(text));
   const appendLine = (text: string) => appendText(`${text}\n`);
 
-  // Emphasize line items on 58mm: bold + double-height for primary row.
-  bytes.push(0x1b, 0x45, 0x01);
-  bytes.push(0x1d, 0x21, 0x01);
+  const emphasize = options?.emphasize === true;
+  if (emphasize) {
+    bytes.push(0x1b, 0x45, 0x01);
+    bytes.push(0x1d, 0x21, 0x01);
+  }
   const mainAmount = String(item.mainAmount || "").trim();
   const nameWidth = Math.max(1, maxChars - mainAmount.length - 1);
   const nameLines = wrapWordBoundaryText(item.label, nameWidth);
@@ -131,8 +134,10 @@ export function encodeEscPosReceiptItemBlock(
     appendLine(formatTwoColumn(nameLines[0]!, mainAmount, maxChars));
     for (const line of nameLines.slice(1)) appendLine(formatTwoColumn(line, "", maxChars));
   }
-  bytes.push(0x1d, 0x21, 0x00);
-  bytes.push(0x1b, 0x45, 0x00);
+  if (emphasize) {
+    bytes.push(0x1d, 0x21, 0x00);
+    bytes.push(0x1b, 0x45, 0x00);
+  }
 
   for (const modifier of item.modifiers || []) {
     const prefix = "  - ";

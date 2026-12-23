@@ -116,6 +116,7 @@ export function ReceiptSettingsPage() {
     qr_url: "",
     qr_label: "",
     print_mode: "wysiwyg_image",
+    menu_text_size: "normal" as const,
     logo_shape: "square",
     logo_width_px: 150,
     store_name_px: 20,
@@ -163,6 +164,7 @@ export function ReceiptSettingsPage() {
       qr_url: settings.qr_url || "",
       qr_label: settings.qr_label || "",
       print_mode: normalizeReceiptPrintMode(settings.print_mode),
+      menu_text_size: settings.menu_text_size === "large" ? "large" : "normal",
       logo_shape: normalizeLogoShape(settings.logo_shape),
       logo_width_px: Number.isFinite(Number(settings.logo_width_px))
         ? Number(settings.logo_width_px)
@@ -1138,10 +1140,29 @@ export function ReceiptSettingsPage() {
                   </div>
 
                   {form.print_mode === "fast_text" && (
-                    <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 text-[0.7rem] text-muted-foreground leading-relaxed flex items-start gap-2">
-                      <Info className="size-3.5 text-primary shrink-0 mt-0.5" />
+                    <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 space-y-2.5">
+                      <div className="text-[0.7rem] text-muted-foreground leading-relaxed flex items-start gap-2">
+                        <Info className="size-3.5 text-primary shrink-0 mt-0.5" />
+                        <span className="font-semibold text-foreground">Mode Cepat</span> — font bawaan ESC/POS. Ukuran teks otomatis mengikuti preset Mode Cepat (Normal/Besar). Untuk ukuran teks per bagian (px), gunakan Mode Presisi.
+                      </div>
                       <div>
-                        <span className="font-semibold text-foreground">Catatan Mode Cepat:</span> Ukuran teks otomatis mengikuti preset Mode Cepat (font bawaan ESC/POS). Untuk mengatur ukuran teks per bagian (px), gunakan Mode Presisi.
+                        <p className="text-xs font-bold text-foreground mb-1.5">Ukuran Teks Menu Pesanan</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, menu_text_size: "normal" })}
+                            className={`h-9 rounded-lg border text-xs font-bold ${(form.menu_text_size || "normal") === "normal" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-foreground"}`}
+                          >
+                            Normal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, menu_text_size: "large" })}
+                            className={`h-9 rounded-lg border text-xs font-bold ${form.menu_text_size === "large" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-foreground"}`}
+                          >
+                            Besar
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

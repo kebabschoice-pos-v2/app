@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
+import { Input } from "@/components/ui/input";
 import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import {
   X,
@@ -75,6 +76,8 @@ export type PosWaPendingLayerProps = {
   qrisModalAmount: number;
   /** Dipanggil saat kasir mengonfirmasi dana pembayaran sudah masuk. */
   onConfirmPaid: (row: WaPendingOrderRow, settlementRef: string) => Promise<void>;
+  listSearchQuery?: string;
+  onListSearchQueryChange?: (q: string) => void;
 };
 
 const STAGE_ICON: Record<WaOrderStage, typeof HandCoins> = {
@@ -165,11 +168,25 @@ function billFromRow(row: WaPendingOrderRow): QrisWaBillPayload {
  */
 export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendingLayerProps>(
   function PosWaPendingLayer(
-    { businessId, outletId, notificationUserId, isQrisModalOpen, qrisModalAmount, onConfirmPaid },
+    { businessId, outletId, notificationUserId, isQrisModalOpen, qrisModalAmount, onConfirmPaid, listSearchQuery, onListSearchQueryChange },
     ref,
   ) {
     const [rows, setRows] = useState<WaPendingOrderRow[]>([]);
     const [listOpen, setListOpen] = useState(false);
+  const [internalSearch, setInternalSearch] = useState("");
+  const waListSearch = listSearchQuery ?? internalSearch;
+  const setWaListSearch = onListSearchQueryChange ?? setInternalSearch;
+  const filterWaListSearch = useCallback((list: WaPendingOrderRow[]) => {
+    const q = waListSearch.trim().toLowerCase();
+    if (!q) return list;
+    const qDigits = q.replace(/\D/g, "");
+    return list.filter((row) => {
+      const name = String(row.customer_name || "").toLowerCase();
+      const phone = String(row.customer_phone || "").replace(/\D/g, "");
+      return name.includes(q) || (qDigits.length >= 3 && phone.includes(qDigits));
+    });
+  }, [waListSearch]);
+
     const listOpenRef = useRef(listOpen);
     listOpenRef.current = listOpen;
     const isListMounted = useAnimatedPresence(listOpen);
@@ -480,7 +497,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       window.dispatchEvent(new CustomEvent(POS_WA_UNREAD_UPDATED_EVENT, { detail: hasUnread }));
     }, [hasUnread]);
 
-    const stageRows = rows
+    const stageRows = filterWaListSearch(rows)
       .filter((row) => row.status === activeStage)
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
@@ -547,6 +564,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                 </div>
               </div>
 
+              <div className="shrink-0 border-b px-3 py-2"><Input value={waListSearch} onChange={(e)=>setWaListSearch(e.target.value)} placeholder="Cari nama / nomor HP…" className="h-9 rounded-xl text-xs" /></div>
               <NotificationSoundControls variant="compact" className="shrink-0" />
 
               {/* Tiga tab tahap aktif — angka besar, tanpa warna amber. */}

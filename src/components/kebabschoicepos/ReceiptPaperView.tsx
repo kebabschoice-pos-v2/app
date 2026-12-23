@@ -124,6 +124,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const headerInfoPx = scaleTextPx(Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12);
     const metaTextPx = scaleTextPx(Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11);
     const itemTextPx = scaleTextPx(Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13);
+    const menuTextLarge =
+      String((settings as { menu_text_size?: string }).menu_text_size || "normal").toLowerCase() ===
+      "large";
+    const itemRowFontPx = menuTextLarge ? Math.round(itemTextPx * 1.35) : itemTextPx;
     const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
     const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
@@ -188,6 +192,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       orderType: data.orderType,
       tableNumber: data.tableNumber,
       customerName: data.customerName,
+      customerQueueName: data.customerQueueName,
       showCashier,
     });
 
@@ -346,7 +351,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 3. Items List */}
-        <div style={{ fontSize: `${itemTextPx}px` }} className="space-y-1.5 font-mono">
+        <div style={{ fontSize: `${itemRowFontPx}px` }} className="space-y-1.5 font-mono">
           {data.items.map((item, idx) => {
             const formattedItem = formatReceiptItem(item);
             const priceBreakdown = getReceiptItemPriceBreakdown(item);
@@ -355,7 +360,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             );
             return (
               <div key={idx} className="space-y-0.5">
-                <div className="flex justify-between items-baseline gap-1 font-bold text-zinc-950">
+                <div className={`flex justify-between items-baseline gap-1 text-zinc-950 ${menuTextLarge ? "font-black leading-snug" : "font-bold"}`}>
                   <span style={{ wordBreak: "normal", overflowWrap: "break-word" }} className="min-w-0">
                     {formattedItem.label}
                   </span>

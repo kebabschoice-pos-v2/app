@@ -1,4 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.124";
+export const APP_RELEASE_VERSION = "2.0.125";
+
+export const APP_RELEASE_NOTES_v2_0_125 = {
+  version: "2.0.125",
+  title: "QRIS WA, Tertahan, shift & struk 58mm",
+  bullets: [
+    "Order WhatsApp + QRIS memakai alur QRIS dinamis online/offline (setara Take Away) dengan antrean wa_pending_orders",
+    "Nama pelanggan wajib tampil di struk; Tahan/Pulihkan membawa metadata & modal QRIS",
+    "Tutup/Buka shift: pulihkan shift terbuka dari server; laporan tutup shift cetak 58mm",
+    "Mode Cepat: ukuran teks menu Normal/Besar; pencarian Pesanan WA & Tertahan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_124 = {
   version: "2.0.124",
@@ -273,6 +284,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.125",
+    badge: "Perbaikan",
+    title: "QRIS WA, Tertahan, shift & struk 58mm",
+    summary:
+      "Perbaikan delapan area: QRIS untuk order WhatsApp (checkout & antrean) online/offline sampai lunas; nama pelanggan konsisten di struk; metadata Tahan/Pulihkan termasuk QRIS; layout tombol modal struk; shift buka/tutup anti-nyangkut dengan laporan 58mm; ukuran teks menu Normal/Besar di Mode Cepat; pencarian Pesanan WA/Tertahan.",
+    location: "POS Smart Cart, Shift Kasir, Pengaturan Struk",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.124",
     badge: "Perbaikan",

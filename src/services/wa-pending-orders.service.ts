@@ -39,7 +39,7 @@ export type WaPendingOrderRow = {
 const WA_PENDING_TABLE = "wa_pending_orders";
 
 /** Kolom panel Pesanan WA — eksplisit, tanpa `select('*')`. */
-const WA_PENDING_COLUMNS = [
+const WA_PENDING_SELECT_COLS = [
   "id",
   "business_id",
   "outlet_id",
@@ -60,7 +60,67 @@ const WA_PENDING_COLUMNS = [
   "completed_at",
   "ready_notified_at",
   "cancelled_at",
-].join(",");
+] as const;
+
+/** @deprecated gunakan waPendingSelect(); tetap untuk kontrak test integrasi */
+export const WA_PENDING_COLUMNS = WA_PENDING_SELECT_COLS.join(",");
+
+let cachedWaPendingSelectCols: string | null = null;
+
+/** Kolom yang mungkin belum ada di DB live — dihapus dari select/update bila PostgREST menolak. */
+const WA_PENDING_OPTIONAL_DB_COLUMNS = [
+  "updated_at",
+  "ready_at",
+  "completed_at",
+  "ready_notified_at",
+] as const;
+
+function isMissingDbColumnError(message: string | undefined, column: string): boolean {
+  const m = String(message || "").toLowerCase();
+  return m.includes("column") && m.includes(column.toLowerCase());
+}
+
+async function waPendingSelect(): Promise<string> {
+  if (cachedWaPendingSelectCols) return cachedWaPendingSelectCols;
+  let cols: string[] = [...WA_PENDING_SELECT_COLS];
+  for (let attempt = 0; attempt <= WA_PENDING_OPTIONAL_DB_COLUMNS.length; attempt++) {
+    const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
+      .select(cols.join(","))
+      .limit(0);
+    if (!error) {
+      cachedWaPendingSelectCols = cols.join(",");
+      return cachedWaPendingSelectCols;
+    }
+    const missing = WA_PENDING_OPTIONAL_DB_COLUMNS.find((col) =>
+      cols.includes(col) && isMissingDbColumnError(error.message, col),
+    );
+    if (!missing) throw new Error(error.message);
+    cols = cols.filter((c) => c !== missing);
+  }
+  cachedWaPendingSelectCols = cols.join(",");
+  return cachedWaPendingSelectCols;
+}
+
+async function waPendingUpdate(
+  id: string,
+  businessId: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  let body = { ...patch };
+  const optionalInPatch = WA_PENDING_OPTIONAL_DB_COLUMNS.filter((k) => k in body);
+  for (let i = 0; i <= optionalInPatch.length; i++) {
+    const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
+      .update(body)
+      .eq("id", id)
+      .eq("business_id", businessId);
+    if (!error) return;
+    const drop = optionalInPatch.find((col) => isMissingDbColumnError(error.message, col));
+    if (!drop || !(drop in body)) throw new Error(error.message);
+    const { [drop]: _removed, ...rest } = body;
+    body = rest;
+  }
+}
+
 const DEFAULT_TTL_MIN = 30;
 
 export async function resolveScopeForWa(
@@ -79,7 +139,7 @@ export async function createWaPendingOrder(input: {
   itemsJson: unknown;
   orderContext: Record<string, unknown>;
   grandTotal: number;
-  qrisPayload: string;
+  qrisPayload?: string | null;
   qrisExternalReferenceId: string;
   expiresAt?: string;
 }): Promise<WaPendingOrderRow> {
@@ -103,7 +163,7 @@ export async function createWaPendingOrder(input: {
       status: "awaiting_payment",
       expires_at: expiresAt,
     })
-    .select(WA_PENDING_COLUMNS)
+    .select(await waPendingSelect())
     .single();
 
   if (error) throw new Error(error.message);
@@ -121,10 +181,9 @@ export async function listActiveWaPendingOrders(
 ): Promise<WaPendingOrderRow[]> {
   const scope = await resolveScopeForWa(businessId, outletId);
   const nowIso = new Date().toISOString();
+  const selectCols = await waPendingSelect();
   const { data, error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    // Proyeksi eksplisit: `items_json` tetap diambil karena panel WA merender
-    // item pesanan, tetapi kolom lain yang tidak dipakai tidak ikut turun.
-    .select(WA_PENDING_COLUMNS)
+    .select(selectCols)
     .eq("business_id", scope.businessId)
     .eq("outlet_id", scope.outletId || outletId)
     .in("status", ["awaiting_payment", "paid", "ready"])
@@ -139,49 +198,40 @@ export async function listActiveWaPendingOrders(
 }
 
 export async function markWaPendingPaid(id: string, businessId: string): Promise<void> {
-  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .update({ status: "paid", paid_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error(error.message);
+  await waPendingUpdate(id, businessId, {
+    status: "paid",
+    paid_at: new Date().toISOString(),
+  });
 }
 
 /** Tahap 3 — makanan matang dan siap diambil pelanggan. */
 export async function markWaPendingReady(id: string, businessId: string): Promise<void> {
-  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .update({ status: "ready", ready_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error(error.message);
+  await waPendingUpdate(id, businessId, {
+    status: "ready",
+    ready_at: new Date().toISOString(),
+  });
 }
 
 /** Tahap 4 — pelanggan sudah mengambil pesanan. */
 export async function markWaPendingCompleted(id: string, businessId: string): Promise<void> {
-  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .update({ status: "completed", completed_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error(error.message);
+  await waPendingUpdate(id, businessId, {
+    status: "completed",
+    completed_at: new Date().toISOString(),
+  });
 }
 
 /** Catat kapan tombol "Kabari WA" dipakai agar kasir tidak menekannya dua kali. */
 export async function markWaPendingNotified(id: string, businessId: string): Promise<void> {
-  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .update({ ready_notified_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error(error.message);
+  await waPendingUpdate(id, businessId, {
+    ready_notified_at: new Date().toISOString(),
+  });
 }
 
 export async function cancelWaPendingOrder(id: string, businessId: string): Promise<void> {
-  const { error } = await ((supabase.from(WA_PENDING_TABLE as any) as any) as any)
-    .update({
-      status: "cancelled",
-      cancelled_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("business_id", businessId);
-  if (error) throw new Error(error.message);
+  await waPendingUpdate(id, businessId, {
+    status: "cancelled",
+    cancelled_at: new Date().toISOString(),
+  });
 }
 
 export async function expireStaleWaPendingOrders(businessId: string, outletId: string): Promise<void> {

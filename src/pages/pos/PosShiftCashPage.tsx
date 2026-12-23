@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   ChevronDown,
   Loader2,
+  Printer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,8 @@ import { getStaffList, isOwnerAccount, isOutletDeviceAccount, type StaffItem } f
 import { formatRupiahInput, parseNumberFromDots } from "@/lib/input-formatters";
 import { cn } from "@/lib/utils";
 import { createPosShiftReportImage } from "@/lib/pos-shift-report-image";
+import { encodeEscPosShiftCloseReport } from "@/lib/pos-shift-report-escpos";
+import { sendToNativeBluetoothPrinter, sendToRawBT } from "@/services/thermal-printer.service";
 import { sharePngFile } from "@/lib/image-share";
 import { getCachedOutletOperationalConfig } from "@/lib/outlet-operational-config";
 import {
@@ -297,6 +300,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   const [historyVisibleCount, setHistoryVisibleCount] = useState(10);
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [openShiftCount, setOpenShiftCount] = useState(0);
+  const [dbOpenShiftHint, setDbOpenShiftHint] = useState<PosShift | null>(null);
 
   // DB Identifiers — initialized synchronously from SWR snapshot / matchedOutletAccount / localStorage
   const [userId, setUserId] = useState<string | null>(null);
@@ -777,6 +781,23 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
             }
 
             setOpenShiftCount(openShiftRows?.length || 0);
+            if (openShiftRows?.length) {
+              const hintRow: any = openShiftRows[0];
+              setDbOpenShiftHint({
+                id: hintRow.id,
+                cashierName: hintRow.cashier_name || resolvedCashier,
+                cashierId: hintRow.cashier_id || hintRow.user_id,
+                outletName: hintRow.outlet_name || resolvedOname,
+                outletId: hintRow.outlet_id || resolvedOid,
+                startingCash: Number(hintRow.opening_cash || hintRow.starting_cash) || 0,
+                startTime: hintRow.start_time || hintRow.opened_at,
+                status: "open",
+                cashSales: Number(hintRow.cash_sales) || 0,
+                totalCashIn: Number(hintRow.total_cash_in) || 0,
+                totalCashOut: Number(hintRow.total_cash_out) || 0,
+                expectedEndingCash: 0,
+              });
+            } else setDbOpenShiftHint(null);
 
             if (openShiftRows && openShiftRows.length > 0) {
               const row: any = openShiftRows[0];
@@ -1132,9 +1153,18 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       toast.error("Shift sudah aktif. Tutup shift saat ini sebelum membuka shift baru.");
       return;
     }
+    if (openShiftCount > 0 && dbOpenShiftHint) {
+      setActiveShift(dbOpenShiftHint);
+      localStorage.setItem(getShiftStorageKey(dbOpenShiftHint.outletId || outletId || "default"), JSON.stringify(dbOpenShiftHint));
+      localStorage.setItem(STORAGE_ACTIVE_SHIFT, JSON.stringify(dbOpenShiftHint));
+      toast.success("Shift terbuka dipulihkan dari server", {
+        description: `${dbOpenShiftHint.cashierName} · ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(dbOpenShiftHint.startTime))} WIB`,
+      });
+      return;
+    }
     if (openShiftCount > 0) {
       toast.error(
-        "Ada shift terbuka di cabang ini. Tutup shift sebelumnya terlebih dahulu agar tidak menumpuk.",
+        "Ada shift terbuka di cabang ini. Muat ulang halaman atau gunakan tombol Lanjutkan Shift.",
       );
       return;
     }
@@ -1653,6 +1683,8 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("pos:shift-updated"));
     }
+    setOpenShiftCount(0);
+    setDbOpenShiftHint(null);
     setIsClosingModalOpen(false);
     setIsCountRevealed(false);
     setActualCashInput("");
@@ -1692,6 +1724,36 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     if (historyPeriod === "30days") return timestamp >= clockNow - 30 * 24 * 60 * 60 * 1000;
     return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
   }), [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
+
+  const handlePrintShiftReport58 = async () => {
+    if (!closedShiftForReport) return;
+    try {
+      const totalSales = Number(closedShiftForReport.totalSales) || 0;
+      const qrisSales = Math.max(0, totalSales - (closedShiftForReport.cashSales || 0));
+      const buf = encodeEscPosShiftCloseReport({
+        outletName: closedShiftForReport.outletName,
+        cashierName: closedShiftForReport.cashierName,
+        startTime: closedShiftForReport.startTime,
+        endTime: closedShiftForReport.endTime || new Date().toISOString(),
+        startingCash: closedShiftForReport.startingCash,
+        cashSales: closedShiftForReport.cashSales,
+        cashOrderCount: closedShiftForReport.totalOrders || 0,
+        qrisSales,
+        qrisOrderCount: 0,
+        totalNetSales: totalSales,
+        totalCashIn: closedShiftForReport.totalCashIn,
+        totalCashOut: closedShiftForReport.totalCashOut,
+        expectedCash: closedShiftForReport.expectedEndingCash,
+        actualCash: Number(closedShiftForReport.actualEndingCash) || 0,
+        difference: Number(closedShiftForReport.cashDifference) || 0,
+      });
+      const rawOk = sendToRawBT(buf);
+      if (!rawOk) await sendToNativeBluetoothPrinter(buf);
+      toast.success("Laporan shift dikirim ke printer thermal (58mm)");
+    } catch (e) {
+      toast.error("Gagal mencetak laporan shift", { description: e instanceof Error ? e.message : undefined });
+    }
+  };
 
   const handleShareShiftReport = async () => {
     if (!closedShiftForReport) return;
@@ -1769,6 +1831,9 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
               ? `Shift sebelumnya belum ditutup. Shift aktif dimulai ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "medium" }).format(new Date(activeShift.startTime))} WIB.`
               : `Ada ${openShiftCount} shift aktif di cabang ini. Pastikan shift sebelumnya ditutup.`}
           </span>
+          <div className="ml-auto flex gap-2">
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs font-bold" onClick={() => { if (dbOpenShiftHint) { setActiveShift(dbOpenShiftHint); localStorage.setItem(STORAGE_ACTIVE_SHIFT, JSON.stringify(dbOpenShiftHint)); toast.success("Shift dilanjutkan"); } }}>Lanjutkan Shift Ini</Button>
+          </div>
         </div>
       )}
 
@@ -1779,15 +1844,23 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
           {closedShiftForReport && (
             <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 shadow-xs">
               <p className="text-xs font-bold text-foreground">Shift berhasil ditutup. Ringkasan siap dikirim ke Owner.</p>
-              <Button
-                type="button"
-                disabled={isSharingShiftReport}
-                onClick={() => void handleShareShiftReport()}
-                className="mt-3 h-10 w-full rounded-xl text-xs font-black"
-              >
-                {isSharingShiftReport ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Receipt className="mr-2 size-4" />}
-                {isSharingShiftReport ? "Menyiapkan PNG..." : "Kirim Laporan Shift ke WA Owner"}
-              </Button>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Button type="button" variant="outline" className="h-10 rounded-xl text-xs font-black" onClick={() => void handlePrintShiftReport58()}>
+                  <Printer className="mr-2 size-4" /> Cetak Laporan Shift (58mm)
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isSharingShiftReport}
+                  onClick={() => void handleShareShiftReport()}
+                  className="h-10 rounded-xl text-xs font-black"
+                >
+                  {isSharingShiftReport ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Receipt className="mr-2 size-4" />}
+                  {isSharingShiftReport ? "Menyiapkan PNG..." : "Kirim ke WA Owner"}
+                </Button>
+                <Button type="button" variant="secondary" className="h-10 rounded-xl text-xs font-bold sm:col-span-2" onClick={() => setClosedShiftForReport(null)}>
+                  Tutup
+                </Button>
+              </div>
             </div>
           )}
           <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-3.5">

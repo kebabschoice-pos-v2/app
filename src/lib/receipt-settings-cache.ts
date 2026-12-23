@@ -6,6 +6,7 @@ export type FooterFontSize = "sm" | "md";
 export type StoreNameSize = "md" | "lg";
 export type ReceiptPrintMode = "wysiwyg_image" | "fast_text";
 export type LogoShape = "square" | "circle" | "rounded";
+export type MenuTextSize = "normal" | "large";
 
 function normalizeReceiptPrintMode(mode?: string | null): ReceiptPrintMode {
   const normalized = String(mode || "").trim().toLowerCase();
@@ -47,6 +48,8 @@ export interface ReceiptSettings {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  /** Mode Cepat: ukuran teks baris item menu (default normal). */
+  menu_text_size?: MenuTextSize;
   logo_shape?: "square" | "circle" | "rounded";
   logo_width_px?: number;
   store_name_px?: number;
@@ -91,6 +94,8 @@ export interface ReceiptSettingsInput {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  /** Mode Cepat: ukuran teks baris item menu (default normal). */
+  menu_text_size?: MenuTextSize;
   logo_shape?: "square" | "circle" | "rounded";
   logo_width_px?: number;
   store_name_px?: number;
@@ -257,6 +262,7 @@ export function getDefaultReceiptSettings(
     qr_url: "",
     qr_label: "",
     print_mode: normalizeReceiptPrintMode("wysiwyg_image"),
+    menu_text_size: "normal",
     logo_shape: "square",
     logo_width_px: 150,
     store_name_px: 20,

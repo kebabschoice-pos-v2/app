@@ -17941,6 +17941,7 @@ test("Regression: baris item ESC/POS bold, modifier normal, dan kolom 58mm maksi
       modifiers: [{ label: "Tidak Pedas" }, { label: "Keju", amount: "+2.000" }],
     },
     32,
+    { emphasize: true },
   );
   const findSequence = (sequence, from = 0) => {
     for (let index = from; index <= bytes.length - sequence.length; index++) {
@@ -18985,8 +18986,9 @@ test("v2.0.124: Mode Cepat — item block pakai double-height + bold", () => {
   const tools = readSrc("src/lib/receipt-text-tools.ts");
   assert.ok(
     tools.includes("0x1d, 0x21, 0x01") &&
-      tools.includes("encodeEscPosReceiptItemBlock"),
-    "ESC/POS item block must enable double-height emphasis",
+      tools.includes("encodeEscPosReceiptItemBlock") &&
+      tools.includes("emphasize === true"),
+    "ESC/POS item block must enable double-height emphasis when emphasize is true",
   );
   const thermal = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(
@@ -19015,6 +19017,49 @@ test("v2.0.124: logo crop rapat & foto menu offline cache", () => {
     offline.includes("networkStatusChange") && offline.includes("prefetchMenuPhotosFromProducts"),
     "Offline sync must listen for Capacitor network and refresh menu photo cache",
   );
+});
+
+
+console.log("\n▶ RILIS 2.0.125: QRIS WA, struk, Tertahan, shift, teks menu, pencarian");
+
+test("v2.0.125: WA QRIS + checkoutWaPendingRowId", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("checkoutWaPendingRowId"));
+  assert.ok(app.includes("waPendingRowId: checkoutWaPendingRowId"));
+  assert.ok(app.includes("normalizeWaPendingOrderContext"));
+});
+
+test("v2.0.125: HeldOrder metadata & pulihkan QRIS", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("heldFromPayment"));
+  assert.ok(app.includes("qrisPendingSnapshot"));
+});
+
+test("v2.0.125: menu_text_size & emphasize item ESC/POS", () => {
+  const cache = readSrc("src/lib/receipt-settings-cache.ts");
+  const tools = readSrc("src/lib/receipt-text-tools.ts");
+  assert.ok(cache.includes("menu_text_size"));
+  assert.ok(tools.includes("emphasize === true"));
+});
+
+test("v2.0.125: shift hint & encodeEscPosShiftCloseReport", () => {
+  const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  const esc = readSrc("src/lib/pos-shift-report-escpos.ts");
+  assert.ok(shift.includes("dbOpenShiftHint"));
+  assert.ok(esc.includes("encodeEscPosShiftCloseReport"));
+});
+
+test("v2.0.125: wa_pending optional columns", () => {
+  const svc = readSrc("src/services/wa-pending-orders.service.ts");
+  assert.ok(svc.includes("waPendingUpdate"));
+});
+
+test("v2.0.125: pencarian WA/Tertahan", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const layer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(app.includes("matchPosOrderSearch"));
+  assert.ok(app.includes("orderQuickSearchOpen"));
+  assert.ok(layer.includes("filterWaListSearch"));
 });
 
 await settleAsyncTests();

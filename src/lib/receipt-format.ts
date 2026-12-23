@@ -6,6 +6,7 @@ export interface ReceiptHeaderInput {
   orderType?: string | null;
   tableNumber?: string | null;
   customerName?: string | null;
+  customerQueueName?: string | null;
   showCashier?: boolean;
 }
 
@@ -330,6 +331,11 @@ export function buildCompactReceiptHeader(input: ReceiptHeaderInput): {
 } {
   const rawDate = input.createdAt || input.date;
   const customerName = String(input.customerName || "").trim();
+  const queueName = String(input.customerQueueName || "").trim();
+  const displayCustomer =
+    customerName && customerName.toLowerCase() !== "pelanggan umum"
+      ? customerName
+      : queueName;
   const orderTypeLine = sanitizeEscPosText(formatOrderType(input.orderType, input.tableNumber));
   return {
     orderLineLeft: sanitizeEscPosText(formatReceiptOrderNumber(input.orderNumber)),
@@ -339,9 +345,8 @@ export function buildCompactReceiptHeader(input: ReceiptHeaderInput): {
         ? orderTypeLine
         : sanitizeEscPosText(`Kasir: ${String(input.cashierName || "Kasir").trim()} | ${orderTypeLine}`),
     orderTypeLine,
-    customerLine:
-      customerName && customerName.toLowerCase() !== "pelanggan umum"
-        ? sanitizeEscPosText(`Pelanggan: ${customerName}`)
-        : undefined,
+    customerLine: displayCustomer
+      ? sanitizeEscPosText(`Pelanggan: ${displayCustomer}`)
+      : undefined,
   };
 }

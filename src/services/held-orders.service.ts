@@ -21,6 +21,10 @@ export type HeldOrderPayload = {
   items: unknown[];
   discountType: "nominal" | "percent";
   discountValue: number;
+  customerPhone?: string;
+  paymentMethod?: "cash" | "qris" | "ewallet" | "card";
+  heldFromPayment?: boolean;
+  qrisPendingSnapshot?: Record<string, unknown> | null;
 };
 
 export function readHeldOrdersFromStorage(): HeldOrderPayload[] {

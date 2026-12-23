@@ -561,6 +561,10 @@ import {
   type WaPendingOrderRow,
 } from "@/services/wa-pending-orders.service";
 import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
+import {
+  normalizeWaPendingOrderContext,
+  resolveReceiptCustomerLabel,
+} from "@/lib/wa-pending-context";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
 import {
   getSelectedMenuOptionPrice,
@@ -5442,12 +5446,12 @@ function ReceiptModal({
             />
           </div>
 
-          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-border">
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-border sm:gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 sm:h-9 rounded-lg text-xs font-bold px-2.5"
+              className="h-9 sm:h-10 rounded-lg text-xs font-bold px-2 whitespace-normal leading-tight text-center"
               onClick={onClose}
             >
               {dismissLabel || t("common.close", "Tutup")}
@@ -5456,7 +5460,7 @@ function ReceiptModal({
               type="button"
               variant="secondary"
               size="sm"
-              className="h-8 sm:h-9 flex-1 rounded-lg text-xs font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5"
+              className="h-9 sm:h-10 rounded-lg text-xs font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white px-2 whitespace-normal leading-tight text-center"
               onClick={async () => {
                 const targetWaPhone = waPhoneInput.trim() || data.customerPhone || undefined;
                 const res = await shareReceiptImage(
@@ -5528,7 +5532,7 @@ function ReceiptModal({
                 variant="outline"
                 size="sm"
                 disabled={isPrintBusy || isPrintingDrinkLabel}
-                className="h-8 sm:h-9 rounded-lg text-xs font-bold px-2.5"
+                className="h-9 sm:h-10 rounded-lg text-xs font-bold px-2 whitespace-normal leading-tight text-center col-span-2 sm:col-span-1"
                 onClick={handlePrintDrinkLabels}
               >
                 {isPrintingDrinkLabel ? "Mencetak label..." : "Cetak Label Minuman"}
@@ -5537,7 +5541,7 @@ function ReceiptModal({
             <Button
               type="button"
               disabled={isPrintBusy}
-              className="flex-1 rounded-xl text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
+              className="h-9 sm:h-10 col-span-2 sm:col-span-1 rounded-xl text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground whitespace-normal leading-tight text-center"
               onClick={async () => {
                 if (isPrintingRef.current || isPrintMutexLocked()) return;
                 isPrintingRef.current = true;
@@ -5889,11 +5893,15 @@ export interface HeldOrder {
   orderType: PosOrderType;
   tableNumber?: string;
   customerQueueName?: string;
+  customerPhone?: string;
   ojolOrderCode?: string;
   orderNotes?: string;
   items: CartItem[];
   discountType: "nominal" | "percent";
   discountValue: number;
+  paymentMethod?: "cash" | "qris" | "ewallet" | "card";
+  heldFromPayment?: boolean;
+  qrisPendingSnapshot?: Record<string, unknown> | null;
 }
 
 function collectCartVariantNames(cartItem: CartItem): string[] {
@@ -7400,6 +7408,71 @@ function PosPage({
     [allHeldOrders, selectedOutletId],
   );
   const [heldOrdersModalOpen, setHeldOrdersModalOpen] = useState(false);
+  const [heldOrderSearchQuery, setHeldOrderSearchQuery] = useState("");
+  const [orderQuickSearchOpen, setOrderQuickSearchOpen] = useState(false);
+  const [orderQuickSearchQuery, setOrderQuickSearchQuery] = useState("");
+  const [quickSearchWaRows, setQuickSearchWaRows] = useState<WaPendingOrderRow[]>([]);
+  const [quickSearchWaLoading, setQuickSearchWaLoading] = useState(false);
+  const matchPosOrderSearch = useCallback((query: string, name?: string, phone?: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const n = String(name || "").toLowerCase();
+    const p = String(phone || "").replace(/\D/g, "");
+    const qDigits = q.replace(/\D/g, "");
+    return n.includes(q) || (qDigits.length >= 3 && p.includes(qDigits));
+  }, []);
+
+  const filteredHeldOrders = useMemo(() => {
+    if (!heldOrderSearchQuery.trim()) return heldOrders;
+    return heldOrders.filter((h) =>
+      matchPosOrderSearch(heldOrderSearchQuery, h.customerQueueName, h.customerPhone),
+    );
+  }, [heldOrders, heldOrderSearchQuery, matchPosOrderSearch]);
+
+  const quickSearchFilteredHeld = useMemo(() => {
+    if (!orderQuickSearchQuery.trim()) return heldOrders;
+    return heldOrders.filter((h) =>
+      matchPosOrderSearch(orderQuickSearchQuery, h.customerQueueName, h.customerPhone),
+    );
+  }, [heldOrders, orderQuickSearchQuery, matchPosOrderSearch]);
+
+  const quickSearchFilteredWa = useMemo(() => {
+    if (!orderQuickSearchQuery.trim()) return quickSearchWaRows;
+    return quickSearchWaRows.filter((row) =>
+      matchPosOrderSearch(orderQuickSearchQuery, row.customer_name || undefined, row.customer_phone || undefined),
+    );
+  }, [quickSearchWaRows, orderQuickSearchQuery, matchPosOrderSearch]);
+
+  useEffect(() => {
+    if (!orderQuickSearchOpen) return;
+    const businessId = snapshot.businessId || "";
+  if (!businessId) return;
+  const outletId =
+    selectedOutletId && selectedOutletId !== "all"
+      ? selectedOutletId
+      : snapshot.assignedOutletId ||
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        "";
+    if (!outletId) return;
+    let cancelled = false;
+    setQuickSearchWaLoading(true);
+    void listActiveWaPendingOrders(businessId, outletId)
+      .then((rows) => {
+        if (!cancelled) {
+          setQuickSearchWaRows(rows.filter((r) => r.status !== "completed" && r.status !== "cancelled"));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setQuickSearchWaRows([]);
+      })
+      .finally(() => {
+        if (!cancelled) setQuickSearchWaLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderQuickSearchOpen, snapshot.businessId, snapshot.assignedOutletId, selectedOutletId]);
+
   const [pendingHeldDeleteId, setPendingHeldDeleteId] = useState<string | null>(null);
   const [heldDeleteReason, setHeldDeleteReason] = useState("");
 
@@ -7425,6 +7498,7 @@ function PosPage({
     }
     const chosenOutletId =
       selectedOutletId !== "all" ? selectedOutletId : activeOutlets[0]?.id || undefined;
+    const holdCustomerPhone = newCustomerPhone.trim() || undefined;
     const newHold: HeldOrder = {
       id: `hold_${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -7432,11 +7506,14 @@ function PosPage({
       orderType,
       tableNumber: tableNumber || undefined,
       customerQueueName: customerQueueName || undefined,
+      customerPhone: holdCustomerPhone,
       ojolOrderCode: ojolOrderCode || undefined,
       orderNotes: orderNotes || undefined,
       items: [...cart],
       discountType,
       discountValue,
+      paymentMethod,
+      heldFromPayment: isPaymentModalOpen,
     };
     const updated = [newHold, ...allHeldOrders];
     setAllHeldOrders(updated);
@@ -7782,6 +7859,9 @@ function PosPage({
       qrisPendingOrder?.chosenOutletId ||
       (selectedOutletId !== "all" ? selectedOutletId : activeOutlets[0]?.id || undefined);
 
+    const qrisSnap = qrisPendingOrder
+      ? { ...qrisPendingOrder, qrisModalData: qrisModalData }
+      : null;
     const newHold: HeldOrder = {
       id: `hold_${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -7789,11 +7869,16 @@ function PosPage({
       orderType: qrisPendingOrder?.orderType || orderType,
       tableNumber: (qrisPendingOrder?.tableNumber ?? tableNumber) || undefined,
       customerQueueName: (qrisPendingOrder?.customerQueueName ?? customerQueueName) || undefined,
+      customerPhone:
+        (qrisPendingOrder?.customerPhone as string | undefined) || newCustomerPhone.trim() || undefined,
       ojolOrderCode: (qrisPendingOrder?.ojolOrderCode ?? ojolOrderCode) || undefined,
       orderNotes: orderNotes || undefined,
       items: [...itemsToHold],
       discountType,
       discountValue,
+      paymentMethod: "qris",
+      heldFromPayment: true,
+      qrisPendingSnapshot: qrisSnap,
     };
 
     const updated = [newHold, ...allHeldOrders];
@@ -7857,10 +7942,12 @@ function PosPage({
     setOrderType(held.orderType);
     setTableNumber(held.tableNumber || "");
     setCustomerQueueName(held.customerQueueName || "");
+    setNewCustomerPhone(held.customerPhone || "");
     setOjolOrderCode(held.ojolOrderCode || "");
     setOrderNotes(held.orderNotes || "");
     setDiscountType(held.discountType || "nominal");
     setDiscountValue(held.discountValue || 0);
+    if (held.paymentMethod) setPaymentMethod(held.paymentMethod);
 
     const updated = allHeldOrders.filter((h) => h.id !== held.id);
     setAllHeldOrders(updated);
@@ -7868,8 +7955,25 @@ function PosPage({
       localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(updated));
     }
     setHeldOrdersModalOpen(false);
+    setHeldOrderSearchQuery("");
+    if (held.heldFromPayment && held.paymentMethod === "qris" && held.qrisPendingSnapshot) {
+      const snap = held.qrisPendingSnapshot as Record<string, unknown>;
+      setQrisPendingOrder(snap);
+      setQrisModalData((snap.qrisModalData as typeof qrisModalData) || null);
+      setIsPaymentModalOpen(false);
+      setIsQrisModalOpen(true);
+      setQrisStatus("PENDING");
+      toast.success("Antrean Dipulihkan", {
+        description: "Modal QRIS dibuka — lanjutkan pembayaran.",
+      });
+      return;
+    }
+    if (held.heldFromPayment) {
+      setIsPaymentModalOpen(true);
+      setIsCustomerStepModalOpen(false);
+    }
     toast.success("Antrean Dipulihkan", {
-      description: `Pesanan "${held.customerQueueName || 'Antrean'}" siap diproses checkout.`,
+      description: `Pesanan "${held.customerQueueName || held.customerPhone || "Antrean"}" siap diproses checkout.`,
     });
   };
 
@@ -9139,7 +9243,10 @@ function PosPage({
       businessId: snapshot.businessId,
       cashierName: effectiveCashierName,
       paymentMethod: "QRIS",
-      customerName: effectiveCustomerName,
+      customerName: resolveReceiptCustomerLabel({
+        customerName: effectiveCustomerName,
+        customerQueueName: qrisPendingOrder?.customerQueueName,
+      }),
       customerQueueName: qrisPendingOrder?.customerQueueName || undefined,
       ojolOrderCode: qrisPendingOrder?.ojolOrderCode || undefined,
       createdAt: new Date().toISOString(),
@@ -9213,6 +9320,15 @@ function PosPage({
         console.warn("[QRIS] LocalStorage recent_orders warning:", e);
       }
       window.dispatchEvent(new CustomEvent("order:created", { detail: newSalesOrder }));
+    }
+
+    if (pendingOrder?.waPendingRowId && snapshot.businessId) {
+      try {
+        await markWaPendingPaid(String(pendingOrder.waPendingRowId), snapshot.businessId);
+        void waPendingLayerRef.current?.refresh();
+      } catch (waPaidErr) {
+        console.warn("[QRIS][WA] Gagal menandai wa_pending paid:", waPaidErr);
+      }
     }
 
     // Close the payment flow immediately so the cashier can take the next order.
@@ -9413,14 +9529,11 @@ function PosPage({
   };
 
   const handleWaPendingConfirm = async (row: WaPendingOrderRow, settlementRef: string) => {
-    const ctx = row.order_context;
-    if (!ctx || typeof ctx !== "object") {
-      throw new Error("Konteks order WA tidak valid");
-    }
+    const ctx = normalizeWaPendingOrderContext(row);
     // Omzet & potong stok dicatat lunas di sini, lalu status tiket WA pindah ke
     // "paid" (= tahap Diproses). Pesanan TIDAK dihapus dari panel Pesanan WA:
     // kasir menandai "Siap Diambil" -> "Sudah Diambil / Selesai" berikutnya.
-    await finalizePaidQrisOrder(ctx as Record<string, unknown>, settlementRef);
+    await finalizePaidQrisOrder({ ...ctx, waPendingRowId: row.id }, settlementRef);
     const bizId = snapshot.businessId || row.business_id;
     if (!bizId) throw new Error("business_id tidak terdeteksi");
     await markWaPendingPaid(row.id, bizId);
@@ -9728,30 +9841,16 @@ function PosPage({
       ? `${orderNumber}${checkoutExtras.receiptSuffix}`
       : orderNumber;
 
-    // Order WhatsApp + QRIS: parkir ke antrean DB (tanpa potong stok / KDS) + PNG Tag 54 / 010211
+    // Order WhatsApp + QRIS: wa_pending + QRIS dinamis (online/offline) — setara Take Away
+    let checkoutWaPendingRowId: string | null = null;
     if (paymentMethod === "qris" && orderType === "whatsapp") {
-      if (!paymentSettings.qrisStaticPayload || !validateQrisPayload(paymentSettings.qrisStaticPayload).ok) {
-        playSound("error_alert");
-        toast.error("QRIS Statis outlet belum valid. Atur di Pengaturan Pembayaran.");
-        return;
-      }
-      const qrisPayload = buildAutoAmountQrisPayload(
-        paymentSettings.qrisStaticPayload,
-        checkoutTotal,
-        "static_with_amount",
-      );
-      if (!qrisPayload || !validateWaQrisBillPayload(qrisPayload, checkoutTotal)) {
-        playSound("error_alert");
-        toast.error("Gagal membuat QRIS nominal untuk order WhatsApp.");
-        return;
-      }
-      const waExtRef = `WA-${orderNumber}`;
       const waPendingContext = {
         orderNumber,
         chosenOutletId,
         effectiveCustomerId,
         effectiveCustomerName,
         customerQueueName: trimmedQueueName,
+        customerPhone: trimmedCustomerPhone || null,
         ojolOrderCode,
         subtotal: safeSubtotal,
         discountAmount: safeDiscountAmount,
@@ -9774,55 +9873,63 @@ function PosPage({
         outletName: chosenOutlet?.name || null,
       };
       const itemsJson = cart.map((item) => cartItemToReceiptLine(item));
-      try {
-        setIsSubmittingCheckout(true);
-        const row = await createWaPendingOrder({
-          businessId: orderBusinessId,
-          outletId: chosenOutletId,
-          orderNumber,
-          customerName: effectiveCustomerName,
-          customerPhone: trimmedCustomerPhone || null,
-          itemsJson,
-          orderContext: waPendingContext,
-          grandTotal: checkoutTotal,
-          qrisPayload,
-          qrisExternalReferenceId: waExtRef,
-        });
-        const bill: QrisWaBillPayload = {
-          outletName: chosenOutlet?.name || "Outlet",
-          orderNumber,
-          customerName: effectiveCustomerName,
-          customerPhone: trimmedCustomerPhone || null,
-          items: itemsJson,
-          grandTotal: checkoutTotal,
-          qrisPayload,
-        };
-        waPendingLayerRef.current?.showNewBill(row, bill);
-        pushEvents.waOrderCreated({
-          businessId: orderBusinessId,
-          outletId: chosenOutletId,
-          entityId: row.id,
-          orderNumber,
-          customerName: effectiveCustomerName,
-        });
-        clearCartAfterWaOrderPark();
-        setIsPaymentModalOpen(false);
-        setIsCustomerStepModalOpen(false);
-        playSound("payment_success");
-        toast.success("Order WA tersimpan — kirim tagihan QRIS lewat WhatsApp");
-        void waPendingLayerRef.current?.refresh();
-      } catch (err) {
-        console.error("[WA Pending] park error:", err);
-        toast.error("Gagal menyimpan antrean order WA", {
-          description: err instanceof Error ? err.message : undefined,
-        });
-      } finally {
-        setIsSubmittingCheckout(false);
+      const waExtRef = `WA-${orderNumber}`;
+      if (isOnline()) {
+        try {
+          const staticOk =
+            paymentSettings.qrisStaticPayload &&
+            validateQrisPayload(paymentSettings.qrisStaticPayload).ok;
+          const qrisPayloadForWa = staticOk
+            ? buildAutoAmountQrisPayload(
+                paymentSettings.qrisStaticPayload,
+                checkoutTotal,
+                "static_with_amount",
+              )
+            : null;
+          const row = await createWaPendingOrder({
+            businessId: orderBusinessId,
+            outletId: chosenOutletId,
+            orderNumber,
+            customerName: effectiveCustomerName,
+            customerPhone: trimmedCustomerPhone || null,
+            itemsJson,
+            orderContext: waPendingContext,
+            grandTotal: checkoutTotal,
+            qrisPayload: qrisPayloadForWa || undefined,
+            qrisExternalReferenceId: waExtRef,
+          });
+          checkoutWaPendingRowId = row.id;
+          pushEvents.waOrderCreated({
+            businessId: orderBusinessId,
+            outletId: chosenOutletId,
+            entityId: row.id,
+            orderNumber,
+            customerName: effectiveCustomerName,
+          });
+          if (row.qris_payload && validateWaQrisBillPayload(row.qris_payload, checkoutTotal)) {
+            const bill: QrisWaBillPayload = {
+              outletName: chosenOutlet?.name || "Outlet",
+              orderNumber,
+              customerName: effectiveCustomerName,
+              customerPhone: trimmedCustomerPhone || null,
+              items: itemsJson,
+              grandTotal: checkoutTotal,
+              qrisPayload: row.qris_payload,
+            };
+            waPendingLayerRef.current?.showNewBill(row, bill);
+          }
+          void waPendingLayerRef.current?.refresh();
+        } catch (err) {
+          console.error("[WA Pending] park error:", err);
+          toast.error("Gagal menyimpan antrean order WA", {
+            description: err instanceof Error ? err.message : undefined,
+          });
+          return;
+        }
       }
-      return;
     }
 
-    // Dynamic QRIS Interception (Tahap 4)
+        // Dynamic QRIS Interception (Tahap 4)
     if (paymentMethod === "qris") {
       const merchantName = chosenOutlet?.name || "KEBABS CHOICE";
 
@@ -9843,6 +9950,7 @@ function PosPage({
           effectiveCustomerId,
           effectiveCustomerName,
           customerQueueName: trimmedQueueName,
+          customerPhone: trimmedCustomerPhone || null,
           ojolOrderCode,
           subtotal: safeSubtotal,
           discountAmount: safeDiscountAmount,
@@ -9857,6 +9965,7 @@ function PosPage({
           total: checkoutTotal,
           cartItems: [...cart],
           orderPayload,
+          waPendingRowId: checkoutWaPendingRowId,
         });
 
         setQrisModalData(qrisRes);
@@ -10229,7 +10338,10 @@ function PosPage({
       businessId: orderBusinessId,
       cashierName: effectiveCashierName,
       paymentMethod: paymentMethod.toUpperCase(),
-      customerName: effectiveCustomerName,
+      customerName: resolveReceiptCustomerLabel({
+        customerName: effectiveCustomerName,
+        customerQueueName: trimmedQueueName,
+      }),
       customerQueueName: trimmedQueueName || undefined,
       customerPhone:
         trimmedCustomerPhone ||
@@ -11222,6 +11334,18 @@ function PosPage({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                playPosSound("option");
+                setOrderQuickSearchOpen(true);
+              }}
+              title="Cari Pesanan"
+              aria-label="Cari Pesanan WA dan Tertahan"
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer"
+            >
+              <Search className="size-3.5" />
+            </button>
             <button
               type="button"
               disabled={cart.length === 0}
@@ -13058,13 +13182,22 @@ function PosPage({
               </button>
             </div>
 
+            <div className="pt-2 pb-1">
+              <Input
+                value={heldOrderSearchQuery}
+                onChange={(e) => setHeldOrderSearchQuery(e.target.value)}
+                placeholder="Cari nama pelanggan atau nomor HP…"
+                className="h-9 rounded-xl text-xs"
+              />
+            </div>
+
             <div className="my-3 flex-1 overflow-y-auto space-y-3 pr-1">
-              {heldOrders.length === 0 ? (
+              {filteredHeldOrders.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground text-xs">
                   Tidak ada antrean pesanan yang sedang ditahan.
                 </div>
               ) : (
-                heldOrders.map((held, idx) => {
+                filteredHeldOrders.map((held, idx) => {
                   const heldTotal = held.items.reduce(
                     (s, it) => s + (it.unit_price || it.price) * it.quantity,
                     0,
@@ -13130,6 +13263,125 @@ function PosPage({
               size="sm"
               className="w-full rounded-xl text-xs cursor-pointer"
               onClick={() => setHeldOrdersModalOpen(false)}
+            >
+              Tutup
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {orderQuickSearchOpen && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
+          <div className="relative flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-border bg-card p-3 shadow-float overflow-hidden sm:rounded-[2rem] sm:p-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground/75">
+                  <Search className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-black truncate">Cari Pesanan</h3>
+                  <p className="text-xs text-muted-foreground">Tertahan &amp; Pesanan WhatsApp aktif</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderQuickSearchOpen(false);
+                  setOrderQuickSearchQuery("");
+                }}
+                className="rounded-full bg-secondary p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              className="pt-2 pb-1"
+            >
+              <Input
+                value={orderQuickSearchQuery}
+                onChange={(e) => setOrderQuickSearchQuery(e.target.value)}
+                placeholder="Nama pelanggan atau nomor HP…"
+                className="h-9 rounded-xl text-xs"
+                autoFocus
+              />
+            </motion.div>
+            <div className="my-2 flex-1 overflow-y-auto space-y-4 pr-1 min-h-[12rem]">
+              <div className="space-y-2">
+                <p className="text-[0.6875rem] font-black uppercase tracking-wide text-muted-foreground">
+                  Tertahan ({quickSearchFilteredHeld.length})
+                </p>
+                {quickSearchFilteredHeld.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-2">Tidak ada antrean tertahan cocok.</p>
+                ) : (
+                  quickSearchFilteredHeld.map((held, idx) => {
+                    const heldTotal = held.items.reduce(
+                      (s, it) => s + (it.unit_price || it.price) * it.quantity,
+                      0,
+                    );
+                    return (
+                      <button
+                        key={held.id}
+                        type="button"
+                        onClick={() => {
+                          handleRestoreHeldOrder(held);
+                          setOrderQuickSearchOpen(false);
+                          setOrderQuickSearchQuery("");
+                        }}
+                        className="w-full text-left rounded-xl border border-border/80 bg-background/80 p-3 space-y-1 hover:border-primary/40 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-sm">{held.customerQueueName || `Antrean #${idx + 1}`}</span>
+                          <span className="text-[0.6875rem] font-bold text-primary">{formatRupiah(heldTotal)}</span>
+                        </div>
+                        <p className="text-[0.6875rem] text-muted-foreground">
+                          {held.items.length} item · {held.paymentMethod === "qris" ? "QRIS" : held.paymentMethod || "—"}
+                        </p>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+              <div className="space-y-2 border-t border-border/70 pt-3">
+                <p className="text-[0.6875rem] font-black uppercase tracking-wide text-muted-foreground">
+                  WhatsApp ({quickSearchFilteredWa.length})
+                  {quickSearchWaLoading ? " · memuat…" : ""}
+                </p>
+                {quickSearchFilteredWa.length === 0 && !quickSearchWaLoading ? (
+                  <p className="text-xs text-muted-foreground py-2">Tidak ada pesanan WA aktif cocok.</p>
+                ) : (
+                  quickSearchFilteredWa.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => {
+                        setOrderQuickSearchOpen(false);
+                        setOrderQuickSearchQuery("");
+                        waPendingLayerRef.current?.openList();
+                      }}
+                      className="w-full text-left rounded-xl border border-border/80 bg-background/80 p-3 space-y-1 hover:border-primary/40 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-sm">{row.customer_name || row.order_number}</span>
+                        <span className="text-[0.6875rem] font-bold text-primary">{formatRupiah(Number(row.grand_total))}</span>
+                      </div>
+                      <p className="text-[0.6875rem] text-muted-foreground">
+                        {row.order_number} · {row.status?.replace("_", " ")}
+                      </p>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full rounded-xl text-xs cursor-pointer"
+              onClick={() => {
+                setOrderQuickSearchOpen(false);
+                setOrderQuickSearchQuery("");
+              }}
             >
               Tutup
             </Button>

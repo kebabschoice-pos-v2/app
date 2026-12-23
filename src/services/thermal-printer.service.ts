@@ -1428,6 +1428,7 @@ export async function renderThermalReceiptWysiwygRaster(
       orderType: payload.orderType,
       tableNumber: payload.tableNumber,
       customerName: payload.customerName,
+      customerQueueName: payload.customerQueueName,
       showCashier: showCashier !== false,
     });
     drawMetaRow(compactHeader.orderLineLeft, compactHeader.orderLineRight, true);
@@ -1922,6 +1923,7 @@ export function encodeEscPosReceipt(
     orderType: payload.orderType,
     tableNumber: payload.tableNumber,
     customerName: payload.customerName,
+    customerQueueName: payload.customerQueueName,
     showCashier: showCashier !== false,
   });
   appendBytes(ESC_POS.ALIGN_LEFT);
@@ -1950,6 +1952,13 @@ export function encodeEscPosReceipt(
   appendBytes(bodyFontCommand);
   appendBytes(bodyTextSizeCommand);
 
+  const menuTextSize = String(
+    (settings as { menu_text_size?: string }).menu_text_size ||
+      (payload as { menu_text_size?: string }).menu_text_size ||
+      "normal",
+  ).toLowerCase();
+  const emphasizeMenuItems = menuTextSize === "large" || menuTextSize === "besar";
+
   for (const it of payload.items) {
     const formattedItem = formatReceiptItem(it);
     const priceBreakdown = getReceiptItemPriceBreakdown(it);
@@ -1970,6 +1979,7 @@ export function encodeEscPosReceipt(
           }),
         },
         maxChars,
+        { emphasize: emphasizeMenuItems },
       ),
     );
   }

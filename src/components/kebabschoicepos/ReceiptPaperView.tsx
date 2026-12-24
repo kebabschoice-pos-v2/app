@@ -129,6 +129,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       "large";
     const itemRowFontPx = menuTextLarge ? Math.round(itemTextPx * 1.35) : itemTextPx;
     const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
+    const totalDisplayPx =
+      settings.font_size === "sm"
+        ? itemTextPx
+        : settings.font_size === "lg"
+          ? Math.round(totalTextPx * 1.15)
+          : totalTextPx;
+    const totalWeightClass = settings.font_size === "sm" ? "font-bold" : "font-black";
     const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
     const feedLines = Number.isFinite(Number(settings.feed_lines))
@@ -318,15 +325,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             <span className="shrink-0 font-bold text-zinc-950">{compactHeader.orderLineLeft}</span>
             <span className="truncate text-right text-zinc-900">{compactHeader.orderLineRight}</span>
           </div>
-          {showCashier && (
-            <div className="break-words text-zinc-900">{compactHeader.cashierLine}</div>
-          )}
-          {!showCashier && (
-            <div className="break-words text-zinc-900">{compactHeader.orderTypeLine}</div>
-          )}
-          {compactHeader.customerLine && (
-            <div className="break-words font-semibold text-zinc-900">{compactHeader.customerLine}</div>
-          )}
+          <div className="flex justify-between items-baseline gap-2 overflow-hidden">
+            <span className="truncate font-semibold text-zinc-900">{compactHeader.detailLineLeft}</span>
+            <span className="shrink-0 text-right text-zinc-900">{compactHeader.detailLineRight}</span>
+          </div>
 
           {showQueue && (data.queueNumber || data.customerQueueName || data.ojolOrderCode) && (
             <div className="my-1 rounded border border-dashed border-zinc-300 bg-zinc-50 p-1 text-center">
@@ -442,8 +444,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {/* TOTAL (Hitam Tebal Monokrom) */}
           <div
-            style={{ fontSize: `${totalTextPx}px` }}
-            className="flex justify-between items-baseline border-t border-dashed border-zinc-400 pt-1 font-black text-zinc-950"
+            style={{ fontSize: `${totalDisplayPx}px` }}
+            className={cn(
+              "flex justify-between items-baseline border-t border-dashed border-zinc-400 pt-1 text-zinc-950",
+              totalWeightClass,
+            )}
           >
             <span>TOTAL</span>
             <span>{formatRupiah(data.total)}</span>

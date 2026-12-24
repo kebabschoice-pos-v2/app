@@ -1432,8 +1432,7 @@ export async function renderThermalReceiptWysiwygRaster(
       showCashier: showCashier !== false,
     });
     drawMetaRow(compactHeader.orderLineLeft, compactHeader.orderLineRight, true);
-    drawMetaLine(compactHeader.cashierLine);
-    if (compactHeader.customerLine) drawMetaLine(compactHeader.customerLine);
+    drawMetaRow(compactHeader.detailLineLeft, compactHeader.detailLineRight, false);
 
     if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
       y += 4;
@@ -1577,14 +1576,20 @@ export async function renderThermalReceiptWysiwygRaster(
     }
     y += 8;
 
+    const isSmallReceiptFont = settings.font_size === "sm";
+    const totalDrawPx = isSmallReceiptFont
+      ? itemTextPx
+      : settings.font_size === "lg"
+        ? Math.round(totalTextPx * 1.15)
+        : totalTextPx;
     if (draw) {
       ctx.textAlign = "left";
-      ctx.font = `900 ${totalTextPx}px ${monoStack}`;
-      ctx.fillText("TOTAL", PAD, y + totalTextPx * 0.85);
+      ctx.font = `900 ${totalDrawPx}px ${monoStack}`;
+      ctx.fillText("TOTAL", PAD, y + totalDrawPx * 0.85);
       ctx.textAlign = "right";
-      ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalTextPx * 0.85);
+      ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalDrawPx * 0.85);
     }
-    y += Math.round(totalTextPx * 1.35) + 4;
+    y += Math.round(totalDrawPx * 1.35) + 4;
 
     drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true);
 
@@ -1928,8 +1933,9 @@ export function encodeEscPosReceipt(
   });
   appendBytes(ESC_POS.ALIGN_LEFT);
   appendLine(formatTwoColumn(compactHeader.orderLineLeft, compactHeader.orderLineRight, maxChars));
-  appendLine(compactHeader.cashierLine);
-  if (compactHeader.customerLine) appendLine(compactHeader.customerLine);
+  appendLine(
+    formatTwoColumn(compactHeader.detailLineLeft, compactHeader.detailLineRight, maxChars),
+  );
   if (showQueue !== false) {
     const qNum = payload.queueNumber;
     const qName = payload.customerQueueName;
@@ -2022,8 +2028,15 @@ export function encodeEscPosReceipt(
     appendLine(formatTwoColumn(taxLabel, formatCurrency(taxVal), maxChars));
   }
 
+  const receiptFontSize = String(bodyFontSize).toLowerCase();
+  const totalEscSize =
+    receiptFontSize === "lg"
+      ? ESC_POS.TEXT_DOUBLE_SIZE
+      : receiptFontSize === "sm"
+        ? ESC_POS.TEXT_NORMAL
+        : ESC_POS.TEXT_DOUBLE_HEIGHT;
   appendBytes(ESC_POS.BOLD_ON);
-  appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
+  appendBytes(totalEscSize);
   appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));
   appendBytes(ESC_POS.TEXT_NORMAL);
   appendBytes(ESC_POS.BOLD_OFF);

@@ -1,7 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.129";
+export const APP_RELEASE_VERSION = "2.0.130";
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_130 = {
+  version: "2.0.130",
+  title: "Nomor pesanan cabang, header struk ringkas, PNG Forest Noir",
+  bullets: [
+    "Nomor pesanan pendek per cabang (#PJ-001) dengan kode unik harian aman database & offline",
+    "Header struk thermal 58mm dua baris tanpa label kaku — satu tipe pesanan saja",
+    "Baris TOTAL menyesuaikan ukuran teks kecil (tanpa double-height) di cetak & pratinjau",
+    "Gambar struk WhatsApp gaya Forest Noir: aksen hijau, strip total hijau muda, QRIS rapi",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_129 = {
   version: "2.0.129",
@@ -333,6 +344,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.130",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_130.title,
+    summary:
+      "Nomor pesanan pendek per cabang (#PJ-001); header struk thermal dua baris; TOTAL proporsional saat teks kecil; struk WhatsApp Forest Noir.",
+    location: "POS Smart Cart, Cetak Struk & WhatsApp",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.129",
     badge: "Perbaikan",

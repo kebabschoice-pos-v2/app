@@ -1,3 +1,5 @@
+import { formatDisplayOrderNumber } from "./order-number.ts";
+
 export interface ReceiptHeaderInput {
   orderNumber: string;
   createdAt?: string | Date;
@@ -206,7 +208,7 @@ export function formatReceiptAmount(amount: number): string {
 }
 
 export function formatReceiptOrderNumber(orderNumber: string): string {
-  return `#${String(orderNumber || "").replace(/^#+/, "")}`;
+  return formatDisplayOrderNumber(orderNumber);
 }
 
 export function getReceiptItemPriceBreakdown(item: ReceiptItemInput): ReceiptItemPriceBreakdown {
@@ -300,13 +302,28 @@ export function formatReceiptItem(item: ReceiptItemInput): FormattedReceiptItem 
   return { label, modifiers };
 }
 
+const ORDER_TYPE_LABELS: Record<string, string> = {
+  take_away: "Take Away",
+  takeaway: "Take Away",
+  whatsapp: "WhatsApp",
+  gofood: "GoFood",
+  grabfood: "GrabFood",
+  shopeefood: "ShopeeFood",
+  dine_in: "Dine In",
+  delivery: "Delivery",
+};
+
 function formatOrderType(orderType?: string | null, tableNumber?: string | null): string {
-  const type = String(orderType || "Dine In")
-    .replace(/_/g, " ")
-    .trim()
-    .split(/\s+/)
-    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`)
-    .join(" ");
+  const raw = String(orderType || "dine_in").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  let type = ORDER_TYPE_LABELS[raw];
+  if (!type) {
+    type = String(orderType || "Dine In")
+      .replace(/_/g, " ")
+      .trim()
+      .split(/\s+/)
+      .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}`)
+      .join(" ");
+  }
   return tableNumber ? `${type} (Meja ${tableNumber})` : type;
 }
 
@@ -314,7 +331,7 @@ export function formatReceiptDateTime(value?: string | Date): string {
   const date = value instanceof Date ? value : new Date(value || Date.now());
   if (Number.isNaN(date.getTime())) return "";
   const pad = (part: number) => String(part).padStart(2, "0");
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function formatReceiptPaymentMethod(paymentMethod?: string | null): string {
@@ -325,6 +342,8 @@ export function formatReceiptPaymentMethod(paymentMethod?: string | null): strin
 export function buildCompactReceiptHeader(input: ReceiptHeaderInput): {
   orderLineLeft: string;
   orderLineRight: string;
+  detailLineLeft: string;
+  detailLineRight: string;
   cashierLine: string;
   orderTypeLine: string;
   customerLine?: string;
@@ -337,16 +356,14 @@ export function buildCompactReceiptHeader(input: ReceiptHeaderInput): {
       ? customerName
       : queueName;
   const orderTypeLine = sanitizeEscPosText(formatOrderType(input.orderType, input.tableNumber));
+  const detailLineLeft = displayCustomer ? sanitizeEscPosText(displayCustomer) : "";
   return {
     orderLineLeft: sanitizeEscPosText(formatReceiptOrderNumber(input.orderNumber)),
     orderLineRight: formatReceiptDateTime(rawDate),
-    cashierLine:
-      input.showCashier === false
-        ? orderTypeLine
-        : sanitizeEscPosText(`Kasir: ${String(input.cashierName || "Kasir").trim()} | ${orderTypeLine}`),
+    detailLineLeft,
+    detailLineRight: orderTypeLine,
     orderTypeLine,
-    customerLine: displayCustomer
-      ? sanitizeEscPosText(`Pelanggan: ${displayCustomer}`)
-      : undefined,
+    cashierLine: orderTypeLine,
+    customerLine: detailLineLeft || undefined,
   };
 }

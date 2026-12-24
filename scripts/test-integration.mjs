@@ -92,15 +92,52 @@ async function loadBomAnalyticsModule() {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
+const __tsModuleCache = new Map();
+const __tsModuleUrlCache = new Map();
+
 async function loadTypeScriptModule(relativePath) {
-  const source = fs.readFileSync(path.resolve(process.cwd(), relativePath), "utf8");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+  const absPath = path.resolve(process.cwd(), relativePath);
+  if (__tsModuleCache.has(absPath)) {
+    return __tsModuleCache.get(absPath);
+  }
+
+  const loadPromise = (async () => {
+    const source = fs.readFileSync(absPath, "utf8");
+    const relativeImports = [
+      ...new Set([...source.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map((match) => match[1])),
+    ];
+
+    let { outputText } = ts.transpileModule(source, {
+      compilerOptions: {
+        module: ts.ModuleKind.ES2022,
+        target: ts.ScriptTarget.ES2022,
+      },
+    });
+
+    for (const imp of relativeImports) {
+      let depPath = path.resolve(path.dirname(absPath), imp);
+      if (!fs.existsSync(depPath)) {
+        const withTs = depPath.endsWith(".ts") ? depPath : `${depPath}.ts`;
+        if (fs.existsSync(withTs)) depPath = withTs;
+      }
+      const depRel = path.relative(process.cwd(), depPath).replace(/\\/g, "/");
+      await loadTypeScriptModule(depRel);
+      const depAbs = path.resolve(process.cwd(), depRel);
+      const depUrl = __tsModuleUrlCache.get(depAbs);
+      if (!depUrl) {
+        throw new Error(`Missing transpiled module URL for ${depRel}`);
+      }
+      outputText = outputText.split(`"${imp}"`).join(`"${depUrl}"`);
+      outputText = outputText.split(`'${imp}'`).join(`'${depUrl}'`);
+    }
+
+    const url = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
+    __tsModuleUrlCache.set(absPath, url);
+    return import(url);
+  })();
+
+  __tsModuleCache.set(absPath, loadPromise);
+  return loadPromise;
 }
 
 const [
@@ -141,6 +178,7 @@ const [
   loadTypeScriptModule("src/lib/stock-request-stock.ts"),
 ]);
 const receiptFormat = await loadTypeScriptModule("src/lib/receipt-format.ts");
+const orderNumberLib = await loadTypeScriptModule("src/lib/order-number.ts");
 const receiptTextTools = await loadTypeScriptModule("src/lib/receipt-text-tools.ts");
 const menuSelectionOptions = await loadTypeScriptModule("src/lib/menu-selection-options.ts");
 const receiptSettingsCache = await loadTypeScriptModule("src/lib/receipt-settings-cache.ts");
@@ -5255,9 +5293,9 @@ test("Enforces unique order numbers, DB insert guards, free cash input, strict v
 
   // 1. Unique order number with 4 random base36 chars (e.g. KP-12345678-X7QD)
   assert.ok(
-    posAppCode.includes("generateUniqueOrderNumber") &&
-      posAppCode.includes("Math.random().toString(36).slice(2, 6).toUpperCase()"),
-    "POS must generate unique order numbers with 4 random base36 characters",
+    posAppCode.includes("createBranchOrderNumber") &&
+      posAppCode.includes("allocatePosOrderNumber"),
+    "POS must allocate per-branch daily order numbers via createBranchOrderNumber",
   );
   assert.ok(
     !posAppCode.includes("const orderNumber = `KP-${Date.now().toString().slice(-8)}`;"),
@@ -10336,7 +10374,7 @@ await (async () => {
       "58mm edge-case receipt lines must never exceed 32 characters",
     );
     assert.ok(
-      edgeLines.some((line) => line.includes("#TEST-001") && line.includes("12/12 12:06")),
+      edgeLines.some((line) => line.includes("#TEST-001") && line.includes("12/12/2026 12:06")),
       "order and compact date must share one line",
     );
     assert.ok(
@@ -10435,9 +10473,9 @@ await (async () => {
       "Migration must contain idempotent ADD COLUMN IF NOT EXISTS show_cashier BOOLEAN DEFAULT true",
     );
     assert.ok(
-      paperViewSrc.includes("{showCashier && (") &&
-        !paperViewSrc.includes('showCashier && data.cashierName ? data.cashierName : "Kasir"'),
-      "ReceiptPaperView.tsx must omit the entire Kasir: row when show_cashier === false",
+      paperViewSrc.includes("compactHeader.detailLineLeft") &&
+        paperViewSrc.includes("compactHeader.detailLineRight"),
+      "ReceiptPaperView.tsx must render 2-row compact header without Kasir: label row",
     );
     assert.ok(
       thermalSrc.includes("showCashier: showCashier !== false"),
@@ -18007,7 +18045,7 @@ test("Regression: nomor order menampilkan tepat satu tanda pagar", () => {
   assert.equal(receiptFormat.formatReceiptOrderNumber("####ORD-2026-0928"), "#ORD-2026-0928");
   assert.equal(receiptFormat.formatReceiptOrderNumber(""), "#");
   assert.ok(
-    readSrc("src/lib/receipt-image.ts").includes("formatReceiptOrderNumber(payload.orderNumber)"),
+    (readSrc("src/lib/receipt-image.ts").includes("formatReceiptOrderNumber") || readSrc("src/lib/receipt-image.ts").includes("buildCompactReceiptHeader")),
     "PNG struk memakai formatter nomor order yang sama",
   );
   assert.ok(
@@ -18028,16 +18066,19 @@ test("Regression: header ringkas dua baris dan menyembunyikan Pelanggan Umum", (
   });
   assert.deepStrictEqual(header, {
     orderLineLeft: "#ORD-42",
-    orderLineRight: "03/02 14:05",
-    cashierLine: "Kasir: Budi | Takeaway",
-    orderTypeLine: "Takeaway",
+    orderLineRight: "03/02/2026 14:05",
+    detailLineLeft: "",
+    detailLineRight: "Take Away",
+    orderTypeLine: "Take Away",
+    cashierLine: "Take Away",
     customerLine: undefined,
   });
   const namedCustomer = receiptFormat.buildCompactReceiptHeader({
     orderNumber: "ORD-43",
     customerName: "Sari",
   });
-  assert.equal(namedCustomer.customerLine, "Pelanggan: Sari");
+  assert.equal(namedCustomer.detailLineLeft, "Sari");
+  assert.equal(namedCustomer.customerLine, "Sari");
 });
 
 test("Regression: cache printer menyimpan huruf besar-kecil owner dan pengaturan outlet", () => {
@@ -19119,8 +19160,6 @@ test("v2.0.127: held orders tombstone & purge", () => {
   assert.ok(app.includes("readHeldOrdersFromStorage"));
   assert.ok(app.includes("tombstoneHeldOrder"));
 });
-
-await settleAsyncTests();
 
 // --- RILIS 2.0.118: Alokasi & Celengan WIB + 8 temuan audit ---
 
@@ -20467,14 +20506,95 @@ test("v2.0.129: transisi status WA melakukan optimistic UI", () => {
 
 test("v2.0.129: tipografi PNG struk 3 skala seragam dan blok QRIS lembut", () => {
   const img = readSrc("src/lib/receipt-image.ts");
-  assert.ok(img.includes("const FS_META = 13") && img.includes("const FS_MAIN = 15") && img.includes("const FS_TOTAL = 19"));
-  assert.ok(img.includes("const RULE = \"#CBD5E1\"") || img.includes("#CBD5E1"));
-  assert.ok(img.includes("const PAD_X = 32"));
-  assert.ok(img.includes("const QRIS_BORDER = \"#E2E8F0\"") || img.includes("#E2E8F0"));
+  assert.ok(img.includes("const FS_META = 12") && img.includes("const FS_MAIN = 14") && img.includes("const FS_TOTAL = 16"));
+  assert.ok(img.includes('const RULE = "#E2E8F0"') || img.includes("#E2E8F0"));
+  assert.ok(img.includes("const PAD_X = 22"));
+  assert.ok(img.includes('const QRIS_BORDER = "#E2E8F0"'));
   assert.ok(img.includes("roundedRectPath"));
   assert.ok(img.includes("Scan QRIS untuk pembayaran"));
 });
 
+test("v2.0.130: generator nomor pesanan dinamis per cabang & format tampilan", () => {
+  assert.equal(orderNumberLib.resolveOrderNumberPrefix("PJ01", "Pasar Jumat"), "PJ");
+  assert.equal(orderNumberLib.resolveOrderNumberPrefix("SG01", null), "SG");
+  assert.equal(orderNumberLib.formatDatedOrderNumber("PJ", "20261225", 1), "PJ-20261225-001");
+  assert.equal(orderNumberLib.formatDisplayOrderNumber("PJ-20261225-001"), "#PJ-001");
+  assert.equal(orderNumberLib.formatDisplayOrderNumber("SG-20261225-042"), "#SG-042");
+  assert.equal(
+    orderNumberLib.formatDisplayOrderNumber("PJ-20261225-001 Split 1/2"),
+    "#PJ-001 Split 1/2",
+  );
+  assert.equal(orderNumberLib.formatDisplayOrderNumber("KP-12345678-X7QD"), "#KP-12345678-X7QD");
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  const d = new Date("2026-12-25T10:00:00+07:00");
+  const key = orderNumberLib.getWibDateKey(d);
+  assert.equal(orderNumberLib.peekDailyOrderSequence("out-1", key, storage), 1);
+  const first = orderNumberLib.createBranchOrderNumber({
+    outletId: "out-1",
+    outletCode: "PJ01",
+    now: d,
+    storage,
+  });
+  const second = orderNumberLib.createBranchOrderNumber({
+    outletId: "out-1",
+    outletCode: "PJ01",
+    now: d,
+    storage,
+  });
+  assert.equal(first, "PJ-20261225-001");
+  assert.equal(second, "PJ-20261225-002");
+  assert.equal(orderNumberLib.peekDailyOrderSequence("out-1", key, storage), 3);
+});
+
+test("v2.0.130: header struk 58mm dua baris tanpa label kaku & satu tipe order", () => {
+  const header = receiptFormat.buildCompactReceiptHeader({
+    orderNumber: "PJ-20261225-003",
+    createdAt: new Date(2026, 11, 25, 14, 30),
+    orderType: "take_away",
+    customerName: "Andi",
+  });
+  assert.equal(header.orderLineLeft, "#PJ-003");
+  assert.equal(header.orderLineRight, "25/12/2026 14:30");
+  assert.equal(header.detailLineLeft, "Andi");
+  assert.equal(header.detailLineRight, "Take Away");
+  assert.ok(!header.detailLineRight.includes("WhatsApp"));
+  const waOnly = receiptFormat.buildCompactReceiptHeader({
+    orderNumber: "PJ-20261225-004",
+    orderType: "whatsapp",
+  });
+  assert.equal(waOnly.detailLineRight, "WhatsApp");
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  const paper = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(thermal.includes("compactHeader.detailLineLeft"));
+  assert.ok(paper.includes("compactHeader.detailLineLeft"));
+  assert.ok(!paper.includes("Pelanggan:"));
+});
+
+test("v2.0.130: TOTAL row scaling font_size small vs normal/large", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  const paper = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(thermal.includes('receiptFontSize === "sm"') && thermal.includes("ESC_POS.TEXT_NORMAL"));
+  assert.ok(thermal.includes("totalDrawPx") && thermal.includes("isSmallReceiptFont"));
+  assert.ok(paper.includes("totalDisplayPx") && paper.includes('settings.font_size === "sm"'));
+  assert.ok(paper.includes("menuTextLarge"), "menu_text_size preset must remain intact");
+});
+
+test("v2.0.130: receipt-image Forest Noir — aksen, strip total, QRIS tunai", () => {
+  const img = readSrc("src/lib/receipt-image.ts");
+  assert.ok(img.includes('const FOREST = "#01420F"') || img.includes("#01420F"));
+  assert.ok(img.includes("TOTAL_STRIP") && img.includes("#ECF7EE"));
+  assert.ok(img.includes("const PAD_X = 22"));
+  assert.ok(img.includes("buildCompactReceiptHeader"));
+  assert.ok(img.includes("buildCompactReceiptHeader"));
+  assert.ok(img.includes("Scan QRIS untuk pembayaran"));
+  assert.ok(img.includes("Metode:"));
+  assert.ok(img.includes("Status") || img.includes("LUNAS") || img.includes("Menunggu Pembayaran"));
+  assert.ok(img.includes("Kembalian"));
+});
 await settleAsyncTests();
 
 console.log("\n==================================================");

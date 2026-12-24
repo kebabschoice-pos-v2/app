@@ -569,6 +569,7 @@ import {
   resolveReceiptCustomerLabel,
 } from "@/lib/wa-pending-context";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
+import { createBranchOrderNumber, formatDisplayOrderNumber } from "@/lib/order-number";
 import {
   getSelectedMenuOptionPrice,
   normalizeSelectedMenuOptions,
@@ -4870,7 +4871,7 @@ function DashboardPage({
                   className="flex items-center justify-between gap-3 rounded-xl bg-secondary/70 px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-foreground truncate">{order.order_number}</p>
+                    <p className="text-xs font-bold text-foreground truncate">{formatDisplayOrderNumber(order.order_number)}</p>
                     <p className="text-xs capitalize text-muted-foreground">
                       {order.channel} · {order.payment_method}
                     </p>
@@ -6388,15 +6389,17 @@ function isValidUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
 }
 
-/**
- * Generates an order number that is unique across cashier terminals:
- * last 8 digits of the timestamp + 4 random base36 characters (e.g. KP-12345678-X7QD).
- */
-function generateUniqueOrderNumber(): string {
-  const timePart = Date.now().toString().slice(-8);
-  let randomPart = Math.random().toString(36).slice(2, 6).toUpperCase();
-  while (randomPart.length < 4) randomPart += "0";
-  return `KP-${timePart}-${randomPart}`;
+function allocatePosOrderNumber(
+  outlet: { id: string; code?: string | null; name?: string } | null | undefined,
+  opts?: { offline?: boolean },
+): string {
+  const outletId = outlet?.id || "unknown-outlet";
+  return createBranchOrderNumber({
+    outletId,
+    outletCode: outlet?.code,
+    outletName: outlet?.name,
+    offline: opts?.offline === true,
+  });
 }
 
 /** Distinguishes connectivity failures (safe to queue offline) from real DB rejections. */
@@ -7621,7 +7624,11 @@ function PosPage({
         notes: l.notes,
       })) as Parameters<typeof cartLinesFromReceiptItems>[0],
     );
-    const kn = generateUniqueOrderNumber();
+    const kitchenOutletId = resolvePosOutletId();
+    const kitchenOutlet = (snapshot.outlets || []).find((o) => o.id === kitchenOutletId);
+    const kn = allocatePosOrderNumber(
+      kitchenOutlet ?? (kitchenOutletId ? { id: kitchenOutletId } : null),
+    );
     void printKitchenTicket(
       {
         orderNumber: kn,
@@ -9688,7 +9695,6 @@ function PosPage({
       return;
     }
 
-    const orderNumber = generateUniqueOrderNumber();
     const idempotencyKey =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
@@ -9709,6 +9715,11 @@ function PosPage({
       toast.error("Pilih Cabang Outlet terlebih dahulu sebelum melakukan transaksi kasir.");
       return;
     }
+
+    const chosenOutletEarly = (snapshot.outlets || []).find((o) => o.id === chosenOutletId);
+    const orderNumber = allocatePosOrderNumber(chosenOutletEarly, {
+      offline: typeof navigator !== "undefined" && navigator.onLine === false,
+    });
 
     let orderBusinessId = snapshot.businessId || "";
     if (!orderBusinessId) {
@@ -12969,7 +12980,7 @@ function PosPage({
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">No. Order:</span>
-                    <span className="font-bold text-foreground">#{qrisModalData.order_number}</span>
+                    <span className="font-bold text-foreground">{formatDisplayOrderNumber(qrisModalData.order_number)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Ref Settlement:</span>
@@ -13043,7 +13054,7 @@ function PosPage({
                     {formatRupiah(qrisPendingOrder?.total || total)}
                   </p>
                   <p className="text-[0.6875rem] text-muted-foreground font-mono">
-                    Order #{qrisModalData.order_number} • Ref: {qrisModalData.external_reference_id}
+                    Order {formatDisplayOrderNumber(qrisModalData.order_number)} • Ref: {qrisModalData.external_reference_id}
                   </p>
                 </div>
 
@@ -13468,11 +13479,11 @@ function PosPage({
                       className="w-full text-left rounded-xl border border-border/80 bg-background/80 p-3 space-y-1 hover:border-primary/40 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-black text-sm">{row.customer_name || row.order_number}</span>
+                        <span className="font-black text-sm">{row.customer_name || formatDisplayOrderNumber(row.order_number)}</span>
                         <span className="text-[0.6875rem] font-bold text-primary">{formatRupiah(Number(row.grand_total))}</span>
                       </div>
                       <p className="text-[0.6875rem] text-muted-foreground">
-                        {row.order_number} · {row.status?.replace("_", " ")}
+                        {formatDisplayOrderNumber(row.order_number)} · {row.status?.replace("_", " ")}
                       </p>
                     </button>
                   ))
@@ -13980,7 +13991,7 @@ function CustomersPage({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
                           <span className="font-black text-sm text-foreground">
-                            {ord.order_number}
+                            {formatDisplayOrderNumber(ord.order_number)}
                           </span>
                           <span className="rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 text-xs font-bold capitalize">
                             {ord.status || "paid"}
@@ -15005,7 +15016,7 @@ function OrdersPage({
         // Fallback item
         setDetailItems([
           {
-            name: `Order POS #${order.order_number}`,
+            name: `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
             quantity: 1,
             unit_price: order.total,
             subtotal: order.total,
@@ -15016,7 +15027,7 @@ function OrdersPage({
       if (snapshotItems.length === 0) {
         setDetailItems([
           {
-            name: `Order POS #${order.order_number}`,
+            name: `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
             quantity: 1,
             unit_price: order.total,
             subtotal: order.total,
@@ -15112,7 +15123,7 @@ function OrdersPage({
         ? rows.map(mapHistoryItemToReceiptLine)
         : [
             {
-              name: `Order POS #${order.order_number}`,
+              name: `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
               quantity: 1,
               price: order.total,
               subtotal: order.total,
@@ -15204,7 +15215,7 @@ function OrdersPage({
     if (!resolvedItems || resolvedItems.length === 0) {
       if (snapshotItems.length > 0) {
         resolvedItems = snapshotItems.map((it: any) => ({
-          name: it.name || `Order POS #${order.order_number}`,
+          name: it.name || `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
           variant: it.variant_name || null,
           notes: it.notes || null,
           quantity: Number(it.quantity) || 1,
@@ -15221,7 +15232,7 @@ function OrdersPage({
         resolvedItems =
           rawOrderItems.length > 0
             ? rawOrderItems.map((it: any) => ({
-                name: it.name || `Order POS #${order.order_number}`,
+                name: it.name || `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
                 variant: it.variant_name || null,
                 notes: it.notes || null,
                 quantity: Number(it.quantity) || 1,
@@ -15235,7 +15246,7 @@ function OrdersPage({
               }))
             : [
                 {
-                  name: `Order POS #${order.order_number}`,
+                  name: `Order POS ${formatDisplayOrderNumber(order.order_number)}`,
                   quantity: 1,
                   price: Number(order.total) || 0,
                   subtotal: Number(order.total) || 0,
@@ -15296,7 +15307,7 @@ function OrdersPage({
   const handleOpenActionModal = (mode: "refund" | "void", order: SalesOrder) => {
     const existingStatus = String(order.status || "").toLowerCase();
     if (["void", "cancelled", "refunded"].includes(existingStatus)) {
-      toast.error(`Order #${order.order_number} sudah berstatus ${existingStatus.toUpperCase()}`, {
+      toast.error(`Order ${formatDisplayOrderNumber(order.order_number)} sudah berstatus ${existingStatus.toUpperCase()}`, {
         description: "Transaksi yang sudah di-Void, Cancelled, atau Refunded tidak dapat diproses ulang.",
       });
       return;
@@ -15339,7 +15350,7 @@ function OrdersPage({
     // 0. Guard in-memory order status against double void/refund
     const localStatus = String(actionModal.order.status || "").toLowerCase();
     if (["void", "cancelled", "refunded"].includes(localStatus)) {
-      toast.error(`Order #${actionModal.order.order_number} sudah berstatus ${localStatus.toUpperCase()}`, {
+      toast.error(`Order ${formatDisplayOrderNumber(actionModal.order.order_number)} sudah berstatus ${localStatus.toUpperCase()}`, {
         description: "Aksi ditolak untuk mencegah double void/refund.",
       });
       setActionModal({ isOpen: false, mode: "refund", order: null });
@@ -16297,7 +16308,7 @@ function OrdersPage({
                   >
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-black tracking-normal text-base">
-                        {order.order_number}
+                        {formatDisplayOrderNumber(order.order_number)}
                       </span>
                       <span
                         className={cn(
@@ -16490,7 +16501,7 @@ function OrdersPage({
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   No. Order:{" "}
-                  <strong className="text-foreground">{selectedDetailOrder.order_number}</strong>
+                  <strong className="text-foreground">{formatDisplayOrderNumber(selectedDetailOrder.order_number)}</strong>
                 </p>
               </div>
               <Button
@@ -16893,7 +16904,7 @@ function OrdersPage({
                       {actionModal.mode === "refund" ? "Otorisasi Refund" : "Otorisasi Void"}
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      Order #{actionModal.order.order_number}
+                      Order {formatDisplayOrderNumber(actionModal.order.order_number)}
                     </p>
                   </div>
                 </div>

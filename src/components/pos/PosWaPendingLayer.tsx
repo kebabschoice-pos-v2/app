@@ -646,7 +646,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                                 onClick={() => void reshare(row)}
                               >
                                 <RefreshCw className="mr-1 size-3.5" />
-                                Kirim Ulang QR
+                                Kirim Ulang Tagihan QRIS
                               </Button>
                               <Button
                                 type="button"
@@ -746,7 +746,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                   }}
                 >
                   <Send className="mr-1 size-4" />
-                  Bagikan ke WhatsApp
+                  Kirim Tagihan QRIS ke WhatsApp
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setNewBill(null)}>
                   Tutup

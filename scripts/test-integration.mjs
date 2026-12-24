@@ -15935,16 +15935,14 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
     "status habis hari ini tetap tampil sebagai badge pasif",
   );
 
-  // 4. Poster QRIS WhatsApp disederhanakan.
+  // 4. Tagihan QRIS WhatsApp memakai struk putih (receipt-image), bukan kartu banner hijau.
   const bill = readSrc("src/lib/qris-wa-bill-image.ts");
-  assert.ok(bill.includes('"PEMBAYARAN QRIS"'), "judul poster menjadi PEMBAYARAN QRIS");
+  const receipt = readSrc("src/lib/receipt-image.ts");
+  assert.ok(bill.includes("qrisWaBillToReceiptPayload"), "tagihan WA memetakan ke receipt-image");
+  assert.ok(bill.includes("buildReceiptPngFile"), "PNG tagihan memakai generator struk");
   assert.ok(!bill.includes("TAGIHAN + QRIS"), "judul lama TAGIHAN + QRIS hilang");
-  assert.ok(!bill.includes("nominal sudah terisi"), "istilah teknis Tag 54 dihapus dari poster");
-  assert.ok(!bill.includes("Gambar terkunci"), "teks gambar terkunci dihapus");
-  assert.ok(
-    bill.includes("Setelah pembayaran selesai, pesanan akan diproses."),
-    "satu kalimat penutup yang bersih di bawah QRIS",
-  );
+  assert.ok(!bill.includes('"PEMBAYARAN QRIS"'), "kartu banner PEMBAYARAN QRIS diganti struk putih");
+  assert.ok(receipt.includes("Scan QRIS di bawah untuk pembayaran"), "caption QRIS di struk putih");
 
   // 5. Alur 4 tahap: label & urutan tahap konsisten.
   assert.deepStrictEqual(
@@ -16851,23 +16849,14 @@ test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => 
   ].join("");
   assert.equal(qrisEmvHelpers.getQrisMerchantName(payload), merchant);
   const billImage = readSrc("src/lib/qris-wa-bill-image.ts");
-  assert.ok(billImage.includes("getQrisMerchantName"), "PNG mengambil merchant dari payload QRIS");
-  assert.ok(billImage.includes("Merchant QRIS"), "PNG menampilkan label merchant QRIS");
-  assert.ok(
-    billImage.includes("Nama toko:") && billImage.includes("PEMBAYARAN QRIS"),
-    "PNG mencantumkan brand/toko dan label pembayaran",
-  );
-  assert.ok(
-    billImage.includes("#F8FAFC") &&
-      billImage.includes("#E2E8F0") &&
-      !billImage.includes("#F5F0DC"),
-    "PNG memakai palet putih-slate tanpa cream",
-  );
-  assert.ok(
-    billImage.includes("margin: 4") &&
-      billImage.includes("Scan dengan e-wallet atau Mobile Banking"),
-    "QR memiliki quiet zone dan petunjuk scan",
-  );
+  const receiptImg = readSrc("src/lib/receipt-image.ts");
+  assert.ok(billImage.includes("qrisWaBillToReceiptPayload"), "tagihan WA memetakan ke struk putih");
+  assert.ok(billImage.includes('androidTarget: "whatsapp"'), "share tagihan menargetkan WhatsApp");
+  assert.ok(!billImage.includes("getQrisMerchantName"), "merchant tidak lagi di kartu banner terpisah");
+  assert.ok(!billImage.includes("PEMBAYARAN QRIS"), "tidak lagi kartu banner hijau");
+  assert.ok(receiptImg.includes("formatReceiptStoreTitle"), "struk putih menampilkan nama outlet");
+  assert.ok(receiptImg.includes("compactLogo"), "logo struk tagihan WA diperkecil");
+  assert.ok(receiptImg.includes("Scan QRIS di bawah untuk pembayaran"), "petunjuk QRIS di bawah total");
 });
 
 test("Regression popover HQ: bersih dari kontrol suara dan menutup dengan dismiss", () => {
@@ -17928,8 +17917,9 @@ test("Regression: grup opsi POS dinamis memisahkan ukuran, saus, packaging, dan 
   assert.ok(posAppSource.includes("options: item.selected_options?.length"));
   assert.ok(posAppSource.includes("selected_options: selectedOptions.options || []"));
   assert.ok(
-    readSrc("src/lib/qris-wa-bill-image.ts").includes("formatReceiptItem({ ...item, quantity })"),
-    "PNG QRIS/WA harus memakai formatter bersama yang sama",
+    readSrc("src/lib/qris-wa-bill-image.ts").includes("qrisWaBillToReceiptPayload") &&
+      readSrc("src/lib/receipt-image.ts").includes("formatReceiptItem({"),
+    "PNG QRIS/WA memakai formatter bersama lewat receipt-image",
   );
   assert.ok(
     readSrc("src/lib/receipt-image.ts").includes("getReceiptItemPriceBreakdown(item)"),
@@ -19028,9 +19018,10 @@ console.log("\n▶ RILIS 2.0.125: QRIS WA, struk, Tertahan, shift, teks menu, pe
 
 test("v2.0.125: WA QRIS + checkoutWaPendingRowId", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(app.includes("checkoutWaPendingRowId"));
-  assert.ok(app.includes("waPendingRowId: checkoutWaPendingRowId"));
+  assert.ok(app.includes("createWaPendingOrder"));
+  assert.ok(app.includes("orderType === \"whatsapp\"") && app.includes("paymentMethod === \"qris\""));
   assert.ok(app.includes("normalizeWaPendingOrderContext"));
+  assert.ok(app.includes("openList(") || app.includes('openList("awaiting_payment")'));
 });
 
 test("v2.0.125: HeldOrder metadata & pulihkan QRIS", () => {
@@ -20399,6 +20390,42 @@ test("v2.0.127: held orders tombstone & purge", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(app.includes("readHeldOrdersFromStorage"));
   assert.ok(app.includes("tombstoneHeldOrder"));
+});
+
+test("v2.0.128: WA+QRIS checkout parkir Menunggu Bayar tanpa modal QRIS tertahan", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes('orderType === "whatsapp"') && app.includes('paymentMethod === "qris"'));
+  assert.ok(app.includes("createWaPendingOrder"));
+  assert.ok(app.includes('openList("awaiting_payment")'));
+  assert.ok(app.includes("clearCartAfterWaOrderPark"));
+  assert.ok(app.includes("setIsQrisModalOpen(false)"));
+  assert.ok(app.includes("Kirim Tagihan QRIS ke WhatsApp"));
+  assert.ok(app.includes("Simpan Menunggu Bayar"));
+  assert.ok(!app.includes("checkoutWaPendingRowId"));
+  assert.ok(app.includes("waQrisShareBillOnCheckoutRef"));
+});
+
+test("v2.0.128: Konfirmasi Lunas pindah ke tab Diproses", () => {
+  const layer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  const svc = readSrc("src/services/wa-pending-orders.service.ts");
+  assert.ok(layer.includes("Konfirmasi Lunas"));
+  assert.ok(layer.includes("onConfirmPaid"));
+  assert.ok(layer.includes('setActiveStage("paid")'));
+  assert.ok(svc.includes("markWaPendingPaid"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("handleWaPendingConfirm"));
+});
+
+test("v2.0.128: tagihan QRIS WA pakai struk putih receipt-image bukan banner hijau", () => {
+  const bill = readSrc("src/lib/qris-wa-bill-image.ts");
+  const img = readSrc("src/lib/receipt-image.ts");
+  assert.ok(bill.includes("qrisWaBillToReceiptPayload"));
+  assert.ok(bill.includes("buildReceiptPngFile") || bill.includes("./receipt-image.ts"));
+  assert.ok(!bill.includes("PEMBAYARAN QRIS"));
+  assert.ok(!bill.includes("RINGKASAN PESANAN"));
+  assert.ok(bill.includes("compactLogo: true"));
+  assert.ok(img.includes("compactLogo"));
+  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
 });
 
 await settleAsyncTests();

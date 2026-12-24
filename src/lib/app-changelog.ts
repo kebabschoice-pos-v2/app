@@ -1,5 +1,17 @@
-export const APP_RELEASE_VERSION = "2.0.127";
+export const APP_RELEASE_VERSION = "2.0.128";
 
+
+
+export const APP_RELEASE_NOTES_v2_0_128 = {
+  version: "2.0.128",
+  title: "Alur QRIS WhatsApp & struk tagihan putih",
+  bullets: [
+    "Checkout order WhatsApp + QRIS langsung ke antre Menunggu Bayar: tutup modal, kosongkan keranjang, buka panel Pesanan WA",
+    "Tombol Kirim Tagihan QRIS ke WhatsApp dan Simpan Menunggu Bayar di modal pembayaran (tanpa Tahan/Lunas di modal QRIS)",
+    "Gambar tagihan QRIS WA memakai layout struk putih (receipt-image) dengan logo lebih kecil dan QRIS di bawah total",
+    "Kartu Menunggu Bayar: Kirim Ulang Tagihan QRIS, Konfirmasi Lunas, Batalkan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_127 = {
   version: "2.0.127",
@@ -308,6 +320,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.128",
+    badge: "Perbaikan",
+    title: "Alur QRIS WhatsApp & struk tagihan putih",
+    summary:
+      "Checkout WhatsApp+QRIS parkir ke Menunggu Bayar tanpa modal Lunas/Tahan; tagihan PNG struk putih dengan QRIS di bawah; logo diperkecil.",
+    location: "POS Smart Cart & Pesanan WhatsApp",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.127",
     badge: "Perbaikan",

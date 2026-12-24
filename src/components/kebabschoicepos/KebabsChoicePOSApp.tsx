@@ -563,7 +563,7 @@ import {
   markWaPendingPaid,
   type WaPendingOrderRow,
 } from "@/services/wa-pending-orders.service";
-import { validateWaQrisBillPayload, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
+import { validateWaQrisBillPayload, shareQrisWaBillImage, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import {
   normalizeWaPendingOrderContext,
   resolveReceiptCustomerLabel,
@@ -7307,6 +7307,7 @@ function PosPage({
   const [isCheckingQris, setIsCheckingQris] = useState(false);
   const [qrisPendingOrder, setQrisPendingOrder] = useState<any>(null);
   const waPendingLayerRef = useRef<PosWaPendingLayerHandle>(null);
+  const waQrisShareBillOnCheckoutRef = useRef(true);
   const [isSettlingQris, setIsSettlingQris] = useState(false);
   // Error persisting a PAID QRIS order (order/items insert failed) — cart is kept & retry is offered
   const [qrisPersistError, setQrisPersistError] = useState<string | null>(null);
@@ -9847,9 +9848,11 @@ function PosPage({
       ? `${orderNumber}${checkoutExtras.receiptSuffix}`
       : orderNumber;
 
-    // Order WhatsApp + QRIS: wa_pending + QRIS dinamis (online/offline) — setara Take Away
-    let checkoutWaPendingRowId: string | null = null;
+    // Order WhatsApp + QRIS: antre Menunggu Bayar — tanpa modal QRIS Lunas/Tahan
     if (paymentMethod === "qris" && orderType === "whatsapp") {
+      const merchantName = chosenOutlet?.name || "KEBABS CHOICE";
+      const shareBill = waQrisShareBillOnCheckoutRef.current;
+      const waExtRef = `WA-${orderNumber}`;
       const waPendingContext = {
         orderNumber,
         chosenOutletId,
@@ -9879,62 +9882,83 @@ function PosPage({
         outletName: chosenOutlet?.name || null,
       };
       const itemsJson = cart.map((item) => cartItemToReceiptLine(item));
-      const waExtRef = `WA-${orderNumber}`;
-      if (isOnline()) {
-        try {
-          const staticOk =
-            paymentSettings.qrisStaticPayload &&
-            validateQrisPayload(paymentSettings.qrisStaticPayload).ok;
-          const qrisPayloadForWa = staticOk
-            ? buildAutoAmountQrisPayload(
-                paymentSettings.qrisStaticPayload,
-                checkoutTotal,
-                "static_with_amount",
-              )
-            : null;
-          const row = await createWaPendingOrder({
-            businessId: orderBusinessId,
-            outletId: chosenOutletId,
-            orderNumber,
-            customerName: effectiveCustomerName,
-            customerPhone: trimmedCustomerPhone || null,
-            itemsJson,
-            orderContext: waPendingContext,
-            grandTotal: checkoutTotal,
-            qrisPayload: qrisPayloadForWa || undefined,
-            qrisExternalReferenceId: waExtRef,
-          });
-          checkoutWaPendingRowId = row.id;
-          pushEvents.waOrderCreated({
-            businessId: orderBusinessId,
-            outletId: chosenOutletId,
-            entityId: row.id,
-            orderNumber,
-            customerName: effectiveCustomerName,
-          });
-          if (row.qris_payload && validateWaQrisBillPayload(row.qris_payload, checkoutTotal)) {
-            const bill: QrisWaBillPayload = {
-              outletName: chosenOutlet?.name || "Outlet",
-              orderNumber,
-              customerName: effectiveCustomerName,
-              customerPhone: trimmedCustomerPhone || null,
-              items: itemsJson,
-              grandTotal: checkoutTotal,
-              qrisPayload: row.qris_payload,
-            };
-            waPendingLayerRef.current?.showNewBill(row, bill);
-          }
-          void waPendingLayerRef.current?.refresh();
-          const listStage = isWaOrderStage(row.status) ? row.status : "awaiting_payment";
-          waPendingLayerRef.current?.openList(listStage);
-        } catch (err) {
-          console.error("[WA Pending] park error:", err);
-          toast.error("Gagal menyimpan antrean order WA", {
-            description: err instanceof Error ? err.message : undefined,
-          });
+
+      try {
+        const qrisRes = await generateDynamicQris({
+          businessId: orderBusinessId,
+          outletId: chosenOutletId,
+          orderNumber,
+          amount: checkoutTotal,
+          customerName: effectiveCustomerName,
+          merchantName,
+          city: (chosenOutlet as any)?.city || "JAKARTA",
+        });
+        const qrisPayloadForWa = String(qrisRes.qris_payload || "").trim();
+        if (!qrisPayloadForWa || !validateWaQrisBillPayload(qrisPayloadForWa, checkoutTotal)) {
+          playSound("error_alert");
+          toast.error("Gagal membuat QRIS nominal untuk order WhatsApp.");
           return;
         }
+
+        const row = await createWaPendingOrder({
+          businessId: orderBusinessId,
+          outletId: chosenOutletId,
+          orderNumber,
+          customerName: effectiveCustomerName,
+          customerPhone: trimmedCustomerPhone || null,
+          itemsJson,
+          orderContext: waPendingContext,
+          grandTotal: checkoutTotal,
+          qrisPayload: qrisPayloadForWa,
+          qrisExternalReferenceId: qrisRes.external_reference_id || waExtRef,
+        });
+
+        pushEvents.waOrderCreated({
+          businessId: orderBusinessId,
+          outletId: chosenOutletId,
+          entityId: row.id,
+          orderNumber,
+          customerName: effectiveCustomerName,
+        });
+
+        const bill: QrisWaBillPayload = {
+          outletName: chosenOutlet?.name || "Outlet",
+          orderNumber,
+          customerName: effectiveCustomerName,
+          customerPhone: trimmedCustomerPhone || null,
+          items: itemsJson,
+          grandTotal: checkoutTotal,
+          qrisPayload: qrisPayloadForWa,
+        };
+
+        if (shareBill) {
+          await shareQrisWaBillImage(bill);
+        }
+
+        clearCartAfterWaOrderPark();
+        setIsPaymentModalOpen(false);
+        setIsCustomerStepModalOpen(false);
+        setIsQrisModalOpen(false);
+        setQrisModalData(null);
+        setQrisPendingOrder(null);
+        setNewCustomerName("");
+        setNewCustomerPhone("");
+        playSound("payment_success");
+        toast.success(
+          shareBill
+            ? "Tagihan QRIS dikirim — pesanan di Menunggu Bayar"
+            : "Pesanan WA tersimpan di Menunggu Bayar",
+        );
+        void waPendingLayerRef.current?.refresh();
+        waPendingLayerRef.current?.openList("awaiting_payment");
+      } catch (err) {
+        console.error("[WA Pending] checkout QRIS error:", err);
+        toast.error("Gagal menyimpan antrean order WA", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+        return;
       }
+      return;
     }
 
         // Dynamic QRIS Interception (Tahap 4)
@@ -9973,7 +9997,6 @@ function PosPage({
           total: checkoutTotal,
           cartItems: [...cart],
           orderPayload,
-          waPendingRowId: checkoutWaPendingRowId,
         });
 
         setQrisModalData(qrisRes);
@@ -12368,61 +12391,116 @@ function PosPage({
 
             {/* Footer Final CTA Modal Pembayaran: Tahan (Hold) + Selesaikan */}
             <div className="border-t border-border p-4 bg-muted/20 flex items-stretch gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmittingCheckout || cart.length === 0}
-                onClick={handleHoldOrder}
-                className="min-h-[52px] px-3.5 rounded-2xl flex items-center justify-center gap-1 border-dashed border-border bg-muted text-foreground/80 hover:bg-secondary shrink-0 font-bold text-xs cursor-pointer active:scale-95 transition-transform duration-100"
-                title="Simpan sementara antrean pesanan ini (Hold)"
-                aria-label="Tahan pesanan"
-              >
-                <Clock className="size-4 shrink-0" />
-                <span>{language === "en" ? t("cart.hold", "Hold") : "Tahan"}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="hero"
-                disabled={
-                  isSubmittingCheckout ||
-                  cart.length === 0 ||
-                  (paymentMethod === "cash" && cashTendered > 0 && cashTendered < total)
-                }
-                onClick={async () => {
-                  if (isSubmittingCheckout) return;
-                  playPosSound("pay");
-                  setIsSubmittingCheckout(true);
-                  try {
-                    await checkout();
-                  } finally {
-                    setIsSubmittingCheckout(false);
-                  }
-                }}
-                className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black gap-2 active:scale-95 transition-transform duration-100"
-              >
-                {isSubmittingCheckout ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    <span>{t("pos.processing", "Memproses...")}</span>
-                  </>
-                ) : paymentMethod === "qris" ? (
-                  <>
-                    <QrCode className="size-4 shrink-0" />
-                    <span>
-                      {t("pos.show_qris", "Tampilkan QRIS")} • {formatRupiah(total)}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Printer className="size-4 shrink-0" />
-                    {language === "en" ? (
-                      <span>{t("pos.complete_and_print", "Complete & Print Receipt")}</span>
+              {!(paymentMethod === "qris" && orderType === "whatsapp") && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSubmittingCheckout || cart.length === 0}
+                  onClick={handleHoldOrder}
+                  className="min-h-[52px] px-3.5 rounded-2xl flex items-center justify-center gap-1 border-dashed border-border bg-muted text-foreground/80 hover:bg-secondary shrink-0 font-bold text-xs cursor-pointer active:scale-95 transition-transform duration-100"
+                  title="Simpan sementara antrean pesanan ini (Hold)"
+                  aria-label="Tahan pesanan"
+                >
+                  <Clock className="size-4 shrink-0" />
+                  <span>{language === "en" ? t("cart.hold", "Hold") : "Tahan"}</span>
+                </Button>
+              )}
+              {paymentMethod === "qris" && orderType === "whatsapp" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmittingCheckout || cart.length === 0}
+                    className="min-h-[52px] px-3 rounded-2xl shrink-0 font-bold text-xs"
+                    onClick={async () => {
+                      if (isSubmittingCheckout) return;
+                      waQrisShareBillOnCheckoutRef.current = false;
+                      playPosSound("pay");
+                      setIsSubmittingCheckout(true);
+                      try {
+                        await checkout();
+                      } finally {
+                        setIsSubmittingCheckout(false);
+                      }
+                    }}
+                  >
+                    Simpan Menunggu Bayar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="hero"
+                    disabled={isSubmittingCheckout || cart.length === 0}
+                    className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black gap-2"
+                    onClick={async () => {
+                      if (isSubmittingCheckout) return;
+                      waQrisShareBillOnCheckoutRef.current = true;
+                      playPosSound("pay");
+                      setIsSubmittingCheckout(true);
+                      try {
+                        await checkout();
+                      } finally {
+                        setIsSubmittingCheckout(false);
+                      }
+                    }}
+                  >
+                    {isSubmittingCheckout ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>{t("pos.processing", "Memproses...")}</span>
+                      </>
                     ) : (
-                      <span>Selesaikan &amp; Cetak Struk</span>
+                      <>
+                        <Send className="size-4 shrink-0" />
+                        <span>Kirim Tagihan QRIS ke WhatsApp</span>
+                      </>
                     )}
-                  </>
-                )}
-              </Button>
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  variant="hero"
+                  disabled={
+                    isSubmittingCheckout ||
+                    cart.length === 0 ||
+                    (paymentMethod === "cash" && cashTendered > 0 && cashTendered < total)
+                  }
+                  onClick={async () => {
+                    if (isSubmittingCheckout) return;
+                    playPosSound("pay");
+                    setIsSubmittingCheckout(true);
+                    try {
+                      await checkout();
+                    } finally {
+                      setIsSubmittingCheckout(false);
+                    }
+                  }}
+                  className="pos-pressable min-h-[52px] flex-1 min-w-0 rounded-2xl text-base font-black gap-2 active:scale-95 transition-transform duration-100"
+                >
+                  {isSubmittingCheckout ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>{t("pos.processing", "Memproses...")}</span>
+                    </>
+                  ) : paymentMethod === "qris" ? (
+                    <>
+                      <QrCode className="size-4 shrink-0" />
+                      <span>
+                        {t("pos.show_qris", "Tampilkan QRIS")} • {formatRupiah(total)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="size-4 shrink-0" />
+                      {language === "en" ? (
+                        <span>{t("pos.complete_and_print", "Complete & Print Receipt")}</span>
+                      ) : (
+                        <span>Selesaikan &amp; Cetak Struk</span>
+                      )}
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </div>,

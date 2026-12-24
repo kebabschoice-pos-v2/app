@@ -84,6 +84,8 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   paymentStatus?: string | null;
   includePaymentQris?: boolean;
   menu_text_size?: string;
+  /** Logo lebih kecil (~62%) untuk tagihan QRIS WhatsApp */
+  compactLogo?: boolean;
 }
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "failed";
@@ -263,8 +265,11 @@ function layoutReceipt(
   // ---- 0. Logo (Sized per logo_size: sm / md / lg or custom logo_width_px) ----
   const customLogoW = settings.logo_width_px ? Math.round(settings.logo_width_px * 1.35) : null;
   if (showLogo && logoImg) {
-    const maxLogoW = customLogoW || (logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.70 : CONTENT_W * 0.52);
-    const maxLogoH = customLogoW || (logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68);
+    const logoScaleWa = payload.compactLogo ? 0.62 : 1;
+    const baseMaxLogoW = customLogoW || (logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.7 : CONTENT_W * 0.52);
+    const baseMaxLogoH = customLogoW || (logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68);
+    const maxLogoW = baseMaxLogoW * logoScaleWa;
+    const maxLogoH = baseMaxLogoH * logoScaleWa;
     const scale = Math.min(
       1,
       maxLogoH / (logoImg.naturalHeight || 65),
@@ -428,20 +433,10 @@ function layoutReceipt(
     row("Kembalian", formatIdr(change), { weight: 800, size: 22 });
   }
 
-  // ---- Footer ----
-  const footerFontPx = settings.footer_text_px
-    ? Math.round(settings.footer_text_px * 1.35)
-    : (footerFontSize === "md" ? 21 : 17);
-  if (showFooter !== false && footerText) {
-    divider();
-    centered(footerText, footerFontPx, 600, INK);
-    y += 12;
-  }
-
-  // ---- QR Code (promo URL atau QRIS pembayaran di bawah struk) ----
+  // ---- QR Code (QRIS pembayaran di atas footer "Terima kasih") ----
   const qrisPayloadRaw = String(payload.qrisPayload ?? payload.qris_payload ?? "").trim();
   const showPaymentQris =
-  Boolean(qrisPayloadRaw) &&
+    Boolean(qrisPayloadRaw) &&
     (payload.includePaymentQris === true || isPendingPayment);
   const qrImgToDraw = showPaymentQris && qrImg ? qrImg : showQr && qrImg ? qrImg : null;
   if (qrImgToDraw) {
@@ -452,7 +447,7 @@ function layoutReceipt(
     const qrSize = settings.qr_size_px
       ? Math.min(280, Math.round(settings.qr_size_px * 1.25))
       : showPaymentQris
-        ? 200
+        ? 280
         : 130;
     if (draw) {
       ctx.drawImage(qrImgToDraw, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
@@ -463,6 +458,16 @@ function layoutReceipt(
       centered(labelBelow, 16, 700, MUTED, 6);
     }
     y += 10;
+  }
+
+  // ---- Footer ----
+  const footerFontPx = settings.footer_text_px
+    ? Math.round(settings.footer_text_px * 1.35)
+    : (footerFontSize === "md" ? 21 : 17);
+  if (showFooter !== false && footerText) {
+    divider();
+    centered(footerText, footerFontPx, 600, INK);
+    y += 12;
   }
 
   return Math.ceil(y);

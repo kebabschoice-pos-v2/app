@@ -15942,7 +15942,7 @@ test("Rilis 2.0.44 — alur 4 tahap pesanan WA, titik merah, dan suara notifikas
   assert.ok(bill.includes("buildReceiptPngFile"), "PNG tagihan memakai generator struk");
   assert.ok(!bill.includes("TAGIHAN + QRIS"), "judul lama TAGIHAN + QRIS hilang");
   assert.ok(!bill.includes('"PEMBAYARAN QRIS"'), "kartu banner PEMBAYARAN QRIS diganti struk putih");
-  assert.ok(receipt.includes("Scan QRIS di bawah untuk pembayaran"), "caption QRIS di struk putih");
+  assert.ok(receipt.includes("Scan QRIS untuk pembayaran"), "caption QRIS di struk putih");
 
   // 5. Alur 4 tahap: label & urutan tahap konsisten.
   assert.deepStrictEqual(
@@ -16856,7 +16856,7 @@ test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => 
   assert.ok(!billImage.includes("PEMBAYARAN QRIS"), "tidak lagi kartu banner hijau");
   assert.ok(receiptImg.includes("formatReceiptStoreTitle"), "struk putih menampilkan nama outlet");
   assert.ok(receiptImg.includes("compactLogo"), "logo struk tagihan WA diperkecil");
-  assert.ok(receiptImg.includes("Scan QRIS di bawah untuk pembayaran"), "petunjuk QRIS di bawah total");
+  assert.ok(receiptImg.includes("Scan QRIS untuk pembayaran"), "petunjuk QRIS di bawah total");
 });
 
 test("Regression popover HQ: bersih dari kontrol suara dan menutup dengan dismiss", () => {
@@ -19106,7 +19106,7 @@ test("v2.0.127: menu_text_size di Pengaturan Struk & emphasize thermal", () => {
 test("v2.0.127: struk WA PNG + QRIS pembayaran", () => {
   const img = readSrc("src/lib/receipt-image.ts");
   assert.ok(img.includes("qrisPayload"));
-  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
+  assert.ok(img.includes("Scan QRIS untuk pembayaran"));
   assert.ok(img.includes("formatReceiptStoreTitle"));
 });
 
@@ -20378,7 +20378,7 @@ test("v2.0.127: menu_text_size di Pengaturan Struk & emphasize thermal", () => {
 test("v2.0.127: struk WA PNG + QRIS pembayaran", () => {
   const img = readSrc("src/lib/receipt-image.ts");
   assert.ok(img.includes("qrisPayload"));
-  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
+  assert.ok(img.includes("Scan QRIS untuk pembayaran"));
   assert.ok(img.includes("formatReceiptStoreTitle"));
 });
 
@@ -20396,7 +20396,7 @@ test("v2.0.128: WA+QRIS checkout parkir Menunggu Bayar tanpa modal QRIS tertahan
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(app.includes('orderType === "whatsapp"') && app.includes('paymentMethod === "qris"'));
   assert.ok(app.includes("createWaPendingOrder"));
-  assert.ok(app.includes('openList("awaiting_payment")'));
+  assert.ok(!app.includes('openList("awaiting_payment")'));
   assert.ok(app.includes("clearCartAfterWaOrderPark"));
   assert.ok(app.includes("setIsQrisModalOpen(false)"));
   assert.ok(app.includes("Kirim Tagihan QRIS ke WhatsApp"));
@@ -20425,7 +20425,54 @@ test("v2.0.128: tagihan QRIS WA pakai struk putih receipt-image bukan banner hij
   assert.ok(!bill.includes("RINGKASAN PESANAN"));
   assert.ok(bill.includes("compactLogo: true"));
   assert.ok(img.includes("compactLogo"));
-  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
+  assert.ok(img.includes("Scan QRIS untuk pembayaran"));
+});
+
+
+test("v2.0.129: default orderType kembali ke take_away setelah kirim WA / selesai transaksi", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("setOrderType(\"take_away\")"));
+  assert.ok(app.includes("clearCartAfterWaOrderPark"));
+  const clearBlock = app.slice(app.indexOf("const clearCartAfterWaOrderPark ="), app.indexOf("// Checkout transaction", app.indexOf("const clearCartAfterWaOrderPark =")));
+  assert.ok(clearBlock.includes('setOrderType("take_away")'));
+  assert.ok(clearBlock.includes('setNewCustomerName("")'));
+  assert.ok(clearBlock.includes('setNewCustomerPhone("")'));
+  assert.ok(clearBlock.includes('setOrderNotes("")'));
+  assert.ok(clearBlock.includes('setCustomerQueueName("")'));
+});
+
+test("v2.0.129: kirim tagihan WA QRIS tidak membuka modal PosWaPendingLayer", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(!app.includes('openList("awaiting_payment")'));
+  assert.ok(app.includes("Tagihan WA masuk antrean Menunggu Bayar"));
+  assert.ok(app.includes("waPendingLayerRef.current?.refresh()"));
+});
+
+test("v2.0.129: tombol Tes Pesanan / Tes Suara tidak dirender di PosWaPendingLayer", () => {
+  const layer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(!layer.includes("NotificationSoundControls"));
+  assert.ok(!layer.includes("Tes Pesanan"));
+  assert.ok(!layer.includes("Tes Suara"));
+  assert.ok(!layer.includes("Suara Aktif"));
+});
+
+test("v2.0.129: transisi status WA melakukan optimistic UI", () => {
+  const layer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(layer.includes("applyOptimisticStatus"));
+  assert.ok(layer.includes("setRows((current) =>"));
+  assert.ok(layer.includes('applyOptimisticStatus(row.id, "paid")'));
+  assert.ok(layer.includes("applyOptimisticStatus(row.id, next)"));
+  assert.ok(layer.includes("status: row.status, updated_at: row.updated_at"));
+});
+
+test("v2.0.129: tipografi PNG struk 3 skala seragam dan blok QRIS lembut", () => {
+  const img = readSrc("src/lib/receipt-image.ts");
+  assert.ok(img.includes("const FS_META = 13") && img.includes("const FS_MAIN = 15") && img.includes("const FS_TOTAL = 19"));
+  assert.ok(img.includes("const RULE = \"#CBD5E1\"") || img.includes("#CBD5E1"));
+  assert.ok(img.includes("const PAD_X = 32"));
+  assert.ok(img.includes("const QRIS_BORDER = \"#E2E8F0\"") || img.includes("#E2E8F0"));
+  assert.ok(img.includes("roundedRectPath"));
+  assert.ok(img.includes("Scan QRIS untuk pembayaran"));
 });
 
 await settleAsyncTests();

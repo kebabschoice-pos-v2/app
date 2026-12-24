@@ -1,6 +1,19 @@
-export const APP_RELEASE_VERSION = "2.0.128";
+export const APP_RELEASE_VERSION = "2.0.129";
 
 
+
+
+export const APP_RELEASE_NOTES_v2_0_129 = {
+  version: "2.0.129",
+  title: "Reset Take Away, panel WA bersih, transisi instan",
+  bullets: [
+    "Setelah selesai transaksi / kirim pesanan WA, jenis pesanan otomatis kembali ke Take Away dan data pelanggan dibersihkan",
+    "Kirim tagihan QRIS WhatsApp tidak otomatis membuka panel Pesanan WhatsApp — kasir langsung siap transaksi berikutnya",
+    "Kontrol debug suara di panel Pesanan WhatsApp dihapus agar tampilan lebih ringkas",
+    "Transisi status Pesanan WA (Konfirmasi Lunas, Siap Diambil, Selesai) memakai pessimistic-safe optimistic UI instan",
+    "Gambar struk WhatsApp dirapikan: 3 skala tipografi, garis pemisah halus, blok QRIS dengan kotak lembut",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_128 = {
   version: "2.0.128",
@@ -320,6 +333,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.129",
+    badge: "Perbaikan",
+    title: "Reset Take Away, panel WA bersih, transisi instan",
+    summary:
+      "Jenis pesanan kembali ke Take Away setelah transaksi; panel Pesanan WA tanpa tombol debug; transisi status optimistis dan tagihan PNG lebih rapi.",
+    location: "POS Smart Cart & Pesanan WhatsApp",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.128",
     badge: "Perbaikan",

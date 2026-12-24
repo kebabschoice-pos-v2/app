@@ -7542,6 +7542,11 @@ function PosPage({
     setOjolOrderCode("");
     setTableNumber("");
     setOrderNotes("");
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setCustomerMode("public");
+    setSelectedCustomerId("");
+    setMemberSearchQuery("");
     setDiscountValue(0);
     toast.success("Antrean Berhasil Ditahan (Hold)", {
       description: `Pesanan "${newHold.customerQueueName || 'Antrean #' + (heldOrders.length + 1)}" (${newHold.items.length} item) tersimpan sementara.`,
@@ -9360,6 +9365,7 @@ function PosPage({
     setCustomerQueueName("");
     setOjolOrderCode("");
     setTableNumber("");
+    setOrderNotes("");
     setSelectedCustomerId("");
     setMemberSearchQuery("");
     setNewCustomerName("");
@@ -9645,6 +9651,19 @@ function PosPage({
     setCart([]);
     setDiscountValue(0);
     setAppliedVoucher(null);
+    setOrderType("take_away");
+    setCustomerQueueName("");
+    setOjolOrderCode("");
+    setTableNumber("");
+    setOrderNotes("");
+    setSelectedCustomerId("");
+    setMemberSearchQuery("");
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setCustomerMode("public");
+    setCashTendered(0);
+    setCashTenderedInput("");
+    setActiveCartPopover(null);
   };
 
   // Checkout transaction
@@ -9946,11 +9965,10 @@ function PosPage({
         playSound("payment_success");
         toast.success(
           shareBill
-            ? "Tagihan QRIS dikirim — pesanan di Menunggu Bayar"
-            : "Pesanan WA tersimpan di Menunggu Bayar",
+            ? "Tagihan WA masuk antrean Menunggu Bayar"
+            : "Pesanan WA masuk antrean Menunggu Bayar",
         );
         void waPendingLayerRef.current?.refresh();
-        waPendingLayerRef.current?.openList("awaiting_payment");
       } catch (err) {
         console.error("[WA Pending] checkout QRIS error:", err);
         toast.error("Gagal menyimpan antrean order WA", {
@@ -10460,6 +10478,18 @@ function PosPage({
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
+    setOrderType("take_away");
+    setOrderNotes("");
+    setCustomerQueueName("");
+    setOjolOrderCode("");
+    if (!activeOpenBill) setTableNumber("");
+    setSelectedCustomerId("");
+    setMemberSearchQuery("");
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setCustomerMode("public");
+    setDiscountValue(0);
+    setActiveCartPopover(null);
 
     if (paymentMethod === "cash") {
       toast.success(`Pembayaran Tunai Berhasil (${formatRupiah(checkoutTotal)})`, {
@@ -11384,8 +11414,7 @@ function PosPage({
                 if (cart.length === 0) return;
                 if (confirm("Kosongkan semua item di keranjang?")) {
                   playPosSound("option");
-                  setCart([]);
-                  setDiscountValue(0);
+                  clearCartAfterWaOrderPark();
                 }
               }}
               title="Kosongkan keranjang"
@@ -13533,6 +13562,7 @@ function PosPage({
           setOrderType("take_away");
           setCustomerQueueName("");
           setOjolOrderCode("");
+          setOrderNotes("");
           if (!activeOpenBill) setTableNumber("");
           setSelectedCustomerId("");
           setMemberSearchQuery("");

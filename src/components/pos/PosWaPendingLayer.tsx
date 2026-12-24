@@ -22,7 +22,6 @@ import { matchWaPendingPayment, type WaPendingMatchRow } from "@/lib/wa-payment-
 import { shareQrisWaBillImage, type QrisWaBillPayload } from "@/lib/qris-wa-bill-image";
 import { subscribePaymentNotifications } from "@/lib/native-qris-auto-confirm";
 import { emitNotificationAlert } from "@/lib/notification-alert-dispatch";
-import { NotificationSoundControls } from "@/components/pos/NotificationSoundControls";
 import {
   buildNotificationAlert,
   type NotificationAlertSource,
@@ -403,21 +402,35 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       };
     }, [businessId, outletId, rows, isQrisModalOpen, qrisModalAmount]);
 
+    /** Optimistic UI: kartu langsung pindah tahap di layar tanpa menunggu jaringan. */
+    const applyOptimisticStatus = (rowId: string, status: WaOrderStage) => {
+      setRows((current) =>
+        current.map((item) =>
+          item.id === rowId ? { ...item, status, updated_at: new Date().toISOString() } : item,
+        ),
+      );
+    };
+
     const confirmPaid = async (row: WaPendingOrderRow) => {
       if (busyId) return;
       setBusyId(row.id);
+      applyOptimisticStatus(row.id, "paid");
+      setUniquePrompt(null);
+      setAmbiguous(null);
+      setActiveStage("paid");
       try {
         const settlementRef = row.qris_external_reference_id || `WA-${row.order_number}`;
         await onConfirmPaid(row, settlementRef);
         toast.success("Pembayaran Order WA lunas — pesanan masuk tahap Diproses");
-        setUniquePrompt(null);
-        setAmbiguous(null);
-        // Aksi kasir sendiri: toast di atas sudah menjadi konfirmasi, jadi
-        // tidak perlu nada tambahan (2.0.56: bunyi selalu punya keterangan,
-        // dan aksi sendiri tidak berbunyi).
-        setActiveStage("paid");
         await load("self", [row.id]);
       } catch (err) {
+        setRows((current) =>
+          current.map((item) =>
+            item.id === row.id
+              ? { ...item, status: row.status, updated_at: row.updated_at }
+              : item,
+          ),
+        );
         toast.error("Gagal konfirmasi Order WA", {
           description: err instanceof Error ? err.message : undefined,
         });
@@ -431,6 +444,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       // Menunggu Bayar -> Diproses dikerjakan confirmPaid (butuh catat omzet & stok).
       if (!next || next === "awaiting_payment" || next === "paid" || busyId) return;
       setBusyId(row.id);
+      applyOptimisticStatus(row.id, next);
       try {
         if (next === "ready") {
           await markWaPendingReady(row.id, businessId);
@@ -439,9 +453,15 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           await markWaPendingCompleted(row.id, businessId);
           toast.success("Pesanan selesai — sudah diambil pelanggan");
         }
-        // Aksi perangkat ini sendiri: toast menjadi konfirmasi, tanpa nada.
         await load("self", [row.id]);
       } catch (err) {
+        setRows((current) =>
+          current.map((item) =>
+            item.id === row.id
+              ? { ...item, status: row.status, updated_at: row.updated_at }
+              : item,
+          ),
+        );
         toast.error("Gagal memperbarui pesanan WA", {
           description: err instanceof Error ? err.message : undefined,
         });
@@ -565,7 +585,6 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
               </div>
 
               <div className="shrink-0 border-b px-3 py-2"><Input value={waListSearch} onChange={(e)=>setWaListSearch(e.target.value)} placeholder="Cari nama / nomor HP…" className="h-9 rounded-xl text-xs" /></div>
-              <NotificationSoundControls variant="compact" className="shrink-0" />
 
               {/* Tiga tab tahap aktif — angka besar, tanpa warna amber. */}
               <div role="tablist" aria-label="Tahap pesanan WhatsApp" className="flex shrink-0 items-stretch border-b border-border px-1">

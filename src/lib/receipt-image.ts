@@ -90,12 +90,18 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "failed";
 
-const PAD_X = 30;
+const PAD_X = 32;
 const CONTENT_W = RECEIPT_IMAGE_WIDTH - PAD_X * 2;
-const FONT_STACK = `"Inter", "Roboto", "Segoe UI", Arial, sans-serif`;
-const MONO_STACK = `"Roboto Mono", "Consolas", "Menlo", monospace`;
-const INK = "#111111";
-const MUTED = "#555555";
+const FONT_STACK = `"Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif`;
+const INK = "#0F172A";
+const MUTED = "#475569";
+const RULE = "#CBD5E1";
+const QRIS_BORDER = "#E2E8F0";
+
+/** Tiga skala tipografi seragam untuk PNG struk WhatsApp. */
+const FS_META = 13;
+const FS_MAIN = 15;
+const FS_TOTAL = 19;
 
 function formatIdr(amount: number): string {
   return `Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(
@@ -154,6 +160,28 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
 /** Draws the receipt; when `draw` is false only measures and returns the total height. */
 function layoutReceipt(
   ctx: CanvasRenderingContext2D,
@@ -162,15 +190,11 @@ function layoutReceipt(
   logoImg?: HTMLImageElement | null,
   qrImg?: HTMLImageElement | null,
 ): number {
-  let y = 34;
+  let y = 40;
 
   const settings = typeof window !== "undefined" ? getActiveReceiptSettings() : ({} as any);
-  const fontSizeChoice = (payload as any).fontSize || (payload as any).font_size || settings.font_size || "md";
-  const fontScale = fontSizeChoice === "sm" ? 0.88 : fontSizeChoice === "lg" ? 1.15 : 1.0;
 
-  const font = (size: number, weight = 500, mono = false) =>
-    `${weight} ${Math.round(size * fontScale)}px ${mono ? MONO_STACK : FONT_STACK}`;
-  const s = (base: number) => Math.round(base * fontScale);
+  const font = (size: number, weight = 500) => `${weight} ${size}px ${FONT_STACK}`;
   const showLogo = payload.showLogo ?? settings.show_logo ?? true;
   const showBusinessName = payload.showBusinessName ?? settings.show_business_name ?? true;
   const showAddress = payload.showAddress ?? settings.show_address ?? true;
@@ -180,12 +204,6 @@ function layoutReceipt(
   const showTax = payload.showTax ?? settings.show_tax ?? true;
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
   const showFooter = payload.showFooter ?? settings.show_footer ?? true;
-
-  const logoSize = payload.logo_size || payload.logoSize || settings.logo_size || "md";
-  const storeNameSize = payload.store_name_size || payload.storeNameSize || settings.store_name_size || "lg";
-  const headerFontSize = payload.header_font_size || payload.headerFontSize || settings.header_font_size || "sm";
-  const bodyFontSize = payload.body_font_size || payload.bodyFontSize || settings.body_font_size || fontSizeChoice || "md";
-  const footerFontSize = payload.footer_font_size || payload.footerFontSize || settings.footer_font_size || "sm";
 
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
@@ -207,69 +225,64 @@ function layoutReceipt(
     settings.receipt_footer ??
     "";
 
-  const centered = (text: string, size: number, weight = 500, color = INK, gap = 6) => {
+  const centered = (text: string, size: number, weight = 500, color = INK, gap = 4) => {
     ctx.font = font(size, weight);
-    const scaledSize = s(size);
     for (const line of wrapText(ctx, text, CONTENT_W)) {
       if (draw) {
         ctx.fillStyle = color;
         ctx.textAlign = "center";
-        ctx.fillText(line, RECEIPT_IMAGE_WIDTH / 2, y + scaledSize);
+        ctx.fillText(line, RECEIPT_IMAGE_WIDTH / 2, y + size);
       }
-      y += scaledSize + gap;
+      y += size + gap;
     }
   };
 
   const row = (
     label: string,
     value: string,
-    opts: { size?: number; weight?: number; color?: string; valueColor?: string; mono?: boolean } = {},
+    opts: { size?: number; weight?: number; color?: string; valueColor?: string } = {},
   ) => {
-    const size = opts.size ?? 20;
-    const scaledSize = s(size);
+    const size = opts.size ?? FS_MAIN;
     const weight = opts.weight ?? 500;
-    ctx.font = font(size, weight, opts.mono);
-    const valueWidth = Math.min(ctx.measureText(value).width, CONTENT_W * 0.62);
-    const labelLines = wrapText(ctx, label, CONTENT_W - valueWidth - 14);
+    ctx.font = font(size, weight);
+    const valueWidth = Math.min(ctx.measureText(value).width, CONTENT_W * 0.6);
+    const labelLines = wrapText(ctx, label, Math.max(40, CONTENT_W - valueWidth - 12));
     labelLines.forEach((line, idx) => {
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = opts.color ?? INK;
-        ctx.fillText(line, PAD_X, y + scaledSize);
+        ctx.fillText(line, PAD_X, y + size);
         if (idx === 0) {
           ctx.textAlign = "right";
           ctx.fillStyle = opts.valueColor ?? opts.color ?? INK;
-          ctx.fillText(value, RECEIPT_IMAGE_WIDTH - PAD_X, y + scaledSize, CONTENT_W * 0.62);
+          ctx.fillText(value, RECEIPT_IMAGE_WIDTH - PAD_X, y + size, CONTENT_W * 0.6);
         }
       }
-      y += scaledSize + 8;
+      y += size + 6;
     });
   };
 
   const divider = (dashed = true) => {
-    y += 6;
+    y += 8;
     if (draw) {
       ctx.save();
-      ctx.strokeStyle = "#222222";
-      ctx.lineWidth = 2;
-      ctx.setLineDash(dashed ? [9, 7] : []);
+      ctx.strokeStyle = RULE;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(dashed ? [4, 4] : []);
       ctx.beginPath();
       ctx.moveTo(PAD_X, y);
       ctx.lineTo(RECEIPT_IMAGE_WIDTH - PAD_X, y);
       ctx.stroke();
       ctx.restore();
     }
-    y += 16;
+    y += 12;
   };
 
-  // ---- 0. Logo (Sized per logo_size: sm / md / lg or custom logo_width_px) ----
-  const customLogoW = settings.logo_width_px ? Math.round(settings.logo_width_px * 1.35) : null;
+  // ---- Logo kecil proporsional di tengah atas ----
+  const compactLogo = Boolean(payload.compactLogo);
   if (showLogo && logoImg) {
-    const logoScaleWa = payload.compactLogo ? 0.62 : 1;
-    const baseMaxLogoW = customLogoW || (logoSize === "sm" ? CONTENT_W * 0.38 : logoSize === "lg" ? CONTENT_W * 0.7 : CONTENT_W * 0.52);
-    const baseMaxLogoH = customLogoW || (logoSize === "sm" ? 44 : logoSize === "lg" ? 96 : 68);
-    const maxLogoW = baseMaxLogoW * logoScaleWa;
-    const maxLogoH = baseMaxLogoH * logoScaleWa;
+    const maxLogoW = compactLogo ? 78 : 96;
+    const maxLogoH = compactLogo ? 40 : 52;
     const scale = Math.min(
       1,
       maxLogoH / (logoImg.naturalHeight || 65),
@@ -284,49 +297,31 @@ function layoutReceipt(
       ctx.drawImage(logoImg, dx, y, drawW, drawH);
       ctx.restore();
     }
-    y += drawH + 4;
+    y += drawH + 10;
   }
 
-  // ---- Header: Nama Outlet + Alamat ----
-  const storeNameFontPx = settings.store_name_px
-    ? Math.round(settings.store_name_px * 1.35)
-    : (storeNameSize === "md" ? 26 : 34);
-  if (showBusinessName !== false) {
-    centered(storeTitle, storeNameFontPx, 800, INK, 8);
-  }
-  const headerFontPx = settings.header_info_px
-    ? Math.round(settings.header_info_px * 1.35)
-    : (headerFontSize === "md" ? 20 : 16);
-  if (showAddress !== false && addressText) centered(addressText, headerFontPx, 400, MUTED);
-  if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, headerFontPx, 400, MUTED);
-  if (headerText) centered(`"${headerText}"`, headerFontPx, 500, MUTED, 8);
+  // ---- Header: judul satu baris + telepon rapi ----
+  if (showBusinessName !== false) centered(storeTitle, FS_MAIN, 700, INK, 4);
+  if (showAddress !== false && addressText) centered(addressText, FS_META, 400, MUTED, 3);
+  if (showPhone !== false && phoneText) centered(`Telp: ${phoneText}`, FS_META, 400, MUTED, 3);
+  if (headerText) centered(`"${headerText}"`, FS_META, 400, MUTED, 3);
   divider();
 
-  // ---- Order meta ----
-  const metaFontPx = settings.meta_text_px
-    ? Math.round(settings.meta_text_px * 1.5)
-    : 18;
-  row("No. Order", formatReceiptOrderNumber(payload.orderNumber), { size: metaFontPx, weight: 700 });
+  // ---- Order meta (13px abu gelap) ----
+  row("No. Order", formatReceiptOrderNumber(payload.orderNumber), { size: FS_META, weight: 500, color: MUTED });
   const queue = payload.customerQueueName || "";
-  if (showQueue !== false && queue) row("Antrean", queue, { size: Math.round(metaFontPx * 1.25), weight: 800 });
-  if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { size: metaFontPx, weight: 700 });
-  row("Tanggal", formatDate(payload.createdAt), { size: metaFontPx });
-  if (showCashier !== false && payload.cashierName) row("Kasir", payload.cashierName, { size: metaFontPx });
-  if (payload.customerName && payload.customerName !== queue) row("Pelanggan", payload.customerName, { size: metaFontPx });
+  if (showQueue !== false && queue) row("Antrean", queue, { size: FS_MAIN, weight: 700 });
+  if (payload.ojolOrderCode) row("Kode Ojol", String(payload.ojolOrderCode), { size: FS_META, weight: 500, color: MUTED });
+  row("Tanggal", formatDate(payload.createdAt), { size: FS_META, weight: 400, color: MUTED });
+  if (showCashier !== false && payload.cashierName) row("Kasir", payload.cashierName, { size: FS_META, weight: 400, color: MUTED });
+  if (payload.customerName && payload.customerName !== queue) row("Pelanggan", payload.customerName, { size: FS_META, weight: 400, color: MUTED });
   if (payload.orderType) {
     const typeLabel = payload.orderType.replace(/_/g, " ").toUpperCase();
-    row("Tipe", payload.tableNumber ? `${typeLabel} (Meja ${payload.tableNumber})` : typeLabel, { size: metaFontPx });
+    row("Tipe", payload.tableNumber ? `${typeLabel} (Meja ${payload.tableNumber})` : typeLabel, { size: FS_META, weight: 400, color: MUTED });
   }
   divider();
 
-  // ---- Items (Sized per body_font_size or item_text_px) ----
-  const menuTextLarge = String((settings as { menu_text_size?: string }).menu_text_size || "normal").toLowerCase() === "large";
-  const itemTitlePxBase = settings.item_text_px
-    ? Math.round(settings.item_text_px * 1.35)
-    : (bodyFontSize === "sm" ? 18 : bodyFontSize === "lg" ? 24 : 21);
-  const itemTitlePx = menuTextLarge ? Math.round(itemTitlePxBase * 1.22) : itemTitlePxBase;
-  const itemDetailPx = Math.max(14, itemTitlePx - 2);
-
+  // ---- Items: nama & harga 15px semibold, catatan 13px abu ----
   for (const item of payload.items || []) {
     const formattedItem = formatReceiptItem({
       ...item,
@@ -337,7 +332,7 @@ function layoutReceipt(
       priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
     );
     const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
-    ctx.font = font(itemTitlePx, 800);
+    ctx.font = font(FS_MAIN, 600);
     const nameMaxWidth = Math.max(50, CONTENT_W - ctx.measureText(mainAmount).width - 14);
     const nameLines = wrapText(ctx, formattedItem.label, nameMaxWidth);
     for (let lineIndex = 0; lineIndex < nameLines.length; lineIndex++) {
@@ -345,21 +340,21 @@ function layoutReceipt(
       if (draw) {
         ctx.textAlign = "left";
         ctx.fillStyle = INK;
-        ctx.fillText(line, PAD_X, y + itemTitlePx);
+        ctx.fillText(line, PAD_X, y + FS_MAIN);
         if (lineIndex === 0) {
           ctx.textAlign = "right";
-          ctx.fillText(mainAmount, RECEIPT_IMAGE_WIDTH - PAD_X, y + itemTitlePx);
+          ctx.fillText(mainAmount, RECEIPT_IMAGE_WIDTH - PAD_X, y + FS_MAIN);
         }
       }
-      y += itemTitlePx + 7;
+      y += FS_MAIN + 8;
     }
     for (const modifier of formattedItem.modifiers) {
       const addonAmount = addonAmounts.get(modifier.toLowerCase());
       const amountLabel = addonAmount === undefined ? "" : `+${formatReceiptAmount(addonAmount)}`;
-      ctx.font = font(itemDetailPx - 2, 500);
+      ctx.font = font(FS_META, 400);
       const modifierWidth = Math.max(
         50,
-        CONTENT_W - 16 - (amountLabel ? ctx.measureText(amountLabel).width + 12 : 0),
+        CONTENT_W - 14 - (amountLabel ? ctx.measureText(amountLabel).width + 10 : 0),
       );
       const modifierLines = wrapText(ctx, modifier, modifierWidth);
       for (let lineIndex = 0; lineIndex < modifierLines.length; lineIndex++) {
@@ -367,36 +362,36 @@ function layoutReceipt(
         if (draw) {
           ctx.textAlign = "left";
           ctx.fillStyle = MUTED;
-          ctx.fillText(`  - ${line}`, PAD_X + 16, y + (itemDetailPx - 2));
+          ctx.fillText(`- ${line}`, PAD_X + 12, y + FS_META);
           if (lineIndex === 0 && amountLabel) {
             ctx.textAlign = "right";
-            ctx.fillText(amountLabel, RECEIPT_IMAGE_WIDTH - PAD_X, y + (itemDetailPx - 2));
+            ctx.fillText(amountLabel, RECEIPT_IMAGE_WIDTH - PAD_X, y + FS_META);
           }
         }
-        y += itemDetailPx + 5;
+        y += FS_META + 5;
       }
     }
-    y += 4;
+    y += 10;
   }
   divider();
 
   // ---- Totals ----
-  if (payload.subtotal !== undefined) row("Subtotal", formatIdr(payload.subtotal));
+  if (payload.subtotal !== undefined) row("Subtotal", formatIdr(payload.subtotal), { size: FS_MAIN, weight: 500 });
   if (showDiscount !== false && payload.discountAmount && payload.discountAmount > 0) {
-    row("Diskon", `-${formatIdr(payload.discountAmount)}`, { valueColor: "#B91C1C" });
+    row("Diskon", `-${formatIdr(payload.discountAmount)}`, { size: FS_MAIN, weight: 500, valueColor: "#B91C1C" });
   }
   if (payload.voucherDiscount && payload.voucherDiscount > 0) {
     row(
       `Voucher${payload.voucherCode ? ` (${payload.voucherCode})` : ""}`,
       `-${formatIdr(payload.voucherDiscount)}`,
-      { valueColor: "#B91C1C" },
+      { size: FS_MAIN, weight: 500, valueColor: "#B91C1C" },
     );
   }
   if (payload.loyaltyDiscount && payload.loyaltyDiscount > 0) {
-    row("Tukar Poin", `-${formatIdr(payload.loyaltyDiscount)}`, { valueColor: "#B91C1C" });
+    row("Tukar Poin", `-${formatIdr(payload.loyaltyDiscount)}`, { size: FS_MAIN, weight: 500, valueColor: "#B91C1C" });
   }
   if (payload.serviceChargeAmount && payload.serviceChargeAmount > 0) {
-    row("Layanan", `+${formatIdr(payload.serviceChargeAmount)}`);
+    row("Layanan", `+${formatIdr(payload.serviceChargeAmount)}`, { size: FS_MAIN, weight: 500 });
   }
   if (showTax !== false && payload.taxAmount && payload.taxAmount > 0) {
     const rateLabel = payload.taxRate ? ` (${payload.taxRate}%)` : "";
@@ -404,12 +399,15 @@ function layoutReceipt(
     row(
       `${payload.taxName || "PB1"}${rateLabel}${inclusive ? " Include" : ""}`,
       inclusive ? formatIdr(payload.taxAmount) : `+${formatIdr(payload.taxAmount)}`,
+      { size: FS_MAIN, weight: 500 },
     );
   }
   divider(false);
-  row("TOTAL", formatIdr(payload.total), { size: 28, weight: 800 });
+  y += 4;
+  row("TOTAL", formatIdr(payload.total), { size: FS_TOTAL, weight: 800 });
+  y += 6;
   const payMethod = String(payload.paymentMethod || "CASH").toUpperCase();
-  row("Metode Bayar", payMethod, { weight: 600 });
+  row("Metode Bayar", payMethod, { size: FS_MAIN, weight: 600 });
   const statusRaw = String(payload.paymentStatus || "").trim().toLowerCase();
   const isPaid =
     statusRaw === "paid" ||
@@ -421,56 +419,70 @@ function layoutReceipt(
     statusRaw === "awaiting_payment" ||
     (!isPaid && (payMethod === "QRIS" || statusRaw === ""));
   if (isPendingPayment) {
-    row("Status", "MENUNGGU PEMBAYARAN", { weight: 800, size: 22, valueColor: "#B45309" });
+    row("Status", "MENUNGGU PEMBAYARAN", { size: FS_MAIN, weight: 700, valueColor: "#B45309" });
   } else {
-    row("Status", "LUNAS", { weight: 800, size: 22, valueColor: "#15803D" });
+    row("Status", "LUNAS", { size: FS_MAIN, weight: 700, valueColor: "#15803D" });
   }
   const isCash = payMethod === "CASH" && isPaid;
   if (isCash) {
     const cash = payload.cashReceived ?? payload.total;
     const change = payload.changeAmount ?? Math.max(0, cash - payload.total);
-    row("Tunai", formatIdr(cash));
-    row("Kembalian", formatIdr(change), { weight: 800, size: 22 });
+    row("Tunai", formatIdr(cash), { size: FS_MAIN, weight: 500 });
+    row("Kembalian", formatIdr(change), { size: FS_MAIN, weight: 700 });
   }
 
-  // ---- QR Code (QRIS pembayaran di atas footer "Terima kasih") ----
+  // ---- QR Code: blok QRIS lembut di atas footer ----
   const qrisPayloadRaw = String(payload.qrisPayload ?? payload.qris_payload ?? "").trim();
   const showPaymentQris =
     Boolean(qrisPayloadRaw) &&
     (payload.includePaymentQris === true || isPendingPayment);
   const qrImgToDraw = showPaymentQris && qrImg ? qrImg : showQr && qrImg ? qrImg : null;
   if (qrImgToDraw) {
-    divider();
     if (showPaymentQris) {
-      centered("Scan QRIS di bawah untuk pembayaran", 17, 700, INK, 6);
+      const qrSize = 208;
+      const boxPad = 16;
+      const captionGap = 10;
+      const caption = "Scan QRIS untuk pembayaran";
+      const boxW = qrSize + boxPad * 2;
+      const boxH = boxPad + FS_META + captionGap + qrSize + boxPad;
+      const boxX = (RECEIPT_IMAGE_WIDTH - boxW) / 2;
+      const boxY = y + 10;
+      const captionBaseline = boxY + boxPad + FS_META;
+      const qrTop = captionBaseline + captionGap;
+      if (draw) {
+        ctx.save();
+        roundedRectPath(ctx, boxX, boxY, boxW, boxH, 14);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fill();
+        ctx.strokeStyle = QRIS_BORDER;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+        ctx.font = font(FS_META, 600);
+        ctx.fillStyle = MUTED;
+        ctx.textAlign = "center";
+        ctx.fillText(caption, RECEIPT_IMAGE_WIDTH / 2, captionBaseline);
+        ctx.drawImage(qrImgToDraw, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, qrTop, qrSize, qrSize);
+      }
+      y = boxY + boxH + 10;
+    } else {
+      divider();
+      const qrSize = 130;
+      if (draw) {
+        ctx.drawImage(qrImgToDraw, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
+      }
+      y += qrSize + 8;
+      if (qrLabel) centered(qrLabel, FS_META, 500, MUTED, 4);
     }
-    const qrSize = settings.qr_size_px
-      ? Math.min(280, Math.round(settings.qr_size_px * 1.25))
-      : showPaymentQris
-        ? 280
-        : 130;
-    if (draw) {
-      ctx.drawImage(qrImgToDraw, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
-    }
-    y += qrSize + 10;
-    const labelBelow = showPaymentQris ? "" : qrLabel;
-    if (labelBelow) {
-      centered(labelBelow, 16, 700, MUTED, 6);
-    }
-    y += 10;
   }
 
   // ---- Footer ----
-  const footerFontPx = settings.footer_text_px
-    ? Math.round(settings.footer_text_px * 1.35)
-    : (footerFontSize === "md" ? 21 : 17);
   if (showFooter !== false && footerText) {
     divider();
-    centered(footerText, footerFontPx, 600, INK);
-    y += 12;
+    centered(footerText, FS_META, 500, MUTED, 4);
   }
 
-  return Math.ceil(y);
+  return Math.ceil(y + 16);
 }
 
 /** Draw the receipt onto a new 580px canvas (browser only). */

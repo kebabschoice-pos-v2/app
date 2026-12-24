@@ -1,4 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.126";
+export const APP_RELEASE_VERSION = "2.0.127";
+
+
+export const APP_RELEASE_NOTES_v2_0_127 = {
+  version: "2.0.127",
+  title: "POS aman, struk WA + QRIS, tertahan bersih",
+  bullets: [
+    "Profil & pengaturan POS tidak lagi menampilkan Ganti Password atau ubah PIN Supervisor — hanya dashboard HQ Owner",
+    "Setelah kirim pesanan WhatsApp, panel Pesanan WA terbuka otomatis di tab status yang sesuai",
+    "Gambar struk WhatsApp mengikuti layout struk cetak dengan QRIS pembayaran di bawah saat menunggu bayar",
+    "Ukuran teks menu Normal/Besar jelas di Pengaturan Struk dan mempengaruhi cetak ESC/POS",
+    "Pilihan jenis pesanan lebih padat (2 baris) di tablet",
+    "Pesanan tertahan yang sudah dipulihkan/dihapus tidak muncul lagi setelah update APK",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_126 = {
   version: "2.0.126",
@@ -294,6 +308,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.127",
+    badge: "Perbaikan",
+    title: "POS keamanan, struk WA+QRIS, hold orders",
+    summary:
+      "Sembunyikan ubah password/PIN di konteks POS; auto-buka panel Pesanan WA; struk PNG + QRIS; menu teks Normal/Besar di cetak; layout tipe pesanan ringkas; migrasi held orders anti-zombie.",
+    location: "POS, Profil Kasir, Pengaturan Struk",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.126",
     badge: "Perbaikan",

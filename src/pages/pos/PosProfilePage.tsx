@@ -14,6 +14,7 @@ export function PosProfilePage({ displayName, email, role, onSignOut }: PosProfi
       email={email}
       role={role}
       onSignOut={onSignOut}
+      hideOwnerCredentialSettings
     />
   );
 }

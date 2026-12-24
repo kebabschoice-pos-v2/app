@@ -1146,7 +1146,7 @@ export function ReceiptSettingsPage() {
                         <span className="font-semibold text-foreground">Mode Cepat</span> — font bawaan ESC/POS. Ukuran teks otomatis mengikuti preset Mode Cepat (Normal/Besar). Untuk ukuran teks per bagian (px), gunakan Mode Presisi.
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-foreground mb-1.5">Ukuran Teks Menu Pesanan</p>
+                        <p className="text-xs font-bold text-foreground mb-1.5" data-testid="receipt-menu-text-size">Ukuran Teks Menu Pesanan</p>
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"

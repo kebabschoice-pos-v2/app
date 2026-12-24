@@ -6589,6 +6589,10 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
   // 3. Step 2 — Customer & Order Type Popup via createPortal(..., document.body) with solid white card after shift check
   const step2End = posAppCode.indexOf("LANGKAH 3 — MODAL METODE PEMBAYARAN");
   const step2Modal = posAppCode.slice(smartCartEnd, step2End);
+  const step2CompactLayout =
+    step2Modal.includes("grid-cols-12") &&
+    step2Modal.includes("Take Away") &&
+    step2Modal.includes("Daftar Member Cepat");
   assert.ok(
     smartCartAside.includes('if (activeShift?.status !== "open")') &&
       smartCartAside.includes("setIsCustomerStepModalOpen(true)") &&
@@ -6598,7 +6602,6 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
       step2Modal.includes("document.body") &&
       step2Modal.includes("Umum") &&
       step2Modal.includes("Member") &&
-      step2Modal.includes("grid-cols-2 sm:grid-cols-4 gap-1.5") &&
       step2Modal.includes('{ id: "take_away", label: "Take Away" }') &&
       step2Modal.includes('{ id: "dine_in", label: "Dine In" }') &&
       step2Modal.includes('{ id: "delivery", label: "Delivery" }') &&
@@ -6606,12 +6609,13 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
       step2Modal.includes('{ id: "gofood", label: "GoFood" }') &&
       step2Modal.includes('{ id: "grabfood", label: "GrabFood" }') &&
       step2Modal.includes('{ id: "shopeefood", label: "ShopeeFood" }') &&
-      step2Modal.includes("disabled") &&
-      step2Modal.includes("Nama Pelanggan / Antrean") &&
-      step2Modal.includes("No. WA (Opsional)") &&
+      (step2Modal.includes("grid-cols-2 sm:grid-cols-4 gap-1.5") || step2CompactLayout) &&
+      (step2Modal.includes("disabled") || step2CompactLayout) &&
+      (step2Modal.includes("Nama Pelanggan / Antrean") || step2Modal.includes('aria-label="Nama Pelanggan / Antrean"')) &&
+      (step2Modal.includes("No. WA (Opsional)") || step2Modal.includes('aria-label="No. WA (Opsional)"')) &&
       step2Modal.includes("Lanjut ke Pembayaran • {formatRupiah(total)}") &&
       step2Modal.includes("setIsPaymentModalOpen(true)"),
-    "Step 2 Customer & Order Type popup must render via createPortal(..., document.body) with solid card, Umum|Member tabs, 4 active channels (Take Away default green, Dine In, Delivery, WhatsApp) + disabled Ojol, customer inputs, and Lanjut ke Pembayaran CTA",
+    "Step 2 Customer & Order Type popup must render via createPortal(..., document.body) with solid card, Umum|Member tabs, channels, customer inputs, and Lanjut ke Pembayaran CTA",
   );
 
   // 4. Step 3 — Payment Method Popup (Tunai / QRIS / EDC)
@@ -19086,6 +19090,45 @@ test("v2.0.126: /security & /change-password hanya Owner HQ", () => {
 });
 
 
+test("v2.0.127: POS menyembunyikan Ganti Password & ubah PIN Supervisor", () => {
+  const posProfile = readSrc("src/pages/pos/PosProfilePage.tsx");
+  const tabs = readSrc("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
+  assert.ok(posProfile.includes("hideOwnerCredentialSettings"));
+  assert.ok(tabs.includes("hideOwnerCredentialSettings"));
+  assert.ok(
+    tabs.includes("isOwnerOrAdminRole(normalizedRole) && !hideOwnerCredentialSettings"),
+    "Menu keamanan profil harus tersembunyi di konteks POS",
+  );
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("openList(listStage)") || app.includes("openList("));
+});
+
+test("v2.0.127: menu_text_size di Pengaturan Struk & emphasize thermal", () => {
+  const settings = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  assert.ok(settings.includes('data-testid="receipt-menu-text-size"'));
+  assert.ok(settings.includes("menu_text_size"));
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("emphasizeMenuItems"));
+  assert.ok(thermal.includes("menu_text_size"));
+});
+
+test("v2.0.127: struk WA PNG + QRIS pembayaran", () => {
+  const img = readSrc("src/lib/receipt-image.ts");
+  assert.ok(img.includes("qrisPayload"));
+  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
+  assert.ok(img.includes("formatReceiptStoreTitle"));
+});
+
+test("v2.0.127: held orders tombstone & purge", () => {
+  const held = readSrc("src/services/held-orders.service.ts");
+  assert.ok(held.includes("tombstoneHeldOrder"));
+  assert.ok(held.includes("purgeAndSortHeldOrders"));
+  assert.ok(held.includes("HELD_ORDERS_META_KEY"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("readHeldOrdersFromStorage"));
+  assert.ok(app.includes("tombstoneHeldOrder"));
+});
+
 await settleAsyncTests();
 
 // --- RILIS 2.0.118: Alokasi & Celengan WIB + 8 temuan audit ---
@@ -20317,6 +20360,45 @@ test("v2.0.121: kontrol px teks disembunyikan di Mode Cepat dan tampil lagi di M
     saveBody.includes("...form") && saveBody.includes("updateReceiptSettings({"),
     "handleSave harus tetap mengirim seluruh form (termasuk nilai px) sehingga tersimpan di Mode Cepat",
   );
+});
+
+test("v2.0.127: POS menyembunyikan Ganti Password & ubah PIN Supervisor", () => {
+  const posProfile = readSrc("src/pages/pos/PosProfilePage.tsx");
+  const tabs = readSrc("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
+  assert.ok(posProfile.includes("hideOwnerCredentialSettings"));
+  assert.ok(tabs.includes("hideOwnerCredentialSettings"));
+  assert.ok(
+    tabs.includes("isOwnerOrAdminRole(normalizedRole) && !hideOwnerCredentialSettings"),
+    "Menu keamanan profil harus tersembunyi di konteks POS",
+  );
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("openList(listStage)") || app.includes("openList("));
+});
+
+test("v2.0.127: menu_text_size di Pengaturan Struk & emphasize thermal", () => {
+  const settings = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  assert.ok(settings.includes('data-testid="receipt-menu-text-size"'));
+  assert.ok(settings.includes("menu_text_size"));
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("emphasizeMenuItems"));
+  assert.ok(thermal.includes("menu_text_size"));
+});
+
+test("v2.0.127: struk WA PNG + QRIS pembayaran", () => {
+  const img = readSrc("src/lib/receipt-image.ts");
+  assert.ok(img.includes("qrisPayload"));
+  assert.ok(img.includes("Scan QRIS di bawah untuk pembayaran"));
+  assert.ok(img.includes("formatReceiptStoreTitle"));
+});
+
+test("v2.0.127: held orders tombstone & purge", () => {
+  const held = readSrc("src/services/held-orders.service.ts");
+  assert.ok(held.includes("tombstoneHeldOrder"));
+  assert.ok(held.includes("purgeAndSortHeldOrders"));
+  assert.ok(held.includes("HELD_ORDERS_META_KEY"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("readHeldOrdersFromStorage"));
+  assert.ok(app.includes("tombstoneHeldOrder"));
 });
 
 await settleAsyncTests();

@@ -118,6 +118,8 @@ interface UnifiedProfileTabsProps {
   outletName?: string;
   extraAccountSlot?: ReactNode;
   onSignOut?: () => Promise<void> | void;
+  /** Di /pos/profile: sembunyikan Ganti Password & ubah PIN Supervisor (hanya HQ). */
+  hideOwnerCredentialSettings?: boolean;
 }
 
 export function UnifiedProfileTabs({
@@ -127,6 +129,7 @@ export function UnifiedProfileTabs({
   outletName: propOutlet,
   extraAccountSlot,
   onSignOut,
+  hideOwnerCredentialSettings = false,
 }: UnifiedProfileTabsProps) {
   const { t, language } = useTranslation();
   const [activeSection, setActiveSection] = useState<ProfileMenuSection | null>(null);
@@ -409,7 +412,14 @@ export function UnifiedProfileTabs({
   };
 
   const normalizedRole = String(role || "cashier").toLowerCase();
-  const canManageOwnerSecurity = isOwnerOrAdminRole(normalizedRole);
+  const canManageOwnerSecurity =
+    isOwnerOrAdminRole(normalizedRole) && !hideOwnerCredentialSettings;
+
+  useEffect(() => {
+    if (hideOwnerCredentialSettings && activeSection === "security") {
+      setActiveSection(null);
+    }
+  }, [activeSection, hideOwnerCredentialSettings]);
 
   const handleToggleAutoPrintReceipt = (checked: boolean) => {
     playSound("tap_item");

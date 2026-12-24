@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_authenticated/pos/profile")({
       { title: "Profil Kasir | KebabsChoicePOS" },
       {
         name: "description",
-        content: "Informasi penugasan kasir, ganti password, dan log aktivitas kasir.",
+        content: "Informasi penugasan kasir, printer, bahasa, dan log aktivitas pada perangkat POS.",
       },
     ],
   }),

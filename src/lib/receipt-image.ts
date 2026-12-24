@@ -78,6 +78,12 @@ export interface ReceiptImagePayload extends Omit<WhatsAppReceiptPayload, "items
   total_text_px?: number;
   footer_text_px?: number;
   qr_size_px?: number;
+  /** EMV QRIS dinamis (nominal otomatis) untuk tagihan menunggu bayar */
+  qrisPayload?: string | null;
+  qris_payload?: string | null;
+  paymentStatus?: string | null;
+  includePaymentQris?: boolean;
+  menu_text_size?: string;
 }
 
 export type ShareReceiptImageResult = "shared" | "cancelled" | "downloaded" | "failed";
@@ -309,9 +315,11 @@ function layoutReceipt(
   divider();
 
   // ---- Items (Sized per body_font_size or item_text_px) ----
-  const itemTitlePx = settings.item_text_px
+  const menuTextLarge = String((settings as { menu_text_size?: string }).menu_text_size || "normal").toLowerCase() === "large";
+  const itemTitlePxBase = settings.item_text_px
     ? Math.round(settings.item_text_px * 1.35)
     : (bodyFontSize === "sm" ? 18 : bodyFontSize === "lg" ? 24 : 21);
+  const itemTitlePx = menuTextLarge ? Math.round(itemTitlePxBase * 1.22) : itemTitlePxBase;
   const itemDetailPx = Math.max(14, itemTitlePx - 2);
 
   for (const item of payload.items || []) {
@@ -395,9 +403,24 @@ function layoutReceipt(
   }
   divider(false);
   row("TOTAL", formatIdr(payload.total), { size: 28, weight: 800 });
-  row("Metode Bayar", (payload.paymentMethod || "CASH").toUpperCase(), { weight: 600 });
-  row("Status", "LUNAS", { weight: 800, size: 22, valueColor: "#15803D" });
-  const isCash = (payload.paymentMethod || "").toUpperCase() === "CASH";
+  const payMethod = String(payload.paymentMethod || "CASH").toUpperCase();
+  row("Metode Bayar", payMethod, { weight: 600 });
+  const statusRaw = String(payload.paymentStatus || "").trim().toLowerCase();
+  const isPaid =
+    statusRaw === "paid" ||
+    statusRaw === "lunas" ||
+    (!statusRaw && payMethod !== "QRIS" && payMethod !== "PENDING");
+  const isPendingPayment =
+    statusRaw === "pending" ||
+    statusRaw === "pending_payment" ||
+    statusRaw === "awaiting_payment" ||
+    (!isPaid && (payMethod === "QRIS" || statusRaw === ""));
+  if (isPendingPayment) {
+    row("Status", "MENUNGGU PEMBAYARAN", { weight: 800, size: 22, valueColor: "#B45309" });
+  } else {
+    row("Status", "LUNAS", { weight: 800, size: 22, valueColor: "#15803D" });
+  }
+  const isCash = payMethod === "CASH" && isPaid;
   if (isCash) {
     const cash = payload.cashReceived ?? payload.total;
     const change = payload.changeAmount ?? Math.max(0, cash - payload.total);
@@ -415,16 +438,29 @@ function layoutReceipt(
     y += 12;
   }
 
-  // ---- QR Code (Native Real QR) ----
-  if (showQr && qrImg) {
+  // ---- QR Code (promo URL atau QRIS pembayaran di bawah struk) ----
+  const qrisPayloadRaw = String(payload.qrisPayload ?? payload.qris_payload ?? "").trim();
+  const showPaymentQris =
+  Boolean(qrisPayloadRaw) &&
+    (payload.includePaymentQris === true || isPendingPayment);
+  const qrImgToDraw = showPaymentQris && qrImg ? qrImg : showQr && qrImg ? qrImg : null;
+  if (qrImgToDraw) {
     divider();
-    const qrSize = settings.qr_size_px ? Math.min(220, Math.round(settings.qr_size_px * 1.1)) : 130;
+    if (showPaymentQris) {
+      centered("Scan QRIS di bawah untuk pembayaran", 17, 700, INK, 6);
+    }
+    const qrSize = settings.qr_size_px
+      ? Math.min(280, Math.round(settings.qr_size_px * 1.25))
+      : showPaymentQris
+        ? 200
+        : 130;
     if (draw) {
-      ctx.drawImage(qrImg, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
+      ctx.drawImage(qrImgToDraw, (RECEIPT_IMAGE_WIDTH - qrSize) / 2, y, qrSize, qrSize);
     }
     y += qrSize + 10;
-    if (qrLabel) {
-      centered(qrLabel, 16, 700, MUTED, 6);
+    const labelBelow = showPaymentQris ? "" : qrLabel;
+    if (labelBelow) {
+      centered(labelBelow, 16, 700, MUTED, 6);
     }
     y += 10;
   }
@@ -518,9 +554,27 @@ export async function buildReceiptPngFile(payload: ReceiptImagePayload): Promise
   let qrImg: HTMLImageElement | null = null;
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrUrl = (payload.qr_url ?? payload.qrUrl ?? settings.qr_url ?? "").trim();
-  if (showQr && qrUrl) {
+  const qrisPayload = String(payload.qrisPayload ?? payload.qris_payload ?? "").trim();
+  const statusRaw = String(payload.paymentStatus || "").trim().toLowerCase();
+  const payMethod = String(payload.paymentMethod || "").toUpperCase();
+  const pending =
+    statusRaw === "pending" ||
+    statusRaw === "pending_payment" ||
+    statusRaw === "awaiting_payment" ||
+    payMethod === "QRIS" && statusRaw !== "paid" && statusRaw !== "lunas";
+  const qrTarget =
+    qrisPayload && (payload.includePaymentQris === true || pending)
+      ? qrisPayload
+      : showQr && qrUrl
+        ? qrUrl
+        : "";
+  if (qrTarget) {
     try {
-      const dataUrl = await generateQrDataUrl(qrUrl, { width: 240, margin: 1, errorCorrectionLevel: "M" });
+      const dataUrl = await generateQrDataUrl(qrTarget, {
+        width: qrisPayload ? 480 : 240,
+        margin: qrisPayload ? 2 : 1,
+        errorCorrectionLevel: "M",
+      });
       qrImg = await preloadReceiptLogo(dataUrl);
     } catch (qrErr) {
       console.warn("[receipt-image] Failed to generate QR code for PNG:", qrErr);

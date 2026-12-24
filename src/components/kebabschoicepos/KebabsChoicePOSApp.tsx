@@ -265,7 +265,9 @@ import {
 import {
   cancelOpenBillById,
   hydrateHeldOrdersFromOpenBills,
+  readHeldOrdersFromStorage,
   syncHeldOrderToOpenBill,
+  tombstoneHeldOrder,
   writeHeldOrdersToStorage,
 } from "@/services/held-orders.service";
 import { persistMidShiftCashierChange } from "@/services/pos-shift-remote.service";
@@ -5517,6 +5519,10 @@ function ReceiptModal({
                     show_qr: receiptSettings.show_qr,
                     qr_url: receiptSettings.qr_url,
                     qr_label: receiptSettings.qr_label,
+                    menu_text_size: receiptSettings.menu_text_size,
+                    qrisPayload: (data as { qrisPayload?: string }).qrisPayload,
+                    paymentStatus: (data as { paymentStatus?: string }).paymentStatus,
+                    includePaymentQris: (data as { includePaymentQris?: boolean }).includePaymentQris,
                   },
                   targetWaPhone,
                 );
@@ -7390,13 +7396,11 @@ function PosPage({
 
   // Antrean Tersimpan (Hold Orders) State — persisted globally in localStorage, filtered strictly per branch
   const [allHeldOrders, setAllHeldOrders] = useState<HeldOrder[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem("kebabschoicepos_held_orders");
-        if (raw) return JSON.parse(raw);
-      } catch {}
+    try {
+      return readHeldOrdersFromStorage() as HeldOrder[];
+    } catch {
+      return [];
     }
-    return [];
   });
   const heldOrders = useMemo(
     () =>
@@ -7521,7 +7525,7 @@ function PosPage({
     setAllHeldOrders(updated);
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(updated));
+        writeHeldOrdersToStorage(updated);
       } catch (storageErr) {
         console.warn("[POS] Gagal menyimpan held_orders ke localStorage:", storageErr);
       }
@@ -7887,7 +7891,7 @@ function PosPage({
     setAllHeldOrders(updated);
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(updated));
+        writeHeldOrdersToStorage(updated);
       } catch (storageErr) {
         console.warn("[QRIS] Gagal menyimpan held_orders ke localStorage:", storageErr);
       }
@@ -7951,11 +7955,10 @@ function PosPage({
     setDiscountValue(held.discountValue || 0);
     if (held.paymentMethod) setPaymentMethod(held.paymentMethod);
 
+    tombstoneHeldOrder(held.id, held.openBillId);
     const updated = allHeldOrders.filter((h) => h.id !== held.id);
     setAllHeldOrders(updated);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("kebabschoicepos_held_orders", JSON.stringify(updated));
-    }
+    writeHeldOrdersToStorage(updated);
     setHeldOrdersModalOpen(false);
     setHeldOrderSearchQuery("");
     if (held.heldFromPayment && held.paymentMethod === "qris" && held.qrisPendingSnapshot) {
@@ -7985,6 +7988,7 @@ function PosPage({
       return;
     }
     const target = allHeldOrders.find((h) => h.id === id);
+    if (target) tombstoneHeldOrder(target.id, target.openBillId);
     const updated = allHeldOrders.filter((h) => h.id !== id);
     setAllHeldOrders(updated);
     writeHeldOrdersToStorage(updated);
@@ -9921,6 +9925,8 @@ function PosPage({
             waPendingLayerRef.current?.showNewBill(row, bill);
           }
           void waPendingLayerRef.current?.refresh();
+          const listStage = isWaOrderStage(row.status) ? row.status : "awaiting_payment";
+          waPendingLayerRef.current?.openList(listStage);
         } catch (err) {
           console.error("[WA Pending] park error:", err);
           toast.error("Gagal menyimpan antrean order WA", {
@@ -11925,98 +11931,88 @@ function PosPage({
                 </div>
               )}
 
-              {/* Tipe Pesanan Aktif (4 tombol sejajar: Take Away default hijau, Dine In, Delivery, WhatsApp) + 3 Ojol disabled */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground block">
-                  {t("pos.order_type", "Tipe Pesanan")}
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {(
-                    [
-                      { id: "take_away", label: "Take Away" },
-                      { id: "dine_in", label: "Dine In" },
-                      { id: "delivery", label: "Delivery" },
-                      { id: "whatsapp", label: "WhatsApp" },
-                    ] as Array<{ id: PosOrderType; label: string }>
-                  ).map((tItem) => (
-                    <button
-                      key={tItem.id}
-                      type="button"
-                      onClick={() => {
-                        playPosSound("option");
-                        setOrderType(tItem.id);
-                      }}
-                      className={cn(
-                        "h-9 min-w-0 rounded-lg text-xs font-bold border flex items-center justify-center cursor-pointer text-center truncate px-2 active:scale-95 transition-transform duration-100",
-                        orderType === tItem.id
-                          ? tItem.id === "take_away" || tItem.id === "whatsapp"
-                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                            : "bg-primary text-primary-foreground border-primary shadow-xs"
-                          : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
-                      )}
-                    >
-                      {tItem.label}
-                    </button>
-                  ))}
+              {/* Tipe pesanan + info pelanggan — padat 2 baris (hemat ruang tablet) */}
+              <div className="space-y-1">
+                <div className="grid grid-cols-12 gap-1 items-stretch">
+                  <div className="col-span-12 sm:col-span-7 grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: "take_away", label: "Take Away" },
+                        { id: "dine_in", label: "Dine In" },
+                        { id: "delivery", label: "Delivery" },
+                        { id: "whatsapp", label: "WhatsApp" },
+                      ] as Array<{ id: PosOrderType; label: string }>
+                    ).map((tItem) => (
+                      <button
+                        key={tItem.id}
+                        type="button"
+                        onClick={() => {
+                          playPosSound("option");
+                          setOrderType(tItem.id);
+                        }}
+                        className={cn(
+                          "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center cursor-pointer text-center truncate px-1 active:scale-95 transition-transform duration-100",
+                          orderType === tItem.id
+                            ? tItem.id === "take_away" || tItem.id === "whatsapp"
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                              : "bg-primary text-primary-foreground border-primary shadow-xs"
+                            : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                        )}
+                      >
+                        {tItem.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="col-span-12 sm:col-span-5 flex items-center">
+                    <input
+                      type="text"
+                      aria-label="Nama Pelanggan / Antrean"
+                      title="Nama Pelanggan / Antrean (Otomatis Daftar Member Cepat CRM)"
+                      placeholder={t("pos.customer_name_placeholder", "Nama / Antrean — Daftar Member Cepat")}
+                      value={customerQueueName}
+                      onChange={(e) => setCustomerQueueName(e.target.value)}
+                      className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
                 </div>
-
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: "gofood", label: "GoFood" },
-                      { id: "grabfood", label: "GrabFood" },
-                      { id: "shopeefood", label: "ShopeeFood" },
-                    ] as Array<{ id: PosOrderType; label: string }>
-                  ).map((ojol) => (
-                    <button
-                      key={ojol.id}
-                      type="button"
-                      onClick={() => {
-                        playPosSound("option");
-                        setOrderType(ojol.id);
-                      }}
-                      className={cn(
-                        "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1.5 active:scale-95 transition-transform duration-100",
-                        orderType === ojol.id
-                          ? (channelMetaMap[ojol.id].activeClass ||
-                              "bg-primary text-primary-foreground border-primary")
-                          : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
-                      )}
-                    >
-                      {ojol.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Input Nama Pelanggan / Antrean + No. WA (Opsional) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-bold text-foreground block mb-1">
-                    {t("pos.customer_name", "Nama Pelanggan")}
-                  </label>
-                  <input
-                    type="text"
-                    aria-label="Nama Pelanggan / Antrean"
-                    title="Nama Pelanggan / Antrean (Otomatis Daftar Member Cepat CRM)"
-                    placeholder={t("pos.customer_name_placeholder", "Contoh: Budi / Antrean 12")}
-                    value={customerQueueName}
-                    onChange={(e) => setCustomerQueueName(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-foreground block mb-1">
-                    {t("pos.wa_optional", "No. WA (Opsional)")}
-                  </label>
-                  <input
-                    type="tel"
-                    aria-label="No. WA (Opsional)"
-                    placeholder={t("pos.wa_placeholder", "0812xxxx (Kirim Struk WA)")}
-                    value={newCustomerPhone}
-                    onChange={(e) => setNewCustomerPhone(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
+                <div className="grid grid-cols-12 gap-1 items-stretch">
+                  <div className="col-span-12 sm:col-span-7 grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: "gofood", label: "GoFood" },
+                        { id: "grabfood", label: "GrabFood" },
+                        { id: "shopeefood", label: "ShopeeFood" },
+                      ] as Array<{ id: PosOrderType; label: string }>
+                    ).map((ojol) => (
+                      <button
+                        key={ojol.id}
+                        type="button"
+                        onClick={() => {
+                          playPosSound("option");
+                          setOrderType(ojol.id);
+                        }}
+                        className={cn(
+                          "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1 active:scale-95 transition-transform duration-100",
+                          orderType === ojol.id
+                            ? (channelMetaMap[ojol.id].activeClass ||
+                                "bg-primary text-primary-foreground border-primary")
+                            : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                        )}
+                      >
+                        {ojol.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="col-span-12 sm:col-span-5 flex items-center">
+                    <input
+                      type="tel"
+                      aria-label="No. WA (Opsional)"
+                      placeholder={t("pos.wa_placeholder", "No. WA (opsional)")}
+                      value={newCustomerPhone}
+                      onChange={(e) => setNewCustomerPhone(e.target.value)}
+                      className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -18835,9 +18831,13 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   useEffect(() => {
     const role = (snapshot?.role || "").toLowerCase();
+    const posSurface =
+      isPosPageKey(page) ||
+      String(page) === "pos-profile" ||
+      (typeof window !== "undefined" && window.location.pathname.startsWith("/pos"));
     if (
       (page === "security" || page === "change-password") &&
-      !isOwnerOrAdminRole(role)
+      (!isOwnerOrAdminRole(role) || posSurface)
     ) {
       void navigate({ to: "/pos", replace: true });
     }

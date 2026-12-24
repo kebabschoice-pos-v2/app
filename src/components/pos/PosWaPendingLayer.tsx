@@ -64,7 +64,7 @@ import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
 export type PosWaPendingLayerHandle = {
   refresh: () => Promise<void>;
-  openList: () => void;
+  openList: (stage?: WaOrderStage) => void;
   showNewBill: (row: WaPendingOrderRow, bill: QrisWaBillPayload) => void;
 };
 
@@ -230,8 +230,8 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       dispatchUnreadState(rows);
     }, [dispatchUnreadState, notificationScopeId, rows]);
 
-    const openPendingList = useCallback(() => {
-      setActiveStage("awaiting_payment");
+    const openPendingList = useCallback((stage?: WaOrderStage) => {
+      setActiveStage(stage && isWaOrderStage(stage) ? stage : "awaiting_payment");
       setListOpen(true);
     }, []);
 
@@ -509,7 +509,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       <>
         <button
           type="button"
-          onClick={openPendingList}
+          onClick={() => openPendingList()}
           className={cn(
             "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 relative text-[0.6875rem] font-bold cursor-pointer whitespace-nowrap",
             activeCount > 0

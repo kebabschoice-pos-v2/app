@@ -7,6 +7,113 @@ import { listOpenBillsForOutlet, saveOpenBill } from "@/services/table-bill.serv
 import { supabase } from "@/integrations/supabase/client";
 
 export const HELD_ORDERS_STORAGE_KEY = "kebabschoicepos_held_orders";
+export const HELD_ORDERS_META_KEY = "kebabschoicepos_held_orders_meta";
+export const HELD_ORDERS_SCHEMA_VERSION = 2;
+
+const LEGACY_HELD_ORDER_KEYS = [
+  "kebabschoice_held_orders",
+  "kebabschoicepos_held_orders_v1",
+] as const;
+
+type HeldOrdersStorageMeta = {
+  v: number;
+  removedHoldIds: string[];
+  removedOpenBillIds: string[];
+};
+
+function emptyHeldOrdersMeta(): HeldOrdersStorageMeta {
+  return { v: HELD_ORDERS_SCHEMA_VERSION, removedHoldIds: [], removedOpenBillIds: [] };
+}
+
+function readHeldOrdersMeta(): HeldOrdersStorageMeta {
+  if (typeof window === "undefined") return emptyHeldOrdersMeta();
+  try {
+    const raw = localStorage.getItem(HELD_ORDERS_META_KEY);
+    if (!raw) return emptyHeldOrdersMeta();
+    const parsed = JSON.parse(raw) as Partial<HeldOrdersStorageMeta>;
+    return {
+      v: Number(parsed.v) || HELD_ORDERS_SCHEMA_VERSION,
+      removedHoldIds: Array.isArray(parsed.removedHoldIds)
+        ? parsed.removedHoldIds.map(String)
+        : [],
+      removedOpenBillIds: Array.isArray(parsed.removedOpenBillIds)
+        ? parsed.removedOpenBillIds.map(String)
+        : [],
+    };
+  } catch {
+    return emptyHeldOrdersMeta();
+  }
+}
+
+function writeHeldOrdersMeta(meta: HeldOrdersStorageMeta): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cap = 400;
+    const trimmed: HeldOrdersStorageMeta = {
+      v: HELD_ORDERS_SCHEMA_VERSION,
+      removedHoldIds: meta.removedHoldIds.slice(-cap),
+      removedOpenBillIds: meta.removedOpenBillIds.slice(-cap),
+    };
+    localStorage.setItem(HELD_ORDERS_META_KEY, JSON.stringify(trimmed));
+  } catch {}
+}
+
+/** Tandai hold/bill supaya tidak muncul lagi setelah dipulihkan, dibayar, atau dihapus. */
+export function tombstoneHeldOrder(holdId: string, openBillId?: string | null): void {
+  const id = String(holdId || "").trim();
+  if (!id) return;
+  const meta = readHeldOrdersMeta();
+  if (!meta.removedHoldIds.includes(id)) meta.removedHoldIds.push(id);
+  const ob = String(openBillId || "").trim();
+  if (ob && !meta.removedOpenBillIds.includes(ob)) meta.removedOpenBillIds.push(ob);
+  writeHeldOrdersMeta(meta);
+}
+
+function isValidHeldOrderPayload(order: HeldOrderPayload): boolean {
+  if (!order?.id) return false;
+  if (!Array.isArray(order.items) || order.items.length === 0) return false;
+  return true;
+}
+
+export function purgeAndSortHeldOrders(orders: HeldOrderPayload[]): HeldOrderPayload[] {
+  const meta = readHeldOrdersMeta();
+  const removedH = new Set(meta.removedHoldIds);
+  const removedOb = new Set(meta.removedOpenBillIds);
+  const seen = new Set<string>();
+  const out: HeldOrderPayload[] = [];
+  for (const h of orders) {
+    if (!isValidHeldOrderPayload(h)) continue;
+    if (removedH.has(h.id)) continue;
+    if (h.openBillId && removedOb.has(h.openBillId)) continue;
+    if (seen.has(h.id)) continue;
+    seen.add(h.id);
+    out.push(h);
+  }
+  return out.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+}
+
+function migrateLegacyHeldOrderKeys(): HeldOrderPayload[] | null {
+  if (typeof window === "undefined") return null;
+  for (const key of LEGACY_HELD_ORDER_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as HeldOrderPayload[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        localStorage.removeItem(key);
+        return parsed;
+      }
+      localStorage.removeItem(key);
+    } catch {
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+    }
+  }
+  return null;
+}
 
 export type HeldOrderPayload = {
   id: string;
@@ -30,8 +137,14 @@ export type HeldOrderPayload = {
 export function readHeldOrdersFromStorage(): HeldOrderPayload[] {
   if (typeof window === "undefined") return [];
   try {
+    const legacy = migrateLegacyHeldOrderKeys();
     const raw = localStorage.getItem(HELD_ORDERS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as HeldOrderPayload[]) : [];
+    const parsed = legacy || (raw ? (JSON.parse(raw) as HeldOrderPayload[]) : []);
+    const cleaned = purgeAndSortHeldOrders(Array.isArray(parsed) ? parsed : []);
+    if (cleaned.length !== (Array.isArray(parsed) ? parsed.length : 0) || legacy) {
+      writeHeldOrdersToStorage(cleaned);
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -40,7 +153,8 @@ export function readHeldOrdersFromStorage(): HeldOrderPayload[] {
 export function writeHeldOrdersToStorage(orders: HeldOrderPayload[]): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(HELD_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    const cleaned = purgeAndSortHeldOrders(orders);
+    localStorage.setItem(HELD_ORDERS_STORAGE_KEY, JSON.stringify(cleaned));
   } catch {}
 }
 
@@ -154,21 +268,28 @@ export async function hydrateHeldOrdersFromOpenBills(input: {
   local: HeldOrderPayload[];
   openBillLinesToCartItems: (lines: OpenBillLine[]) => unknown[];
 }): Promise<HeldOrderPayload[]> {
+  const meta = readHeldOrdersMeta();
+  const removedOb = new Set(meta.removedOpenBillIds);
+  const removedHold = new Set(meta.removedHoldIds);
   const bills = await listOpenBillsForOutlet(input.outletId, input.businessId);
-  const holdBills = bills.filter((b) => !b.table_id && b.status === "open");
+  const holdBills = bills.filter(
+    (b) => !b.table_id && b.status === "open" && !removedOb.has(b.id),
+  );
   const byBillId = new Map<string, HeldOrderPayload>();
   for (const h of input.local) {
     if (h.openBillId) byBillId.set(h.openBillId, h);
   }
 
-  const merged: HeldOrderPayload[] = [...input.local];
+  const merged: HeldOrderPayload[] = purgeAndSortHeldOrders([...input.local]);
   for (const bill of holdBills) {
     if (byBillId.has(bill.id)) continue;
     const existsLocal = merged.some((h) => h.openBillId === bill.id);
     if (existsLocal) continue;
+    const syntheticId = `hold_ob_${bill.id}`;
+    if (removedHold.has(syntheticId)) continue;
     const sub = Number(bill.subtotal) || openBillLinesSubtotal(bill.items || []);
     merged.push({
-      id: `hold_ob_${bill.id}`,
+      id: syntheticId,
       createdAt: bill.created_at || bill.updated_at || new Date().toISOString(),
       outletId: input.outletId,
       openBillId: bill.id,

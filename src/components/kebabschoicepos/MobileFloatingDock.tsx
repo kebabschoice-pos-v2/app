@@ -121,6 +121,7 @@ export function MobileFloatingDock({
   const normalizedRole = (role || "").toLowerCase();
   const isHQ = ["owner", "admin", "manager"].includes(normalizedRole);
   const isCashier = normalizedRole === "cashier" || (!isHQ && normalizedRole === "staff");
+  const isOwnerOrAdmin = ["owner", "admin", "hq"].includes(normalizedRole);
   const isPosPage = isPosPageKey(active);
   const isPosMode = isCashier || isPosPage;
 
@@ -471,20 +472,22 @@ export function MobileFloatingDock({
       icon: Globe2,
       isActive: (a) => a === "language-settings" || a === "language",
     });
-    push({
-      key: "security",
-      label: "Keamanan",
-      href: "/security",
-      icon: ShieldCheck,
-      isActive: (a) => a === "security",
-    });
-    push({
-      key: "change-password",
-      label: "Password",
-      href: "/change-password",
-      icon: KeyRound,
-      isActive: (a) => a === "change-password",
-    });
+    if (isOwnerOrAdmin) {
+      push({
+        key: "security",
+        label: "Keamanan",
+        href: "/security",
+        icon: ShieldCheck,
+        isActive: (a) => a === "security",
+      });
+      push({
+        key: "change-password",
+        label: "Password",
+        href: "/change-password",
+        icon: KeyRound,
+        isActive: (a) => a === "change-password",
+      });
+    }
     push({
       key: "login-activity",
       label: "Login",
@@ -502,6 +505,7 @@ export function MobileFloatingDock({
     canSeeStaff,
     hqOperationalStatus,
     isCashier,
+    isOwnerOrAdmin,
     showKdsLink,
   ]);
 

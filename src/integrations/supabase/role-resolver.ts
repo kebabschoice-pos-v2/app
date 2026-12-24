@@ -44,6 +44,7 @@ export type HQRouteKey =
   | "payment"
   | "integration"
   | "security"
+  | "change-password"
   | "owner-tasks"
   | "outlet-maintenance";
 
@@ -201,6 +202,7 @@ export function canManagerAccessHQRoute(
     case "integration":
     case "outlets":
     case "security":
+    case "change-password":
       return false;
 
     // Inventory & procurement modules

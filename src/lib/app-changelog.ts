@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.125";
+export const APP_RELEASE_VERSION = "2.0.126";
+
+export const APP_RELEASE_NOTES_v2_0_126 = {
+  version: "2.0.126",
+  title: "Kunci menu Keamanan & Ganti Password untuk kasir POS",
+  bullets: [
+    "Sidebar HQ, mobile dock, dan profil POS kasir tidak menampilkan Keamanan / Ganti Password kecuali Owner/Admin HQ",
+    "Rute /security dan /change-password memakai checkHQRouteAccess; kasir & manager dialihkan ke /pos atau modul HQ yang diizinkan",
+    "PIN Supervisor di kasir tetap hanya lewat modal verifikasi (void/refund), bukan halaman pengaturan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_125 = {
   version: "2.0.125",
@@ -284,6 +294,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.126",
+    badge: "Perbaikan",
+    title: "Kunci menu Keamanan & Ganti Password kasir POS",
+    summary:
+      "Menu Keamanan dan Ganti Password disembunyikan untuk kasir/staff/POS serta manager; hanya Owner/Admin HQ. Akses langsung ke /security atau /change-password diarahkan ke /pos. Profil kasir tidak lagi menampilkan form ubah password/PIN supervisor.",
+    location: "Navigasi HQ/POS & Rute Akun",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.125",
     badge: "Perbaikan",

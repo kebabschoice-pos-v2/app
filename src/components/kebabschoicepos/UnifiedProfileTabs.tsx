@@ -37,6 +37,7 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
+import { isOwnerOrAdminRole } from "@/integrations/supabase/role-resolver";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import { setOutletSupervisorPin } from "@/services/supervisor.service";
 import {
@@ -408,7 +409,7 @@ export function UnifiedProfileTabs({
   };
 
   const normalizedRole = String(role || "cashier").toLowerCase();
-  const isSupervisorOrOwner = ["owner", "admin", "hq", "manager"].includes(normalizedRole);
+  const canManageOwnerSecurity = isOwnerOrAdminRole(normalizedRole);
 
   const handleToggleAutoPrintReceipt = (checked: boolean) => {
     playSound("tap_item");
@@ -690,15 +691,19 @@ export function UnifiedProfileTabs({
       subtitle: t("profile.menu_language_sub", "Bahasa Indonesia / English"),
       badge: language.toUpperCase(),
     },
-    {
-      id: "security",
-      icon: ShieldCheck,
-      title: t("profile.menu_security_title", "Keamanan & Password"),
-      subtitle: t(
-        "profile.menu_security_sub",
-        "Ganti Password & PIN Supervisor khusus Owner/Manager",
-      ),
-    },
+    ...(canManageOwnerSecurity
+      ? [
+          {
+            id: "security" as const,
+            icon: ShieldCheck,
+            title: t("profile.menu_security_title", "Keamanan & Password"),
+            subtitle: t(
+              "profile.menu_security_sub",
+              "Ganti Password & PIN Supervisor khusus Owner HQ",
+            ),
+          },
+        ]
+      : []),
     {
       id: "login_history",
       icon: History,
@@ -1878,7 +1883,7 @@ export function UnifiedProfileTabs({
           {activeSection === "language" && <LanguageSettingsPage compact />}
 
           {/* 5. KEAMANAN & PASSWORD */}
-          {activeSection === "security" && (
+          {canManageOwnerSecurity && activeSection === "security" && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
                 <div className="flex items-center gap-2.5">
@@ -1947,7 +1952,7 @@ export function UnifiedProfileTabs({
               </div>
 
               {/* PIN Supervisor — Khusus Owner / Manager */}
-              {isSupervisorOrOwner && (
+              {canManageOwnerSecurity && (
                 <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-3">
                   <div className="flex items-center gap-2">
                     <Lock className="size-4.5 text-primary" />

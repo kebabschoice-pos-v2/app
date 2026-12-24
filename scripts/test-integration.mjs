@@ -19062,6 +19062,30 @@ test("v2.0.125: pencarian WA/Tertahan", () => {
   assert.ok(layer.includes("filterWaListSearch"));
 });
 
+test("v2.0.126: /security & /change-password hanya Owner HQ", () => {
+  const changePwd = readSrc("src/routes/_authenticated/change-password.tsx");
+  const security = readSrc("src/routes/_authenticated/security.tsx");
+  assert.ok(changePwd.includes('checkHQRouteAccess("change-password")'));
+  assert.ok(security.includes('checkHQRouteAccess("security")'));
+  const resolver = readSrc("src/integrations/supabase/role-resolver.ts");
+  assert.ok(
+    resolver.includes('case "change-password":') && resolver.includes('case "security":'),
+    "Manager & POS harus ditolak lewat canManagerAccessHQRoute untuk security & change-password",
+  );
+  const dock = readSrc("src/components/kebabschoicepos/MobileFloatingDock.tsx");
+  assert.ok(dock.includes("isOwnerOrAdmin") && dock.includes('key: "change-password"'));
+  const profile = readSrc("src/components/kebabschoicepos/UnifiedProfileTabs.tsx");
+  assert.ok(profile.includes("canManageOwnerSecurity"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    app.includes("isOwnerOrAdminRole") &&
+      app.includes("isOwner &&") &&
+      app.includes('to="/security"'),
+    "Sidebar HQ hanya menampilkan /security untuk Owner/Admin",
+  );
+});
+
+
 await settleAsyncTests();
 
 // --- RILIS 2.0.118: Alokasi & Celengan WIB + 8 temuan audit ---

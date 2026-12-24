@@ -156,6 +156,7 @@ import {
   getDefaultManagerHQRoute,
   getUserRole,
   isHQRole as isHQRoleCheck,
+  isOwnerOrAdminRole,
   isStrictPOSOnlyRole,
 } from "@/integrations/supabase/role-resolver";
 import {
@@ -3563,8 +3564,8 @@ function Sidebar({
             <span className="px-2 text-xs font-semibold text-muted-foreground/80">
               Keamanan &amp; Akun
             </span>
-            <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
-              {!isManager && (
+            <div className={cn("grid gap-1.5", isOwner ? "grid-cols-2" : "grid-cols-1")}>
+              {isOwner && (
                 <Link to="/security" className={hqCompactPillClass(active === "security")}>
                   <ShieldCheck className="size-3 shrink-0" />
                   <span>Keamanan</span>
@@ -3627,6 +3628,7 @@ function MobileHqDrawer({
   onClose: () => void;
 }) {
   const normalizedRole = (role || "").toLowerCase();
+  const isOwner = ["owner", "admin", "hq"].includes(normalizedRole);
   const isManager = normalizedRole === "manager";
   const [liveMgrPerms, setLiveMgrPerms] = useState<ManagerPermissions>(() =>
     getCachedManagerPermissions(),
@@ -4026,8 +4028,8 @@ function MobileHqDrawer({
                 <span className="px-2 text-xs font-semibold text-muted-foreground/80">
                   Keamanan &amp; Akun
                 </span>
-                <div className={cn("grid gap-1.5", !isManager ? "grid-cols-2" : "grid-cols-1")}>
-                  {!isManager && (
+                <div className={cn("grid gap-1.5", isOwner ? "grid-cols-2" : "grid-cols-1")}>
+                  {isOwner && (
                     <Link to="/security" className={hqCompactPillClass(active === "security")}>
                       <ShieldCheck className="size-3 shrink-0" />
                       <span>Keamanan</span>
@@ -18831,6 +18833,16 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     return () => window.removeEventListener("auth:role-changed", handleRoleChange);
   }, [navigate, page]);
 
+  useEffect(() => {
+    const role = (snapshot?.role || "").toLowerCase();
+    if (
+      (page === "security" || page === "change-password") &&
+      !isOwnerOrAdminRole(role)
+    ) {
+      void navigate({ to: "/pos", replace: true });
+    }
+  }, [navigate, page, snapshot?.role]);
+
   async function refresh() {
     try {
       const isCurrentlyOffline = isAuthSessionRetentionActive();
@@ -19282,12 +19294,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
 
     // RBAC GUARD 2: MANAGER diizinkan ke halaman HQ sesuai toggle Owner (manager-permissions.service.ts)
-    const isAccountSelfPage = [
-      "profile",
-      "change-password",
-      "login-activity",
-      "language-settings",
-    ].includes(page);
+    const isAccountSelfPage = ["profile", "login-activity", "language-settings"].includes(page);
     const normalizedPageForPerm = page === "outlet" ? "outlets" : page;
     const isManagerBlockedPage =
       isManagerRole &&

@@ -1,6 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.131";
+export const APP_RELEASE_VERSION = "2.0.132";
 
 
+export const APP_RELEASE_NOTES_v2_0_132 = {
+  version: "2.0.132",
+  title: "Alokasi Dana KPI tidak macet, cetak struk lebih cepat",
+  bullets: [
+    "Ringkasan omzet Alokasi Dana tidak lagi skeleton selamanya saat jaringan lambat (timeout + safety timer)",
+    "Pengaturan struk cache-first saat cetak; refresh Supabase di background bila cache ada",
+    "Logo thermal di-cache raster ESC/POS; pengiriman Bluetooth sedikit dipercepat",
+  ],
+};
 
 
 export const APP_RELEASE_NOTES_v2_0_131 = {
@@ -354,6 +363,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.132",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_132.title,
+    summary:
+      "KPI Alokasi Dana tidak macet skeleton saat jaringan lambat; cache-first receipt settings dan raster logo untuk cetak lebih cepat.",
+    location: "Alokasi Dana & Cetak Struk",
+    targetRoute: "/money-allocation",
+  },
   {
     version: "2.0.131",
     badge: "Perbaikan",

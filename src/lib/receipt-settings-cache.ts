@@ -394,6 +394,51 @@ export function cacheReceiptSettingsLocally(
   return finalSettings;
 }
 
+/** True when a persisted outlet/HQ receipt_settings row exists in localStorage (not defaults only). */
+export function hasPersistedReceiptSettingsCache(
+  businessId?: string | null,
+  outletId?: string | null,
+): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const effectiveBizId =
+      businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
+    const effectiveOutletId =
+      outletId || localStorage.getItem("kebabschoicepos_active_outlet_id") || null;
+
+    let raw: string | null = null;
+    if (effectiveOutletId && effectiveBizId) {
+      raw =
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, effectiveOutletId)) ||
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null)) ||
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, "default"));
+    } else if (effectiveBizId && effectiveBizId !== "default") {
+      raw =
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, null)) ||
+        localStorage.getItem(getReceiptSettingsCacheKey(effectiveBizId, "default"));
+    }
+    if (!raw) {
+      const candidateActive = localStorage.getItem("kebabschoicepos_receipt_settings_active");
+      if (candidateActive) {
+        try {
+          const parsedActive = JSON.parse(candidateActive);
+          if (
+            !effectiveBizId ||
+            effectiveBizId === "default" ||
+            !parsedActive?.business_id ||
+            parsedActive.business_id === effectiveBizId
+          ) {
+            raw = candidateActive;
+          }
+        } catch {}
+      }
+    }
+    return Boolean(raw);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Synchronous getter: resolves currently active receipt settings from localStorage cache
  * Prioritizes the active receipt settings saved from /receipt-settings

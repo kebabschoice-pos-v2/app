@@ -11920,8 +11920,19 @@ test("Dashboard, Orders, and reports share production-safe order date/status fil
     ),
   );
   assert.ok(
-    !moneySource.includes("withTimeout(\n          fetchPeriodOrders()"),
-    "Alokasi must not replace a slow order query with an empty snapshot",
+    moneySource.includes("fetchPeriodOrders().then((res) => ({") &&
+      moneySource.includes("4500") &&
+      moneySource.includes("{ data: scopedSnapshotOrders, error: null }"),
+    "Alokasi v2.0.132: fetch order period harus dibatasi timeout",
+  );
+
+  assert.ok(
+    moneySource.includes("normalizeSalesOrderNumberKey(r.order_number)"),
+    "Merge recent_orders harus dedupe by order_number",
+  );
+  assert.ok(
+    moneySource.includes("moneyAllocationCommittedRef.current = false;"),
+    "loadData harus reset commit flag di awal",
   );
   assert.ok(moneySource.includes("const totalOmzet ="));
   assert.ok(
@@ -12384,21 +12395,20 @@ test("Timeout receipt settings default tetap di bawah 2 detik agar Dashboard cep
 // ---------------------------------------------------------------------------
 // LIVE REGRESSION: safetyTimer must not blank omzet/transaksi before commit
 // ---------------------------------------------------------------------------
-test("safetyTimer MoneyAllocationPage tidak menimpa data omzet menjadi kosong", () => {
+test("safetyTimer MoneyAllocationPage v2.0.132 melepas skeleton tanpa mengosongkan omzet", () => {
   const timerStart = moneySource.indexOf("const safetyTimer = setTimeout(");
   assert.ok(timerStart >= 0, "safetyTimer harus ada");
   const timerEnd = moneySource.indexOf("}, MONEY_ALLOCATION_SAFETY_TIMEOUT_MS)", timerStart);
   assert.ok(timerEnd > timerStart, "Batas akhir safetyTimer harus ditemukan");
   const timerSource = moneySource.slice(timerStart, timerEnd);
 
-  // The timer used to reveal an unloaded KPI grid (Rp 0). It may now only release the spinner.
   assert.ok(
     timerSource.includes("moneyAllocationCommittedRef.current"),
-    "safetyTimer harus memeriksa status commit data sebelum merilis loading",
+    "safetyTimer harus memeriksa status commit untuk logging",
   );
   assert.ok(
-    !timerSource.includes("setHasLoadedData(true)"),
-    "safetyTimer tidak boleh menandai data ter-load sebelum loadData commit",
+    timerSource.includes("setHasLoadedData(true)") && timerSource.includes("setLoading(false)"),
+    "safetyTimer v2.0.132 harus melepas skeleton KPI saat loadData macet",
   );
   assert.ok(
     !timerSource.includes("setSalesOrders(") &&
@@ -12407,8 +12417,8 @@ test("safetyTimer MoneyAllocationPage tidak menimpa data omzet menjadi kosong", 
     "safetyTimer tidak boleh mengubah/mengosongkan state omzet & transaksi",
   );
   assert.ok(
-    timerSource.includes("return;"),
-    "safetyTimer harus early-return saat data belum ter-commit",
+    !timerSource.includes("setSalesOrders([])") && !timerSource.includes('setSalesOrders("")'),
+    "safetyTimer tidak boleh mereset salesOrders",
   );
 
   assert.ok(
@@ -12425,10 +12435,10 @@ test("safetyTimer MoneyAllocationPage tidak menimpa data omzet menjadi kosong", 
     "Commit flag harus diset sebelum setSalesOrders(cleanOrders)",
   );
 
-  // A slow order query must still be awaited to completion, never replaced by an empty snapshot.
   assert.ok(
-    !moneySource.includes("withTimeout(\n          fetchPeriodOrders()"),
-    "fetch order Alokasi tidak boleh diganti snapshot kosong oleh timeout",
+    moneySource.includes("fetchPeriodOrders().then((res) => ({") &&
+      moneySource.includes("scopedSnapshotOrders"),
+    "fetch order dengan timeout harus fallback snapshot scoped",
   );
 });
 
@@ -19637,8 +19647,30 @@ await (async () => {
     assert.strictEqual(offlineSettings.store_name, "Kebab's Choice Offline");
     assert.ok(offlineElapsed < 50, `offline harus seketika (${offlineElapsed.toFixed(1)} ms)`);
 
-    // 2. Online + server lambat/hang: batas waktu (pakai timeoutMs kecil agar test cepat) -> fallback cache.
+    // 2a. Online + cache persisten: cache-first (v2.0.132) — tidak menunggu refresh yang hang.
     globalThis.navigator = { onLine: true };
+    let bgRefreshCalls = 0;
+    const cacheFirstStart = performance.now();
+    const cacheFirstSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      refresh: async () => {
+        bgRefreshCalls += 1;
+        await new Promise(() => {});
+        return { ...cached, store_name: "SERVER LAMBAT" };
+      },
+    });
+    const cacheFirstElapsed = performance.now() - cacheFirstStart;
+    assert.strictEqual(cacheFirstSettings.store_name, "Kebab's Choice Offline");
+    assert.ok(
+      cacheFirstElapsed < 80,
+      `cache-first online harus seketika (${cacheFirstElapsed.toFixed(1)} ms)`,
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(bgRefreshCalls >= 1, "refresh background harus dijadwalkan saat cache ada");
+
+    // 2b. Online tanpa cache persisten: race timeout vs refresh hang.
+    mem.clear();
     const hangStart = performance.now();
     const timeoutSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
       businessId: "11111111-1111-1111-1111-111111111111",
@@ -19647,10 +19679,13 @@ await (async () => {
       refresh: () => new Promise(() => {}), // never resolves
     });
     const timeoutElapsed = performance.now() - hangStart;
-    assert.strictEqual(timeoutSettings.store_name, "Kebab's Choice Offline");
-    assert.ok(
-      timeoutElapsed >= 100 && timeoutElapsed < 1500,
-      `timeout refresh harus memotong tunggu (${timeoutElapsed.toFixed(1)} ms)`,
+    assert.ok(timeoutElapsed >= 100 && timeoutElapsed < 500, `timeout tanpa cache (${timeoutElapsed.toFixed(1)} ms)`);
+    assert.ok(timeoutSettings.store_name, "tanpa cache: fallback ke defaults/active setelah timeout");
+
+    rsCache.cacheReceiptSettingsLocally(
+      "11111111-1111-1111-1111-111111111111",
+      "22222222-2222-2222-2222-222222222222",
+      { store_name: "Kebab's Choice Offline", print_mode: "wysiwyg_image", show_logo: true },
     );
 
     // 3. Online + server gagal/timeout melempar error: fallback diam-diam ke cache, tidak melempar.
@@ -19664,11 +19699,24 @@ await (async () => {
     });
     assert.strictEqual(fallbackSettings.store_name, "Kebab's Choice Offline");
 
-    // 4. Online + server cepat: hasil segar dipakai.
-    const freshSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+    // 4a. Online + cache persisten: cache-first tidak menunggu refresh cepat.
+    const staleWhileRevalidate = await printSettingsMod.resolveReceiptSettingsForPrint({
       businessId: "11111111-1111-1111-1111-111111111111",
       outletId: "22222222-2222-2222-2222-222222222222",
       refresh: async () => ({ ...cached, store_name: "Kebab's Choice Segar" }),
+    });
+    assert.strictEqual(
+      staleWhileRevalidate.store_name,
+      "Kebab's Choice Offline",
+      "dengan cache: cetak pakai cache dulu (SW Revalidate)",
+    );
+
+    // 4b. Online tanpa cache persisten: refresh cepat langsung dipakai.
+    mem.clear();
+    const freshSettings = await printSettingsMod.resolveReceiptSettingsForPrint({
+      businessId: "11111111-1111-1111-1111-111111111111",
+      outletId: "22222222-2222-2222-2222-222222222222",
+      refresh: async () => ({ store_name: "Kebab's Choice Segar", business_id: "11111111-1111-1111-1111-111111111111" }),
     });
     assert.strictEqual(freshSettings.store_name, "Kebab's Choice Segar");
 
@@ -20744,6 +20792,66 @@ test("v2.0.131: ESC/POS 58mm Besar — menu double-height+BOLD, TOTAL double-hei
   assert.ok(beforeTotal.includes(Buffer.from(boldOn)), "TOTAL Besar harus BOLD");
   assert.ok(beforeTotal.includes(Buffer.from(doubleH)), "TOTAL Besar harus double-height");
 });
+
+
+test("v2.0.132: resolveReceiptSettingsForPrint cache-first tanpa await refresh", async () => {
+  const printSettingsMod = await import("../src/lib/receipt-print-settings.ts");
+  const cacheMod = await import("../src/lib/receipt-settings-cache.ts");
+  const { resolveReceiptSettingsForPrint } = printSettingsMod;
+  const cached = cacheMod.getActiveReceiptSettings();
+  let refreshCalls = 0;
+  const started = Date.now();
+  const result = await resolveReceiptSettingsForPrint({
+    businessId: cached.business_id || "default",
+    outletId: cached.outlet_id ?? null,
+    cachedSettings: cached,
+    refresh: async () => {
+      refreshCalls += 1;
+      await new Promise(() => {});
+      return cached;
+    },
+    timeoutMs: 2000,
+  });
+  const elapsed = Date.now() - started;
+  assert.strictEqual(result.store_name, cached.store_name, "harus return cache langsung");
+  assert.ok(elapsed < 500, `cache-first harus <500ms, aktual ${elapsed}ms`);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(refreshCalls >= 1, "refresh background dijadwalkan setelah return cache");
+});
+
+test("v2.0.132: receipt logo ESC/POS raster cache di thermal-printer", async () => {
+  const thermal = await import("../src/services/thermal-printer.service.ts");
+  assert.ok(
+    typeof thermal.prefetchReceiptLogoRaster === "function",
+    "prefetchReceiptLogoRaster harus diekspor",
+  );
+  assert.ok(
+    typeof thermal.clearReceiptLogoRasterCacheForTesting === "function",
+    "clearReceiptLogoRasterCacheForTesting harus diekspor",
+  );
+  const src = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(src.includes("receiptLogoRasterCache"), "Map cache raster harus ada");
+  assert.ok(src.includes("resolveReceiptLogoRasterBytes"), "helper raster cache harus ada");
+  assert.ok(src.includes("CHUNK_SIZE = 120"), "Bluetooth chunk v2.0.132 harus 120 byte");
+});
+
+test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
+  const cacheMod = await import("../src/lib/receipt-settings-cache.ts");
+  assert.ok(
+    typeof cacheMod.hasPersistedReceiptSettingsCache === "function",
+    "hasPersistedReceiptSettingsCache harus diekspor",
+  );
+  const printSrc = readSrc("src/lib/receipt-print-settings.ts");
+  assert.ok(
+    printSrc.includes("hasPersistedReceiptSettingsCache"),
+    "print resolver harus pakai persisted cache detector",
+  );
+  assert.ok(
+    printSrc.includes("scheduleReceiptSettingsRefresh"),
+    "stale-while-revalidate harus jadwalkan refresh background",
+  );
+});
+
 
 await settleAsyncTests();
 

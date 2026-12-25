@@ -14,6 +14,56 @@ import {
 } from "../lib/receipt-settings-cache.ts";
 import { cropImageWhitespace } from "../lib/receipt-image-crop.ts";
 import { ensureReceiptLogoDataUrl } from "../lib/receipt-logo-cache.ts";
+
+/** In-memory ESC/POS logo raster cache (v2.0.132) — avoids re-decode per print. */
+const receiptLogoRasterCache = new Map<string, Uint8Array>();
+
+function buildReceiptLogoRasterCacheKey(
+  logoUrl: string,
+  widthPx: number,
+  logoShape?: string | null,
+): string {
+  return `${logoUrl}|w${widthPx}|${logoShape || "auto"}`;
+}
+
+export function clearReceiptLogoRasterCacheForTesting(): void {
+  receiptLogoRasterCache.clear();
+}
+
+export function prefetchReceiptLogoRaster(
+  logoUrl: unknown,
+  widthPx: number,
+  logoShape?: string | null,
+): void {
+  if (!isClient() || !logoUrl) return;
+  const url = String(logoUrl).trim();
+  if (!url) return;
+  const key = buildReceiptLogoRasterCacheKey(url, widthPx, logoShape);
+  if (receiptLogoRasterCache.has(key)) return;
+  void resolveReceiptLogoRasterBytes(url, widthPx, logoShape).catch(() => null);
+}
+
+async function resolveReceiptLogoRasterBytes(
+  logoUrl: string,
+  widthPx: number,
+  logoShape?: string | null,
+): Promise<Uint8Array | null> {
+  const key = buildReceiptLogoRasterCacheKey(logoUrl, widthPx, logoShape);
+  const cached = receiptLogoRasterCache.get(key);
+  if (cached && cached.length > 0) return cached;
+  const resolvedLogoUrl = await ensureReceiptLogoDataUrl(logoUrl);
+  if (!resolvedLogoUrl) return null;
+  const bytes = await imageToEscPosRasterBytes(
+    resolvedLogoUrl,
+    widthPx,
+    undefined,
+    logoShape,
+  );
+  if (bytes && bytes.length > 0) {
+    receiptLogoRasterCache.set(key, bytes);
+  }
+  return bytes;
+}
 import {
   encodeEscPosReceiptItemBlock,
   formatTwoColumn,
@@ -2155,15 +2205,11 @@ export async function encodeEscPosReceiptAsync(
       // Keep reference for test suite: const maxWidth = effectivePaperSize === "80mm" ? 192 : 144;
       const logoUrl = payload.logoUrl || settings.logo_url || "/logo-brand.png?v=2";
       if (logoUrl) {
-        const resolvedLogoUrl = await ensureReceiptLogoDataUrl(logoUrl);
-        if (resolvedLogoUrl) {
-          logoBytes = await imageToEscPosRasterBytes(
-            resolvedLogoUrl,
-            logoWidthSetting || targetDims.width,
-            undefined,
-            settings.logo_shape,
-          );
-        }
+        logoBytes = await resolveReceiptLogoRasterBytes(
+          logoUrl,
+          logoWidthSetting || targetDims.width,
+          settings.logo_shape,
+        );
       }
     } catch (err) {
       console.warn("[ThermalPrinter] Failed to encode logo async:", err);
@@ -2176,7 +2222,9 @@ export async function encodeEscPosReceiptAsync(
  * Write binary buffer in chunks to Bluetooth characteristic to avoid GATT buffer overflow
  */
 async function sendToBtCharacteristic(characteristic: any, data: Uint8Array): Promise<void> {
-  const CHUNK_SIZE = 100;
+  const CHUNK_SIZE = 120;
+  const interChunkDelayMs =
+    isClient() && (window as any).Capacitor?.isNativePlatform?.() ? 2 : 3;
   for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
     const chunk = data.subarray(offset, Math.min(offset + CHUNK_SIZE, data.length));
     if (characteristic.writeValueWithoutResponse) {
@@ -2185,7 +2233,7 @@ async function sendToBtCharacteristic(characteristic: any, data: Uint8Array): Pr
       await characteristic.writeValue(chunk);
     }
     if (offset + CHUNK_SIZE < data.length) {
-      await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, interChunkDelayMs));
     }
   }
 }
@@ -2781,15 +2829,11 @@ async function printReceiptInternal(
         payload.logoUrl ||
         "/logo-brand.png?v=2";
       if (logoUrl) {
-        const resolvedLogoUrl = await ensureReceiptLogoDataUrl(logoUrl);
-        if (resolvedLogoUrl) {
-          logoBytes = await imageToEscPosRasterBytes(
-            resolvedLogoUrl,
-            logoWidthSetting || dims.width,
-            undefined,
-            effectiveSettings.logo_shape,
-          );
-        }
+        logoBytes = await resolveReceiptLogoRasterBytes(
+          logoUrl,
+          logoWidthSetting || dims.width,
+          effectiveSettings.logo_shape,
+        );
       }
     } catch (logoErr) {
       console.warn("[ThermalPrinter] Failed to rasterize logo:", logoErr);

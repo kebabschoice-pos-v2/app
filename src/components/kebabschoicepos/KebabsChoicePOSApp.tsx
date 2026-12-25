@@ -188,6 +188,8 @@ import {
   isPrintMutexLocked,
   subscribePrintMutex,
   printReceipt,
+  prefetchReceiptLogoRaster,
+  getLogoDimensions,
   printKitchenTicket,
   printKitchenTicketForOrder,
   printDrinkLabels,
@@ -657,6 +659,22 @@ type PosPageKey = (typeof POS_PAGE_KEYS)[number];
 
 function isPosPageKey(value: string | null | undefined): value is PosPageKey {
   return Boolean(value) && (POS_PAGE_KEYS as readonly string[]).includes(value as string);
+}
+
+
+function warmReceiptLogoForPrint(
+  logoUrl: unknown,
+  paperSize: "58mm" | "80mm" | undefined,
+  logoSize: string | undefined,
+  logoShape: string | null | undefined,
+): void {
+  prefetchReceiptLogo(logoUrl);
+  if (!logoUrl) return;
+  const paper = paperSize === "80mm" ? "80mm" : "58mm";
+  const size: "sm" | "md" | "lg" =
+    logoSize === "sm" || logoSize === "lg" ? logoSize : "md";
+  const dims = getLogoDimensions(paper, size);
+  prefetchReceiptLogoRaster(logoUrl, dims.width, logoShape);
 }
 
 type AppPage =
@@ -5230,7 +5248,7 @@ function ReceiptModal({
         if (!isCancelled && fresh) {
           setReceiptSettings(fresh);
           // Simpan/cache logo struk secara lokal saat online agar Mode Presisi tetap jalan offline.
-          prefetchReceiptLogo(fresh.logo_url || activeLogo || null);
+          warmReceiptLogoForPrint(fresh.logo_url || activeLogo || null, fresh.paper_size, fresh.logo_size, fresh.logo_shape);
         }
       })
       .catch((err) => {
@@ -5591,8 +5609,11 @@ function ReceiptModal({
                   }
                   setReceiptSettings(printSettings);
                   // Cache logo struk saat online agar Mode Presisi tetap menampilkan logo offline.
-                  prefetchReceiptLogo(
+                  warmReceiptLogoForPrint(
                     printSettings.logo_url || activeLogo || receiptSettings.logo_url || null,
+                    printSettings.paper_size,
+                    printSettings.logo_size,
+                    printSettings.logo_shape,
                   );
                   const res = await printReceipt({
                     businessId: receiptSettings.business_id,
@@ -7072,7 +7093,7 @@ function PosPage({
         refresh: () =>
           loadActiveReceiptSettings(snapshot.businessId || undefined, selectedOutletId || null),
       }).then((latestSettings) => {
-        prefetchReceiptLogo(latestSettings.logo_url || snapshot.logo || null);
+        warmReceiptLogoForPrint(latestSettings.logo_url || snapshot.logo || null, latestSettings.paper_size, latestSettings.logo_size, latestSettings.logo_shape);
         const { payload, receiptSettings } = buildThermalPayloadFromReceiptData(
           receiptPayload,
           latestSettings,
@@ -8332,12 +8353,13 @@ function PosPage({
             outletId: selectedOutletId && selectedOutletId !== "all" ? selectedOutletId : null,
           },
         );
-        prefetchReceiptLogo(
-          getActiveReceiptSettings(
+        {
+          const rs = getActiveReceiptSettings(
             snapshot.businessId || undefined,
             selectedOutletId && selectedOutletId !== "all" ? selectedOutletId : null,
-          ).logo_url || null,
-        );
+          );
+          warmReceiptLogoForPrint(rs.logo_url || null, rs.paper_size, rs.logo_size, rs.logo_shape);
+        }
       } catch (qrisSnapErr) {
         console.warn("[POS] Gagal menyimpan snapshot QRIS lokal:", qrisSnapErr);
       }

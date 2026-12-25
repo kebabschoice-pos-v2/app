@@ -1,21 +1,20 @@
 /**
  * Offline-first receipt settings resolver for printing.
  *
- * Rules (v2.0.120):
- * - Offline (`navigator.onLine === false`): return the local cache in 0 ms — never call fetch.
- * - Online: refresh receipt_settings from the server, but NEVER block printing more than
- *   `RECEIPT_PRINT_SETTINGS_TIMEOUT_MS` (1500 ms). A slow / failed / timed-out request
- *   silently falls back to the local cache so the receipt still prints.
- *
- * Kept dependency-free (only the local cache module) so it can be unit-tested in Node.
+ * Rules (v2.0.132):
+ * - Offline: return local cache instantly — never call fetch.
+ * - Online + persisted cache: return cache in 0 ms (stale-while-revalidate); refresh runs in background.
+ * - Online + no cache: refresh from server with a hard upper bound (`RECEIPT_PRINT_SETTINGS_TIMEOUT_MS`).
  */
 
 import {
+  cacheReceiptSettingsLocally,
   getActiveReceiptSettings,
+  hasPersistedReceiptSettingsCache,
   type ReceiptSettings,
 } from "./receipt-settings-cache.ts";
 
-/** Strict upper bound (ms) for refreshing receipt settings right before printing. */
+/** Strict upper bound (ms) for the first receipt_settings fetch when no local cache exists. */
 export const RECEIPT_PRINT_SETTINGS_TIMEOUT_MS = 1500;
 
 /** True only when the browser explicitly reports it is offline. */
@@ -28,10 +27,34 @@ export interface ResolveReceiptSettingsForPrintOptions {
   outletId?: string | null;
   /** Pre-resolved cache; when omitted the active cache is read synchronously. */
   cachedSettings?: ReceiptSettings | null;
-  /** Server refresh (loadActiveReceiptSettings). Never awaited beyond timeoutMs. */
+  /** Server refresh (loadActiveReceiptSettings). Never awaited beyond timeoutMs when cache is empty. */
   refresh?: () => Promise<ReceiptSettings | null | undefined>;
   /** Override for tests; defaults to RECEIPT_PRINT_SETTINGS_TIMEOUT_MS. */
   timeoutMs?: number;
+}
+
+function scheduleReceiptSettingsRefresh(
+  options: ResolveReceiptSettingsForPrintOptions,
+  cached: ReceiptSettings,
+): void {
+  const refresh = options.refresh;
+  if (!refresh) return;
+  void Promise.resolve()
+    .then(() => refresh())
+    .then((fresh) => {
+      if (!fresh) return;
+      const biz =
+        options.businessId ||
+        fresh.business_id ||
+        cached.business_id ||
+        "default";
+      const outlet =
+        options.outletId !== undefined ? options.outletId : fresh.outlet_id ?? cached.outlet_id ?? null;
+      cacheReceiptSettingsLocally(biz, outlet, fresh);
+    })
+    .catch((err) => {
+      console.warn("[receipt-print-settings] background refresh failed; cache unchanged:", err);
+    });
 }
 
 export async function resolveReceiptSettingsForPrint(
@@ -41,16 +64,21 @@ export async function resolveReceiptSettingsForPrint(
     options.cachedSettings ||
     getActiveReceiptSettings(options.businessId, options.outletId);
 
-  // Offline: instant local cache, no server wait and no fetch at all.
-  if (isReceiptPrintOffline()) {
+  if (isReceiptPrintOffline() || !options.refresh) {
+    return cached;
+  }
+
+  const hasPersistedCache =
+    options.cachedSettings != null ||
+    hasPersistedReceiptSettingsCache(options.businessId, options.outletId);
+
+  // Cache-first: never block the print job on Supabase when we already have settings locally.
+  if (hasPersistedCache) {
+    scheduleReceiptSettingsRefresh(options, cached);
     return cached;
   }
 
   const refresh = options.refresh;
-  if (!refresh) {
-    return cached;
-  }
-
   const requestedTimeout = Number(options.timeoutMs);
   const timeoutMs =
     Number.isFinite(requestedTimeout) && requestedTimeout > 0
@@ -59,7 +87,6 @@ export async function resolveReceiptSettingsForPrint(
 
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // Always attach a catch so a late rejection after the timeout never becomes unhandled.
   const refreshPromise: Promise<ReceiptSettings> = Promise.resolve()
     .then(() => refresh())
     .then((fresh) => (fresh ? fresh : cached))
@@ -71,7 +98,7 @@ export async function resolveReceiptSettingsForPrint(
   const timeoutPromise = new Promise<ReceiptSettings>((resolve) => {
     timer = setTimeout(() => {
       console.warn(
-        `[receipt-print-settings] refresh timed out after ${timeoutMs}ms; using local cache`,
+        `[receipt-print-settings] refresh timed out after ${timeoutMs}ms; using defaults/cache`,
       );
       resolve(cached);
     }, timeoutMs);

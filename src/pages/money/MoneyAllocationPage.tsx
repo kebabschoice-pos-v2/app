@@ -46,7 +46,10 @@ import {
   type DateRangePreset,
 } from "@/services/reports.service";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
-import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
+import {
+  deduplicateSalesOrders,
+  normalizeSalesOrderNumberKey,
+} from "@/lib/sales-order-dedupe";
 import {
   fetchSalesOrdersForAccessibleBusinesses,
   resolveSalesOrderBusinessId,
@@ -427,6 +430,7 @@ export function MoneyAllocationPage({
 
   const loadData = useCallback(async () => {
     const requestId = ++loadRequestIdRef.current;
+    moneyAllocationCommittedRef.current = false;
     try {
       setLoading(true);
 
@@ -566,10 +570,14 @@ export function MoneyAllocationPage({
         withTimeout(getStockMovements(bId), 4500, [] as StockMovementRecord[]),
         withTimeout(getHRStaffProfiles(bId), 4500, [] as StaffProfile[]),
         withTimeout(Promise.resolve(cmQuery), 4000, { data: [] as any[] } as any),
-        fetchPeriodOrders().then((res) => ({
-          data: res.data,
-          error: res.error,
-        })),
+        withTimeout(
+          fetchPeriodOrders().then((res) => ({
+            data: res.data,
+            error: res.error,
+          })),
+          4500,
+          { data: scopedSnapshotOrders, error: null },
+        ),
         withTimeout(
           Promise.resolve(
             supabase
@@ -600,7 +608,10 @@ export function MoneyAllocationPage({
         error: null,
       });
       if (!isOffline && dbOrdersSettled.status === "rejected") {
-        throw dbOrdersSettled.reason;
+        console.warn(
+          "[MoneyAllocationPage] period sales_orders fetch rejected; using snapshot orders:",
+          dbOrdersSettled.reason,
+        );
       }
       const outletDataResponse = getSettledValue(outletDataSettled, { data: [] as any[] });
       const menuItemsFromApi = getSettledValue(menuItemsSettled, [] as any[]);
@@ -893,12 +904,16 @@ export function MoneyAllocationPage({
             const recent = JSON.parse(rawRecent);
             if (Array.isArray(recent)) {
               for (const r of recent) {
-                if (
-                  r &&
-                  r.id &&
-                  (!r.business_id || targetBizIds.includes(r.business_id)) &&
-                  !validOrders.some((v) => v.id === r.id)
-                ) {
+                if (!r || (!r.id && !r.order_number)) continue;
+                if (r.business_id && !targetBizIds.includes(r.business_id)) continue;
+                const recentNum = normalizeSalesOrderNumberKey(r.order_number);
+                const duplicateByNumber =
+                  recentNum &&
+                  validOrders.some(
+                    (v) => normalizeSalesOrderNumberKey(v.order_number) === recentNum,
+                  );
+                const duplicateById = r.id && validOrders.some((v) => v.id === r.id);
+                if (!duplicateByNumber && !duplicateById) {
                   validOrders.push(r);
                 }
               }
@@ -1304,22 +1319,17 @@ export function MoneyAllocationPage({
   }, [snapshot?.businessId, selectedOutletId, moneyPeriodFilter, dateRange, startDate, endDate]);
 
   useEffect(() => {
-    // SAFETY TIMER CONTRACT: only releases the spinner so a stalled network cannot lock the
-    // screen. It must NEVER clear, reset, or short-circuit omzet/transaksi/ledger state —
-    // loadData owns every data field and commits it (guarded by requestId) whenever
-    // Promise.allSettled + the sales-order fetch finish, even after this timer has fired.
+    // SAFETY TIMER (v2.0.132): unlock KPI when loadData stalls. Never blank omzet — keep seeded
+    // snapshot salesOrders / existing state; only end the skeleton.
     const safetyTimer = setTimeout(() => {
-      // If loadData has not committed real data yet, revealing the KPI grid now would render
-      // Rp 0. Keep the skeleton up instead; loadData's finally block always clears loading.
       if (!moneyAllocationCommittedRef.current) {
         console.warn(
-          "[MoneyAllocationPage] safetyTimer fired before data commit; keeping skeleton so omzet is never blanked",
+          "[MoneyAllocationPage] safetyTimer: loadData belum commit; tampilkan KPI dari snapshot/seed yang ada",
         );
-        return;
+      } else {
+        console.warn("[MoneyAllocationPage] safetyTimer released the spinner after data commit");
       }
-      console.warn(
-        "[MoneyAllocationPage] safetyTimer released the spinner; data commit already applied",
-      );
+      setHasLoadedData(true);
       setLoading(false);
     }, MONEY_ALLOCATION_SAFETY_TIMEOUT_MS);
     loadData();

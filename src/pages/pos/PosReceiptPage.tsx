@@ -53,6 +53,7 @@ import {
   type ReceiptSettings,
 } from "@/services/receipt.service";
 import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView";
+import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
 
 interface ReceiptOrder {
   id: string;
@@ -409,6 +410,7 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
         }
 
         // Sort descending by created_at
+        mapped = deduplicateSalesOrders(mapped) as ReceiptOrder[];
         mapped.sort((a, b) => {
           const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
           const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;

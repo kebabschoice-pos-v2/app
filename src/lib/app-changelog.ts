@@ -1,7 +1,17 @@
-export const APP_RELEASE_VERSION = "2.0.130";
+export const APP_RELEASE_VERSION = "2.0.131";
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_131 = {
+  version: "2.0.131",
+  title: "Struk ganda hilang, judul cabang & menu tebal, TOTAL proporsional",
+  bullets: [
+    "Laporan & Riwayat tidak lagi menampilkan dua struk untuk satu pesanan (dedupe per nomor pesanan)",
+    "Konfirmasi QRIS/WA dilindungi in-flight guard agar satu pesanan tidak diproses dua kali",
+    "Judul cabang 58mm selalu NORMAL + BOLD; nama menu selalu BOLD; TOTAL mengikuti ukuran menu",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_130 = {
   version: "2.0.130",
@@ -344,6 +354,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.131",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_131.title,
+    summary:
+      "Satu pesanan tidak lagi tampil dua struk di Laporan/Riwayat; judul cabang NORMAL+BOLD; nama menu selalu BOLD; TOTAL mengikuti ukuran menu.",
+    location: "POS Laporan, Riwayat & Cetak Struk",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.130",
     badge: "Perbaikan",

@@ -194,6 +194,7 @@ const pushNotificationPayload = await loadTypeScriptModule("src/lib/push-notific
 const pushDataUpdated = await loadTypeScriptModule("src/lib/push-data-updated.ts");
 const notificationAlert = await loadTypeScriptModule("src/lib/notification-alert.ts");
 const wasteFeature = await loadTypeScriptModule("src/lib/waste-feature.ts");
+const salesOrderDedupe = await loadTypeScriptModule("src/lib/sales-order-dedupe.ts");
 console.log("\n▶ ANDROID BACK BUTTON PRIORITY");
 test("Closes the active overlay before navigating or exiting", () => {
   assert.deepStrictEqual(
@@ -12036,7 +12037,10 @@ test("Money Allocation report pipeline keeps the 73 production paid orders and n
   assert.strictEqual(orderReportingLogic.sumReportOrderRevenue(moneyAllOutlets), 1726556);
   assert.strictEqual(moneyAllOutlets.filter((order) => order.outlet_id === null).length, 9);
   assert.ok(moneyAllOutlets.every((order) => order.business_id === businessId));
-  assert.ok(moneySource.includes("filterRevenueOrders(validOrders)"));
+  assert.ok(
+    moneySource.includes("filterRevenueOrders(dedupedValidOrders)") &&
+      moneySource.includes("deduplicateSalesOrders(validOrders)"),
+  );
   assert.ok(
     moneySource.includes("filterReportOrdersByOutlet(normalizedSalesOrders, selectedOutletId)"),
   );
@@ -20577,7 +20581,7 @@ test("v2.0.130: header struk 58mm dua baris tanpa label kaku & satu tipe order",
 test("v2.0.130: TOTAL row scaling font_size small vs normal/large", () => {
   const thermal = readSrc("src/services/thermal-printer.service.ts");
   const paper = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
-  assert.ok(thermal.includes('receiptFontSize === "sm"') && thermal.includes("ESC_POS.TEXT_NORMAL"));
+  assert.ok(thermal.includes("totalEscSize") && thermal.includes("ESC_POS.TEXT_NORMAL"));
   assert.ok(thermal.includes("totalDrawPx") && thermal.includes("isSmallReceiptFont"));
   assert.ok(paper.includes("totalDisplayPx") && paper.includes('settings.font_size === "sm"'));
   assert.ok(paper.includes("menuTextLarge"), "menu_text_size preset must remain intact");
@@ -20595,6 +20599,152 @@ test("v2.0.130: receipt-image Forest Noir — aksen, strip total, QRIS tunai", (
   assert.ok(img.includes("Status") || img.includes("LUNAS") || img.includes("Menunggu Pembayaran"));
   assert.ok(img.includes("Kembalian"));
 });
+test("v2.0.131: dedupe struk ganda — satu order_number dengan id lokal vs id server", () => {
+  const rows = [
+    {
+      id: "server-uuid-1",
+      order_number: "PJ-20261225-010",
+      total: 45000,
+      customer_name: "Budi",
+      created_at: "2026-12-25T10:00:00.000Z",
+    },
+    {
+      id: "client-idempotency-uuid",
+      order_number: "PJ-20261225-010",
+      total: 45000,
+      items: [{ name: "Kebab", quantity: 1 }],
+      created_at: "2026-12-25T10:00:00.000Z",
+    },
+  ];
+  const deduped = salesOrderDedupe.deduplicateSalesOrders(rows);
+  assert.strictEqual(deduped.length, 1, "order_number sama harus jadi satu baris");
+  assert.strictEqual(deduped[0].id, "server-uuid-1", "id server dipertahankan");
+  assert.strictEqual(deduped[0].customer_name, "Budi");
+  assert.ok(Array.isArray(deduped[0].items) && deduped[0].items.length === 1, "items lokal ikut tergabung");
+
+  const distinct = salesOrderDedupe.deduplicateSalesOrders([
+    { id: "a", order_number: "PJ-001" },
+    { id: "b", order_number: "PJ-002" },
+  ]);
+  assert.strictEqual(distinct.length, 2, "order_number berbeda tetap terpisah");
+
+  const posApp = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(
+    posApp.includes("deduplicateSalesOrders([...rawDbOrders, ...localSavedOrders])"),
+    "loadSnapshot harus dedupe berdasarkan order_number",
+  );
+  assert.ok(
+    posApp.includes("finalizeQrisInFlightRef") && posApp.includes("finalizePaidQrisOrderInternal"),
+    "finalize QRIS/WA harus punya in-flight guard anti dobel",
+  );
+  assert.ok(
+    posApp.includes("patchRecentOrderCanonicalId(orderNumber, order.id") &&
+      posApp.includes("patchRecentOrderCanonicalId(receiptOrderNumber, persistedOrderId"),
+    "recent_orders harus direkonsiliasi ke id server",
+  );
+  const reports = readSrc("src/services/reports.service.ts");
+  assert.ok(
+    reports.includes("deduplicateSalesOrders(rawAllOrders)"),
+    "Laporan harus dedupe order_number",
+  );
+  const offline = readSrc("src/services/offline-sync.service.ts");
+  assert.ok(
+    offline.includes('.eq("order_number", tx.order_number)'),
+    "offline sync tetap cek order_number sebelum insert",
+  );
+});
+
+test("v2.0.131: ESC/POS 58mm Normal — judul cabang NORMAL+BOLD, menu BOLD, TOTAL NORMAL+BOLD", () => {
+  const payload = {
+    storeName: "Kebabs Choice",
+    outletName: "Pondok Jaya",
+    orderNumber: "PJ-20261225-011",
+    paymentMethod: "cash",
+    items: [{ name: "1 Original Small", quantity: 1, price: 11000, subtotal: 11000 }],
+    total: 11000,
+    subtotal: 11000,
+  };
+  const bytes = Buffer.from(
+    thermalPrinterMod.encodeEscPosReceipt(payload, {
+      paper_size: "58mm",
+      font_size: "md",
+      menu_text_size: "normal",
+      store_name_size: "lg",
+      show_logo: false,
+    }),
+  );
+  const find = (seq, from = 0) => {
+    const idx = bytes.indexOf(Buffer.from(seq), from);
+    return idx;
+  };
+  const boldOn = [0x1b, 0x45, 0x01];
+  const boldOff = [0x1b, 0x45, 0x00];
+  const normal = [0x1d, 0x21, 0x00];
+  const doubleH = [0x1d, 0x21, 0x01];
+
+  const storeIdx = find(Buffer.from("Kebabs Choice").toString("binary"));
+  assert.ok(storeIdx > 0, "judul cabang harus tercetak");
+  const beforeStore = bytes.subarray(Math.max(0, storeIdx - 24), storeIdx);
+  assert.ok(beforeStore.includes(Buffer.from(boldOn)), "judul cabang harus BOLD");
+  assert.ok(beforeStore.includes(Buffer.from(normal)), "judul cabang harus NORMAL (GS ! 0x00)");
+  assert.ok(
+    !beforeStore.includes(Buffer.from(doubleH)),
+    "judul cabang tidak boleh double-height walau store_name_size lg",
+  );
+
+  const itemIdx = find(Buffer.from("1 Original Small"));
+  assert.ok(itemIdx > 0, "nama menu harus tercetak");
+  const beforeItem = bytes.subarray(Math.max(0, itemIdx - 16), itemIdx);
+  assert.ok(beforeItem.includes(Buffer.from(boldOn)), "nama menu harus BOLD");
+  assert.ok(!beforeItem.includes(Buffer.from(doubleH)), "menu Normal tidak boleh double-height");
+
+  const totalIdx = find(Buffer.from("TOTAL"));
+  assert.ok(totalIdx > 0, "baris TOTAL harus tercetak");
+  const beforeTotal = bytes.subarray(Math.max(0, totalIdx - 16), totalIdx);
+  assert.ok(beforeTotal.includes(Buffer.from(boldOn)), "TOTAL harus BOLD");
+  assert.ok(beforeTotal.includes(Buffer.from(normal)), "TOTAL Normal harus NORMAL + BOLD");
+  assert.ok(!beforeTotal.includes(Buffer.from(doubleH)), "TOTAL Normal tidak boleh double-height");
+  assert.ok(find(boldOff, totalIdx) > totalIdx, "BOLD harus dimatikan setelah TOTAL");
+});
+
+test("v2.0.131: ESC/POS 58mm Besar — menu double-height+BOLD, TOTAL double-height+BOLD", () => {
+  const payload = {
+    storeName: "Kebabs Choice",
+    outletName: "Pondok Jaya",
+    orderNumber: "PJ-20261225-012",
+    paymentMethod: "cash",
+    items: [{ name: "1 Original Small", quantity: 1, price: 11000, subtotal: 11000 }],
+    total: 11000,
+    subtotal: 11000,
+  };
+  const bytes = Buffer.from(
+    thermalPrinterMod.encodeEscPosReceipt(payload, {
+      paper_size: "58mm",
+      font_size: "md",
+      menu_text_size: "large",
+      show_logo: false,
+    }),
+  );
+  const find = (seq, from = 0) => bytes.indexOf(Buffer.from(seq), from);
+  const boldOn = [0x1b, 0x45, 0x01];
+  const normal = [0x1d, 0x21, 0x00];
+  const doubleH = [0x1d, 0x21, 0x01];
+
+  const itemIdx = find(Buffer.from("1 Original Small"));
+  assert.ok(itemIdx > 0);
+  const beforeItem = bytes.subarray(Math.max(0, itemIdx - 16), itemIdx);
+  assert.ok(beforeItem.includes(Buffer.from(boldOn)), "menu Besar harus BOLD");
+  assert.ok(beforeItem.includes(Buffer.from(doubleH)), "menu Besar harus double-height");
+  const afterItem = bytes.subarray(itemIdx, itemIdx + 80);
+  assert.ok(afterItem.includes(Buffer.from(normal)), "ukuran menu direset setelah nama menu");
+
+  const totalIdx = find(Buffer.from("TOTAL"));
+  assert.ok(totalIdx > 0);
+  const beforeTotal = bytes.subarray(Math.max(0, totalIdx - 16), totalIdx);
+  assert.ok(beforeTotal.includes(Buffer.from(boldOn)), "TOTAL Besar harus BOLD");
+  assert.ok(beforeTotal.includes(Buffer.from(doubleH)), "TOTAL Besar harus double-height");
+});
+
 await settleAsyncTests();
 
 console.log("\n==================================================");

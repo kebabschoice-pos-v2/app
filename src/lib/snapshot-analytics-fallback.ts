@@ -13,6 +13,7 @@ import {
 } from "@/lib/channel-pricing";
 import { getWibParts, listWibDays, toWibDateString } from "@/lib/indonesia-date";
 import { getOrderReportTimestamp, getReportOrderTaxAmount, isRevenueOrderStatus } from "@/lib/order-reporting";
+import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
 
 export const ANALYTICS_LOAD_TIMEOUT_MS = 4_500;
 
@@ -83,15 +84,17 @@ export function buildSnapshotAnalyticsFallback(
           },
         ];
 
-  const scopedOrders = (snapshot.orders || []).filter((ord) => {
-    if (ord.business_id && ord.business_id !== businessId) return false;
-    if (!isRevenueOrderStatus(ord.status)) return false;
-    if (filter.outletId && filter.outletId !== "all") {
-      const resolvedOutlet = normalizeOrderOutletId(ord.outlet_id, outletScope);
-      if (resolvedOutlet !== filter.outletId) return false;
-    }
-    return isDateWithinFilter(getOrderReportTimestamp(ord), filter);
-  });
+  const scopedOrders = deduplicateSalesOrders(
+    (snapshot.orders || []).filter((ord) => {
+      if (ord.business_id && ord.business_id !== businessId) return false;
+      if (!isRevenueOrderStatus(ord.status)) return false;
+      if (filter.outletId && filter.outletId !== "all") {
+        const resolvedOutlet = normalizeOrderOutletId(ord.outlet_id, outletScope);
+        if (resolvedOutlet !== filter.outletId) return false;
+      }
+      return isDateWithinFilter(getOrderReportTimestamp(ord), filter);
+    }),
+  );
 
   const totalRevenue = scopedOrders.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0);
   const totalOrders = scopedOrders.length;

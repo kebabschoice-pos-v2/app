@@ -1577,9 +1577,20 @@ export async function renderThermalReceiptWysiwygRaster(
     y += 8;
 
     const isSmallReceiptFont = settings.font_size === "sm";
+    const menuTextLargeCanvas =
+      String(
+        (settings as { menu_text_size?: string }).menu_text_size ||
+          (payload as { menu_text_size?: string }).menu_text_size ||
+          "normal",
+      ).toLowerCase() === "large" ||
+      String(
+        (settings as { menu_text_size?: string }).menu_text_size ||
+          (payload as { menu_text_size?: string }).menu_text_size ||
+          "normal",
+      ).toLowerCase() === "besar";
     const totalDrawPx = isSmallReceiptFont
       ? itemTextPx
-      : settings.font_size === "lg"
+      : menuTextLargeCanvas
         ? Math.round(totalTextPx * 1.15)
         : totalTextPx;
     if (draw) {
@@ -1836,12 +1847,6 @@ export function encodeEscPosReceipt(
     "";
 
   // Font sizing per section
-  const storeNameSize =
-    settings.store_name_size ||
-    payload.store_name_size ||
-    payload.storeNameSize ||
-    "lg";
-
   const bodyFontSize =
     settings.font_size ||
     payload.font_size ||
@@ -1884,15 +1889,13 @@ export function encodeEscPosReceipt(
     }
   }
 
-  // Nama Toko: TEXT_DOUBLE_HEIGHT (lg) atau TEXT_BOLD (md)
+  // Nama Toko / Cabang selalu NORMAL + BOLD (tanpa double-height/double-width)
   if (showBusinessName !== false) {
-    appendBytes(ESC_POS.BOLD_ON);
-    if (storeNameSize === "lg") {
-      appendBytes(ESC_POS.TEXT_DOUBLE_HEIGHT);
-    }
-    appendLine(storeTitle);
     appendBytes(ESC_POS.TEXT_NORMAL);
+    appendBytes(ESC_POS.BOLD_ON);
+    appendLine(storeTitle);
     appendBytes(ESC_POS.BOLD_OFF);
+    appendBytes(ESC_POS.TEXT_NORMAL);
   }
 
   // Header selalu mengikuti lebar kolom font standar printer.
@@ -1954,7 +1957,8 @@ export function encodeEscPosReceipt(
   // Divider
   appendLine(divider);
 
-  // 4. Items List: standard font, or TEXT_DOUBLE_HEIGHT (lg)
+  // 4. Items List: nama menu selalu BOLD; ukuran mengikuti menu_text_size
+  //    Normal -> NORMAL + BOLD, Besar -> double-height + BOLD. Modifier tetap normal.
   appendBytes(bodyFontCommand);
   appendBytes(bodyTextSizeCommand);
 
@@ -1985,7 +1989,7 @@ export function encodeEscPosReceipt(
           }),
         },
         maxChars,
-        { emphasize: emphasizeMenuItems },
+        { itemBold: true, menuLarge: emphasizeMenuItems },
       ),
     );
   }
@@ -2028,13 +2032,8 @@ export function encodeEscPosReceipt(
     appendLine(formatTwoColumn(taxLabel, formatCurrency(taxVal), maxChars));
   }
 
-  const receiptFontSize = String(bodyFontSize).toLowerCase();
-  const totalEscSize =
-    receiptFontSize === "lg"
-      ? ESC_POS.TEXT_DOUBLE_SIZE
-      : receiptFontSize === "sm"
-        ? ESC_POS.TEXT_NORMAL
-        : ESC_POS.TEXT_DOUBLE_HEIGHT;
+  // TOTAL: Normal -> NORMAL + BOLD, Besar -> double-height + BOLD
+  const totalEscSize = emphasizeMenuItems ? ESC_POS.TEXT_DOUBLE_HEIGHT : ESC_POS.TEXT_NORMAL;
   appendBytes(ESC_POS.BOLD_ON);
   appendBytes(totalEscSize);
   appendLine(formatTwoColumn("TOTAL", formatCurrency(payload.total), maxChars));

@@ -129,13 +129,14 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       "large";
     const itemRowFontPx = menuTextLarge ? Math.round(itemTextPx * 1.35) : itemTextPx;
     const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
+    // TOTAL: Normal -> ukuran normal + bold; Besar -> ikut menu besar (double-height) + bold
     const totalDisplayPx =
       settings.font_size === "sm"
         ? itemTextPx
-        : settings.font_size === "lg"
+        : menuTextLarge
           ? Math.round(totalTextPx * 1.15)
           : totalTextPx;
-    const totalWeightClass = settings.font_size === "sm" ? "font-bold" : "font-black";
+    const totalWeightClass = "font-black";
     const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
     const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
     const feedLines = Number.isFinite(Number(settings.feed_lines))

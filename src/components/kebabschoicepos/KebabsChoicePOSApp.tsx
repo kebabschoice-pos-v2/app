@@ -400,6 +400,10 @@ import { PosCafeTablesPanel } from "@/components/pos/PosCafeTablesPanel";
 import { PosSplitBillModal, type SplitBillSource } from "@/components/pos/PosSplitBillModal";
 import type { PosCheckoutExtras } from "@/lib/pos-checkout-context";
 import { toLiveSalesOrderPayload } from "@/lib/sales-order-persistence";
+import {
+  deduplicateSalesOrders,
+  patchRecentOrderCanonicalId,
+} from "@/lib/sales-order-dedupe";
 import type { OpenBillLine, OpenBillRecord } from "@/lib/open-bill-types";
 import { openBillLinesSubtotal } from "@/lib/open-bill-types";
 import {
@@ -1724,7 +1728,10 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     return ord;
   });
 
-  const rawMappedOrders = deduplicateEntitiesById([...rawDbOrders, ...localSavedOrders]);
+  // Dedupe by id AND order_number: a local checkout row (client idempotency UUID)
+  // and the server row created after sync/finalize share the same order_number
+  // but have different ids. Without this, Laporan shows the same order twice.
+  const rawMappedOrders = deduplicateSalesOrders([...rawDbOrders, ...localSavedOrders]);
   const mappedOrders = rawMappedOrders.map((ord) => ({
     ...ord,
     outlet_id: normalizeOrderOutletId(
@@ -4158,11 +4165,12 @@ function DashboardPage({
           map.set(o.id, existing ? { ...o, ...existing } : o);
         }
       });
-      return Array.from(map.values()).sort((a, b) => {
+      const merged = Array.from(map.values()).sort((a, b) => {
         const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
         const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
         return timeB - timeA;
       });
+      return deduplicateSalesOrders(merged);
     } catch {
       return baseOrders;
     }
@@ -7206,6 +7214,7 @@ function PosPage({
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
   const checkoutInFlightRef = useRef(false);
+  const finalizeQrisInFlightRef = useRef<Set<string>>(new Set());
 
   const productCategories = useMemo(() => {
     const cats = new Set<string>();
@@ -8928,8 +8937,25 @@ function PosPage({
     };
   }, [isQrisModalOpen, qrisModalData?.external_reference_id]);
 
-  // Finalize order after QRIS payment is confirmed PAID
+  // Finalize order after QRIS payment is confirmed PAID.
+  // In-flight guard: the QRIS status effect, the manual retry button and the WA
+  // "Konfirmasi Lunas" handler can all fire for the same order_number. Without
+  // this guard the same order is finalized twice (two receipts / two rows).
   async function finalizePaidQrisOrder(pendingOrder: any, settlementRef: string) {
+    if (!pendingOrder) return;
+    const guardKey = String(
+      pendingOrder.orderNumber || pendingOrder.order_number || "",
+    ).trim();
+    if (guardKey && finalizeQrisInFlightRef.current.has(guardKey)) return;
+    if (guardKey) finalizeQrisInFlightRef.current.add(guardKey);
+    try {
+      await finalizePaidQrisOrderInternal(pendingOrder, settlementRef);
+    } finally {
+      if (guardKey) finalizeQrisInFlightRef.current.delete(guardKey);
+    }
+  }
+
+  async function finalizePaidQrisOrderInternal(pendingOrder: any, settlementRef: string) {
     if (!pendingOrder) return;
     const {
       orderNumber,
@@ -9186,6 +9212,15 @@ function PosPage({
     }
 
     setQrisPersistError(null);
+
+    // Reconcile the local recent_orders row id with the canonical server id so
+    // Laporan/Riwayat never keeps both the client idempotency UUID and the
+    // server UUID for the same order_number.
+    if (order?.id) {
+      try {
+        patchRecentOrderCanonicalId(orderNumber, order.id, chosenOutletId);
+      } catch {}
+    }
 
     if (kdsEnabled && chosenOutletId && order?.id) {
       void pushKdsTicketsFromLines({
@@ -10548,6 +10583,11 @@ function PosPage({
           savedOrder.order_number === receiptOrderNumber ? newSalesOrder : savedOrder,
         );
       }
+      // Reconcile localStorage recent_orders to the canonical server id so the
+      // local idempotency UUID row is replaced, not duplicated.
+      try {
+        patchRecentOrderCanonicalId(receiptOrderNumber, persistedOrderId, chosenOutletId);
+      } catch {}
       void Promise.allSettled([
         // Open-bill state and newly registered customer are secondary to the recorded sale.
         (async () => {
@@ -14467,11 +14507,12 @@ function OrdersPage({
           map.set(o.id, existing ? { ...o, ...existing } : o);
         }
       });
-      return Array.from(map.values()).sort((a, b) => {
+      const merged = Array.from(map.values()).sort((a, b) => {
         const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
         const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
         return timeB - timeA;
       });
+      return deduplicateSalesOrders(merged);
     } catch {
       return baseOrders;
     }

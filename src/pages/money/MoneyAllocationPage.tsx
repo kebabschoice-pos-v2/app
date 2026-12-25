@@ -46,6 +46,7 @@ import {
   type DateRangePreset,
 } from "@/services/reports.service";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
+import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
 import {
   fetchSalesOrdersForAccessibleBusinesses,
   resolveSalesOrderBusinessId,
@@ -906,7 +907,8 @@ export function MoneyAllocationPage({
         } catch {}
       }
 
-      const cleanOrders = filterRevenueOrders(validOrders);
+      const dedupedValidOrders = deduplicateSalesOrders(validOrders);
+      const cleanOrders = filterRevenueOrders(dedupedValidOrders);
 
       // Recipe maps and metadata
       const recipes: Record<string, any> = {

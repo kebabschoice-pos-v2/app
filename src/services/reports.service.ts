@@ -19,6 +19,7 @@ import {
   type WibRangePreset,
 } from "@/lib/indonesia-date";
 import { fetchInChunks, DEFAULT_CHUNK_SIZE } from "@/lib/supabase-pagination";
+import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
 import {
   buildOrderMetadataFromItemRows,
   enrichReportOrderWithMergedMetadata,
@@ -496,7 +497,13 @@ export async function getComprehensiveAnalytics(
                 rOrd &&
                 rOrd.id &&
                 (!rOrd.business_id || targetBizIds.includes(rOrd.business_id)) &&
-                !rawAllOrders.some((existing) => existing.id === rOrd.id)
+                !rawAllOrders.some(
+                  (existing) =>
+                    existing.id === rOrd.id ||
+                    (rOrd.order_number &&
+                      String(existing.order_number || "").trim().toLowerCase() ===
+                        String(rOrd.order_number).trim().toLowerCase()),
+                )
               ) {
                 rawAllOrders.unshift({
                   id: rOrd.id,
@@ -517,8 +524,11 @@ export async function getComprehensiveAnalytics(
       } catch {}
     }
 
-    const rawOrders = rawAllOrders.filter((o) => isRevenueOrderStatus(o.status));
-    const rawVoidOrders = rawAllOrders.filter(
+    // Dedupe by id AND order_number so a local recent_orders row (client idempotency
+    // UUID) never doubles a server sales_orders row for the same order.
+    const dedupedAllOrders = deduplicateSalesOrders(rawAllOrders);
+    const rawOrders = dedupedAllOrders.filter((o) => isRevenueOrderStatus(o.status));
+    const rawVoidOrders = dedupedAllOrders.filter(
       (o) =>
         (o.status as string) === "void" ||
         o.status === "refunded" ||

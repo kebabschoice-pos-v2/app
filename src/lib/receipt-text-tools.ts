@@ -114,7 +114,7 @@ export interface EscPosReceiptItemBlock {
 export function encodeEscPosReceiptItemBlock(
   item: EscPosReceiptItemBlock,
   width: number,
-  options?: { emphasize?: boolean },
+  options?: { emphasize?: boolean; menuLarge?: boolean; itemBold?: boolean },
 ): Uint8Array {
   const maxChars = Math.max(1, Math.floor(width));
   const encoder = new TextEncoder();
@@ -122,11 +122,14 @@ export function encodeEscPosReceiptItemBlock(
   const appendText = (text: string) => bytes.push(...encoder.encode(text));
   const appendLine = (text: string) => appendText(`${text}\n`);
 
-  const emphasize = options?.emphasize === true;
-  if (emphasize) {
-    bytes.push(0x1b, 0x45, 0x01);
-    bytes.push(0x1d, 0x21, 0x01);
-  }
+  const menuLarge = options?.menuLarge === true || options?.emphasize === true;
+  const itemBold = options?.itemBold !== false;
+  // Menu Normal -> NORMAL + BOLD; Besar -> double-height + BOLD.
+  // Always emit the size command explicitly so a body font_size of "lg"
+  // never leaks double-height into Normal menu rows.
+  if (menuLarge) bytes.push(0x1d, 0x21, 0x01);
+  else bytes.push(0x1d, 0x21, 0x00);
+  if (itemBold) bytes.push(0x1b, 0x45, 0x01);
   const mainAmount = String(item.mainAmount || "").trim();
   const nameWidth = Math.max(1, maxChars - mainAmount.length - 1);
   const nameLines = wrapWordBoundaryText(item.label, nameWidth);
@@ -134,10 +137,8 @@ export function encodeEscPosReceiptItemBlock(
     appendLine(formatTwoColumn(nameLines[0]!, mainAmount, maxChars));
     for (const line of nameLines.slice(1)) appendLine(formatTwoColumn(line, "", maxChars));
   }
-  if (emphasize) {
-    bytes.push(0x1d, 0x21, 0x00);
-    bytes.push(0x1b, 0x45, 0x00);
-  }
+  if (menuLarge) bytes.push(0x1d, 0x21, 0x00);
+  if (itemBold) bytes.push(0x1b, 0x45, 0x00);
 
   for (const modifier of item.modifiers || []) {
     const prefix = "  - ";

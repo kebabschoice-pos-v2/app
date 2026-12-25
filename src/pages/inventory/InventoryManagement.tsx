@@ -82,6 +82,7 @@ import {
   sanitizeQuantityInput,
 } from "@/lib/input-formatters";
 import { normalizeOrderOutletId } from "@/lib/bom-analytics";
+import { deduplicateSalesOrders } from "@/lib/sales-order-dedupe";
 import {
   computeStockYieldEquivalent,
   formatYieldDefinitionLabel,
@@ -394,7 +395,7 @@ export function InventoryManagement() {
         } catch {}
       }
 
-      const cleanOrders = validOrders.filter(
+      const cleanOrders = deduplicateSalesOrders(validOrders).filter(
         (o) =>
           o.status !== "void" &&
           o.status !== "void_reversal" &&

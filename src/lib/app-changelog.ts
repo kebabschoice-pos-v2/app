@@ -1,5 +1,17 @@
-export const APP_RELEASE_VERSION = "2.0.132";
+export const APP_RELEASE_VERSION = "2.0.133";
 
+
+export const APP_RELEASE_NOTES_v2_0_133 = {
+  version: "2.0.133",
+  title: "Channel POS per cabang, pengingat SOP harian, laporan tutup shift all-in-one",
+  bullets: [
+    "HQ bisa menyalakan/mematikan tipe pesanan aktif (channel POS) per cabang; tombol channel di kasir mengikuti pengaturan itu",
+    "Pengingat SOP otomatis harian (09:00, 12:00, 14:00, 21:50 WIB) dengan aturan anti-ganggu saat transaksi + pengaturan & log kepatuhan di HQ",
+    "Laporan Tutup Shift All-in-One (PNG Forest Noir + thermal 58mm): modal awal, selisih laci vs setoran tunai, rincian kas keluar, stok masuk, kerusakan, kepatuhan SOP, catatan shift",
+    "Default filter Laporan/Riwayat Pesanan kini Hari Ini (WIB); pengguna tetap bisa ganti ke Semua/7 Hari/30 Hari/kustom",
+    "Edit Permintaan Stok pending di POS & HQ + satuan & konversi kemasan (tiang/pack/kg/gr/pcs) dan perbaikan tampilan modal Edit /inventory",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_132 = {
   version: "2.0.132",
@@ -363,6 +375,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.133",
+    badge: "Fitur Baru",
+    title: APP_RELEASE_NOTES_v2_0_133.title,
+    summary:
+      "Channel POS per cabang dari HQ, pengingat SOP harian anti-ganggu, laporan tutup shift all-in-one (PNG + thermal 58mm), default filter Hari Ini, dan edit permintaan stok pending.",
+    location: "POS, Laporan Shift & Pengaturan HQ",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.132",
     badge: "Perbaikan",

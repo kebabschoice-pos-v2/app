@@ -104,6 +104,7 @@ import {
   ChefHat,
   ListTodo,
   Wrench,
+  BellRing,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
@@ -389,6 +390,21 @@ import {
   anyCachedOutletHasKds,
   getCachedOutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
+import {
+  ORDER_TYPE_DEFINITIONS,
+  orderTypeGridColumnsClass,
+  parseOrderTypesConfig,
+  pickDefaultOrderType,
+} from "@/lib/order-types-config";
+import {
+  parseSopRemindersConfig,
+  sopConfigStorageKey,
+  type SopComplianceLogEntry,
+  type SopRemindersConfig,
+  type SopReminderSlot,
+} from "@/lib/sop-reminders";
+import { appendLocalSopLog, persistSopComplianceLog, readLocalSopLog } from "@/lib/pos-shift-operational";
+import { PosSopReminderLayer } from "@/components/pos/PosSopReminderLayer";
 import { computeOjolCommission, parseChannelPrices } from "@/lib/channel-pricing";
 import {
   repriceCartLineForOrderChannel,
@@ -586,6 +602,9 @@ const OwnerTasksPage = lazy(() =>
 const OutletMaintenanceHqPage = lazy(() =>
   import("@/pages/hq/OutletMaintenanceHqPage").then((m) => ({ default: m.OutletMaintenanceHqPage })),
 );
+const SopRemindersHqPage = lazy(() =>
+  import("@/pages/hq/SopRemindersHqPage").then((m) => ({ default: m.SopRemindersHqPage })),
+);
 const PosMaintenancePage = lazy(() =>
   import("@/components/pos/PosMaintenancePage").then((m) => ({ default: m.PosMaintenancePage })),
 );
@@ -681,6 +700,7 @@ type AppPage =
   | "dashboard"
   | "owner-tasks"
   | "outlet-maintenance"
+  | "sop-reminders"
   | "pos"
   | "pos-orders"
   | "pos-receipt"
@@ -2852,6 +2872,7 @@ function Sidebar({
     "receipt-settings",
     "printer-settings",
     "tax",
+    "sop-reminders",
     "payment",
     "integration",
     "profile",
@@ -3584,6 +3605,10 @@ function Sidebar({
                 <Puzzle className="size-3.5 shrink-0" />
                 <span>Integrasi</span>
               </Link>
+              <Link to="/sop-reminders" className={hqLinkClass(active === "sop-reminders")}>
+                <BellRing className="size-3.5 shrink-0" />
+                <span>Pengingat SOP</span>
+              </Link>
             </>
           )}
 
@@ -3717,6 +3742,7 @@ function MobileHqDrawer({
     active === "receipt-settings" ||
     active === "printer-settings" ||
     active === "tax" ||
+    active === "sop-reminders" ||
     active === "payment" ||
     active === "integration" ||
     active === "security" ||
@@ -4049,6 +4075,10 @@ function MobileHqDrawer({
                   <Link to="/integration" className={hqLinkClass(active === "integration")}>
                     <Puzzle className="size-3.5 shrink-0" />
                     <span>Integrasi</span>
+                  </Link>
+                  <Link to="/sop-reminders" className={hqLinkClass(active === "sop-reminders")}>
+                    <BellRing className="size-3.5 shrink-0" />
+                    <span>Pengingat SOP</span>
                   </Link>
                 </>
               )}
@@ -7065,11 +7095,116 @@ function PosPage({
     }
   }, [displayedProducts, selectedOutletId, snapshot.businessId]);
 
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const outletOperational = useMemo(
-    () => getCachedOutletOperationalConfig(selectedOutletId),
-    [selectedOutletId, snapshot.outlets],
-  );
+  const [orderType, setOrderType] = useState<PosOrderType>("take_away");
+    /** Channel POS aktif untuk cabang terpilih (v2.0.133 — default semua aktif). */
+    const enabledPosOrderTypes = useMemo(() => {
+      const outlet = (snapshot.outlets || []).find((o: any) => o?.id === selectedOutletId) as any;
+      if (!outlet) return ORDER_TYPE_DEFINITIONS;
+      const raw =
+        outlet?.order_types_config ??
+        outlet?.settings?.operational?.order_types_config ??
+        outlet?.settings?.order_types_config;
+      const parsed = parseOrderTypesConfig(raw);
+      const filtered = ORDER_TYPE_DEFINITIONS.filter((d) => parsed.enabled.includes(d.key));
+      return filtered.length > 0 ? filtered : ORDER_TYPE_DEFINITIONS;
+    }, [selectedOutletId, snapshot.outlets]);
+    const enabledPosOrderTypeKeysKey = enabledPosOrderTypes.map((d) => d.key).join(",");
+    /** Shortcut reset sesi kasir untuk pelanggan berikutnya: pakai default channel aktif. */
+    const resetPosOrderSessionForNextCustomer = useCallback(() => {
+      setOrderType(pickDefaultOrderType(enabledPosOrderTypeKeysKey.split(","), "take_away"));
+    }, [enabledPosOrderTypeKeysKey]);
+    // Jika channel yang sedang terpilih dimatikan HQ / cabang berganti, pindah ke default aktif.
+    useEffect(() => {
+      if (!enabledPosOrderTypeKeysKey) return;
+      const allowed = enabledPosOrderTypeKeysKey.split(",");
+      if (!allowed.includes(orderType)) {
+        setOrderType(pickDefaultOrderType(allowed, "take_away"));
+      }
+    }, [enabledPosOrderTypeKeysKey, orderType]);
+
+    const [cart, setCart] = useState<CartItem[]>([]);
+    const outletOperational = useMemo(
+      () => getCachedOutletOperationalConfig(selectedOutletId),
+      [selectedOutletId, snapshot.outlets],
+    );
+    const [sopConfig, setSopConfig] = useState<SopRemindersConfig | null>(() => {
+      try {
+        const bid = String(snapshot.businessId || "");
+        const raw =
+          (typeof window !== "undefined" &&
+            (localStorage.getItem(sopConfigStorageKey(bid, selectedOutletId)) ||
+              localStorage.getItem(sopConfigStorageKey(bid, null)))) ||
+          null;
+        return raw ? parseSopRemindersConfig(JSON.parse(raw)) : parseSopRemindersConfig(null);
+      } catch {
+        return parseSopRemindersConfig(null);
+      }
+    });
+    const [sopCompletedLog, setSopCompletedLog] = useState<SopComplianceLogEntry[]>(() => {
+      try {
+        return readLocalSopLog(String(snapshot.businessId || ""));
+      } catch {
+        return [];
+      }
+    });
+    useEffect(() => {
+      const bid = String(snapshot.businessId || "");
+      const outlet = (snapshot.outlets || []).find((o: any) => o?.id === selectedOutletId) as any;
+      const raw = outlet?.settings?.operational?.sop_reminders ?? outlet?.sop_reminders ?? null;
+      let next: SopRemindersConfig | null = null;
+      if (raw) next = parseSopRemindersConfig(raw);
+      if (!next) {
+        try {
+          const cached =
+            localStorage.getItem(sopConfigStorageKey(bid, selectedOutletId)) ||
+            localStorage.getItem(sopConfigStorageKey(bid, null));
+          if (cached) next = parseSopRemindersConfig(JSON.parse(cached));
+        } catch {}
+      }
+      if (next) setSopConfig(next);
+      setSopCompletedLog(readLocalSopLog(bid));
+    }, [snapshot.businessId, selectedOutletId, snapshot.outlets]);
+
+    const handleSopComplete = useCallback(
+      (slot: SopReminderSlot, checkedItems: string[]) => {
+        const bid = String(snapshot.businessId || "");
+        const outlet = (snapshot.outlets || []).find((o: any) => o?.id === selectedOutletId) as any;
+        const outletName = String(
+          outlet?.name ||
+            outlet?.outlet_name ||
+            (Array.isArray(snapshot.outlets) ? (snapshot.outlets.find((o: any) => o?.id === selectedOutletId) as any)?.name : "") ||
+            "Cabang",
+        );
+        let cashierName = "Kasir";
+        if (typeof window !== "undefined") {
+          cashierName =
+            localStorage.getItem("kebabschoicepos_active_cashier_name") ||
+            activeShift?.cashierName ||
+            "Kasir";
+        }
+        const nowMs = Date.now();
+        const d = new Date(nowMs + 7 * 60 * 60 * 1000);
+        const completedDate = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+        const entry: SopComplianceLogEntry = {
+          businessId: bid,
+          outletId: selectedOutletId,
+          outletName,
+          cashierName,
+          slotId: slot.id,
+          slotTitle: slot.title,
+          scheduledTime: slot.time,
+          completedDate,
+          completedAt: new Date(nowMs).toISOString(),
+          checkedItems,
+        };
+        appendLocalSopLog(bid, entry);
+        setSopCompletedLog((prev) => [entry, ...prev]);
+        void persistSopComplianceLog(entry);
+        toast.success(`SOP ${slot.time} ditandai selesai`, { description: slot.title });
+      },
+      [snapshot.businessId, snapshot.outlets, selectedOutletId, activeShift?.cashierName],
+    );
+
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "qris" | "ewallet" | "card">("cash");
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptData | null>(null);
   const autoConfirmedOrderRef = useRef<string | null>(null);
@@ -7411,7 +7546,6 @@ function PosPage({
   const [customizeQuantity, setCustomizeQuantity] = useState(1);
 
   // Order Type, Channels, and Queue Antrean State (Default: Take Away)
-  const [orderType, setOrderType] = useState<PosOrderType>("take_away");
 
   useEffect(() => {
     setCart((current) =>
@@ -7519,6 +7653,48 @@ function PosPage({
   const [cafeTablesOpen, setCafeTablesOpen] = useState(false);
   const [activeOpenBill, setActiveOpenBill] = useState<OpenBillRecord | null>(null);
   const [splitBillModalOpen, setSplitBillModalOpen] = useState(false);
+
+    const sopBusyState = useMemo(
+      () => ({
+        cartItemCount: cart.length,
+        isCustomerStepModalOpen,
+        isPaymentModalOpen,
+        isQrisModalOpen,
+        isQrisPendingLayerOpen: Boolean(isQrisModalOpen && qrisPendingOrder),
+        isCheckoutSuccessOpen: Boolean(completedReceipt),
+        isHeldOrdersModalOpen: heldOrdersModalOpen,
+        isShiftModalOpen: false,
+        isMobileCartDrawerOpen,
+        isSplitBillModalOpen: splitBillModalOpen,
+        isCafeTablesOpen: typeof cafeTablesOpen === "boolean" ? cafeTablesOpen : false,
+        isOrderQuickSearchOpen: orderQuickSearchOpen,
+        isMenuSearchActive:
+          menuSearch.trim().length > 0 &&
+          typeof document !== "undefined" &&
+          document.activeElement?.getAttribute("aria-label") === "Cari menu kasir",
+        isMemberSearchActive: memberSearchQuery.trim().length > 0,
+        isClosingShiftModalOpen: false,
+        isCashierSwitchModalOpen: false,
+        isBranchPosModalOpen: false,
+        isAddonModalOpen: Boolean(customizingProduct),
+      }),
+      [
+        cart.length,
+        isCustomerStepModalOpen,
+        isPaymentModalOpen,
+        isQrisModalOpen,
+        qrisPendingOrder,
+        completedReceipt,
+        heldOrdersModalOpen,
+        isMobileCartDrawerOpen,
+        splitBillModalOpen,
+        cafeTablesOpen,
+        orderQuickSearchOpen,
+        menuSearch,
+        memberSearchQuery,
+        customizingProduct,
+      ],
+    );
   const [splitBillSource, setSplitBillSource] = useState<SplitBillSource | null>(null);
   const nominalSplitMetaRef = useRef<{
     splitGroupId: string;
@@ -7570,7 +7746,7 @@ function PosPage({
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
     setActiveCartPopover(null);
-    setOrderType("take_away");
+    resetPosOrderSessionForNextCustomer();
     setCustomerQueueName("");
     setOjolOrderCode("");
     setTableNumber("");
@@ -7954,7 +8130,7 @@ function PosPage({
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
     setActiveCartPopover(null);
-    setOrderType("take_away");
+    resetPosOrderSessionForNextCustomer();
     setCustomerQueueName("");
     setOjolOrderCode("");
     setTableNumber("");
@@ -9425,7 +9601,7 @@ function PosPage({
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
     setActiveCartPopover(null);
-    setOrderType("take_away");
+    resetPosOrderSessionForNextCustomer();
     setCustomerQueueName("");
     setOjolOrderCode("");
     setTableNumber("");
@@ -9715,7 +9891,7 @@ function PosPage({
     setCart([]);
     setDiscountValue(0);
     setAppliedVoucher(null);
-    setOrderType("take_away");
+    resetPosOrderSessionForNextCustomer();
     setCustomerQueueName("");
     setOjolOrderCode("");
     setTableNumber("");
@@ -10546,7 +10722,7 @@ function PosPage({
     setIsCustomerStepModalOpen(false);
     setIsPaymentModalOpen(false);
     setIsMobileCartDrawerOpen(false);
-    setOrderType("take_away");
+    resetPosOrderSessionForNextCustomer();
     setOrderNotes("");
     setCustomerQueueName("");
     setOjolOrderCode("");
@@ -11039,6 +11215,14 @@ function PosPage({
               <span>Sync Sekarang</span>
             </button>
           )}
+
+          {/* Badge SOP (v2.0.133) — pil kecil tenang di header, klik untuk buka modal manual */}
+          <PosSopReminderLayer
+            config={sopConfig}
+            completedLog={sopCompletedLog}
+            busyState={sopBusyState}
+            onComplete={handleSopComplete}
+          />
 
           {/* Badge Cabang & Status Shift (Klik Langsung ke /pos/shift-cash) */}
           <Link
@@ -12056,37 +12240,35 @@ function PosPage({
                 </div>
               )}
 
-              {/* Tipe pesanan + info pelanggan — padat 2 baris (hemat ruang tablet) */}
+              {/* Tipe pesanan + info pelanggan — grid proporsional 1–4 channel aktif (v2.0.133) */}
               <div className="space-y-1">
                 <div className="grid grid-cols-12 gap-1 items-stretch">
-                  <div className="col-span-12 sm:col-span-7 grid grid-cols-4 gap-1">
-                    {(
-                      [
-                        { id: "take_away", label: "Take Away" },
-                        { id: "dine_in", label: "Dine In" },
-                        { id: "delivery", label: "Delivery" },
-                        { id: "whatsapp", label: "WhatsApp" },
-                      ] as Array<{ id: PosOrderType; label: string }>
-                    ).map((tItem) => (
-                      <button
-                        key={tItem.id}
-                        type="button"
-                        onClick={() => {
-                          playPosSound("option");
-                          setOrderType(tItem.id);
-                        }}
-                        className={cn(
-                          "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center cursor-pointer text-center truncate px-1 active:scale-95 transition-transform duration-100",
-                          orderType === tItem.id
-                            ? tItem.id === "take_away" || tItem.id === "whatsapp"
-                              ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                              : "bg-primary text-primary-foreground border-primary shadow-xs"
-                            : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
-                        )}
-                      >
-                        {tItem.label}
-                      </button>
-                    ))}
+                  <div className="col-span-12 sm:col-span-7">
+                    <div
+                      className={cn("grid gap-1", orderTypeGridColumnsClass(enabledPosOrderTypes.length))}
+                      role="group"
+                      aria-label="Pilih Tipe Pesanan"
+                    >
+                      {enabledPosOrderTypes.map((tItem) => (
+                        <button
+                          key={tItem.key}
+                          type="button"
+                          onClick={() => {
+                            playPosSound("option");
+                            setOrderType(tItem.key);
+                          }}
+                          className={cn(
+                            "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center cursor-pointer text-center truncate px-1 active:scale-95 transition-transform duration-100",
+                            orderType === tItem.key
+                              ? channelMetaMap[tItem.key]?.activeClass ||
+                                  "bg-primary text-primary-foreground border-primary shadow-xs"
+                              : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                          )}
+                        >
+                          {tItem.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div className="col-span-12 sm:col-span-5 flex items-center">
                     <input
@@ -12101,33 +12283,6 @@ function PosPage({
                   </div>
                 </div>
                 <div className="grid grid-cols-12 gap-1 items-stretch">
-                  <div className="col-span-12 sm:col-span-7 grid grid-cols-3 gap-1">
-                    {(
-                      [
-                        { id: "gofood", label: "GoFood" },
-                        { id: "grabfood", label: "GrabFood" },
-                        { id: "shopeefood", label: "ShopeeFood" },
-                      ] as Array<{ id: PosOrderType; label: string }>
-                    ).map((ojol) => (
-                      <button
-                        key={ojol.id}
-                        type="button"
-                        onClick={() => {
-                          playPosSound("option");
-                          setOrderType(ojol.id);
-                        }}
-                        className={cn(
-                          "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center text-center truncate px-1 active:scale-95 transition-transform duration-100",
-                          orderType === ojol.id
-                            ? (channelMetaMap[ojol.id].activeClass ||
-                                "bg-primary text-primary-foreground border-primary")
-                            : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
-                        )}
-                      >
-                        {ojol.label}
-                      </button>
-                    ))}
-                  </div>
                   <div className="col-span-12 sm:col-span-5 flex items-center">
                     <input
                       type="tel"
@@ -13632,7 +13787,7 @@ function PosPage({
           posCheckoutExtrasRef.current = null;
           setCart([]);
           setActiveCartPopover(null);
-          setOrderType("take_away");
+          resetPosOrderSessionForNextCustomer();
           setCustomerQueueName("");
           setOjolOrderCode("");
           setOrderNotes("");
@@ -14548,9 +14703,10 @@ function OrdersPage({
   const [ordersLimit, setOrdersLimit] = useState<number>(200);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [hasMoreOrders, setHasMoreOrders] = useState<boolean>(true);
+  // v2.0.133 (Fitur D): default filter Laporan/Riwayat Pesanan = "Hari Ini" (WIB).
   const [dateFilter, setDateFilter] = useState<
     "all" | "today" | "yesterday" | "7days" | "30days" | "custom"
-  >("all");
+  >("today");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
   const [expandedOrderList, setExpandedOrderList] = useState<{ filterKey: string; limit: number }>({
@@ -19691,6 +19847,9 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
     if (page === "outlet-maintenance") {
       return <OutletMaintenanceHqPage businessId={snapshot.businessId || ""} />;
+    }
+    if (page === "sop-reminders") {
+      return <SopRemindersHqPage businessId={snapshot.businessId || ""} />;
     }
     return <DashboardPage snapshot={snapshot} userName={profile.displayName} hqOperationalStatus={hqOperationalStatus} />;
   }, [page, snapshot, profile, activeCashierName, appManagerPermissions, isSnapshotLoading, hqOperationalStatus]);

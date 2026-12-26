@@ -6465,7 +6465,9 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
   );
   assert.ok(
     !posPageSlice.includes("Bungkus") &&
-      posPageSlice.includes('{ id: "take_away", label: "Take Away" }') &&
+      (posPageSlice.includes('{ id: "take_away", label: "Take Away" }') ||
+        (posPageSlice.includes("enabledPosOrderTypes.map((tItem)") &&
+          posPageSlice.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)"))) &&
       !posPageSlice.includes('activeCartPopover === "channel"') &&
       !posPageSlice.includes('activeCartPopover === "customer"') &&
       !posPageSlice.includes("Struk #{lastReceiptNotice.orderNumber}"),
@@ -6630,8 +6632,23 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
   const step2Modal = posAppCode.slice(smartCartEnd, step2End);
   const step2CompactLayout =
     step2Modal.includes("grid-cols-12") &&
-    step2Modal.includes("Take Away") &&
+    (step2Modal.includes("Take Away") || step2Modal.includes("{tItem.label}")) &&
     step2Modal.includes("Daftar Member Cepat");
+  const step2HasDynamicChannelGrid =
+    step2Modal.includes("enabledPosOrderTypes.map((tItem)") &&
+    step2Modal.includes("{tItem.label}") &&
+    step2Modal.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)");
+  const step2HasChannelButtons =
+    step2Modal.includes('{ id: "take_away", label: "Take Away" }') ||
+    step2HasDynamicChannelGrid;
+  const step2HasAllChannels =
+    (step2Modal.includes('{ id: "dine_in", label: "Dine In" }') &&
+      step2Modal.includes('{ id: "delivery", label: "Delivery" }') &&
+      step2Modal.includes('{ id: "whatsapp", label: "WhatsApp" }') &&
+      step2Modal.includes('{ id: "gofood", label: "GoFood" }') &&
+      step2Modal.includes('{ id: "grabfood", label: "GrabFood" }') &&
+      step2Modal.includes('{ id: "shopeefood", label: "ShopeeFood" }')) ||
+    step2HasDynamicChannelGrid;
   assert.ok(
     smartCartAside.includes('if (activeShift?.status !== "open")') &&
       smartCartAside.includes("setIsCustomerStepModalOpen(true)") &&
@@ -6641,13 +6658,8 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
       step2Modal.includes("document.body") &&
       step2Modal.includes("Umum") &&
       step2Modal.includes("Member") &&
-      step2Modal.includes('{ id: "take_away", label: "Take Away" }') &&
-      step2Modal.includes('{ id: "dine_in", label: "Dine In" }') &&
-      step2Modal.includes('{ id: "delivery", label: "Delivery" }') &&
-      step2Modal.includes('{ id: "whatsapp", label: "WhatsApp" }') &&
-      step2Modal.includes('{ id: "gofood", label: "GoFood" }') &&
-      step2Modal.includes('{ id: "grabfood", label: "GrabFood" }') &&
-      step2Modal.includes('{ id: "shopeefood", label: "ShopeeFood" }') &&
+      step2HasChannelButtons &&
+      step2HasAllChannels &&
       (step2Modal.includes("grid-cols-2 sm:grid-cols-4 gap-1.5") || step2CompactLayout) &&
       (step2Modal.includes("disabled") || step2CompactLayout) &&
       (step2Modal.includes("Nama Pelanggan / Antrean") || step2Modal.includes('aria-label="Nama Pelanggan / Antrean"')) &&
@@ -6929,7 +6941,8 @@ test("Enforces 128D biometric threshold <= 0.48, multi-frame enrollment & cross-
       !posAppCode.includes('aria-label="Order WA"') &&
       !posAppCode.includes("isWaOrderModalOpen") &&
       posAppCode.includes('| "whatsapp"') &&
-      posAppCode.includes('{ id: "whatsapp", label: "WhatsApp" }'),
+      (posAppCode.includes('{ id: "whatsapp", label: "WhatsApp" }') ||
+        posAppCode.includes("enabledPosOrderTypes.map((tItem)")),
     "ReceiptModal and OrdersPage (/pos/orders) must share PNG receipts via shareReceiptImage on Kirim Struk WA, /pos toolbar must remove Order WA button, and Step 2 popup must support WhatsApp channel",
   );
 
@@ -17529,9 +17542,9 @@ test("Egress guardrail v2.0.100: default periods, capped orders, shifts tanpa se
     path.resolve(process.cwd(), "src/pages/money/MoneyAllocationPage.tsx"),
     "utf8",
   );
-  assert.ok(menuSrc.includes('useState<DateRangePreset>("last_30_days")'));
-  assert.ok(outletSrc.includes('useState<DateRangePreset>("last_30_days")'));
-  assert.ok(moneySrc.includes('useState<DateRangePreset>("last_30_days")'));
+  assert.ok(menuSrc.includes('useState<DateRangePreset>("today")'));
+  assert.ok(outletSrc.includes('useState<DateRangePreset>("today")'));
+  assert.ok(moneySrc.includes('useState<DateRangePreset>("today")'));
 
   const appSrc = fs.readFileSync(
     path.resolve(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
@@ -20520,12 +20533,13 @@ test("v2.0.128: tagihan QRIS WA pakai struk putih receipt-image bukan banner hij
 });
 
 
-test("v2.0.129: default orderType kembali ke take_away setelah kirim WA / selesai transaksi", () => {
+test("v2.0.129 / v2.0.133: default orderType kembali ke take_away / channel aktif setelah kirim WA atau selesai transaksi", () => {
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  assert.ok(app.includes("setOrderType(\"take_away\")"));
+  assert.ok(app.includes("resetPosOrderSessionForNextCustomer"));
+  assert.ok(app.includes('pickDefaultOrderType(enabledPosOrderTypeKeysKey.split(","), "take_away")'));
   assert.ok(app.includes("clearCartAfterWaOrderPark"));
   const clearBlock = app.slice(app.indexOf("const clearCartAfterWaOrderPark ="), app.indexOf("// Checkout transaction", app.indexOf("const clearCartAfterWaOrderPark =")));
-  assert.ok(clearBlock.includes('setOrderType("take_away")'));
+  assert.ok(clearBlock.includes("resetPosOrderSessionForNextCustomer()"));
   assert.ok(clearBlock.includes('setNewCustomerName("")'));
   assert.ok(clearBlock.includes('setNewCustomerPhone("")'));
   assert.ok(clearBlock.includes('setOrderNotes("")'));
@@ -20852,6 +20866,308 @@ test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
   );
 });
 
+
+// ===========================================================================
+// Rilis 2.0.133 — Channel POS, Pengingat SOP, Laporan Tutup Shift All-in-One,
+// Default Filter Hari Ini, Edit Permintaan Stok Pending + Konversi Kemasan
+// ===========================================================================
+{
+  const orderTypes = await loadTypeScriptModule("src/lib/order-types-config.ts");
+
+  test("v2.0.133 (A): order-types-config normalisasi key, fallback semua aktif, minimal 1 aktif, default orderType", () => {
+    assert.deepStrictEqual(orderTypes.parseOrderTypesConfig(null).enabled, [
+      "take_away", "dine_in", "delivery", "whatsapp", "gofood", "grabfood", "shopeefood",
+    ]);
+    assert.deepStrictEqual(orderTypes.parseOrderTypesConfig({ enabled: [] }).enabled.length, 7);
+    assert.strictEqual(orderTypes.normalizeOrderTypeKey("Take Away"), "take_away");
+    assert.strictEqual(orderTypes.normalizeOrderTypeKey("dine-in"), "dine_in");
+    assert.strictEqual(orderTypes.normalizeOrderTypeKey("WA"), "whatsapp");
+    assert.strictEqual(orderTypes.normalizeOrderTypeKey("grab food"), "grabfood");
+    assert.strictEqual(orderTypes.normalizeOrderTypeKey("unknown"), null);
+    const partial = orderTypes.parseOrderTypesConfig({ enabled: ["dine_in", "gofood"] });
+    assert.deepStrictEqual(partial.enabled, ["dine_in", "gofood"]);
+    assert.strictEqual(orderTypes.validateOrderTypesConfig({ enabled: [] }).valid, false);
+    assert.strictEqual(orderTypes.validateOrderTypesConfig({ enabled: ["dine_in"] }).valid, true);
+    // Tidak boleh mematikan channel aktif terakhir.
+    const last = orderTypes.setOrderTypeEnabled({ enabled: ["dine_in"] }, "dine_in", false);
+    assert.deepStrictEqual(last.enabled, ["dine_in"]);
+    // Default: take_away bila aktif; selain itu opsi aktif pertama.
+    assert.strictEqual(orderTypes.pickDefaultOrderType({ enabled: ["dine_in", "take_away"] }), "take_away");
+    assert.strictEqual(orderTypes.pickDefaultOrderType({ enabled: ["gofood", "dine_in"] }), "dine_in");
+    assert.strictEqual(orderTypes.pickDefaultOrderType({ enabled: ["gofood", "shopeefood"] }), "gofood");
+    assert.strictEqual(orderTypes.orderTypeGridColumnsClass(1), "grid-cols-1");
+    assert.strictEqual(orderTypes.orderTypeGridColumnsClass(4), "grid-cols-4");
+  });
+
+  test("v2.0.133 (A): toggle channel tersimpan di outlet-operational-config & dipakai POS/HQ", () => {
+    const opSrc = readSrc("src/lib/outlet-operational-config.ts");
+    assert.ok(opSrc.includes("order_types_config"), "operational config harus punya order_types_config");
+    assert.ok(opSrc.includes("parseOrderTypesConfig"), "parser order types dihubungkan");
+    const outletSvc = readSrc("src/services/outlet.service.ts");
+    assert.ok(outletSvc.includes("updateOutletOrderTypesConfig"));
+    assert.ok(outletSvc.includes("fetchOutletOrderTypesConfig"));
+    const hq = readSrc("src/pages/OutletManagement.tsx");
+    assert.ok(hq.includes("Tipe Pesanan Aktif (Channel POS)"));
+    assert.ok(hq.includes("Minimal 1 tipe pesanan harus aktif"));
+    assert.ok(hq.includes("setOrderTypeEnabled"));
+    const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(app.includes("enabledPosOrderTypes"));
+    assert.ok(app.includes("resetPosOrderSessionForNextCustomer"));
+    assert.ok(app.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)"));
+    assert.ok(app.includes("pickDefaultOrderType(enabledPosOrderTypeKeysKey.split"));
+  });
+
+  const sop = await loadTypeScriptModule("src/lib/sop-reminders.ts");
+
+  test("v2.0.133 (B): sop-reminders jadwal default 09:00/12:00/14:00/21:50 & evaluasi WIB", () => {
+    const cfg = sop.parseSopRemindersConfig(null);
+    assert.strictEqual(cfg.enabled, true);
+    assert.deepStrictEqual(cfg.slots.map((x) => x.time), ["09:00", "12:00", "14:00", "21:50"]);
+    assert.strictEqual(cfg.slots[0].title, "Cek Persiapan Buka");
+    assert.strictEqual(cfg.slots[3].title, "Cek Keamanan & Tutup Outlet");
+    assert.ok(cfg.slots[3].checklist.some((c) => c.includes("regulator gas")));
+    assert.strictEqual(sop.normalizeSopTime("9:00"), "09:00");
+    assert.strictEqual(sop.normalizeSopTime("25:00"), null);
+
+    // 12:05 WIB = 05:05 UTC → slot 09:00 terlewat muncul paling awal; setelah 09:00 selesai → 12:00.
+    const nowMs = Date.UTC(2026, 11, 25, 5, 5, 0);
+    assert.strictEqual(sop.findDueSopSlot({ slots: cfg.slots, nowMs, completedLog: [] }).time, "09:00");
+    const log09 = [
+      { slotId: "sop_0900_buka", completedDate: "2026-12-25", completedAt: new Date(nowMs).toISOString() },
+    ];
+    const due = sop.findDueSopSlot({ slots: cfg.slots, nowMs, completedLog: log09 });
+    assert.strictEqual(due.time, "12:00");
+    // Slot 09:00 & 12:00 selesai → berikutnya 14:00 (07:30 UTC = 14:30 WIB).
+    const log = [
+      { slotId: "sop_0900_buka", completedDate: "2026-12-25", completedAt: new Date(nowMs).toISOString() },
+      { slotId: "sop_1200_siang", completedDate: "2026-12-25", completedAt: new Date(nowMs).toISOString() },
+    ];
+    assert.strictEqual(
+      sop.findDueSopSlot({ slots: cfg.slots, nowMs: Date.UTC(2026, 11, 25, 7, 30, 0), completedLog: log }).time,
+      "14:00",
+    );
+    // Snooze 5 menit → tidak muncul lagi sebelum lewat.
+    const snooze = sop.makeSopSnooze("sop_1200_siang", nowMs);
+    assert.strictEqual(sop.isSlotSnoozed(snooze, "sop_1200_siang", nowMs + 60_000), true);
+    assert.strictEqual(sop.isSlotSnoozed(snooze, "sop_1200_siang", nowMs + 6 * 60_000), false);
+  });
+
+  test("v2.0.133 (B): aturan KETAT anti-ganggu — modal SOP otomatis hanya saat cart kosong & tanpa modal", () => {
+    const clean = { cartItemCount: 0 };
+    assert.strictEqual(sop.canAutoShowSopModal(clean), true);
+    assert.strictEqual(sop.canAutoShowSopModal({ ...clean, cartItemCount: 2 }), false);
+    for (const flag of [
+      "isCustomerStepModalOpen", "isPaymentModalOpen", "isQrisModalOpen", "isCheckoutSuccessOpen",
+      "isHeldOrdersModalOpen", "isShiftModalOpen", "isMenuSearchActive", "isMobileCartDrawerOpen",
+    ]) {
+      assert.strictEqual(sop.canAutoShowSopModal({ ...clean, [flag]: true }), false, `${flag} harus memblokir auto-popup`);
+    }
+    const cfg = sop.parseSopRemindersConfig(null);
+    const nowMs = Date.UTC(2026, 11, 25, 5, 5, 0);
+    // Sibuk → badge tetap ada, autoShowSlot null. (09:00 sudah selesai → badge 12:00.)
+    const done09 = [{ slotId: "sop_0900_buka", completedDate: "2026-12-25", completedAt: new Date(nowMs).toISOString() }];
+    const busy = sop.evaluateSopReminderTick({
+      config: cfg, nowMs, completedLog: done09, busyState: { cartItemCount: 1 }, idleSinceMs: nowMs - 5000, idleDelayMs: 2000,
+    });
+    assert.ok(busy.badgeSlot && busy.badgeLabel === "SOP 12:00");
+    assert.strictEqual(busy.autoShowSlot, null);
+    // Kosong tapi baru idle 500ms → belum auto-popup.
+    const early = sop.evaluateSopReminderTick({
+      config: cfg, nowMs, completedLog: done09, busyState: clean, idleSinceMs: nowMs - 500, idleDelayMs: 2000,
+    });
+    assert.strictEqual(early.autoShowSlot, null);
+    assert.ok(early.badgeSlot);
+    // Kosong & idle ≥ 2 detik → auto-popup.
+    const ready = sop.evaluateSopReminderTick({
+      config: cfg, nowMs, completedLog: done09, busyState: clean, idleSinceMs: nowMs - 2500, idleDelayMs: 2000,
+    });
+    assert.ok(ready.autoShowSlot && ready.autoShowSlot.id === "sop_1200_siang");
+    // Fitur nonaktif → tidak ada badge.
+    const off = sop.evaluateSopReminderTick({
+      config: { ...cfg, enabled: false }, nowMs, completedLog: done09, busyState: clean, idleSinceMs: nowMs - 5000,
+    });
+    assert.strictEqual(off.badgeSlot, null);
+    // Checklist harus lengkap sebelum "Sudah Dicek".
+    const slot = cfg.slots[1];
+    assert.strictEqual(sop.isChecklistComplete(slot, slot.checklist.slice(0, 1)), false);
+    assert.strictEqual(sop.isChecklistComplete(slot, slot.checklist), true);
+    const entry = sop.buildSopCompletedLogEntry({
+      businessId: "b1", outletId: "o1", outletName: "Cabang A", cashierName: "Rina",
+      slot, nowMs, checkedItems: slot.checklist,
+    });
+    assert.strictEqual(entry.slotId, "sop_1200_siang");
+    assert.strictEqual(entry.completedDate, "2026-12-25");
+    assert.strictEqual(entry.cashierName, "Rina");
+  });
+
+  test("v2.0.133 (B): integrasi POS + halaman HQ Pengingat SOP", () => {
+    const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(app.includes("PosSopReminderLayer"));
+    assert.ok(app.includes("handleSopComplete"));
+    assert.ok(app.includes("persistSopComplianceLog"));
+    const layer = readSrc("src/components/pos/PosSopReminderLayer.tsx");
+    assert.ok(layer.includes("SOP_POLL_INTERVAL_MS"));
+    assert.ok(layer.includes("evaluateSopReminderTick"));
+    assert.ok(layer.includes("Tunda 5 Menit"));
+    assert.ok(layer.includes("Sudah Dicek"));
+    assert.ok(layer.includes("#01420F"));
+    assert.ok(layer.includes("#ECF7EE"));
+    assert.ok(layer.includes("playSopChime"));
+    assert.ok(layer.includes("pos-sop-badge"));
+    const hq = readSrc("src/pages/hq/SopRemindersHqPage.tsx");
+    assert.ok(hq.includes("Pengingat SOP Otomatis"));
+    assert.ok(hq.includes("sop_compliance_logs"));
+    assert.ok(hq.includes("Tambah Jadwal SOP"));
+    assert.ok(readSrc("src/routes/_authenticated/sop-reminders.tsx").includes('page="sop-reminders"'));
+    assert.ok(readSrc("src/integrations/supabase/role-resolver.ts").includes('"sop-reminders"'));
+  });
+
+  const shiftData = await loadTypeScriptModule("src/lib/pos-shift-report-data.ts");
+
+  test("v2.0.133 (C): ringkasan kas — Selisih Laci Pas/Lebih/Kurang & Setoran Tunai top-up", () => {
+    const base = {
+      outletName: "Kebab's Choice - Sudirman", cashierName: "Rina",
+      startTime: "2026-12-25T02:00:00.000Z", endTime: "2026-12-25T10:00:00.000Z",
+      startingCash: 200000, cashSales: 500000, qrisSales: 150000, cashOut: 50000,
+      totalCashIn: 20000, expectedCash: 670000, actualCash: 670000, difference: 0,
+    };
+    const pas = shiftData.computeShiftLedgerSummary(base);
+    assert.strictEqual(pas.expectedCash, 670000);
+    assert.strictEqual(shiftData.formatShiftDifferenceText(pas), "Rp 0 (Pas)");
+    assert.strictEqual(shiftData.formatShiftDepositText(pas).amountText.replace(/\u00a0/g, " "), "Rp 470.000");
+    assert.strictEqual(shiftData.formatShiftDepositText(pas).tone, "forest");
+
+    const lebih = shiftData.computeShiftLedgerSummary({ ...base, actualCash: 675000, difference: 5000 });
+    assert.strictEqual(shiftData.formatShiftDifferenceText(lebih).replace(/\u00a0/g, " "), "+ Rp 5.000 (Lebih)");
+    const kurang = shiftData.computeShiftLedgerSummary({ ...base, actualCash: 650000, difference: -20000 });
+    assert.strictEqual(shiftData.formatShiftDifferenceText(kurang).replace(/\u00a0/g, " "), "- Rp 20.000 (Kurang)");
+    const topup = shiftData.computeShiftLedgerSummary({ ...base, actualCash: 150000, difference: -520000 });
+    const depositTopup = shiftData.formatShiftDepositText(topup);
+    assert.strictEqual(depositTopup.tone, "red");
+    assert.ok(depositTopup.hint.replace(/\u00a0/g, " ").includes("perlu top-up Rp 50.000"));
+    assert.strictEqual(depositTopup.amountText.replace(/\u00a0/g, " "), "- Rp 50.000");
+    assert.strictEqual(shiftData.normalizeShiftReportOutletName("Kebab's Choice - Sudirman"), "Kebab's Choice Sudirman");
+  });
+
+  test("v2.0.133 (C): stok masuk/restock, kerusakan, SOP, catatan untuk laporan all-in-one", () => {
+    const stockIn = shiftData.dedupeStockInItems([
+      { at: "2026-12-25T04:20:00.000Z", itemName: "Daging Kebab", qty: 2, unit: "tiang" },
+      { at: "2026-12-25T04:20:30.000Z", itemName: "Daging Kebab", qty: 2, unit: "tiang" },
+      { at: "2026-12-25T04:20:00.000Z", itemName: "Tortilla S", qty: 5, unit: "pack" },
+    ]);
+    assert.strictEqual(stockIn.length, 2);
+    const stockLines = shiftData.sortShiftStockInItems(stockIn);
+    assert.strictEqual(stockLines[0].time, "11:20");
+    assert.strictEqual(stockLines[0].qtyText, "+2 tiang");
+    assert.strictEqual(stockLines[1].qtyText, "+5 pack");
+
+    const damages = shiftData.sortShiftDamageItems([
+      { at: "2026-12-25T05:00:00.000Z", title: "Pematik grill agak macet", resolved: false },
+      { at: "2026-12-25T06:00:00.000Z", title: "Freezer bocor", resolved: true },
+    ]);
+    assert.strictEqual(damages[0].statusLabel, "Terbuka");
+    assert.strictEqual(damages[1].statusLabel, "Selesai");
+
+    const allDone = shiftData.computeShiftSopCompliance(
+      [{ id: "a", time: "09:00", title: "Buka" }, { id: "b", time: "12:00", title: "Siang" }],
+      ["a", "b"],
+    );
+    assert.strictEqual(allDone.allDone, true);
+    assert.strictEqual(allDone.summaryLine, "KEPATUHAN SOP  —  2/2 Semua Selesai");
+    const missed = shiftData.computeShiftSopCompliance(
+      [{ id: "a", time: "09:00", title: "Buka" }, { id: "b", time: "12:00", title: "Siang" }],
+      ["a"],
+    );
+    assert.strictEqual(missed.allDone, false);
+    assert.strictEqual(missed.headerLine, "KEPATUHAN SOP (1/2 SELESAI)");
+    assert.strictEqual(missed.missedSlots[0].id, "b");
+
+    const due = shiftData.pickDueSopSlots(
+      sop.parseSopRemindersConfig(null).slots,
+      shiftData.getWibClockMinutes("2026-12-25T10:00:00.000Z"), // 17:00 WIB
+    );
+    assert.deepStrictEqual(due.map((d) => d.time), ["09:00", "12:00", "14:00"]);
+    // Kas keluar hanya milik shift (diurutkan jam WIB).
+    const cashOut = shiftData.sortShiftCashItems([
+      { type: "out", amount: 30000, notes: "Beli gas 3kg", createdAt: "2026-12-25T04:30:00.000Z" },
+    ]);
+    assert.strictEqual(cashOut[0].time, "11:30");
+    assert.strictEqual(cashOut[0].notes, "Beli gas 3kg");
+  });
+
+  test("v2.0.133 (C): renderer PNG Forest Noir & ESC/POS 58mm memuat semua section", () => {
+    const img = readSrc("src/lib/pos-shift-report-image.ts");
+    const imgData = readSrc("src/lib/pos-shift-report-data.ts");
+    assert.ok(img.includes("SHIFT_REPORT_COLORS") || img.includes("#FFFFFF"));
+    assert.ok(imgData.includes("#FFFFFF") && imgData.includes("#01420F") && imgData.includes("#ECF7EE"));
+    assert.ok(img.includes("KEBAB'S CHOICE  •  Laporan Tutup Shift"));
+    for (const label of ["RINGKASAN KAS", "Modal Awal", "Uang Sistem", "Uang Fisik", "Selisih Laci", "Setoran Tunai", "RINCIAN KAS KELUAR", "STOK MASUK / RESTOCK (GUDANG)", "LAPORAN KERUSAKAN", "Belum Dikerjakan", "CATATAN SHIFT"]) {
+      assert.ok(img.includes(label), `PNG harus memuat "${label}"`);
+    }
+    const esc = readSrc("src/lib/pos-shift-report-escpos.ts");
+    for (const label of ["RINGKASAN KAS", "Modal Awal", "Uang Sistem", "Uang Fisik", "Selisih Laci", "Setoran Tunai", "RINCIAN KAS KELUAR", "STOK MASUK / RESTOCK", "LAPORAN KERUSAKAN", "KEPATUHAN SOP", "CATATAN SHIFT"]) {
+      assert.ok(esc.includes(label), `ESC/POS harus memuat "${label}"`);
+    }
+    const page = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+    assert.ok(page.includes("collectShiftOperationalData"));
+    assert.ok(page.includes("buildAllInOneShiftReportPayload"));
+    assert.ok(page.includes("currentShiftMovements"));
+    assert.ok(page.includes("formatReceiptStoreTitle"));
+  });
+
+  test("v2.0.133 (D): default filter Laporan/Riwayat Pesanan = Hari Ini (WIB)", () => {
+    const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(app.includes('"all" | "today" | "yesterday" | "7days" | "30days" | "custom"\n  >("today")') || app.includes('"all" | "today" | "yesterday" | "7days" | "30days" | "custom"\r\n  >("today")'));
+    for (const f of [
+      "src/pages/reports/InsightAnalyticsPage.tsx",
+      "src/pages/reports/PerformanceMenuPage.tsx",
+      "src/pages/reports/PerformanceOutletPage.tsx",
+      "src/pages/money/MoneyAllocationPage.tsx",
+    ]) {
+      assert.ok(readSrc(f).includes('useState<DateRangePreset>("today")'), `${f} default harus today`);
+    }
+  });
+
+  const srEdit = await loadTypeScriptModule("src/lib/stock-request-edit.ts");
+
+  test("v2.0.133 (E): validasi edit permintaan stok pending & satuan konversi", () => {
+    assert.strictEqual(srEdit.canEditStockRequestStatus("pending"), true);
+    assert.strictEqual(srEdit.canEditStockRequestStatus("approved"), false);
+    assert.strictEqual(srEdit.validateStockRequestEdit([]).valid, false);
+    assert.strictEqual(srEdit.validateStockRequestEdit([{ item_name: "Daging", qty: 0, unit: "kg" }]).valid, false);
+    const ok = srEdit.validateStockRequestEdit([
+      { id: "r1", item_name: "Daging Kebab", qty: 2, unit: "Tiang", notes: "Segera" },
+      { item_name: "Tortilla S", qty: 5, unit: "pack", notes: "Segera" },
+    ]);
+    assert.strictEqual(ok.valid, true);
+    assert.strictEqual(ok.items.length, 2);
+    assert.strictEqual(ok.items[0].unit, "tiang");
+    assert.strictEqual(ok.notesSummary, "Segera");
+    for (const u of ["tiang", "pack", "kg", "gr", "pcs"]) {
+      assert.ok(srEdit.STOCK_REQUEST_UNIT_OPTIONS.includes(u), `satuan ${u} tersedia`);
+    }
+  });
+
+  test("v2.0.133 (E): edit permintaan pending POS & HQ + updateStockRequest guard status pending", () => {
+    const svc = readSrc("src/services/stock-requests.service.ts");
+    assert.ok(svc.includes("export async function updateStockRequest"));
+    assert.ok(svc.includes('.eq("status", "pending")'));
+    const pos = readSrc("src/pages/pos/PosInventoryPage.tsx");
+    assert.ok(pos.includes("openEditRequest"));
+    assert.ok(pos.includes("handleSaveEditRequest"));
+    assert.ok(pos.includes("Simpan Perubahan"));
+    assert.ok(pos.includes("Satuan Permintaan"));
+    assert.ok(pos.includes("Konversi kemasan"));
+    const hq = readSrc("src/pages/inventory/StockTransferPage.tsx");
+    assert.ok(hq.includes("handleSaveRequestEdit"));
+    assert.ok(hq.includes("onEdit={openEditRequest}"));
+    assert.ok(hq.includes("Simpan Perubahan"));
+    const inv = readSrc("src/pages/inventory/InventoryManagement.tsx");
+    assert.ok(inv.includes('"tiang"'));
+    assert.ok(inv.includes("Modal Resep"));
+    assert.ok(!inv.includes("item.posSaleQty * (item.yield_per_unit || 1)"), "arah konversi daily mutation harus memakai helper");
+  });
+}
 
 await settleAsyncTests();
 

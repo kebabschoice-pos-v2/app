@@ -55,7 +55,7 @@ export function InsightAnalyticsPage({ snapshot }: { snapshot?: Snapshot } = {})
   const requestIdRef = useRef(0);
   const outletsLoadedBizRef = useRef<string>("");
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<DateRangePreset>("last_7_days");
+  const [dateRange, setDateRange] = useState<DateRangePreset>("today");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [outletsList, setOutletsList] = useState<{ id: string; name: string }[]>(() =>

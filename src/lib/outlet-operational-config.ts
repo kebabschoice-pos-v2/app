@@ -3,8 +3,13 @@ import {
   parseLoyaltyConfig,
   type LoyaltyConfig,
 } from "@/lib/loyalty-voucher";
+import {
+  createDefaultOrderTypesConfig,
+  parseOrderTypesConfig,
+  type OrderTypesConfig,
+} from "@/lib/order-types-config";
 
-export type { LoyaltyConfig };
+export type { LoyaltyConfig, OrderTypesConfig };
 
 export type OutletMode = "quick_service" | "cafe_dine_in";
 
@@ -24,6 +29,8 @@ export type OutletOperationalConfig = {
   enable_loyalty_vouchers: boolean;
   loyalty_config: LoyaltyConfig;
   ojol_commission_config: OjolCommissionConfig;
+  /** v2.0.133: channel POS yang aktif untuk cabang ini (default: semua aktif). */
+  order_types_config: OrderTypesConfig;
 };
 
 export const DEFAULT_OJOL_COMMISSION: OjolCommissionConfig = {
@@ -42,6 +49,7 @@ export const DEFAULT_OUTLET_OPERATIONAL_CONFIG: OutletOperationalConfig = {
   enable_loyalty_vouchers: false,
   loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
   ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
+  order_types_config: createDefaultOrderTypesConfig(),
 };
 
 const OUTLET_MODE_SET = new Set<OutletMode>(["quick_service", "cafe_dine_in"]);
@@ -114,6 +122,9 @@ export function parseOutletOperationalConfig(row: unknown): OutletOperationalCon
     ojol_commission_config: parseOjolCommissionConfig(
       pick("ojol_commission_config") ?? settings.ojol_commission_config,
     ),
+    order_types_config: parseOrderTypesConfig(
+      pick("order_types_config") ?? settings.order_types_config,
+    ),
   };
 }
 
@@ -157,6 +168,10 @@ export function buildOperationalSettingsPatch(
       config.ojol_commission_config ??
       operational.ojol_commission_config ??
       base.ojol_commission_config,
+    order_types_config:
+      config.order_types_config ??
+      operational.order_types_config ??
+      base.order_types_config,
   };
 }
 
@@ -192,6 +207,7 @@ export function getCachedOutletOperationalConfig(outletId: string | null | undef
       ojol_commission_config: parseOjolCommissionConfig(hit.ojol_commission_config),
       loyalty_config: parseLoyaltyConfig(hit.loyalty_config),
       outlet_mode: parseOutletMode(hit.outlet_mode),
+      order_types_config: parseOrderTypesConfig(hit.order_types_config),
     };
   } catch {
     return { ...DEFAULT_OUTLET_OPERATIONAL_CONFIG };

@@ -44,6 +44,7 @@ import { Route as AuthenticatedReceiptSettingsRouteImport } from './routes/_auth
 import { Route as AuthenticatedSecurityRouteImport } from './routes/_authenticated/security'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedShiftRouteImport } from './routes/_authenticated/shift'
+import { Route as AuthenticatedSopRemindersRouteImport } from './routes/_authenticated/sop-reminders'
 import { Route as AuthenticatedStaffRouteImport } from './routes/_authenticated/staff'
 import { Route as AuthenticatedStockOpnameRouteImport } from './routes/_authenticated/stock-opname'
 import { Route as AuthenticatedStockTransferRouteImport } from './routes/_authenticated/stock-transfer'
@@ -264,6 +265,12 @@ const AuthenticatedShiftRoute = AuthenticatedShiftRouteImport.update({
   path: '/shift',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSopRemindersRoute =
+  AuthenticatedSopRemindersRouteImport.update({
+    id: '/sop-reminders',
+    path: '/sop-reminders',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedStaffRoute = AuthenticatedStaffRouteImport.update({
   id: '/staff',
   path: '/staff',
@@ -470,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/security': typeof AuthenticatedSecurityRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shift': typeof AuthenticatedShiftRoute
+  '/sop-reminders': typeof AuthenticatedSopRemindersRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/stock-opname': typeof AuthenticatedStockOpnameRoute
   '/stock-transfer': typeof AuthenticatedStockTransferRoute
@@ -538,6 +546,7 @@ export interface FileRoutesByTo {
   '/security': typeof AuthenticatedSecurityRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/shift': typeof AuthenticatedShiftRoute
+  '/sop-reminders': typeof AuthenticatedSopRemindersRoute
   '/staff': typeof AuthenticatedStaffRoute
   '/stock-opname': typeof AuthenticatedStockOpnameRoute
   '/stock-transfer': typeof AuthenticatedStockTransferRoute
@@ -608,6 +617,7 @@ export interface FileRoutesById {
   '/_authenticated/security': typeof AuthenticatedSecurityRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/shift': typeof AuthenticatedShiftRoute
+  '/_authenticated/sop-reminders': typeof AuthenticatedSopRemindersRoute
   '/_authenticated/staff': typeof AuthenticatedStaffRoute
   '/_authenticated/stock-opname': typeof AuthenticatedStockOpnameRoute
   '/_authenticated/stock-transfer': typeof AuthenticatedStockTransferRoute
@@ -678,6 +688,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/settings'
     | '/shift'
+    | '/sop-reminders'
     | '/staff'
     | '/stock-opname'
     | '/stock-transfer'
@@ -746,6 +757,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/settings'
     | '/shift'
+    | '/sop-reminders'
     | '/staff'
     | '/stock-opname'
     | '/stock-transfer'
@@ -815,6 +827,7 @@ export interface FileRouteTypes {
     | '/_authenticated/security'
     | '/_authenticated/settings'
     | '/_authenticated/shift'
+    | '/_authenticated/sop-reminders'
     | '/_authenticated/staff'
     | '/_authenticated/stock-opname'
     | '/_authenticated/stock-transfer'
@@ -1117,6 +1130,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShiftRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/sop-reminders': {
+      id: '/_authenticated/sop-reminders'
+      path: '/sop-reminders'
+      fullPath: '/sop-reminders'
+      preLoaderRoute: typeof AuthenticatedSopRemindersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/staff': {
       id: '/_authenticated/staff'
       path: '/staff'
@@ -1375,6 +1395,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSecurityRoute: typeof AuthenticatedSecurityRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedShiftRoute: typeof AuthenticatedShiftRoute
+  AuthenticatedSopRemindersRoute: typeof AuthenticatedSopRemindersRoute
   AuthenticatedStaffRoute: typeof AuthenticatedStaffRoute
   AuthenticatedStockOpnameRoute: typeof AuthenticatedStockOpnameRoute
   AuthenticatedStockTransferRoute: typeof AuthenticatedStockTransferRoute
@@ -1427,6 +1448,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSecurityRoute: AuthenticatedSecurityRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedShiftRoute: AuthenticatedShiftRoute,
+  AuthenticatedSopRemindersRoute: AuthenticatedSopRemindersRoute,
   AuthenticatedStaffRoute: AuthenticatedStaffRoute,
   AuthenticatedStockOpnameRoute: AuthenticatedStockOpnameRoute,
   AuthenticatedStockTransferRoute: AuthenticatedStockTransferRoute,

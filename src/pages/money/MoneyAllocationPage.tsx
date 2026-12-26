@@ -219,7 +219,7 @@ export function MoneyAllocationPage({
   onRefresh?: () => Promise<void> | void;
 }) {
   const [selectedOutletId, setSelectedOutletId] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<DateRangePreset>("last_30_days");
+  const [dateRange, setDateRange] = useState<DateRangePreset>("today");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [bomCelenganOpen, setBomCelenganOpen] = useState(false);

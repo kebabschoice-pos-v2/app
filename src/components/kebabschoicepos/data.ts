@@ -72,6 +72,7 @@ export type NavKey =
   | "login-activity"
   | "language"
   | "language-settings"
+  | "sop-reminders"
   | "pos-shift-cash"
   | "pos-inventory"
   | "pos-profile"

@@ -17,6 +17,8 @@ import {
   Send,
   X,
   ArrowRight,
+  Pencil,
+  Save,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,8 +44,16 @@ import {
   rejectStockRequest,
   STOCK_REQUEST_STATUS_LABEL,
   syncStockRequestWithTransfer,
+  updateStockRequest,
   type StockRequestWithOutlet,
 } from "@/services/stock-requests.service";
+import {
+  canEditStockRequestStatus,
+  normalizeStockRequestUnit,
+  STOCK_REQUEST_UNIT_OPTIONS,
+  validateStockRequestEdit,
+  type StockRequestEditItem,
+} from "@/lib/stock-request-edit";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-request-stock";
 import { pushEvents } from "@/services/push-notifications.service";
@@ -90,6 +100,11 @@ export function StockTransferPage() {
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<StockRequestWithOutlet | null>(null);
   const [rejectNotes, setRejectNotes] = useState("");
+  /** v2.0.133 (Fitur E): edit permintaan pending dari HQ. */
+  const [editRequestTarget, setEditRequestTarget] = useState<StockRequestWithOutlet | null>(null);
+  const [editRequestItems, setEditRequestItems] = useState<StockRequestEditItem[]>([]);
+  const [editRequestNotes, setEditRequestNotes] = useState("");
+  const [savingRequestEdit, setSavingRequestEdit] = useState(false);
   const [busyRequest, setBusyRequest] = useState(false);
 
   // Detail Modal
@@ -527,6 +542,70 @@ export function StockTransferPage() {
     }
   }
 
+  const openEditRequest = (request: StockRequestWithOutlet) => {
+    if (!canEditStockRequestStatus(request.status)) return;
+    setEditRequestTarget(request);
+    setEditRequestItems([
+      {
+        id: request.id,
+        inventory_item_id: request.inventory_item_id || null,
+        item_name: request.item_name,
+        qty: Number(request.qty) || 0,
+        unit: normalizeStockRequestUnit(request.unit),
+        notes: request.notes || "",
+        urgency: request.urgency || "normal",
+      },
+    ]);
+    setEditRequestNotes(request.notes || "");
+  };
+
+  const patchEditRequestItem = (index: number, patch: Partial<StockRequestEditItem>) => {
+    setEditRequestItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
+  };
+
+  const handleSaveRequestEdit = async () => {
+    if (!editRequestTarget) return;
+    const items = editRequestItems.map((it) => ({
+      ...it,
+      notes: it.notes?.trim() ? it.notes.trim() : editRequestNotes.trim() || null,
+    }));
+    const validation = validateStockRequestEdit(items);
+    if (!validation.valid) {
+      toast.error(validation.reason || "Permintaan tidak valid");
+      return;
+    }
+    setSavingRequestEdit(true);
+    try {
+      const businessId = await resolveActiveBusinessId();
+      for (const item of validation.items) {
+        if (!item.id) {
+          toast.error("Item baru tidak dapat ditambahkan dari HQ");
+          continue;
+        }
+        await updateStockRequest({
+          id: item.id,
+          businessId,
+          itemName: item.item_name,
+          inventoryItemId: item.inventory_item_id ?? null,
+          qty: item.qty,
+          unit: item.unit,
+          notes: item.notes ?? (editRequestNotes.trim() || null),
+          urgency: item.urgency === "urgent" ? "urgent" : "normal",
+        });
+      }
+      toast.success("Permintaan stok diperbarui", { description: editRequestTarget.item_name });
+      setEditRequestTarget(null);
+      setEditRequestItems([]);
+      setEditRequestNotes("");
+      await loadStockRequests();
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("stock-requests:updated"));
+    } catch (err: any) {
+      toast.error("Gagal menyimpan perubahan permintaan", { description: err.message });
+    } finally {
+      setSavingRequestEdit(false);
+    }
+  };
+
   async function handleRejectRequest() {
     if (!rejectTarget) return;
     if (!rejectNotes.trim()) {
@@ -751,6 +830,7 @@ export function StockTransferPage() {
             setRejectTarget(request);
             setRejectNotes("");
           }}
+          onEdit={openEditRequest}
         />
       ) : (
         <>
@@ -1246,6 +1326,85 @@ export function StockTransferPage() {
           document.body,
         )}
 
+      {/* MODAL v2.0.133 (Fitur E): Edit permintaan cabang pending. */}
+      {editRequestTarget &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-black">Edit Permintaan Stok</h3>
+                <button
+                  type="button"
+                  onClick={() => setEditRequestTarget(null)}
+                  className="rounded-full p-2 text-muted-foreground hover:bg-secondary"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {editRequestTarget.outlet_name} · masih menunggu respon HQ.
+              </p>
+              {editRequestItems.map((item, idx) => (
+                <div key={item.id || idx} className="space-y-2 rounded-2xl border border-border bg-muted/20 p-3">
+                  <Input
+                    value={item.item_name}
+                    onChange={(e) => patchEditRequestItem(idx, { item_name: e.target.value })}
+                    placeholder="Nama bahan"
+                    className="h-9 rounded-xl text-xs font-bold"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      value={item.qty ? String(item.qty) : ""}
+                      onChange={(e) =>
+                        patchEditRequestItem(idx, {
+                          qty: Number(sanitizeQuantityInput(e.target.value)) || 0,
+                        })
+                      }
+                      className="h-9 rounded-xl text-xs font-bold"
+                    />
+                    <select
+                      value={item.unit}
+                      onChange={(e) => patchEditRequestItem(idx, { unit: e.target.value })}
+                      className="h-9 rounded-xl border border-border bg-background px-2 text-xs font-bold"
+                    >
+                      {Array.from(new Set([item.unit, ...STOCK_REQUEST_UNIT_OPTIONS])).map((u) => (
+                        <option key={u} value={u}>{u}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
+              <Input
+                value={editRequestNotes}
+                onChange={(e) => setEditRequestNotes(e.target.value)}
+                placeholder="Catatan permintaan"
+                className="rounded-xl"
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  disabled={savingRequestEdit}
+                  onClick={() => setEditRequestTarget(null)}
+                  className="rounded-xl"
+                >
+                  Batal
+                </Button>
+                <Button
+                  disabled={savingRequestEdit}
+                  onClick={() => void handleSaveRequestEdit()}
+                  className="rounded-xl font-bold gap-1.5"
+                >
+                  <Save className="size-3.5" />
+                  {savingRequestEdit ? "Menyimpan…" : "Simpan Perubahan"}
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
       {/* MODAL: Tolak permintaan cabang + alasan wajib. */}
       {rejectTarget &&
         createPortal(
@@ -1311,6 +1470,7 @@ function StockRequestsPanel({
   busyRequestId,
   onApprove,
   onReject,
+  onEdit,
 }: {
   requests: StockRequestWithOutlet[];
   inventoryItems: InventoryItemDetail[];
@@ -1320,6 +1480,7 @@ function StockRequestsPanel({
   busyRequestId: string | null;
   onApprove: (request: StockRequestWithOutlet) => void;
   onReject: (request: StockRequestWithOutlet) => void;
+  onEdit?: (request: StockRequestWithOutlet) => void;
 }) {
   const pending = requests.filter((row) => row.status === "pending");
   const others = requests.filter((row) => row.status !== "pending");
@@ -1434,6 +1595,17 @@ function StockRequestsPanel({
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {onEdit && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onEdit(request)}
+                      className="h-8 rounded-xl px-2.5 text-xs font-bold gap-1"
+                    >
+                      <Pencil className="size-3.5" />
+                      Edit
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     disabled={busyRequestId === request.id}

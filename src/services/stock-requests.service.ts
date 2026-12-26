@@ -396,6 +396,49 @@ export async function rejectStockRequest(input: {
   dispatchStockRequestsUpdated();
 }
 
+/**
+ * v2.0.133 (Fitur E): edit permintaan stok yang masih pending (qty, satuan,
+ * nama bahan, catatan, urgency) tanpa menolak dulu. Guard `.eq("status","pending")`
+ * mencegah perubahan diam-diam pada permintaan yang sudah diproses HQ.
+ */
+export async function updateStockRequest(input: {
+  id: string;
+  businessId: string;
+  itemName?: string;
+  inventoryItemId?: string | null;
+  qty: number;
+  unit: string;
+  notes?: string | null;
+  urgency?: "normal" | "urgent";
+}): Promise<StockRequestRow> {
+  const qty = Number(input.qty);
+  const itemName = String(input.itemName || "").trim();
+  if (!itemName) throw new Error("Nama bahan wajib diisi.");
+  if (!Number.isFinite(qty) || qty <= 0) {
+    throw new Error("Jumlah permintaan harus lebih dari 0.");
+  }
+  const { data, error } = await (supabase.from(TABLE as any) as any)
+    .update({
+      item_name: itemName,
+      qty: Math.round(qty * 1000) / 1000,
+      unit: String(input.unit || "pcs").trim() || "pcs",
+      notes: input.notes?.trim() || null,
+      urgency: input.urgency || "normal",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.id)
+    .eq("business_id", input.businessId)
+    .eq("status", "pending")
+    .select(REQUEST_COLUMNS)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) {
+    throw new Error("Permintaan stok sudah diproses HQ atau tidak ditemukan.");
+  }
+  dispatchStockRequestsUpdated();
+  return data as StockRequestRow;
+}
+
 export async function cancelStockRequest(input: {
   id: string;
   businessId: string;

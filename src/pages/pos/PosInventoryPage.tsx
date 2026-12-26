@@ -15,6 +15,9 @@ import {
   ShoppingCart,
   Trash2,
   ArrowDownLeft,
+  Pencil,
+  Save,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,9 +49,17 @@ import {
   listStockRequestsForOutlet,
   resolveStockRequestOutletId,
   STOCK_REQUEST_STATUS_LABEL,
+  updateStockRequest,
   type StockRequestStatus,
   type StockRequestWithOutlet,
 } from "@/services/stock-requests.service";
+import {
+  canEditStockRequestStatus,
+  normalizeStockRequestUnit,
+  STOCK_REQUEST_UNIT_OPTIONS,
+  validateStockRequestEdit,
+  type StockRequestEditItem,
+} from "@/lib/stock-request-edit";
 import { isLikelyNetworkError } from "@/lib/network-errors";
 import { isOnline } from "@/services/offline-sync.service";
 import { queueOfflineStockRequest } from "@/services/offline-sync-operations";
@@ -110,6 +121,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
   const [requests, setRequests] = useState<StockRequest[]>([]);
   const [selectedItemId, setSelectedItemId] = useState("");
   const [requestQty, setRequestQty] = useState("");
+  const [requestUnit, setRequestUnit] = useState<string>("");
   const [requestNotes, setRequestNotes] = useState("");
 
   const [requestsLoading, setRequestsLoading] = useState(false);
@@ -119,6 +131,11 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
   const [submittingRequest, setSubmittingRequest] = useState(false);
   /** Semua permintaan berstatus pending bisa dibatalkan kasir sebelum HQ menjawab. */
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  /** v2.0.133 (Fitur E): edit permintaan pending (multi-item) tanpa menolak dulu. */
+  const [editTarget, setEditTarget] = useState<StockRequest | null>(null);
+  const [editItems, setEditItems] = useState<StockRequestEditItem[]>([]);
+  const [editNotes, setEditNotes] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   /**
    * Riwayat permintaan stok dibaca LANGSUNG dari Supabase (bukan localStorage),
@@ -456,11 +473,12 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       }
 
       const clientRequestId = `sr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      const effectiveUnit = normalizeStockRequestUnit(requestUnit || item.unit);
       const requestItems = [
         {
           item_name: item.name,
           qty,
-          unit: item.unit,
+          unit: effectiveUnit,
           notes: requestNotes.trim() || "Permintaan restock reguler kasir",
           urgency: (item.status === "kritis" ? "urgent" : "normal") as "normal" | "urgent",
         },
@@ -488,7 +506,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       if (!isOnline()) {
         await queueOffline();
         toast.success("Permintaan stok dalam antrean (Menunggu Sync)", {
-          description: `${item.name} (${qty} ${item.unit}) akan terkirim saat online.`,
+          description: `${item.name} (${qty} ${effectiveUnit}) akan terkirim saat online.`,
         });
       } else {
         try {
@@ -500,7 +518,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
             items: requestItems,
           });
           toast.success("Permintaan stok terkirim ke HQ", {
-            description: `${item.name} (${qty} ${item.unit})`,
+            description: `${item.name} (${qty} ${effectiveUnit})`,
           });
           // Push Notification Native ke HQ (fire-and-forget, tidak memblokir kasir).
           pushEvents.stockRequestCreated({
@@ -529,6 +547,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       setIsRequestModalOpen(false);
       setSelectedItemId("");
       setRequestQty("");
+      setRequestUnit("");
       setRequestNotes("");
 
       await loadStockRequests(businessId, outletId);
@@ -540,6 +559,107 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       });
     } finally {
       setSubmittingRequest(false);
+    }
+  };
+
+  const openEditRequest = (req: StockRequest) => {
+    if (!canEditStockRequestStatus(req.status)) return;
+    setEditTarget(req);
+    setEditItems([
+      {
+        id: req.id,
+        inventory_item_id: req.inventory_item_id || null,
+        item_name: req.item_name,
+        qty: Number(req.qty) || 0,
+        unit: normalizeStockRequestUnit(req.unit),
+        notes: req.notes || "",
+        urgency: req.urgency || "normal",
+      },
+    ]);
+    setEditNotes(req.notes || "");
+  };
+
+  const closeEditRequest = () => {
+    if (savingEdit) return;
+    setEditTarget(null);
+    setEditItems([]);
+    setEditNotes("");
+  };
+
+  const patchEditItem = (index: number, patch: Partial<StockRequestEditItem>) => {
+    setEditItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
+  };
+
+  const addEditItem = () => {
+    setEditItems((prev) => [
+      ...prev,
+      { item_name: "", qty: 1, unit: "pcs", notes: editNotes, urgency: "normal" },
+    ]);
+  };
+
+  const removeEditItem = (index: number) => {
+    setEditItems((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSaveEditRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const normalizedItems = editItems.map((it) => ({
+      ...it,
+      notes: it.notes?.trim() ? it.notes.trim() : editNotes.trim() || null,
+    }));
+    const validation = validateStockRequestEdit(normalizedItems);
+    if (!validation.valid) {
+      toast.error(validation.reason || "Permintaan tidak valid");
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const businessId = editTarget.business_id || activeBusinessId || (await resolveActiveBusinessId());
+      for (const item of validation.items) {
+        if (item.id) {
+          // Update baris yang sudah ada (permintaan yang sama, bukan membuat baru).
+          await updateStockRequest({
+            id: item.id,
+            businessId,
+            itemName: item.item_name,
+            inventoryItemId: item.inventory_item_id ?? null,
+            qty: item.qty,
+            unit: item.unit,
+            notes: item.notes ?? (editNotes.trim() || null),
+            urgency: item.urgency === "urgent" ? "urgent" : "normal",
+          });
+        } else {
+          // Item tambahan baru pada permintaan yang sama → baris baru berstatus pending.
+          await createStockRequests({
+            businessId,
+            outletId: editTarget.outlet_id,
+            requestedByName: editTarget.requested_by_name || outletName,
+            clientRequestId: `${editTarget.id}_add_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            items: [
+              {
+                item_name: item.item_name,
+                qty: item.qty,
+                unit: item.unit,
+                notes: item.notes ?? (editNotes.trim() || null),
+                urgency: item.urgency === "urgent" ? "urgent" : "normal",
+              },
+            ],
+          });
+        }
+      }
+      toast.success("Perubahan permintaan stok tersimpan");
+      const target = editTarget;
+      setSavingEdit(false);
+      setEditTarget(null);
+      setEditItems([]);
+      setEditNotes("");
+      await loadStockRequests(target.business_id, target.outlet_id);
+    } catch (err: any) {
+      toast.error("Gagal menyimpan perubahan permintaan", { description: err?.message });
+      setSavingEdit(false);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -685,7 +805,13 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
               </div>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {todayMutations.map((m, idx) => {
-                  const hasYield = m.yield_per_unit && m.yield_per_unit > 0;
+                  const yieldEq = computeStockYieldEquivalent({
+                    stock: m.posSale,
+                    unit: m.unit,
+                    yield_per_unit: m.yield_per_unit,
+                    yield_unit: m.yield_unit,
+                  });
+                  const hasYield = Boolean(yieldEq);
                   return (
                     <div
                       key={idx}
@@ -697,7 +823,8 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                           <span className="text-primary font-bold">
                             Terjual: -{m.posSale.toFixed(2)} {m.unit}
                             {hasYield &&
-                              ` (-${(m.posSale * m.yield_per_unit!).toLocaleString("id-ID")} ${m.yield_unit})`}
+                              yieldEq &&
+                              ` (-${Number(yieldEq.quantity).toLocaleString("id-ID")} ${yieldEq.unit})`}
                           </span>
                         )}
                         {m.stockIn > 0 && (
@@ -960,15 +1087,26 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                       {STOCK_REQUEST_STATUS_LABEL[req.status]}
                     </Badge>
                     {req.status === "pending" && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={cancellingId === req.id}
-                        onClick={() => void cancelRequest(req)}
-                        className="h-7 px-2 text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                      >
-                        Batalkan
-                      </Button>
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEditRequest(req)}
+                          className="h-7 px-2 text-[10px] font-bold gap-1"
+                        >
+                          <Pencil className="size-3" />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={cancellingId === req.id}
+                          onClick={() => void cancelRequest(req)}
+                          className="h-7 px-2 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                        >
+                          Batalkan
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -978,6 +1116,144 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
         </div>
       )}
       {activeTab === "waste" && <PosWasteReport />}
+
+      {/* v2.0.133 (Fitur E): EDIT PERMINTAAN STOK PENDING */}
+      {editTarget && (
+        <div
+          data-backdrop-locked="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200 overflow-y-auto"
+        >
+          <div className="w-full max-w-lg my-6 rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h3 className="text-base font-black text-foreground">Edit Permintaan Stok</h3>
+                <p className="text-xs text-muted-foreground">
+                  Permintaan masih menunggu respon HQ. Ubah jumlah, satuan, bahan, atau catatan lalu simpan.
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" className="rounded-full size-8 p-0" onClick={closeEditRequest} disabled={savingEdit}>
+                <X className="size-4" />
+              </Button>
+            </div>
+
+            <form onSubmit={handleSaveEditRequest} className="space-y-3">
+              {editItems.map((item, idx) => (
+                <div key={item.id || `new-${idx}`} className="rounded-2xl border border-border bg-muted/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-muted-foreground uppercase tracking-wide">
+                      {item.id ? "Item Permintaan" : "Item Tambahan"}
+                    </span>
+                    {editItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeEditItem(idx)}
+                        className="text-muted-foreground hover:text-destructive cursor-pointer"
+                        aria-label="Hapus item"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div>
+                    <Label className="text-[11px] font-bold text-foreground">Nama Bahan</Label>
+                    <select
+                      value={item.inventory_item_id || ""}
+                      onChange={(e) => {
+                        const found = items.find((i) => i.id === e.target.value);
+                        patchEditItem(idx, {
+                          inventory_item_id: e.target.value || null,
+                          item_name: found ? found.name : item.item_name,
+                        });
+                      }}
+                      className="w-full mt-1 h-9 px-2.5 rounded-xl border border-border bg-background text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary"
+                    >
+                      <option value="">-- Pilih Bahan Baku --</option>
+                      {items.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name} (Sisa: {i.stock} {i.unit})
+                        </option>
+                      ))}
+                      {!item.inventory_item_id && item.item_name && (
+                        <option value="">{item.item_name}</option>
+                      )}
+                    </select>
+                    <Input
+                      value={item.item_name}
+                      onChange={(e) => patchEditItem(idx, { item_name: e.target.value })}
+                      placeholder="Atau ketik nama bahan"
+                      className="mt-1.5 h-9 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-[11px] font-bold text-foreground">Jumlah</Label>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={item.qty ? String(item.qty) : ""}
+                        onChange={(e) => patchEditItem(idx, { qty: Number(e.target.value) || 0 })}
+                        className="mt-1 h-9 rounded-xl font-bold text-xs"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[11px] font-bold text-foreground">Satuan Permintaan</Label>
+                      <select
+                        value={item.unit}
+                        onChange={(e) => patchEditItem(idx, { unit: e.target.value })}
+                        className="w-full mt-1 h-9 px-2.5 rounded-xl border border-border bg-background text-xs font-bold focus:outline-none focus:ring-1 focus:ring-primary"
+                      >
+                        {Array.from(new Set([item.unit, ...STOCK_REQUEST_UNIT_OPTIONS])).map((u) => (
+                          <option key={u} value={u}>{u}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={item.urgency === "urgent"}
+                      onChange={(e) => patchEditItem(idx, { urgency: e.target.checked ? "urgent" : "normal" })}
+                      className="h-3.5 w-3.5 rounded border-border"
+                    />
+                    Urgent
+                  </label>
+                </div>
+              ))}
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={addEditItem}
+                className="w-full h-9 rounded-xl text-xs font-bold border-dashed gap-1.5"
+              >
+                <Plus className="size-3.5" />
+                Tambah Item Bahan
+              </Button>
+
+              <div>
+                <Label className="text-[11px] font-bold text-foreground">Catatan Permintaan</Label>
+                <Input
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Contoh: Stok menipis menjelang shift malam"
+                  className="mt-1 rounded-xl text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button type="button" variant="outline" className="rounded-xl font-bold text-xs" onClick={closeEditRequest} disabled={savingEdit}>
+                  Batal
+                </Button>
+                <Button type="submit" disabled={savingEdit} className="rounded-xl font-black text-xs gap-1.5">
+                  <Save className="size-3.5" />
+                  {savingEdit ? "Menyimpan…" : "Simpan Perubahan"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* STOCK REQUEST MODAL */}
       {isRequestModalOpen && (
@@ -1023,19 +1299,53 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                 </select>
               </div>
 
-              <div>
-                <Label className="text-xs font-bold text-foreground">
-                  Jumlah Kuantitas Diminta
-                </Label>
-                <Input
-                  type="number"
-                  value={requestQty}
-                  onChange={(e) => setRequestQty(e.target.value)}
-                  placeholder="Contoh: 10"
-                  className="mt-1 rounded-xl font-bold"
-                  required
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label className="text-xs font-bold text-foreground">
+                    Jumlah Kuantitas Diminta
+                  </Label>
+                  <Input
+                    type="number"
+                    value={requestQty}
+                    onChange={(e) => setRequestQty(e.target.value)}
+                    placeholder="Contoh: 10"
+                    className="mt-1 rounded-xl font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs font-bold text-foreground">Satuan Permintaan</Label>
+                  <select
+                    value={requestUnit || (items.find((i) => i.id === selectedItemId)?.unit || "pcs")}
+                    onChange={(e) => setRequestUnit(e.target.value)}
+                    className="w-full mt-1 h-10 px-3 rounded-xl border border-border bg-background text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    {Array.from(
+                      new Set([
+                        items.find((i) => i.id === selectedItemId)?.unit || "pcs",
+                        ...STOCK_REQUEST_UNIT_OPTIONS,
+                      ]),
+                    ).map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
+              {(() => {
+                const found = items.find((i) => i.id === selectedItemId);
+                if (!found || !found.yield_per_unit) return null;
+                const eq = computeStockYieldEquivalent({
+                  stock: Number(requestQty) || 0,
+                  unit: requestUnit || found.unit,
+                  yield_per_unit: found.yield_per_unit,
+                  yield_unit: found.yield_unit,
+                });
+                return eq ? (
+                  <p className="text-[11px] font-semibold text-muted-foreground">
+                    Konversi kemasan: ≈ {Number(eq.quantity).toLocaleString("id-ID")} {eq.unit}
+                  </p>
+                ) : null;
+              })()}
 
               <div>
                 <Label className="text-xs font-bold text-foreground">Alasan / Catatan Urgent</Label>

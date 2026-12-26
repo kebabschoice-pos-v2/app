@@ -46,7 +46,8 @@ export type HQRouteKey =
   | "security"
   | "change-password"
   | "owner-tasks"
-  | "outlet-maintenance";
+  | "outlet-maintenance"
+  | "sop-reminders";
 
 const OWNER_ADMIN_ROLES = ["owner", "admin"];
 const HQ_ROLES = ["owner", "admin", "manager"];
@@ -203,6 +204,7 @@ export function canManagerAccessHQRoute(
     case "outlets":
     case "security":
     case "change-password":
+    case "sop-reminders":
       return false;
 
     // Inventory & procurement modules

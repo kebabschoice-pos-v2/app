@@ -1434,9 +1434,19 @@ export function InventoryManagement() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {dailyMutationsBreakdown.map((item) => {
-              const hasYield = item.yield_per_unit && item.yield_per_unit > 0;
-              const posSaleYield = hasYield ? item.posSaleQty * (item.yield_per_unit || 1) : 0;
-              const wasteYield = hasYield ? item.wasteQty * (item.yield_per_unit || 1) : 0;
+              const posSaleYieldEq = computeStockYieldEquivalent({
+                stock: item.posSaleQty,
+                unit: item.unit,
+                yield_per_unit: item.yield_per_unit,
+                yield_unit: item.yield_unit,
+              });
+              const wasteYieldEq = computeStockYieldEquivalent({
+                stock: item.wasteQty,
+                unit: item.unit,
+                yield_per_unit: item.yield_per_unit,
+                yield_unit: item.yield_unit,
+              });
+              const hasYield = Boolean(posSaleYieldEq || wasteYieldEq);
 
               return (
                 <div
@@ -1463,8 +1473,8 @@ export function InventoryManagement() {
                       <span
                         className="inline-flex items-center gap-1 bg-primary/10 text-primary rounded-lg px-2 py-1 text-[11px] font-bold whitespace-nowrap"
                         title={
-                          hasYield && posSaleYield > 0
-                            ? `Pemakaian penjualan ≈ ${Number(posSaleYield.toFixed(1)).toLocaleString("id-ID")} ${item.yield_unit || "unit"}`
+                          posSaleYieldEq
+                            ? `Pemakaian penjualan ≈ ${Number(posSaleYieldEq.quantity).toLocaleString("id-ID")} ${posSaleYieldEq.unit}`
                             : undefined
                         }
                       >
@@ -2339,6 +2349,9 @@ export function InventoryManagement() {
                       if (newU === "gr" || newU === "gram" || newU === "ml") {
                         setFormYieldUnit(newU);
                         setFormYieldPerUnit(1);
+                      } else if (formYieldUnit === "gr" || formYieldUnit === "gram" || formYieldUnit === "ml") {
+                        // Satuan kemasan (pcs/pack/tiang/kg): satuan resep default gram.
+                        setFormYieldUnit("gram");
                       }
                     }}
                     aria-label="Satuan ukur bahan baku form"
@@ -2400,14 +2413,28 @@ export function InventoryManagement() {
                           <select
                             value={formYieldUnit}
                             onChange={(e) => setFormYieldUnit(e.target.value)}
+                            aria-label="Satuan Resep"
                             className="mt-1 w-full rounded-xl border border-input bg-background p-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           >
-                            <option value="gr">gr</option>
-                            <option value="gram">gram</option>
-                            <option value="ml">ml</option>
-                            <option value="lembar">lembar</option>
-                            <option value="porsi">porsi</option>
-                            <option value="pcs">pcs</option>
+                            {Array.from(
+                              new Set([
+                                formYieldUnit || "gram",
+                                "gr",
+                                "gram",
+                                "kg",
+                                "ml",
+                                "pcs",
+                                "pack",
+                                "tiang",
+                                "lembar",
+                                "porsi",
+                                "dirigen",
+                              ]),
+                            ).map((u) => (
+                              <option key={u} value={u}>
+                                {UNIT_LABELS[u] ? UNIT_LABELS[u].split(" (")[0] : u}
+                              </option>
+                            ))}
                           </select>
                         </div>
                       </div>
@@ -2425,14 +2452,35 @@ export function InventoryManagement() {
                 </div>
 
                 {/* Ringkasan HPP Otomatis */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background/80 p-2.5 border border-primary/20">
-                  <span className="text-xs text-foreground font-semibold">
-                    Harga: <span className="font-bold text-primary">{formatRupiah(formCostPrice || 0)}</span> / {formUnit}
-                  </span>
-                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-                    Modal Resep: {formatRupiah(Math.round((formCostPrice || 0) / (Number(formYieldPerUnit) || 1)))} / {formYieldUnit}
-                  </span>
-                </div>
+                {(() => {
+                  const isDirect = formUnit === "gr" || formUnit === "gram" || formUnit === "ml";
+                  const yPer = isDirect ? 1 : Number(formYieldPerUnit) || 0;
+                  const yUnit = isDirect ? formUnit : formYieldUnit || "gram";
+                  const yieldLabel = yPer > 1 ? `1 ${formUnit} = ${yPer.toLocaleString("id-ID")} ${yUnit}` : null;
+                  const perRecipeCost = yPer > 0 ? Math.round((formCostPrice || 0) / yPer) : 0;
+                  return (
+                    <div className="rounded-xl bg-background/80 p-2.5 border border-primary/20 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-foreground font-semibold">
+                          Harga: <span className="font-bold text-primary">{formatRupiah(formCostPrice || 0)}</span> / {formUnit}
+                        </span>
+                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-lg border border-emerald-500/20">
+                          {isDirect
+                            ? `Modal Dasar: ${formatRupiah(formCostPrice || 0)} / ${yUnit}`
+                            : yPer > 0
+                              ? `Modal Resep: ${formatRupiah(perRecipeCost)} / ${yUnit}`
+                              : "Isi konversi resep untuk menghitung modal per satuan resep"}
+                        </span>
+                      </div>
+                      {yieldLabel && (
+                        <p className="text-[11px] font-semibold text-muted-foreground">
+                          Konversi: <span className="text-primary font-bold">{yieldLabel}</span>
+                          {formYieldPerUnit && formYieldPerUnit > 1 ? ` · ${formUnit === "pcs" || formUnit === "pack" || formUnit === "tiang" ? "1 " + yUnit + " = " + formYieldPerUnit.toLocaleString("id-ID") + " " + formUnit : ""}` : ""}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

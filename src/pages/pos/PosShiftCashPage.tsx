@@ -55,6 +55,8 @@ import { getStaffList, isOwnerAccount, isOutletDeviceAccount, type StaffItem } f
 import { formatRupiahInput, parseNumberFromDots } from "@/lib/input-formatters";
 import { cn } from "@/lib/utils";
 import { createPosShiftReportImage } from "@/lib/pos-shift-report-image";
+import { collectShiftOperationalData, type ShiftOperationalBundle } from "@/lib/pos-shift-operational";
+import { formatReceiptStoreTitle } from "@/lib/receipt-format";
 import { encodeEscPosShiftCloseReport } from "@/lib/pos-shift-report-escpos";
 import { sendToNativeBluetoothPrinter, sendToRawBT } from "@/services/thermal-printer.service";
 import { sharePngFile } from "@/lib/image-share";
@@ -292,6 +294,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [shiftHistory, setShiftHistory] = useState<PosShift[]>([]);
   const [closedShiftForReport, setClosedShiftForReport] = useState<PosShift | null>(null);
+  const [closedShiftOperatingData, setClosedShiftOperatingData] = useState<ShiftOperationalBundle | null>(null);
   const [isSharingShiftReport, setIsSharingShiftReport] = useState(false);
   const [isShiftHistoryOpen, setIsShiftHistoryOpen] = useState(false);
   const [historyPeriod, setHistoryPeriod] = useState<"today" | "7days" | "30days" | "custom">("today");
@@ -1644,6 +1647,19 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       });
     }
 
+    let opBundle: ShiftOperationalBundle | null = null;
+    try {
+      opBundle = await collectShiftOperationalData({
+        businessId: businessId || activeShift.outletId || "",
+        outletId: activeShift.outletId || outletId || null,
+        startTime: activeShift.startTime,
+        endTime,
+      });
+    } catch (opErr) {
+      console.warn("[PosShift] gagal mengumpulkan data operasional shift:", opErr);
+    }
+    setClosedShiftOperatingData(opBundle);
+
     const closedShift: PosShift = {
       ...activeShift,
       outletName: resolvedCloseOutletName,
@@ -1725,28 +1741,53 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
   }), [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
 
+  /** Payload all-in-one (v2.0.133): kas per shift + stok masuk + kerusakan + SOP + catatan. */
+  const buildAllInOneShiftReportPayload = () => {
+    if (!closedShiftForReport) return null;
+    const totalSales = Number(closedShiftForReport.totalSales) || 0;
+    const cashSales = Number(closedShiftForReport.cashSales) || 0;
+    const qrisSales = Math.max(0, totalSales - cashSales);
+    const shiftEndIso = closedShiftForReport.endTime || new Date().toISOString();
+    // Kas keluar/masuk HANYA milik shift ini (sudah tersaring by shift_id di currentShiftMovements).
+    const cashOutItems = currentShiftMovements
+      .filter(
+        (m) =>
+          m.type === "out" &&
+          !String(m.notes || "").startsWith(ORDER_REVERSAL_MARKER),
+      )
+      .map((m) => ({ id: m.id, type: "out" as const, amount: Number(m.amount) || 0, notes: m.notes || null, createdAt: new Date(m.timestamp || shiftEndIso).toISOString() }));
+    const cashInItems = currentShiftMovements
+      .filter((m) => m.type === "in")
+      .map((m) => ({ id: m.id, type: "in" as const, amount: Number(m.amount) || 0, notes: m.notes || null, createdAt: new Date(m.timestamp || shiftEndIso).toISOString() }));
+    const op = closedShiftOperatingData;
+    return {
+      outletName: formatReceiptStoreTitle("Kebab's Choice", closedShiftForReport.outletName || ""),
+      cashierName: closedShiftForReport.cashierName,
+      startTime: closedShiftForReport.startTime,
+      endTime: shiftEndIso,
+      startingCash: Number(closedShiftForReport.startingCash) || 0,
+      cashSales,
+      qrisSales,
+      cashOut: Number(closedShiftForReport.totalCashOut) || 0,
+      totalCashIn: Number(closedShiftForReport.totalCashIn) || 0,
+      actualCash: Number(closedShiftForReport.actualEndingCash) || 0,
+      expectedCash: Number(closedShiftForReport.expectedEndingCash) || 0,
+      difference: Number(closedShiftForReport.cashDifference) || 0,
+      cashOutItems,
+      cashInItems,
+      stockInItems: op?.stockInItems || [],
+      damageItems: op?.damageItems || [],
+      sopDueSlots: op?.sopDueSlots || [],
+      sopCompletedSlotIds: op?.sopCompletedSlotIds || [],
+      shiftNotes: closedShiftForReport.notes || "",
+    };
+  };
+
   const handlePrintShiftReport58 = async () => {
-    if (!closedShiftForReport) return;
+    const payload = buildAllInOneShiftReportPayload();
+    if (!payload) return;
     try {
-      const totalSales = Number(closedShiftForReport.totalSales) || 0;
-      const qrisSales = Math.max(0, totalSales - (closedShiftForReport.cashSales || 0));
-      const buf = encodeEscPosShiftCloseReport({
-        outletName: closedShiftForReport.outletName,
-        cashierName: closedShiftForReport.cashierName,
-        startTime: closedShiftForReport.startTime,
-        endTime: closedShiftForReport.endTime || new Date().toISOString(),
-        startingCash: closedShiftForReport.startingCash,
-        cashSales: closedShiftForReport.cashSales,
-        cashOrderCount: closedShiftForReport.totalOrders || 0,
-        qrisSales,
-        qrisOrderCount: 0,
-        totalNetSales: totalSales,
-        totalCashIn: closedShiftForReport.totalCashIn,
-        totalCashOut: closedShiftForReport.totalCashOut,
-        expectedCash: closedShiftForReport.expectedEndingCash,
-        actualCash: Number(closedShiftForReport.actualEndingCash) || 0,
-        difference: Number(closedShiftForReport.cashDifference) || 0,
-      });
+      const buf = encodeEscPosShiftCloseReport(payload);
       const rawOk = sendToRawBT(buf);
       if (!rawOk) await sendToNativeBluetoothPrinter(buf);
       toast.success("Laporan shift dikirim ke printer thermal (58mm)");
@@ -1761,18 +1802,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     try {
       const totalSales = Number(closedShiftForReport.totalSales) || closedShiftForReport.cashSales;
       const result = await sharePngFile(
-        await createPosShiftReportImage({
-          outletName: closedShiftForReport.outletName,
-          cashierName: closedShiftForReport.cashierName,
-          startTime: closedShiftForReport.startTime,
-          endTime: closedShiftForReport.endTime || new Date().toISOString(),
-          cashSales: closedShiftForReport.cashSales,
-          qrisSales: Math.max(0, totalSales - closedShiftForReport.cashSales),
-          cashOut: closedShiftForReport.totalCashOut,
-          actualCash: Number(closedShiftForReport.actualEndingCash) || 0,
-          expectedCash: closedShiftForReport.expectedEndingCash,
-          difference: Number(closedShiftForReport.cashDifference) || 0,
-        }),
+        await createPosShiftReportImage(buildAllInOneShiftReportPayload()!),
         `Laporan Shift ${closedShiftForReport.outletName}`,
         { androidTarget: "whatsapp" },
       );

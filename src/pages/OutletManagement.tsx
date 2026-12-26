@@ -59,7 +59,17 @@ import {
   DEFAULT_OJOL_COMMISSION,
   parseOjolCommissionConfig,
   parseOutletOperationalConfig,
+  type OrderTypesConfig,
 } from "@/lib/outlet-operational-config";
+import {
+  ALL_ORDER_TYPE_KEYS,
+  createDefaultOrderTypesConfig,
+  ORDER_TYPE_DEFINITIONS,
+  parseOrderTypesConfig,
+  resolveEnabledOrderTypes,
+  setOrderTypeEnabled,
+  summarizeOrderTypes,
+} from "@/lib/order-types-config";
 import {
   DEFAULT_LOYALTY_CONFIG,
   parseLoyaltyConfig,
@@ -114,10 +124,17 @@ export function OutletManagement({
     enable_loyalty_vouchers: false,
     loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
     ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
+    order_types_config: createDefaultOrderTypesConfig(),
   });
 
   const ojolCommission = parseOjolCommissionConfig(form.ojol_commission_config);
   const loyaltyConfig = parseLoyaltyConfig(form.loyalty_config);
+  const orderTypesSummary = summarizeOrderTypes(form.order_types_config);
+  const orderTypesConfig = parseOrderTypesConfig(form.order_types_config);
+  const enabledOrderTypeCount = orderTypesConfig.enabled.length;
+  function patchOrderTypesConfig(next: OrderTypesConfig) {
+    setForm((prev) => ({ ...prev, order_types_config: next }));
+  }
 
   function patchOjolCommission(patch: Partial<OjolCommissionConfig>) {
     setForm((prev) => ({
@@ -232,6 +249,7 @@ export function OutletManagement({
       enable_loyalty_vouchers: false,
       loyalty_config: { ...DEFAULT_LOYALTY_CONFIG },
       ojol_commission_config: { ...DEFAULT_OJOL_COMMISSION },
+      order_types_config: createDefaultOrderTypesConfig(),
     });
     setModalOpen(true);
   }
@@ -260,6 +278,7 @@ export function OutletManagement({
       enable_loyalty_vouchers: op.enable_loyalty_vouchers,
       loyalty_config: op.loyalty_config,
       ojol_commission_config: op.ojol_commission_config,
+      order_types_config: parseOrderTypesConfig(op.order_types_config),
     });
     setModalOpen(true);
   }
@@ -277,6 +296,10 @@ export function OutletManagement({
     }
     if (!form.outlet_name?.trim()) {
       toast.error("Nama outlet wajib diisi");
+      return;
+    }
+    if (enabledOrderTypeCount < 1) {
+      toast.error("Minimal 1 tipe pesanan harus aktif");
       return;
     }
 
@@ -1707,6 +1730,72 @@ export function OutletManagement({
                       </div>
                     </div>
                   )}
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5" style={{ backgroundColor: "#ffffff" }} data-testid="order-types-config-section">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">Tipe Pesanan Aktif (Channel POS)</p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Channel yang dimatikan akan disembunyikan dari tombol Tipe Pesanan di kasir cabang ini. Transaksi historis tetap tampil di Laporan, Dashboard, dan Alokasi Dana.
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 border border-emerald-200">
+                        {enabledOrderTypeCount}/{ALL_ORDER_TYPE_KEYS.length} aktif
+                      </span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {ORDER_TYPE_DEFINITIONS.map((def) => {
+                        const checked = orderTypesConfig.enabled.includes(def.key);
+                        const isLastActive = checked && enabledOrderTypeCount <= 1;
+                        return (
+                          <label
+                            key={def.key}
+                            className={`flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                              checked
+                                ? "border-[#01420F]/30 bg-[#ECF7EE]"
+                                : "border-slate-200 bg-white opacity-80"
+                            }`}
+                            title={isLastActive ? "Minimal 1 tipe pesanan harus aktif" : undefined}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={isLastActive}
+                              onChange={(e) => {
+                                if (!e.target.checked && enabledOrderTypeCount <= 1) {
+                                  toast.info("Minimal 1 tipe pesanan harus aktif");
+                                  return;
+                                }
+                                const next = setOrderTypeEnabled(
+                                  orderTypesConfig,
+                                  def.key,
+                                  e.target.checked,
+                                );
+                                patchOrderTypesConfig(next);
+                              }}
+                              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#01420F] focus:ring-[#01420F] disabled:cursor-not-allowed"
+                            />
+                            <span className="text-xs">
+                              <span className="font-bold text-slate-900 block">
+                                {def.label}
+                                {def.group === "ojol" && (
+                                  <span className="ml-1.5 rounded bg-slate-100 px-1 py-px text-xs font-bold text-slate-600">
+                                    Ojol
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-slate-600">{def.hint}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {orderTypesSummary.disabled.length > 0 && (
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Dinonaktifkan: {orderTypesSummary.disabledLabels.join(", ")}
+                      </p>
+                    )}
+                  </div>
 
                   <div>
                     <label className="text-xs font-bold text-slate-800 block mb-2">

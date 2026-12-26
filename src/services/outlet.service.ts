@@ -8,9 +8,11 @@ import {
   parseOutletMode,
   parseOutletOperationalConfig,
   type OjolCommissionConfig,
+  type OrderTypesConfig,
   type OutletMode,
   type OutletOperationalConfig,
 } from "@/lib/outlet-operational-config";
+import { parseOrderTypesConfig } from "@/lib/order-types-config";
 import { withAsyncTimeout } from "@/lib/async-timeout";
 import { cached, invalidateCache, SESSION_CACHE_TTL_MS } from "@/lib/query-cache";
 import { getStaffList, isOutletDeviceAccount } from "./staff.service";
@@ -22,7 +24,7 @@ import {
   mapOutletRowFromDb,
 } from "@/lib/outlet-db-schema";
 
-export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig };
+export type { OutletMode, OjolCommissionConfig, OutletOperationalConfig, OrderTypesConfig };
 export { parseOutletOperationalConfig, cacheOutletOperationalMap };
 
 export interface OutletMemberSummary {
@@ -76,6 +78,7 @@ export interface OutletInput {
   enable_loyalty_vouchers?: boolean;
   loyalty_config?: import("@/lib/outlet-operational-config").LoyaltyConfig;
   ojol_commission_config?: OjolCommissionConfig;
+  order_types_config?: OrderTypesConfig;
 }
 
 /**
@@ -298,6 +301,8 @@ function extractOperationalPatch(payload: Partial<OutletInput>): Partial<OutletO
   if (payload.loyalty_config !== undefined) patch.loyalty_config = payload.loyalty_config;
   if (payload.ojol_commission_config !== undefined)
     patch.ojol_commission_config = parseOjolCommissionConfig(payload.ojol_commission_config);
+  if (payload.order_types_config !== undefined)
+    patch.order_types_config = parseOrderTypesConfig(payload.order_types_config);
   return patch;
 }
 
@@ -306,6 +311,42 @@ function bumpOutletListCache(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("outlet:updated"));
   }
+}
+
+/**
+ * v2.0.133 (Fitur A): simpan konfigurasi Tipe Pesanan Aktif (Channel POS) satu
+ * cabang. Validasi minimal 1 channel aktif sudah dilakukan di
+ * `order-types-config.ts` (parseOrderTypesConfig fallback ke semua aktif).
+ */
+export async function updateOutletOrderTypesConfig(
+  outletId: string,
+  config: OrderTypesConfig | unknown,
+): Promise<OrderTypesConfig> {
+  const normalized = parseOrderTypesConfig(config);
+  await persistOutletOperationalConfig(outletId, { order_types_config: normalized });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("outlet:changed", { detail: { outletId } }));
+  }
+  return normalized;
+}
+
+/** Baca konfigurasi channel POS cabang langsung dari baris outlet (tanpa cache media). */
+export async function fetchOutletOrderTypesConfig(outletId: string): Promise<OrderTypesConfig> {
+  const { data, error } = await withAsyncTimeout(
+    supabase.from("outlets").select("settings").eq("id", outletId).maybeSingle(),
+    15_000,
+    "Baca tipe pesanan cabang",
+  );
+  if (error) throw new Error(error.message || "Gagal membaca pengaturan tipe pesanan cabang");
+  const settings =
+    data?.settings && typeof data.settings === "object" && !Array.isArray(data.settings)
+      ? (data.settings as Record<string, unknown>)
+      : {};
+  const nested =
+    settings.operational && typeof settings.operational === "object" && !Array.isArray(settings.operational)
+      ? (settings.operational as Record<string, unknown>)
+      : {};
+  return parseOrderTypesConfig(nested.order_types_config ?? settings.order_types_config);
 }
 
 async function persistOutletOperationalConfig(

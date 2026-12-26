@@ -16279,8 +16279,8 @@ test("Peningkatan operasional POS & HQ rilis 2.0.43 terhubung", () => {
     "update HQ di POS hanya berbunyi pada delta polling, lewat alert berlabel",
   );
   assert.ok(
-    app.includes("HqUpdatesBell") && app.includes("Update Penting"),
-    "HQ memiliki panel lonceng update",
+    app.includes("HqOwnerNotificationBell") && app.includes("ownerNotificationFeed"),
+    "HQ memiliki panel lonceng pusat notifikasi owner",
   );
   assert.ok(
     app.includes("maintenanceUnread") && app.includes("stockUnread") && app.includes("ownerUnread"),
@@ -16879,10 +16879,14 @@ test("Regression 3c: unread mengalir ke induk, tandai semua, tahan skew 60 detik
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   const dock = readSrc("src/components/kebabschoicepos/MobileFloatingDock.tsx");
   const posWa = readSrc("src/components/pos/PosWaPendingLayer.tsx");
-  assert.ok(app.includes("Tandai Semua Dibaca"), "popover HQ menyediakan aksi tandai semua dibaca");
+  const ownerBell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
   assert.ok(
-    app.includes("markNoticeSeen(notice)") && app.includes("markAllSeen"),
-    "klik notice dan aksi tandai semua menulis seen state segera",
+    ownerBell.includes("Tandai semua dibaca") && ownerBell.includes("markAllOwnerActivityRead"),
+    "popover HQ menyediakan aksi tandai semua dibaca (tab aktivitas)",
+  );
+  assert.ok(
+    ownerBell.includes("markOwnerActivityRead") && ownerBell.includes("onItemClick"),
+    "klik aktivitas menulis read state lokal",
   );
   assert.ok(
     app.includes(
@@ -16925,11 +16929,7 @@ test("Regression 3b: kartu QRIS memakai nama merchant dari EMVCo tag 59", () => 
 });
 
 test("Regression popover HQ: bersih dari kontrol suara dan menutup dengan dismiss", () => {
-  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
-  const start = app.indexOf("function HqUpdatesBell(");
-  const end = app.indexOf("\nfunction Sidebar(", start);
-  assert.ok(start >= 0 && end > start, "komponen popover Update Penting tersedia");
-  const bell = app.slice(start, end);
+  const bell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
 
   assert.ok(
     !bell.includes("NotificationSoundControls"),
@@ -16947,7 +16947,7 @@ test("Regression popover HQ: bersih dari kontrol suara dan menutup dengan dismis
     "Escape menutup popover",
   );
   assert.ok(
-    bell.includes("setOpen((value) => !value)") &&
+    bell.includes("setOpen((v) => !v)") &&
       bell.includes("setOpen(false)") &&
       bell.includes("useAnimatedPresence(open, 150)"),
     "klik ulang lonceng dan item notifikasi menutup dengan exit presence",
@@ -17019,6 +17019,9 @@ test("Push Notification Native 2.0.47: builder payload FCM HTTP v1", () => {
       "maintenance_ticket_updated",
       "maintenance_chat_message",
       "wa_order_created",
+      "shift_cash_anomaly",
+      "order_voided",
+      "large_cash_out",
     ],
     "Edge Function dan frontend harus mengenal event operasional yang sama",
   );
@@ -17456,11 +17459,15 @@ test("Push Notification Native 2.0.47: token dibersihkan saat logout & build ama
     assert.ok(source.includes("pushEvents."), "call site wajib mengirim event push");
   }
   assert.ok(
-    service.includes("supabase.functions") &&
-      service.includes(".invoke(SEND_PUSH_FUNCTION") &&
-      !/await supabase\.functions\.invoke/.test(service),
-    "Edge Function dipanggil fire-and-forget (tanpa await) agar tidak memblokir kasir",
+    service.includes("PUSH_SEND_API_PATH") && service.includes("fetch(PUSH_SEND_API_PATH"),
+    "push-send API dipanggil fire-and-forget (tanpa await) agar tidak memblokir kasir",
   );
+  const pushApi = readSrc("src/routes/api/push-send.ts");
+  const fcmServer = readSrc("src/lib/server/fcm-push.server.ts");
+  assert.ok(pushApi.includes("sendPushNotificationForTenant"));
+  assert.ok(fcmServer.includes("RSASSA-PKCS1-v1_5"));
+  assert.ok(fcmServer.includes("push_not_configured"));
+  assert.ok(readSrc("src/routeTree.gen.ts").includes("/api/push-send"));
   assert.ok(
     service.includes("buildPushInvokeBody(") &&
       service.includes("businessId: input.businessId || sessionContext?.businessId || null"),
@@ -21168,6 +21175,46 @@ test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
     assert.ok(!inv.includes("item.posSaleQty * (item.yield_per_unit || 1)"), "arah konversi daily mutation harus memakai helper");
   });
 }
+
+
+
+// Rilis 2.0.134 — Pusat Notifikasi Owner HQ, push /api/push-send, SOP lokal
+test("v2.0.134 agregator owner: buildOwnerNotificationCenter & missed SOP", () => {
+  const owner = readSrc("src/lib/owner-notifications.ts");
+  assert.ok(owner.includes("export function buildOwnerNotificationCenter"));
+  assert.ok(owner.includes("export function findMissedSopSlots"));
+  assert.ok(owner.includes('kind: "stock_pending"'));
+  assert.ok(owner.includes('route: "/stock-transfer"'));
+  const prefs = readSrc("src/lib/owner-notification-preferences.ts");
+  assert.ok(prefs.includes("largeCashOutThreshold"));
+});
+
+  test("UI lonceng HQ 2 tab & feed service", () => {
+    const bell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
+    assert.ok(bell.includes("Perlu Tindakan"));
+    assert.ok(bell.includes("Semua Aktivitas"));
+    assert.ok(bell.includes("buildOwnerNotificationCenter"));
+    const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(app.includes("HqOwnerNotificationBell"));
+    assert.ok(app.includes("fetchOwnerNotificationFeedExtras"));
+    const feed = readSrc("src/services/owner-notification-feed.service.ts");
+    assert.ok(feed.includes("fetchOwnerNotificationFeedExtras"));
+    assert.ok(feed.includes('from("cash_movements"'));
+  });
+
+  test("notifikasi lokal SOP & push shift/void hooks", () => {
+    const sopLocal = readSrc("src/services/sop-local-notification.service.ts");
+    assert.ok(sopLocal.includes("rescheduleSopLocalNotifications"));
+    assert.ok(sopLocal.includes("@capacitor/local-notifications"));
+    const pkg = readSrc("package.json");
+    assert.ok(pkg.includes("@capacitor/local-notifications"));
+    const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+    assert.ok(shift.includes("pushEvents.shiftCashAnomaly"));
+    assert.ok(shift.includes("pushEvents.largeCashOut"));
+    const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+    assert.ok(app.includes("pushEvents.orderVoided"));
+  });
+
 
 await settleAsyncTests();
 

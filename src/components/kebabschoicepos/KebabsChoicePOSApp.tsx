@@ -395,16 +395,25 @@ import {
   orderTypeGridColumnsClass,
   parseOrderTypesConfig,
   pickDefaultOrderType,
-} from "@/lib/order-types-config";
+} from "@/lib/order-types-config";
+
 import {
   parseSopRemindersConfig,
   sopConfigStorageKey,
   type SopComplianceLogEntry,
   type SopRemindersConfig,
   type SopReminderSlot,
-} from "@/lib/sop-reminders";
-import { appendLocalSopLog, persistSopComplianceLog, readLocalSopLog } from "@/lib/pos-shift-operational";
+} from "@/lib/sop-reminders";
+
+import { appendLocalSopLog, persistSopComplianceLog, readLocalSopLog } from "@/lib/pos-shift-operational";
+
 import { PosSopReminderLayer } from "@/components/pos/PosSopReminderLayer";
+import {
+  HqOwnerNotificationBell,
+  type OwnerNotificationFeed,
+} from "@/components/hq/HqOwnerNotificationBell";
+import { fetchOwnerNotificationFeedExtras } from "@/services/owner-notification-feed.service";
+import { rescheduleSopLocalNotifications } from "@/services/sop-local-notification.service";
 import { computeOjolCommission, parseChannelPrices } from "@/lib/channel-pricing";
 import {
   repriceCartLineForOrderChannel,
@@ -2139,6 +2148,8 @@ function Header({
   onOpenBranchPosSwitchModal,
   onOpenMobileDrawer,
   hqOperationalStatus,
+  ownerNotificationFeed,
+  ownerNotificationFeedReady,
 }: {
   snapshot: Snapshot;
   profile: UserProfile;
@@ -2157,6 +2168,8 @@ function Header({
   onOpenBranchPosSwitchModal?: () => void;
   onOpenMobileDrawer?: () => void;
   hqOperationalStatus: HqOperationalStatus;
+  ownerNotificationFeed: OwnerNotificationFeed | null;
+  ownerNotificationFeedReady: boolean;
 }) {
   const { t, language, i18n } = useTranslation();
   const normalizedRole = (snapshot.role || "").toLowerCase();
@@ -2345,7 +2358,13 @@ function Header({
             </Button>
           )}
 
-          {!isPosPage && isHQ && <HqUpdatesBell status={hqOperationalStatus} businessId={snapshot.businessId || ""} />}
+          {!isPosPage && isHQ && (
+            <HqOwnerNotificationBell
+              businessId={snapshot.businessId || ""}
+              feed={ownerNotificationFeed}
+              ready={ownerNotificationFeedReady}
+            />
+          )}
 
           {/* Chat AI Asisten Bisnis */}
           {!isPosPage && isHQ && onOpenAiChat && (
@@ -2619,100 +2638,6 @@ function buildHqNotificationAlert(
     portal: "hq",
     description: `${changedNotice.title} — ${changedNotice.description}`,
   });
-}
-
-function HqUpdatesBell({ status, businessId }: { status: HqOperationalStatus; businessId: string }) {
-  const [open, setOpen] = useState(false);
-  const isMounted = useAnimatedPresence(open, 150);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const unreadCount = status.notices.length;
-
-  useEffect(() => {
-    if (!open) return;
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && !popoverRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
-
-  const markNoticeSeen = (notice: HqOperationalNotice) => markNotificationsSeen([{
-    id: createNotificationSeenId(notice.feature, businessId, notice.id),
-    latestServerTimestampMs: notice.updatedAt,
-  }]);
-  const markAllSeen = () => markNotificationsSeen(status.notices.map((notice) => ({
-    id: createNotificationSeenId(notice.feature, businessId, notice.id),
-    latestServerTimestampMs: notice.updatedAt,
-  })));
-
-  return (
-    <div ref={popoverRef} className="relative shrink-0">
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        aria-label={`Update Penting${unreadCount ? `, ${unreadCount} belum dilihat` : ""}`}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="relative size-8 sm:size-9 rounded-xl border-border bg-card/80 shadow-xs"
-      >
-        <Bell className="size-4" />
-        {unreadCount > 0 && <span aria-label={`${unreadCount} update belum dilihat`} className="absolute -right-1 -top-1 size-2.5 rounded-full bg-red-500 ring-2 ring-card" />}
-      </Button>
-      {isMounted && (
-        <div
-          data-state={open ? "open" : "closed"}
-          className="ios-popover-content absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card"
-          style={{ transformOrigin: "top right" }}
-        >
-          <div className="flex items-center justify-between border-b border-border px-3.5 py-3">
-            <p className="text-xs font-black text-foreground">Update Penting</p>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-semibold text-muted-foreground">{unreadCount} belum dilihat</span>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={markAllSeen}
-                  className="text-[10px] font-bold text-primary hover:underline"
-                >
-                  Tandai Semua Dibaca
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="max-h-80 overflow-y-auto p-2">
-            {status.notices.length === 0 ? (
-              <p className="px-2 py-6 text-center text-xs text-muted-foreground">Tidak ada update penting baru.</p>
-            ) : status.notices.slice(0, 8).map((notice) => (
-              <Link
-                key={`${notice.feature}:${notice.id}`}
-                to={notice.to as any}
-                onClick={() => {
-                  markNoticeSeen(notice);
-                  setOpen(false);
-                }}
-                className="block rounded-xl px-2.5 py-2 transition-transform duration-150 ease-out hover:bg-muted/70 active:scale-[0.97]"
-              >
-                <p className="text-xs font-bold text-foreground">{notice.title}</p>
-                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{notice.description}</p>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 /**
@@ -7164,6 +7089,15 @@ function PosPage({
       if (next) setSopConfig(next);
       setSopCompletedLog(readLocalSopLog(bid));
     }, [snapshot.businessId, selectedOutletId, snapshot.outlets]);
+
+
+    useEffect(() => {
+      if (!selectedOutletId || !sopConfig) return;
+      void rescheduleSopLocalNotifications({
+        outletId: selectedOutletId,
+        rawConfig: sopConfig,
+      });
+    }, [selectedOutletId, sopConfig]);
 
     const handleSopComplete = useCallback(
       (slot: SopReminderSlot, checkedItems: string[]) => {
@@ -16149,7 +16083,18 @@ function OrdersPage({
         );
       }
 
-      setActionModal({ isOpen: false, mode: "refund", order: null });
+      if (businessId && actionModal.mode === "void") {
+        const voidOutlet = (snapshot.outlets || []).find((o) => o.id === resolvedOutletId);
+        pushEvents.orderVoided({
+          businessId,
+          outletId: resolvedOutletId,
+          entityId: ordId,
+          orderNumber: ordNumber,
+          outletName: voidOutlet?.name || undefined,
+          total: ordTotal,
+        });
+      }
+
       if (onRefresh) await onRefresh();
     } catch (err: any) {
       toast.error(`Gagal memproses ${actionModal.mode}: ` + err.message);
@@ -17974,6 +17919,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
   const [profile, setProfile] = useState<UserProfile>(() => readSwrProfile());
   const [isSnapshotLoading, setIsSnapshotLoading] = useState<boolean>(() => !initialSwr.hasCache);
   const [hqOperationalStatus, setHqOperationalStatus] = useState<HqOperationalStatus>(EMPTY_HQ_OPERATIONAL_STATUS);
+  const [ownerNotificationFeed, setOwnerNotificationFeed] = useState<OwnerNotificationFeed | null>(null);
+  const [ownerNotificationFeedReady, setOwnerNotificationFeedReady] = useState(false);
   const [posStockUnread, setPosStockUnread] = useState(false);
   const [posMaintenanceUnread, setPosMaintenanceUnread] = useState(false);
   const [posWaUnread, setPosWaUnread] = useState(false);
@@ -18028,6 +17975,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           outletId: snapshot.assignedOutletId || null,
           userId,
           portal,
+          role: snapshot.role || null,
+          deviceLabel: portal === "pos" ? "POS Tablet" : "HQ",
         });
       } catch (err) {
         console.info("[push] registrasi perangkat dilewati:", err);
@@ -18117,6 +18066,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     const businessId = snapshot.businessId;
     if (!businessId || !isHQRoleCheck(snapshot.role || "")) {
       setHqOperationalStatus(EMPTY_HQ_OPERATIONAL_STATUS);
+      setOwnerNotificationFeed(null);
+      setOwnerNotificationFeedReady(false);
       previousHqNotices.current = null;
       return;
     }
@@ -18330,6 +18281,99 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
           });
         }
       }
+
+      const wibDayStartIso = new Date(wibDayStart).toISOString();
+      const wibDayEndIso = new Date(wibDayEnd).toISOString();
+      const outletProbes = (snapshot.outlets || []).map((o) => ({
+        id: String(o.id),
+        name: o.name,
+        settings: (o as { settings?: Record<string, unknown> }).settings ?? null,
+      }));
+      const extras = await fetchOwnerNotificationFeedExtras({
+        businessId,
+        outlets: outletProbes,
+        wibDayStartIso,
+        wibDayEndIso,
+      }).catch(() => ({
+        criticalInventory: [],
+        sopComplianceLogsToday: [],
+        outletSopConfigs: [],
+        voidOrdersToday: [],
+        cashMovementsToday: [],
+        restockToday: [],
+      }));
+
+      const stockPending = stockRows
+        .filter((request) => request.status === "pending")
+        .map((request) => ({
+          id: String(request.id),
+          outlet_id: String(request.outlet_id || ""),
+          outlet_name: request.outlet_name,
+          item_name: String(request.item_name || ""),
+          qty: Number(request.qty) || 0,
+          unit: String(request.unit || "pcs"),
+          requested_at: String(request.requested_at || request.updated_at || ""),
+        }));
+
+      const maintenanceOpen = maintenanceRows
+        .filter((ticket) =>
+          ["open", "reported", "in_progress", "in progress"].includes(String(ticket.status || "").toLowerCase()),
+        )
+        .map((ticket) => ({
+          id: String(ticket.id),
+          outlet_id: String(ticket.outlet_id || ""),
+          outlet_name: ticket.outlet_name,
+          title: String(ticket.title || ""),
+          status: String(ticket.status || ""),
+          created_at: String(ticket.created_at || ticket.updated_at || ""),
+        }));
+
+      const shiftsToday = shifts
+        .filter((shift) => {
+          const startAt = new Date(String(shift.start_time || "")).getTime();
+          const endAt = shift.end_time ? new Date(String(shift.end_time)).getTime() : NaN;
+          return (
+            (Number.isFinite(startAt) && startAt >= wibDayStart && startAt < wibDayEnd) ||
+            (Number.isFinite(endAt) && endAt >= wibDayStart && endAt < wibDayEnd)
+          );
+        })
+        .map((shift) => {
+          const cashDiffRaw = (shift as { cash_difference?: number | null }).cash_difference;
+          const cash_difference =
+            cashDiffRaw != null
+              ? Number(cashDiffRaw)
+              : shift.actual_ending_cash != null && shift.expected_ending_cash != null
+                ? Number(shift.actual_ending_cash) - Number(shift.expected_ending_cash)
+                : null;
+          return {
+            id: String(shift.id),
+            outlet_id: shift.outlet_id ? String(shift.outlet_id) : undefined,
+            outlet_name: shift.outlet_name ? String(shift.outlet_name) : undefined,
+            status: String(shift.status || ""),
+            start_time: String(shift.start_time || ""),
+            end_time: shift.end_time ? String(shift.end_time) : null,
+            opening_cash: shift.opening_cash != null ? Number(shift.opening_cash) : null,
+            actual_ending_cash: shift.actual_ending_cash != null ? Number(shift.actual_ending_cash) : null,
+            cash_difference,
+            cash_sales: (shift as { cash_sales?: number | null }).cash_sales != null
+              ? Number((shift as { cash_sales?: number }).cash_sales)
+              : null,
+            total_sales: (shift as { total_sales?: number | null }).total_sales != null
+              ? Number((shift as { total_sales?: number }).total_sales)
+              : null,
+          };
+        });
+
+      if (!cancelled) {
+        setOwnerNotificationFeed({
+          stockPending,
+          maintenanceOpen,
+          shiftsToday,
+          ...extras,
+        });
+        setOwnerNotificationFeedReady(true);
+      }
+
       previousHqNotices.current = { businessId, snapshot: currentNotificationSnapshot };
       setHqOperationalStatus(nextState);
     };
@@ -18382,7 +18426,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       document.removeEventListener("visibilitychange", onWake);
       stopListeningForPush();
     };
-  }, [snapshot.businessId, snapshot.role, page]);
+  }, [snapshot.businessId, snapshot.role, snapshot.outlets, page]);
 
   // Penanda "sudah dilihat" hanya untuk notifikasi yang SUDAH tampil di layar
   // fitur itu. Kode lama menghapus seluruh notifikasi fitur ini segera setelah
@@ -19915,6 +19959,8 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         profile={profile}
         active={page}
         hqOperationalStatus={hqOperationalStatus}
+        ownerNotificationFeed={ownerNotificationFeed}
+        ownerNotificationFeedReady={ownerNotificationFeedReady}
         onSignOut={handleSignOut}
         onOpenThemeModal={openThemeModal}
         onOpenSearchModal={openSearchModal}

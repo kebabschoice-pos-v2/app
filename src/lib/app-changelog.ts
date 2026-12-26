@@ -1,6 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.133";
+export const APP_RELEASE_VERSION = "2.0.134";
 
 
+
+
+export const APP_RELEASE_NOTES_v2_0_134 = {
+  version: "2.0.134",
+  title: "Pusat notifikasi Owner HQ, push FCM, pengingat SOP lokal",
+  bullets: [
+    "Lonceng HQ dua tab: Perlu Tindakan dan Semua Aktivitas dengan preferensi kategori Forest Noir",
+    "Push Android via API /api/push-send (FCM HTTP v1) dan tabel device_push_tokens",
+    "Notifikasi lokal jadwal SOP di tablet POS offline",
+    "Trigger push: anomali tutup shift, void pesanan, kas keluar besar",
+  ],
+};
 export const APP_RELEASE_NOTES_v2_0_133 = {
   version: "2.0.133",
   title: "Channel POS per cabang, pengingat SOP harian, laporan tutup shift all-in-one",
@@ -375,6 +387,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.134",
+    badge: "Fitur Baru",
+    title: APP_RELEASE_NOTES_v2_0_134.title,
+    summary:
+      "Pusat notifikasi Owner HQ (2 tab + preferensi), push FCM lewat Vercel, notifikasi lokal SOP di APK POS.",
+    location: "Header HQ & POS Android",
+    targetRoute: "/dashboard",
+  },
   {
     version: "2.0.133",
     badge: "Fitur Baru",

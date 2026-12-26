@@ -20,6 +20,9 @@ export const PUSH_NOTIFICATION_EVENTS = [
   "maintenance_ticket_updated",
   "maintenance_chat_message",
   "wa_order_created",
+  "shift_cash_anomaly",
+  "order_voided",
+  "large_cash_out",
 ] as const;
 
 export type PushNotificationEvent = (typeof PUSH_NOTIFICATION_EVENTS)[number];
@@ -32,7 +35,9 @@ export const PUSH_NOTIFICATION_DEFAULT_TITLE = "KebabsChoice";
 export const DEVICE_PUSH_TOKENS_TABLE = "device_push_tokens";
 
 /** Nama Edge Function FCM HTTP v1. */
+/** @deprecated Legacy Edge Function; client memakai {@link PUSH_SEND_API_PATH}. */
 export const SEND_PUSH_FUNCTION = "send-push-notification";
+export const PUSH_SEND_API_PATH = "/api/push-send";
 
 export interface DevicePushTokenRow {
   id?: string;

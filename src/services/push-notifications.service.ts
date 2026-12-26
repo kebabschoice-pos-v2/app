@@ -15,7 +15,7 @@ import {
   DEVICE_PUSH_TOKENS_TABLE,
   PUSH_NOTIFICATION_CHANNEL_ID,
   PUSH_NOTIFICATION_CHANNEL_NAME,
-  SEND_PUSH_FUNCTION,
+  PUSH_SEND_API_PATH,
   buildPushInvokeBody,
   resolvePushNotificationRoute,
   type PushNotificationEvent,
@@ -42,6 +42,8 @@ export interface PushSessionContext {
   outletId?: string | null;
   userId: string;
   portal: PushNotificationPortal;
+  role?: string | null;
+  deviceLabel?: string | null;
 }
 
 type RouterLike = { navigate: (options: { to: string; replace?: boolean }) => unknown };
@@ -99,6 +101,10 @@ async function persistToken(token: string): Promise<void> {
         portal: sessionContext.portal,
         token: trimmed,
         platform: "android",
+        role: sessionContext.role ? String(sessionContext.role).slice(0, 64) : null,
+        device_label: sessionContext.deviceLabel
+          ? String(sessionContext.deviceLabel).slice(0, 120)
+          : null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,token" },
@@ -255,21 +261,33 @@ export async function unregisterPushNotifications(options?: {
  */
 export function notifyPushEvent(input: PushNotificationPayloadInput): void {
   try {
-    // `businessId` wajib: Edge Function memakainya untuk memilih tenant token.
     const body = buildPushInvokeBody({
       ...input,
       businessId: input.businessId || sessionContext?.businessId || null,
     });
-    void supabase.functions
-      .invoke(SEND_PUSH_FUNCTION, { body })
-      .then(({ error }) => {
-        if (error) console.info("[push] Edge Function belum aktif:", error.message);
-      })
-      .catch((err) => {
-        console.info("[push] Edge Function tidak tersedia:", err?.message || err);
-      });
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (!token) return;
+      const res = await fetch(PUSH_SEND_API_PATH, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      }).catch(() => null);
+      if (!res) {
+        console.info("[push] API push-send tidak tersedia");
+        return;
+      }
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        console.info("[push] push-send:", res.status, text.slice(0, 200));
+      }
+    })();
   } catch (err) {
-    console.info("[push] gagal memanggil Edge Function:", err);
+    console.info("[push] gagal memanggil push-send:", err);
   }
 }
 
@@ -432,6 +450,64 @@ export const pushEvents = {
       body: `${data.orderNumber ? `${data.orderNumber} — ` : ""}${data.customerName || "Pelanggan"} menunggu pembayaran QRIS`,
       route: "/pos/orders",
       targetPortal: "pos",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  shiftCashAnomaly(data: {
+    businessId: string;
+    outletId?: string | null;
+    entityId?: string;
+    outletName?: string;
+    cashierName?: string;
+    variance?: number;
+  }): void {
+    const variance = Number(data.variance ?? 0);
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "shift_cash_anomaly",
+      title: "Selisih kas shift",
+      body: `${data.outletName || "Cabang"} — ${data.cashierName || "Kasir"}: selisih ${variance >= 0 ? "+" : ""}${variance.toLocaleString("id-ID")}`,
+      route: "/pos/shift-cash",
+      targetPortal: "hq",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  orderVoided(data: {
+    businessId: string;
+    outletId?: string | null;
+    entityId?: string;
+    orderNumber?: string;
+    outletName?: string;
+    total?: number;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "order_voided",
+      title: "Pesanan dibatalkan / void",
+      body: `${data.outletName ? `${data.outletName}: ` : ""}${data.orderNumber || "Pesanan"} — Rp ${Number(data.total || 0).toLocaleString("id-ID")}`,
+      route: "/orders",
+      targetPortal: "hq",
+      outletId: data.outletId || null,
+      entityId: data.entityId || null,
+    });
+  },
+  largeCashOut(data: {
+    businessId: string;
+    outletId?: string | null;
+    entityId?: string;
+    outletName?: string;
+    amount?: number;
+    reason?: string;
+  }): void {
+    notifyPushEvent({
+      businessId: data.businessId,
+      event: "large_cash_out",
+      title: "Kas keluar besar",
+      body: `${data.outletName || "Cabang"}: Rp ${Number(data.amount || 0).toLocaleString("id-ID")}${data.reason ? ` — ${data.reason}` : ""}`,
+      route: "/pos/shift-cash",
+      targetPortal: "hq",
       outletId: data.outletId || null,
       entityId: data.entityId || null,
     });

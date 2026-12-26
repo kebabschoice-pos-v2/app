@@ -230,6 +230,7 @@ function RootComponent() {
           outletId: scope.outletId || null,
           userId: user.id,
           portal: "hq",
+          deviceLabel: "HQ",
         });
       } catch (err) {
         console.info("[push] registrasi portal HQ dilewati:", err);

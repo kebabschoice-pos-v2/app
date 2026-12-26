@@ -48,6 +48,8 @@ import {
   type InitialShiftContext,
 } from "@/lib/pos-shift-context";
 import { resolveTenantScope } from "@/lib/tenant-scope";
+import { pushEvents } from "@/services/push-notifications.service";
+import { DEFAULT_OWNER_NOTIFICATION_PREFS } from "@/lib/owner-notification-preferences";
 
 export { readInitialShiftContext, resolveShiftContextOnDemand, type InitialShiftContext };
 import { getTodayOutletRoster, getStaffShifts, type StaffShift } from "@/services/hr.service";
@@ -1505,6 +1507,21 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       await queueMovementOffline();
     }
 
+    if (
+      movementType === "out" &&
+      businessId &&
+      amount >= DEFAULT_OWNER_NOTIFICATION_PREFS.largeCashOutThreshold
+    ) {
+      pushEvents.largeCashOut({
+        businessId,
+        outletId: activeShift.outletId || outletId || null,
+        entityId: movementDbId,
+        outletName: activeShift.outletName || undefined,
+        amount,
+        reason: movementNotes.trim() || undefined,
+      });
+    }
+
     const newMovement: CashMovement = {
       id: movementDbId,
       shiftId: activeShift.id,
@@ -1659,6 +1676,17 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
       console.warn("[PosShift] gagal mengumpulkan data operasional shift:", opErr);
     }
     setClosedShiftOperatingData(opBundle);
+
+    if (businessId && (diff !== 0 || actual < (Number(activeShift.startingCash) || 0))) {
+      pushEvents.shiftCashAnomaly({
+        businessId,
+        outletId: activeShift.outletId || outletId || null,
+        entityId: activeShift.id,
+        outletName: resolvedCloseOutletName,
+        cashierName: activeShift.cashierName || undefined,
+        variance: diff,
+      });
+    }
 
     const closedShift: PosShift = {
       ...activeShift,

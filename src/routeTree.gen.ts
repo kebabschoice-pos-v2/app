@@ -59,6 +59,7 @@ import { Route as ApiInventoryRouteImport } from './routes/api/inventory'
 import { Route as ApiKitaposAiRouteImport } from './routes/api/kitapos-ai'
 import { Route as ApiListStaffRouteImport } from './routes/api/list-staff'
 import { Route as ApiMenuRouteImport } from './routes/api/menu'
+import { Route as ApiPushSendRouteImport } from './routes/api/push-send'
 import { Route as ApiQrisRouteImport } from './routes/api/qris'
 import { Route as ApiQrisWebhookRouteImport } from './routes/api/qris-webhook'
 import { Route as ApiReceiptSettingsRouteImport } from './routes/api/receipt-settings'
@@ -343,6 +344,11 @@ const ApiMenuRoute = ApiMenuRouteImport.update({
   path: '/api/menu',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPushSendRoute = ApiPushSendRouteImport.update({
+  id: '/api/push-send',
+  path: '/api/push-send',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiQrisRoute = ApiQrisRouteImport.update({
   id: '/api/qris',
   path: '/api/qris',
@@ -492,6 +498,7 @@ export interface FileRoutesByFullPath {
   '/api/kitapos-ai': typeof ApiKitaposAiRoute
   '/api/list-staff': typeof ApiListStaffRoute
   '/api/menu': typeof ApiMenuRoute
+  '/api/push-send': typeof ApiPushSendRoute
   '/api/qris': typeof ApiQrisRoute
   '/api/qris-webhook': typeof ApiQrisWebhookRoute
   '/api/receipt-settings': typeof ApiReceiptSettingsRoute
@@ -561,6 +568,7 @@ export interface FileRoutesByTo {
   '/api/kitapos-ai': typeof ApiKitaposAiRoute
   '/api/list-staff': typeof ApiListStaffRoute
   '/api/menu': typeof ApiMenuRoute
+  '/api/push-send': typeof ApiPushSendRoute
   '/api/qris': typeof ApiQrisRoute
   '/api/qris-webhook': typeof ApiQrisWebhookRoute
   '/api/receipt-settings': typeof ApiReceiptSettingsRoute
@@ -632,6 +640,7 @@ export interface FileRoutesById {
   '/api/kitapos-ai': typeof ApiKitaposAiRoute
   '/api/list-staff': typeof ApiListStaffRoute
   '/api/menu': typeof ApiMenuRoute
+  '/api/push-send': typeof ApiPushSendRoute
   '/api/qris': typeof ApiQrisRoute
   '/api/qris-webhook': typeof ApiQrisWebhookRoute
   '/api/receipt-settings': typeof ApiReceiptSettingsRoute
@@ -703,6 +712,7 @@ export interface FileRouteTypes {
     | '/api/kitapos-ai'
     | '/api/list-staff'
     | '/api/menu'
+    | '/api/push-send'
     | '/api/qris'
     | '/api/qris-webhook'
     | '/api/receipt-settings'
@@ -772,6 +782,7 @@ export interface FileRouteTypes {
     | '/api/kitapos-ai'
     | '/api/list-staff'
     | '/api/menu'
+    | '/api/push-send'
     | '/api/qris'
     | '/api/qris-webhook'
     | '/api/receipt-settings'
@@ -842,6 +853,7 @@ export interface FileRouteTypes {
     | '/api/kitapos-ai'
     | '/api/list-staff'
     | '/api/menu'
+    | '/api/push-send'
     | '/api/qris'
     | '/api/qris-webhook'
     | '/api/receipt-settings'
@@ -875,6 +887,7 @@ export interface RootRouteChildren {
   ApiKitaposAiRoute: typeof ApiKitaposAiRoute
   ApiListStaffRoute: typeof ApiListStaffRoute
   ApiMenuRoute: typeof ApiMenuRoute
+  ApiPushSendRoute: typeof ApiPushSendRoute
   ApiQrisRoute: typeof ApiQrisRoute
   ApiQrisWebhookRoute: typeof ApiQrisWebhookRoute
   ApiReceiptSettingsRoute: typeof ApiReceiptSettingsRoute
@@ -1235,6 +1248,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMenuRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/push-send': {
+      id: '/api/push-send'
+      path: '/api/push-send'
+      fullPath: '/api/push-send'
+      preLoaderRoute: typeof ApiPushSendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/qris': {
       id: '/api/qris'
       path: '/api/qris'
@@ -1487,6 +1507,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiKitaposAiRoute: ApiKitaposAiRoute,
   ApiListStaffRoute: ApiListStaffRoute,
   ApiMenuRoute: ApiMenuRoute,
+  ApiPushSendRoute: ApiPushSendRoute,
   ApiQrisRoute: ApiQrisRoute,
   ApiQrisWebhookRoute: ApiQrisWebhookRoute,
   ApiReceiptSettingsRoute: ApiReceiptSettingsRoute,

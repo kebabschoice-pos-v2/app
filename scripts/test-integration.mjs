@@ -21258,8 +21258,20 @@ test("v2.0.136 receipt-thermal-modern normalizers", async () => {
   assert.strictEqual(mod.normalizeThermalFontScale(102), 100);
   assert.strictEqual(mod.normalizeThermalFontScale(103), 105);
   assert.strictEqual(mod.normalizeThermalFontScale(122), 120);
-  const scaled = mod.applyThermalFontScaleToReceiptSettings({ item_text_px: 13, thermal_font_scale: 110 });
-  assert.strictEqual(scaled.item_text_px, 14);
+  const fastScaled = mod.applyThermalFontScaleToReceiptSettings({
+    item_text_px: 13,
+    thermal_font_scale: 110,
+    thermal_print_style: "fast",
+    paper_size: "58mm",
+  });
+  assert.strictEqual(fastScaled.item_text_px, 14);
+  const modernScaled = mod.applyThermalFontScaleToReceiptSettings({
+    item_text_px: 13,
+    thermal_font_scale: 110,
+    thermal_print_style: "modern",
+    paper_size: "58mm",
+  });
+  assert.strictEqual(modernScaled.item_text_px, 26);
 });
 
 test("v2.0.136 owner notification display cache module", () => {
@@ -21271,13 +21283,50 @@ test("v2.0.136 owner notification display cache module", () => {
   assert.ok(app.includes("setOwnerNotificationDisplayCache"));
 });
 
-test("v2.0.136 versi 2.0.136 / versionCode 20136", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.136"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20136") && gradle.includes('"2.0.136"'));
+test("v2.0.136 versi masih tercatat di changelog", () => {
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.136"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_136"));
+  assert.ok(cl.includes('version: "2.0.136"'));
+});
+
+// Rilis 2.0.137 — kalibrasi font thermal 58mm @ 203 DPI
+test("v2.0.137 thermal 58mm basis px @ scale 100 & font scale 80-140", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_CANVAS_WIDTH_58MM, 384);
+  assert.strictEqual(mod.normalizeThermalFontScale(79), 80);
+  assert.strictEqual(mod.normalizeThermalFontScale(141), 140);
+  assert.strictEqual(mod.normalizeThermalFontScale(85), 85);
+  assert.strictEqual(mod.normalizeThermalFontScale(120), 120);
+  const at100 = mod.thermal58mmBasePxAtScale(100);
+  assert.ok(at100.item_text_px >= 22, `item ${at100.item_text_px}`);
+  assert.ok(at100.meta_text_px >= 22, `meta ${at100.meta_text_px}`);
+  assert.ok(at100.total_text_px >= 30, `total ${at100.total_text_px}`);
+  const at80 = mod.thermal58mmBasePxAtScale(80);
+  const at140 = mod.thermal58mmBasePxAtScale(140);
+  assert.ok(at80.item_text_px < at100.item_text_px);
+  assert.ok(at140.item_text_px > at100.item_text_px);
+});
+
+test("v2.0.137 thermal WYSIWYG modern58 sans-serif & divider 2px", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(!thermal.includes("monoStack"));
+  assert.ok(thermal.includes("modern58 ? 2 : 1"));
+  assert.ok(thermal.includes("THERMAL_CANVAS_PAD_58MM"));
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("resolveModern58mmLayoutPx"));
+  assert.ok(preview.includes("modifierTextPx"));
+  const settings = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  assert.ok(settings.includes("min={80}") && settings.includes("max={140}"));
+});
+
+test("v2.0.137 versi 2.0.137 / versionCode 20137", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.137"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20137") && gradle.includes('"2.0.137"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.137"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_137"));
 });
 
 test("v2.0.135 catatan rilis 2.0.135 tetap di changelog", () => {

@@ -804,7 +804,7 @@ export async function updateReceiptSettings(
       thermal_font_weight: (payload.thermal_font_weight === "normal" ? "normal" : "bold") as
         | "bold"
         | "normal",
-      thermal_font_scale: Number.isFinite(Number(payload.thermal_font_scale)) ? Math.max(85, Math.min(125, Math.round(Number(payload.thermal_font_scale) / 5) * 5)) : 100,
+      thermal_font_scale: Number.isFinite(Number(payload.thermal_font_scale)) ? Math.max(80, Math.min(140, Math.round(Number(payload.thermal_font_scale) / 5) * 5)) : 100,
       logo_shape: normalizeLogoShape(payload.logo_shape),
       logo_width_px: Number.isFinite(Number(payload.logo_width_px))
         ? Math.round(Number(payload.logo_width_px))

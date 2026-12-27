@@ -97,10 +97,14 @@ import {
   normalizeReceiptPrintMode,
 } from "../lib/receipt-normalize.ts";
 import {
+  THERMAL_LINE_HEIGHT_MULT,
   applyThermalFontScaleToReceiptSettings,
+  isModern58mmThermalLayout,
   modernThermalCanvasFont,
   normalizeThermalPrintStyle,
   readThermalReceiptOptions,
+  resolveModern58mmLayoutPx,
+  THERMAL_CANVAS_PAD_58MM,
 } from "../lib/receipt-thermal-modern.ts";
 
 export type PaperSize = "58mm" | "80mm";
@@ -1214,11 +1218,19 @@ export async function renderThermalReceiptWysiwygRaster(
 
   const paperSize = settings.paper_size || payload.paper_size || payload.paperSize || "58mm";
   const canvasWidth = paperSize === "80mm" ? 576 : 384;
-  const PAD = paperSize === "80mm" ? 24 : 14;
+  const modern58 = isModern58mmThermalLayout({ ...settings, paper_size: paperSize });
+  const PAD = paperSize === "80mm" ? 24 : modern58 ? THERMAL_CANVAS_PAD_58MM : 14;
   const CONTENT_W = canvasWidth - PAD * 2;
 
   const thermalOpts = readThermalReceiptOptions(settings);
-  const layoutSettings = applyThermalFontScaleToReceiptSettings(settings);
+  const layoutSettings = applyThermalFontScaleToReceiptSettings({
+    ...settings,
+    paper_size: paperSize,
+  });
+  const modernLayout = modern58
+    ? resolveModern58mmLayoutPx({ ...settings, paper_size: paperSize })
+    : null;
+  const lineStep = (px: number) => Math.round(px * THERMAL_LINE_HEIGHT_MULT);
 
   const showLogo = settings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true;
   const showBusinessName = settings.show_business_name ?? payload.show_business_name ?? payload.showBusinessName ?? true;
@@ -1230,17 +1242,60 @@ export async function renderThermalReceiptWysiwygRaster(
   const showDiscount = settings.show_discount ?? payload.show_discount ?? payload.showDiscount ?? true;
   const showFooter = settings.show_footer ?? payload.show_footer ?? payload.showFooter ?? true;
 
-  const logoWidthPx = Number.isFinite(Number(layoutSettings.logo_width_px))
-    ? Number(layoutSettings.logo_width_px)
-    : (paperSize === "80mm" ? 200 : 150);
-  const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
+  const logoWidthPx = modern58
+    ? modernLayout!.logo_width_px
+    : Number.isFinite(Number(layoutSettings.logo_width_px))
+      ? Number(layoutSettings.logo_width_px)
+      : paperSize === "80mm"
+        ? 200
+        : 220;
+  const fontSizeScale =
+    modern58 ? 1 : settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
   const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
-  const storeNamePx = scaleTextPx(Number.isFinite(Number(layoutSettings.store_name_px)) ? Number(layoutSettings.store_name_px) : 20);
-  const headerInfoPx = scaleTextPx(Number.isFinite(Number(layoutSettings.header_info_px)) ? Number(layoutSettings.header_info_px) : 12);
-  const metaTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.meta_text_px)) ? Number(layoutSettings.meta_text_px) : 11);
-  const itemTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 13);
-  const totalTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.total_text_px)) ? Number(layoutSettings.total_text_px) : 16);
-  const footerTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.footer_text_px)) ? Number(layoutSettings.footer_text_px) : 11);
+  const storeNamePx = modern58
+    ? modernLayout!.store_name_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.store_name_px))
+          ? Number(layoutSettings.store_name_px)
+          : 27,
+      );
+  const headerInfoPx = modern58
+    ? modernLayout!.header_info_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.header_info_px))
+          ? Number(layoutSettings.header_info_px)
+          : 21,
+      );
+  const metaTextPx = modern58
+    ? modernLayout!.meta_text_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.meta_text_px))
+          ? Number(layoutSettings.meta_text_px)
+          : 22,
+      );
+  const itemTextPx = modern58
+    ? modernLayout!.item_text_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.item_text_px))
+          ? Number(layoutSettings.item_text_px)
+          : 24,
+      );
+  const modifierTextPx = modern58 ? modernLayout!.modifier_text_px : Math.max(10, itemTextPx - 2);
+  const totalTextPx = modern58
+    ? modernLayout!.total_text_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.total_text_px))
+          ? Number(layoutSettings.total_text_px)
+          : 33,
+      );
+  const paymentTextPx = modern58 ? modernLayout!.payment_text_px : itemTextPx;
+  const footerTextPx = modern58
+    ? modernLayout!.footer_text_px
+    : scaleTextPx(
+        Number.isFinite(Number(layoutSettings.footer_text_px))
+          ? Number(layoutSettings.footer_text_px)
+          : 22,
+      );
   const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
 
   const showQr = settings.show_qr ?? payload.show_qr ?? payload.showQr ?? false;
@@ -1382,9 +1437,18 @@ export async function renderThermalReceiptWysiwygRaster(
   const renderLayout = (ctx: CanvasRenderingContext2D, draw: boolean): number => {
     let y = 14;
 
-    const monoStack = `"Roboto Mono", "Courier New", monospace`;
     const fontFor = (px: number, emphasis: "body" | "store" | "total" = "body") =>
       modernThermalCanvasFont(px, thermalOpts.weight, emphasis);
+    const dividerStroke = () => {
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = modern58 ? 2 : 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(canvasWidth - PAD, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
 
     // 1. Logo
     if (showLogo && logoImg && logoImg.width > 0 && logoImg.height > 0) {
@@ -1408,7 +1472,7 @@ export async function renderThermalReceiptWysiwygRaster(
       const wrappedStore = wrapCanvasText(ctx, storeTitle, CONTENT_W);
       for (const l of wrappedStore) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + storeNamePx * 0.85);
-        y += Math.round(storeNamePx * 1.15);
+        y += lineStep(storeNamePx);
       }
       y += 2;
     }
@@ -1422,7 +1486,7 @@ export async function renderThermalReceiptWysiwygRaster(
       const wrapped = wrapCanvasText(ctx, addressText, CONTENT_W);
       for (const l of wrapped) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
-        y += Math.round(headerInfoPx * 1.2);
+        y += lineStep(headerInfoPx);
       }
     }
 
@@ -1442,46 +1506,28 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // Divider
     y += 4;
-    if (draw) {
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(PAD, y);
-      ctx.lineTo(canvasWidth - PAD, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (draw) dividerStroke();
     y += 10;
 
     // 4. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
     const metaFontPx = Math.max(9, metaTextPx);
-    ctx.font = `500 ${metaFontPx}px ${monoStack}`;
+    ctx.font = fontFor(metaFontPx);
     ctx.fillStyle = "#000000";
 
     const drawMetaRow = (label: string, value: string, boldValue = false) => {
       if (draw) {
         ctx.textAlign = "left";
-        ctx.font = `500 ${metaFontPx}px ${monoStack}`;
+        ctx.font = fontFor(metaFontPx);
         ctx.fillText(sanitizeEscPosText(label), PAD, y + metaFontPx * 0.85);
 
         ctx.textAlign = "right";
-        ctx.font = `${boldValue ? 700 : 500} ${metaFontPx}px ${monoStack}`;
+        ctx.font = modernThermalCanvasFont(metaFontPx, thermalOpts.weight, boldValue ? "store" : "body");
         ctx.fillText(sanitizeEscPosText(value), canvasWidth - PAD, y + metaFontPx * 0.85);
       }
-      y += Math.round(metaFontPx * 1.35);
+      y += lineStep(metaFontPx);
     };
 
-    const drawMetaLine = (text: string) => {
-      if (draw) {
-        ctx.textAlign = "left";
-        ctx.font = `500 ${metaFontPx}px ${monoStack}`;
-        ctx.fillText(sanitizeEscPosText(text), PAD, y + metaFontPx * 0.85);
-      }
-      y += Math.round(metaFontPx * 1.35);
-    };
-
-    const compactHeader = buildCompactReceiptHeader({
+const compactHeader = buildCompactReceiptHeader({
       orderNumber: payload.orderNumber,
       createdAt: payload.createdAt || payload.date,
       cashierName: showCashier !== false ? payload.cashierName : "-",
@@ -1497,31 +1543,36 @@ export async function renderThermalReceiptWysiwygRaster(
     if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
       y += 4;
       const qText = [payload.queueNumber, payload.customerQueueName].filter(Boolean).join(" - ");
+      const ojolCode = payload.ojolOrderCode ? sanitizeEscPosText(payload.ojolOrderCode) : "";
+      const queueInnerPad = modern58 ? 6 : 4;
+      const queueLinePx = metaFontPx;
+      const queueLineCount = (qText ? 1 : 0) + (ojolCode ? 1 : 0);
+      const queueBoxH =
+        queueInnerPad * 2 + lineStep(queueLinePx) * queueLineCount + (queueLineCount > 1 ? 2 : 0);
       if (draw) {
         ctx.strokeStyle = "#000000";
-        ctx.lineWidth = 1;
+        ctx.lineWidth = modern58 ? 2 : 1;
         ctx.setLineDash([3, 3]);
-        ctx.strokeRect(PAD, y, CONTENT_W, 28);
+        ctx.strokeRect(PAD, y, CONTENT_W, queueBoxH);
         ctx.setLineDash([]);
+        let textY = y + queueInnerPad + queueLinePx * 0.85;
         ctx.textAlign = "center";
-        ctx.font = `700 ${metaFontPx}px ${monoStack}`;
-        ctx.fillText(`Antrean: ${qText}`, canvasWidth / 2, y + 18);
+        if (qText) {
+          ctx.font = fontFor(queueLinePx, "store");
+          ctx.fillText(sanitizeEscPosText(`Antrean: ${qText}`), canvasWidth / 2, textY);
+          textY += lineStep(queueLinePx);
+        }
+        if (ojolCode) {
+          ctx.font = fontFor(Math.max(9, queueLinePx - 1), "store");
+          ctx.fillText(`Kode Ojol: ${ojolCode}`, canvasWidth / 2, textY);
+        }
       }
-      y += 34;
+      y += queueBoxH + 4;
     }
 
     // Divider
     y += 4;
-    if (draw) {
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(PAD, y);
-      ctx.lineTo(canvasWidth - PAD, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (draw) dividerStroke();
     y += 10;
 
     // 5. Items List
@@ -1541,14 +1592,14 @@ export async function renderThermalReceiptWysiwygRaster(
           ctx.fillText(line, PAD, y + itemTextPx * 0.85);
           if (lineIndex === 0) {
             ctx.textAlign = "right";
-            ctx.font = `700 ${itemTextPx}px ${monoStack}`;
+            ctx.font = fontFor(itemTextPx, "store");
             ctx.fillText(mainAmount, canvasWidth - PAD, y + itemTextPx * 0.85);
           }
         }
-        y += Math.round(itemTextPx * 1.25);
+        y += lineStep(itemTextPx);
       }
       for (const modifier of formattedItem.modifiers) {
-        const varPx = Math.max(9, itemTextPx - 2);
+        const varPx = Math.max(9, modifierTextPx);
         ctx.font = fontFor(varPx);
         const addon = priceBreakdown.addons.find(
           (line) => line.name.toLowerCase() === modifier.toLowerCase(),
@@ -1566,11 +1617,11 @@ export async function renderThermalReceiptWysiwygRaster(
             ctx.fillText(`- ${line}`, PAD + 12, y + varPx * 0.85);
             if (lineIndex === 0 && addonAmount) {
               ctx.textAlign = "right";
-              ctx.font = `500 ${varPx}px ${monoStack}`;
+              ctx.font = fontFor(varPx);
               ctx.fillText(addonAmount, canvasWidth - PAD, y + varPx * 0.85);
             }
           }
-          y += Math.round(varPx * 1.2);
+          y += lineStep(varPx);
         }
       }
       y += 3;
@@ -1578,20 +1629,11 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // Divider
     y += 4;
-    if (draw) {
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(PAD, y);
-      ctx.lineTo(canvasWidth - PAD, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (draw) dividerStroke();
     y += 10;
 
     // 6. Totals
-    const totItemPx = Math.max(10, itemTextPx - 1);
+    const totItemPx = Math.max(10, paymentTextPx - 1);
     const discountVal = payload.discount ?? payload.discountAmount;
     const serviceChargeVal = payload.serviceCharge ?? payload.serviceChargeAmount;
     const taxVal = payload.tax ?? payload.taxAmount;
@@ -1599,12 +1641,12 @@ export async function renderThermalReceiptWysiwygRaster(
     const drawTotalRow = (label: string, valStr: string, isBold = false) => {
       if (draw) {
         ctx.textAlign = "left";
-        ctx.font = `${isBold ? 700 : 500} ${totItemPx}px ${monoStack}`;
+        ctx.font = fontFor(totItemPx, isBold ? "store" : "body");
         ctx.fillText(label, PAD, y + totItemPx * 0.85);
         ctx.textAlign = "right";
         ctx.fillText(valStr, canvasWidth - PAD, y + totItemPx * 0.85);
       }
-      y += Math.round(totItemPx * 1.3);
+      y += lineStep(totItemPx);
     };
 
     if (payload.subtotal !== undefined && payload.subtotal > 0 && (discountVal || taxVal || serviceChargeVal)) {
@@ -1624,43 +1666,37 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // Grand Total Row
     y += 2;
-    if (draw) {
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(PAD, y);
-      ctx.lineTo(canvasWidth - PAD, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (draw) dividerStroke();
     y += 8;
 
-    const isSmallReceiptFont = settings.font_size === "sm";
+    const isSmallReceiptFont = !modern58 && settings.font_size === "sm";
     const menuTextLargeCanvas =
-      String(
+      !modern58 &&
+      (String(
         (settings as { menu_text_size?: string }).menu_text_size ||
           (payload as { menu_text_size?: string }).menu_text_size ||
           "normal",
       ).toLowerCase() === "large" ||
-      String(
-        (settings as { menu_text_size?: string }).menu_text_size ||
-          (payload as { menu_text_size?: string }).menu_text_size ||
-          "normal",
-      ).toLowerCase() === "besar";
-    const totalDrawPx = isSmallReceiptFont
-      ? itemTextPx
-      : menuTextLargeCanvas
-        ? Math.round(totalTextPx * 1.15)
-        : totalTextPx;
+        String(
+          (settings as { menu_text_size?: string }).menu_text_size ||
+            (payload as { menu_text_size?: string }).menu_text_size ||
+            "normal",
+        ).toLowerCase() === "besar");
+    const totalDrawPx = modern58
+      ? totalTextPx
+      : isSmallReceiptFont
+        ? itemTextPx
+        : menuTextLargeCanvas
+          ? Math.round(totalTextPx * 1.15)
+          : totalTextPx;
     if (draw) {
       ctx.textAlign = "left";
-      ctx.font = `900 ${totalDrawPx}px ${monoStack}`;
+      ctx.font = fontFor(totalDrawPx, "total");
       ctx.fillText("TOTAL", PAD, y + totalDrawPx * 0.85);
       ctx.textAlign = "right";
       ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalDrawPx * 0.85);
     }
-    y += Math.round(totalDrawPx * 1.35) + 4;
+    y += lineStep(totalDrawPx) + 4;
 
     drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true);
 
@@ -1672,16 +1708,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // Divider
     y += 4;
-    if (draw) {
-      ctx.strokeStyle = "#000000";
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(PAD, y);
-      ctx.lineTo(canvasWidth - PAD, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    if (draw) dividerStroke();
     y += 10;
 
     // 7. Footer
@@ -1693,7 +1720,7 @@ export async function renderThermalReceiptWysiwygRaster(
       const wrappedFooter = wrapCanvasText(ctx, footerMsg, CONTENT_W);
       for (const l of wrappedFooter) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + footerTextPx * 0.85);
-        y += Math.round(footerTextPx * 1.25);
+        y += lineStep(footerTextPx);
       }
     }
 

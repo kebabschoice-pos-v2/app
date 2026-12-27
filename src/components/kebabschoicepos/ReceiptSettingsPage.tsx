@@ -1240,8 +1240,8 @@ export function ReceiptSettingsPage() {
                     </div>
                     <input
                       type="range"
-                      min={85}
-                      max={125}
+                      min={80}
+                      max={140}
                       step={5}
                       disabled={!canEdit}
                       value={normalizeThermalFontScale(form.thermal_font_scale ?? 100)}
@@ -1251,7 +1251,7 @@ export function ReceiptSettingsPage() {
                       className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
                     />
                     <div className="flex gap-2 mt-2">
-                      {[90, 100, 115].map((preset) => (
+                      {[85, 100, 120].map((preset) => (
                         <button
                           key={preset}
                           type="button"

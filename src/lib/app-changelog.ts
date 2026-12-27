@@ -1,8 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.136";
+export const APP_RELEASE_VERSION = "2.0.137";
 
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_137 = {
+  version: "2.0.137",
+  title: "Kalibrasi font thermal 58mm @ 203 DPI (kanvas 384px)",
+  bullets: [
+    "Mode Modern / Presisi: kanvas 384px 1:1, font px besar per zona, garis putus 2px, sans-serif",
+    "Skala font thermal 80%–140% dengan preset Kecil 85%, Sedang 100%, Besar 120%",
+    "Preview struk selaras cetak fisik; threshold monochrome luminance < 170 tanpa dither",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_136 = {
   version: "2.0.136",
@@ -409,6 +419,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.137",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_137.title,
+    summary:
+      "Huruf struk thermal 58mm Mode Modern lebih besar di kertas: kalibrasi 203 DPI, kanvas 384px tanpa downscale, skala 80–140%.",
+    location: "Pengaturan Struk & Cetak Thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.136",
     badge: "Perbaikan",

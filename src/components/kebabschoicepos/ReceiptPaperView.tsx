@@ -18,8 +18,12 @@ import {
   sanitizeEscPosText,
 } from "@/lib/receipt-format";
 import {
+  THERMAL_CANVAS_WIDTH_58MM,
+  THERMAL_LINE_HEIGHT_MULT,
   applyThermalFontScaleToReceiptSettings,
+  isModern58mmThermalLayout,
   readThermalReceiptOptions,
+  resolveModern58mmLayoutPx,
 } from "@/lib/receipt-thermal-modern";
 
 export interface ReceiptPaperItem {
@@ -118,56 +122,87 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
     const paperSize = settings.paper_size || "58mm";
     const thermalOpts = readThermalReceiptOptions(settings);
-    const layoutSettings = applyThermalFontScaleToReceiptSettings(settings);
+    const modern58 = isModern58mmThermalLayout({ ...settings, paper_size: paperSize });
+    const layoutSettings = applyThermalFontScaleToReceiptSettings({
+      ...settings,
+      paper_size: paperSize,
+    });
+    const modernLayout = modern58 ? resolveModern58mmLayoutPx({ ...settings, paper_size: paperSize }) : null;
     const useModernSans = thermalOpts.style === "modern";
     const thermalBold = thermalOpts.weight === "bold";
     const previewFontFamily = useModernSans
       ? '"Roboto", "Inter", "Segoe UI", Arial, sans-serif'
       : undefined;
 
-    const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
+    const fontSizeScale =
+      modern58 ? 1 : settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
     const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
 
-    // Pixel sizes with fallbacks (termasuk thermal_font_scale)
-    const logoWidthPx = Number.isFinite(Number(layoutSettings.logo_width_px))
-      ? Number(layoutSettings.logo_width_px)
-      : (paperSize === "80mm" ? 200 : 150);
-    const storeNamePx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.store_name_px)) ? Number(layoutSettings.store_name_px) : 20,
-    );
-    const headerInfoPx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.header_info_px)) ? Number(layoutSettings.header_info_px) : 12,
-    );
-    const metaTextPx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.meta_text_px)) ? Number(layoutSettings.meta_text_px) : 11,
-    );
-    const itemTextPx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 13,
-    );
+  const logoWidthPx = modernLayout?.logo_width_px ??
+      (Number.isFinite(Number(layoutSettings.logo_width_px))
+        ? Number(layoutSettings.logo_width_px)
+        : paperSize === "80mm"
+          ? 200
+          : 220);
+    const storeNamePx =
+      modernLayout?.store_name_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.store_name_px)) ? Number(layoutSettings.store_name_px) : 27,
+      );
+    const headerInfoPx =
+      modernLayout?.header_info_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.header_info_px)) ? Number(layoutSettings.header_info_px) : 21,
+      );
+    const metaTextPx =
+      modernLayout?.meta_text_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.meta_text_px)) ? Number(layoutSettings.meta_text_px) : 22,
+      );
+    const itemTextPx =
+      modernLayout?.item_text_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 24,
+      );
+    const modifierTextPx = modernLayout?.modifier_text_px ?? Math.max(9, itemTextPx - 2);
+    const paymentTextPx = modernLayout?.payment_text_px ?? itemTextPx;
     const menuTextLarge =
+      !modern58 &&
       String((settings as { menu_text_size?: string }).menu_text_size || "normal").toLowerCase() ===
-      "large";
+        "large";
     const itemRowFontPx = menuTextLarge ? Math.round(itemTextPx * 1.35) : itemTextPx;
-    const totalTextPx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.total_text_px)) ? Number(layoutSettings.total_text_px) : 16,
-    );
-    // TOTAL: Normal -> ukuran normal + bold; Besar -> ikut menu besar (double-height) + bold
-    const totalDisplayPx =
-      settings.font_size === "sm"
+    const totalTextPx =
+      modernLayout?.total_text_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.total_text_px)) ? Number(layoutSettings.total_text_px) : 33,
+      );
+    const totalDisplayPx = modern58
+      ? totalTextPx
+      : settings.font_size === "sm"
         ? itemTextPx
         : menuTextLarge
           ? Math.round(totalTextPx * 1.15)
           : totalTextPx;
     const totalWeightClass = "font-black";
-    const footerTextPx = scaleTextPx(
-      Number.isFinite(Number(layoutSettings.footer_text_px)) ? Number(layoutSettings.footer_text_px) : 11,
-    );
+    const footerTextPx =
+      modernLayout?.footer_text_px ??
+      scaleTextPx(
+        Number.isFinite(Number(layoutSettings.footer_text_px))
+          ? Number(layoutSettings.footer_text_px)
+          : 22,
+      );
     const qrSizePx = Number.isFinite(Number(layoutSettings.qr_size_px))
       ? Number(layoutSettings.qr_size_px)
       : 150;
     const feedLines = Number.isFinite(Number(settings.feed_lines))
       ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))
       : 2;
+
+    const thermalDividerClass = modern58
+      ? "my-2.5 border-t-2 border-dashed border-zinc-400"
+      : "my-2.5 border-t border-dashed border-zinc-400";
+    const lineHeightStyle = (px: number) =>
+      modern58 ? { lineHeight: THERMAL_LINE_HEIGHT_MULT } : undefined;
 
     const showQr = Boolean(settings.show_qr);
     const qrUrl = (settings.qr_url || "").trim();
@@ -274,12 +309,15 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         className={cn(
           "relative mx-auto w-full bg-white text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
           useModernSans ? "font-sans" : "font-mono",
-          paperSize === "80mm" ? "max-w-[400px] px-4 pt-3.5" : "max-w-[300px] px-3.5 pt-3",
+          paperSize === "80mm" ? "max-w-[400px] px-4 pt-3.5" : "max-w-full px-2 pt-3",
           className,
         )}
         style={{
           paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5}px`,
           ...(previewFontFamily ? { fontFamily: previewFontFamily } : {}),
+          ...(modern58 && paperSize === "58mm"
+            ? { width: `${THERMAL_CANVAS_WIDTH_58MM}px`, maxWidth: "100%" }
+            : {}),
         }}
       >
         {/* Paper Size & Dot Matrix Badge */}
@@ -351,7 +389,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         </div>
 
         {/* Divider */}
-        <div className="my-2.5 border-t border-dashed border-zinc-400" />
+        <div className={thermalDividerClass} />
 
         {/* 2. Order Metadata (2 Baris Ringkas) */}
         <div
@@ -368,9 +406,17 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           </div>
 
           {showQueue && (data.queueNumber || data.customerQueueName || data.ojolOrderCode) && (
-            <div className="my-1 rounded border border-dashed border-zinc-300 bg-zinc-50 p-1 text-center">
+            <div
+              className={cn(
+                "my-1 rounded border border-dashed bg-zinc-50 p-1.5 text-center",
+                modern58 ? "border-2 border-zinc-400" : "border-zinc-300",
+              )}
+            >
               {(data.queueNumber || data.customerQueueName) && (
-                <div className="text-[10px] font-bold text-zinc-800 uppercase">
+                <div
+                  style={{ fontSize: `${metaTextPx}px`, ...lineHeightStyle(metaTextPx) }}
+                  className={cn("font-bold text-zinc-800 uppercase", useModernSans && "font-sans")}
+                >
                   Antrean:{" "}
                   <span className="font-black text-zinc-950">
                     {sanitizeEscPosText([data.queueNumber, data.customerQueueName].filter(Boolean).join(" - "))}
@@ -378,7 +424,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                 </div>
               )}
               {data.ojolOrderCode && (
-                <div className="text-[9px] font-bold text-zinc-600 uppercase">
+                <div
+                  style={{
+                    fontSize: `${Math.max(9, metaTextPx - 1)}px`,
+                    ...lineHeightStyle(Math.max(9, metaTextPx - 1)),
+                  }}
+                  className={cn("font-bold text-zinc-600 uppercase", useModernSans && "font-sans")}
+                >
                   Kode Ojol: <span className="font-black text-zinc-950">{sanitizeEscPosText(data.ojolOrderCode)}</span>
                 </div>
               )}
@@ -387,10 +439,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         </div>
 
         {/* Divider */}
-        <div className="my-2.5 border-t border-dashed border-zinc-400" />
+        <div className={thermalDividerClass} />
 
         {/* 3. Items List */}
-        <div style={{ fontSize: `${itemRowFontPx}px` }} className="space-y-1.5 font-mono">
+        <div
+          style={{ fontSize: `${itemRowFontPx}px`, ...lineHeightStyle(itemRowFontPx) }}
+          className={cn("space-y-1.5", useModernSans ? "font-sans" : "font-mono")}
+        >
           {data.items.map((item, idx) => {
             const formattedItem = formatReceiptItem(item);
             const priceBreakdown = getReceiptItemPriceBreakdown(item);
@@ -408,7 +463,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                 {formattedItem.modifiers.map((modifier, modifierIndex) => (
                   <div
                     key={modifierIndex}
-                    style={{ fontSize: `${Math.max(9, itemTextPx - 2)}px`, wordBreak: "normal", overflowWrap: "break-word" }}
+                    style={{ fontSize: `${modifierTextPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(modifierTextPx) }}
                     className="flex justify-between gap-1 whitespace-pre-wrap text-zinc-600"
                   >
                     <span>{`  - ${modifier}`}</span>
@@ -425,10 +480,13 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         </div>
 
         {/* Divider */}
-        <div className="my-2.5 border-t border-dashed border-zinc-400" />
+        <div className={thermalDividerClass} />
 
         {/* 4. Subtotal & Totals */}
-        <div style={{ fontSize: `${Math.max(10, itemTextPx - 1)}px` }} className="space-y-1 font-mono">
+        <div
+          style={{ fontSize: `${paymentTextPx}px`, ...lineHeightStyle(paymentTextPx) }}
+          className={cn("space-y-1", useModernSans ? "font-sans" : "font-mono")}
+        >
           {data.subtotal !== undefined && data.subtotal > 0 && (discountVal > 0 || taxVal > 0 || serviceChargeVal > 0) && (
             <div className="flex justify-between text-zinc-700">
               <span>Subtotal</span>
@@ -510,7 +568,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         </div>
 
         {/* Divider */}
-        <div className="my-2.5 border-t border-dashed border-zinc-400" />
+        <div className={thermalDividerClass} />
 
         {/* 5. Footer (Center) */}
         {showFooter && footerMessage && (
@@ -520,7 +578,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               wordBreak: "normal",
               overflowWrap: "break-word",
             }}
-            className="text-center px-1 leading-relaxed whitespace-pre-line text-zinc-700 font-mono"
+            className={cn(
+              "text-center px-1 leading-relaxed whitespace-pre-line text-zinc-700",
+              useModernSans ? "font-sans" : "font-mono",
+            )}
           >
             {footerMessage}
           </div>

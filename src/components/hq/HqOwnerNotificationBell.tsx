@@ -4,6 +4,8 @@ import { Bell, Settings2 } from "lucide-react";
 import { useAnimatedPresence } from "@/hooks/use-animated-presence";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatNumberWithDots, parseNumberFromDots } from "@/lib/input-formatters";
+import type { OwnerNotificationCenterSnapshot } from "@/lib/owner-notifications";
 import {
   readOwnerNotificationPreferences,
   saveOwnerNotificationPreferences,
@@ -18,6 +20,13 @@ import {
   type BuildOwnerNotificationsInput,
   type OwnerNotificationItem,
 } from "@/lib/owner-notifications";
+
+const EMPTY_CENTER: OwnerNotificationCenterSnapshot = {
+  actionItems: [],
+  activityItems: [],
+  actionBadgeCount: 0,
+  unreadActivityCount: 0,
+};
 
 const FOREST = {
   primary: "#007D10",
@@ -93,14 +102,21 @@ export function HqOwnerNotificationBell({
     };
   }, [open]);
 
+  const centerCacheRef = useRef<OwnerNotificationCenterSnapshot>(EMPTY_CENTER);
+
   const center = useMemo(() => {
     void readBump;
+    if (!feed) {
+      return centerCacheRef.current;
+    }
     const readActivityKeys = readOwnerActivityReadKeys(businessId);
-    return buildOwnerNotificationCenter({
+    const built = buildOwnerNotificationCenter({
       ...feed,
       prefs,
       readActivityKeys,
     });
+    centerCacheRef.current = built;
+    return built;
   }, [feed, prefs, businessId, readBump]);
 
   const badge = center.actionBadgeCount;
@@ -157,30 +173,32 @@ export function HqOwnerNotificationBell({
           className="ios-popover-content absolute right-0 top-full z-50 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border shadow-lg"
           style={{
             transformOrigin: "top right",
-            borderColor: FOREST.deep,
-            background: `linear-gradient(165deg, ${FOREST.ink} 0%, ${FOREST.deep} 55%, ${FOREST.ink} 100%)`,
+            borderColor: "#E5E7EB",
+            backgroundColor: "#FFFFFF",
+            boxShadow: "0 12px 40px rgba(2, 6, 14, 0.12)",
           }}
         >
           <div
-            className="flex items-center justify-between border-b px-3.5 py-3"
-            style={{ borderColor: "rgba(236,247,238,0.12)" }}
+            className="flex items-center justify-between border-b px-3.5 py-3 text-white"
+            style={{
+              borderColor: "#E5E7EB",
+              background: `linear-gradient(135deg, ${FOREST.primary} 0%, ${FOREST.deep} 55%, ${FOREST.ink} 100%)`,
+            }}
           >
-            <p className="text-xs font-black tracking-wide" style={{ color: FOREST.accent }}>
-              Pusat Notifikasi
-            </p>
+            <p className="text-xs font-black tracking-wide">Pusat Notifikasi</p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 aria-label="Preferensi notifikasi"
                 onClick={() => setPrefsOpen((v) => !v)}
-                className="rounded-lg p-1.5 transition-colors hover:bg-white/10"
+                className="rounded-lg p-1.5 transition-colors hover:bg-white/15"
               >
-                <Settings2 className="size-3.5" style={{ color: FOREST.accent }} />
+                <Settings2 className="size-3.5 text-white" />
               </button>
             </div>
           </div>
 
-          <div className="flex gap-1 p-2" style={{ backgroundColor: "rgba(2,6,14,0.35)" }}>
+          <div className="flex gap-1 border-b border-[#E5E7EB] bg-[#ECF7EE] p-2">
             {(
               [
                 ["action", "Perlu Tindakan", badge],
@@ -193,19 +211,19 @@ export function HqOwnerNotificationBell({
                 onClick={() => setTab(key)}
                 className={cn(
                   "flex flex-1 items-center justify-center gap-1 rounded-xl px-2 py-2 text-[10px] font-bold transition-all",
-                  tab === key ? "text-white shadow-sm" : "text-white/60 hover:text-white/80",
+                  tab === key ? "text-white shadow-sm" : "text-[#374151] hover:text-[#111827]",
                 )}
                 style={
                   tab === key
                     ? { backgroundColor: FOREST.primary }
-                    : { backgroundColor: "rgba(255,255,255,0.06)" }
+                    : { backgroundColor: "#FFFFFF" }
                 }
               >
                 {label}
                 {count > 0 && (
                   <span
                     className="rounded-full px-1.5 py-0 text-[9px] font-black"
-                    style={{ backgroundColor: key === "action" ? FOREST.urgent : FOREST.accent, color: FOREST.ink }}
+                    style={{ backgroundColor: key === "action" ? FOREST.urgent : FOREST.deep, color: "#FFFFFF" }}
                   >
                     {count > 99 ? "99+" : count}
                   </span>
@@ -215,15 +233,12 @@ export function HqOwnerNotificationBell({
           </div>
 
           {prefsOpen && (
-            <div
-              className="max-h-48 overflow-y-auto border-b px-3 py-2 text-[10px]"
-              style={{ borderColor: "rgba(236,247,238,0.12)", color: FOREST.accent }}
-            >
+            <div className="max-h-48 overflow-y-auto border-b border-[#E5E7EB] bg-white px-3 py-2 text-[10px] text-[#374151]">
               <p className="mb-2 font-bold">Kategori yang ditampilkan</p>
               {(Object.keys(CATEGORY_LABELS) as OwnerNotificationCategoryKey[]).map((key) => (
                 <label
                   key={key}
-                  className="mb-1.5 flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-0.5 hover:bg-white/5"
+                  className="mb-1.5 flex cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-0.5 hover:bg-[#ECF7EE]"
                 >
                   <span>{CATEGORY_LABELS[key]}</span>
                   <input
@@ -237,23 +252,22 @@ export function HqOwnerNotificationBell({
               <label className="mt-2 block">
                 <span className="font-semibold">Ambang kas keluar (Rp)</span>
                 <input
-                  type="number"
-                  min={1}
-                  step={1000}
-                  value={prefs.largeCashOutThreshold}
+                  type="text"
+                  inputMode="numeric"
+                  value={formatNumberWithDots(prefs.largeCashOutThreshold)}
                   onChange={(e) => {
-                    const n = Number(e.target.value);
+                    const n = parseNumberFromDots(e.target.value);
                     if (!Number.isFinite(n) || n <= 0) return;
                     setPrefs(saveOwnerNotificationPreferences({ ...prefs, largeCashOutThreshold: n }));
                   }}
-                  className="mt-1 w-full rounded-lg border border-white/20 bg-black/30 px-2 py-1 text-white"
+                  className="mt-1 w-full rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[#111827] font-semibold"
                 />
               </label>
             </div>
           )}
 
           <div className="flex items-center justify-between px-3 py-2">
-            <span className="text-[10px] font-medium text-white/50">
+            <span className="text-[10px] font-medium text-[#6B7280]">
               {!ready ? "Memuat…" : tab === "activity" && activityUnread > 0
                 ? `${activityUnread} belum dibaca`
                 : tab === "action"
@@ -274,7 +288,7 @@ export function HqOwnerNotificationBell({
 
           <div className="max-h-80 overflow-y-auto p-2 pt-0">
             {list.length === 0 ? (
-              <p className="px-2 py-8 text-center text-xs text-white/45">
+              <p className="px-2 py-8 text-center text-xs text-[#6B7280]">
                 {tab === "action" ? "Tidak ada tindakan yang menunggu." : "Belum ada aktivitas hari ini."}
               </p>
             ) : (
@@ -283,15 +297,15 @@ export function HqOwnerNotificationBell({
                   key={item.id}
                   to={item.route as "/"}
                   onClick={() => onItemClick(item)}
-                  className="mb-1 block rounded-xl px-2.5 py-2 transition-transform duration-150 ease-out active:scale-[0.98] hover:bg-white/8"
+                  className="mb-1 block rounded-xl border border-transparent px-2.5 py-2 transition-transform duration-150 ease-out active:scale-[0.98] hover:border-[#E5E7EB] hover:bg-[#ECF7EE]"
                 >
                   <p
                     className="text-xs font-bold"
-                    style={{ color: item.urgent ? FOREST.urgent : "#FFFFFF" }}
+                    style={{ color: item.urgent ? FOREST.urgent : "#111827" }}
                   >
                     {item.title}
                   </p>
-                  <p className="mt-0.5 truncate text-[11px] text-white/55">{item.body}</p>
+                  <p className="mt-0.5 truncate text-[11px] text-[#4B5563]">{item.body}</p>
                 </Link>
               ))
             )}

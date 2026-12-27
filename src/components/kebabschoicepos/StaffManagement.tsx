@@ -163,6 +163,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
   const [shifts, setShifts] = useState<StaffShift[]>([]);
   const [payrolls, setPayrolls] = useState<StaffPayroll[]>([]);
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
+  const [staffRoleResolved, setStaffRoleResolved] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false);
@@ -925,6 +926,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       console.error("[StaffManagement] Load error:", err);
       toast.error(err instanceof Error ? err.message : "Gagal memuat data staff & HR");
     } finally {
+      setStaffRoleResolved(true);
       setHasLoadedInitialData(true);
       setLoading(false);
     }
@@ -2035,7 +2037,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
             </span>
           </button>
 
-          {currentUserRole !== "cashier" && (
+          {staffRoleResolved && currentUserRole !== "cashier" && (
             <button
               onClick={() => setActiveTab("payroll")}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
@@ -2052,7 +2054,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
             </button>
           )}
 
-          {currentUserRole !== "cashier" && (
+          {staffRoleResolved && currentUserRole !== "cashier" && (
             <button
               onClick={() => setActiveTab("manager_permissions")}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
@@ -2280,7 +2282,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                     <th className="px-4 py-3">Jabatan & Role</th>
                     <th className="px-4 py-3">Cabang Outlet</th>
                     <th className="px-4 py-3">Status & Masuk</th>
-                    {currentUserRole !== "cashier" && <th className="px-4 py-3">Gaji Pokok</th>}
+                    {staffRoleResolved && currentUserRole !== "cashier" && <th className="px-4 py-3">Gaji Pokok</th>}
                     <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] px-4 py-3 text-right whitespace-nowrap">
                       Aksi
                     </th>
@@ -2290,7 +2292,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                   {(loading || !hasLoadedInitialData) && filteredStaff.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={currentUserRole !== "cashier" ? 6 : 5}
+                        colSpan={staffRoleResolved && currentUserRole !== "cashier" ? 6 : 5}
                         className="py-12 text-center text-muted-foreground"
                       >
                         <RefreshCw className="mx-auto size-6 animate-spin text-primary mb-2" />
@@ -2300,7 +2302,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                   ) : filteredStaff.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={currentUserRole !== "cashier" ? 6 : 5}
+                        colSpan={staffRoleResolved && currentUserRole !== "cashier" ? 6 : 5}
                         className="py-12 text-center text-muted-foreground text-xs"
                       >
                         Belum ada data karyawan yang sesuai filter.
@@ -2418,9 +2420,9 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                         </td>
 
                         {/* Gaji Pokok */}
-                        {currentUserRole !== "cashier" && (
+                        {staffRoleResolved && currentUserRole !== "cashier" && (
                           <td className="px-6 py-4 font-mono font-bold text-foreground">
-                            Rp{Number(hr.base_salary || 0).toLocaleString("id-ID")}
+                            Rp {Number(hr.base_salary || 0).toLocaleString("id-ID")}
                           </td>
                         )}
 
@@ -3107,7 +3109,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                     <span className="text-[0.68rem] text-muted-foreground font-semibold">
                       Status: Aktif
                     </span>
-                    {currentUserRole !== "cashier" && (
+                    {staffRoleResolved && currentUserRole !== "cashier" && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -3193,7 +3195,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                 </select>
 
                 {/* Actions */}
-                {currentUserRole !== "cashier" && (
+                {staffRoleResolved && currentUserRole !== "cashier" && (
                   <>
                     <Button
                       size="sm"
@@ -3365,7 +3367,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                             </span>
                           </div>
 
-                          {currentUserRole !== "cashier" && (
+                          {staffRoleResolved && currentUserRole !== "cashier" && (
                             <div className="flex items-center gap-1.5">
                               <span className="text-[11px] font-semibold text-muted-foreground mr-1">
                                 Tambah Slot:
@@ -3444,7 +3446,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                                     </div>
                                   </th>
                                 ))}
-                                {currentUserRole !== "cashier" && (
+                                {staffRoleResolved && currentUserRole !== "cashier" && (
                                   <th className="sticky right-0 z-20 bg-muted border-l border-border shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)] px-2 py-2.5 w-12 text-center whitespace-nowrap">
                                     Aksi
                                   </th>
@@ -3511,7 +3513,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                                               })
                                             }
                                             className={`w-full text-center rounded-xl px-2 py-2 transition-all font-bold text-xs ${
-                                              currentUserRole !== "cashier"
+                                              staffRoleResolved && currentUserRole !== "cashier"
                                                 ? "hover:ring-2 hover:ring-primary cursor-pointer"
                                                 : "cursor-default"
                                             } ${
@@ -3569,7 +3571,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                                       );
                                     })}
 
-                                    {currentUserRole !== "cashier" && (
+                                    {staffRoleResolved && currentUserRole !== "cashier" && (
                                       <td className="sticky right-0 bg-card shadow-[-4px_0_8px_rgba(0,0,0,0.04)] px-2 py-2 text-center">
                                         <button
                                           type="button"
@@ -3694,7 +3696,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       {/* ======================================================== */}
       {/* TAB 4: PAYROLL & PENGGAJIAN TERHUBUNG ABSENSI          */}
       {/* ======================================================== */}
-      {activeTab === "payroll" && currentUserRole !== "cashier" && (
+      {activeTab === "payroll" && staffRoleResolved && currentUserRole !== "cashier" && (
         <div className="rounded-[2rem] border border-border bg-card p-6 shadow-soft space-y-5">
           {/* Header & Period Selector */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
@@ -3774,7 +3776,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                     <td className="px-4 py-3 font-bold text-foreground">{pr.staff_name}</td>
                     <td className="px-4 py-3 text-muted-foreground">{pr.outlet_name}</td>
                     <td className="px-4 py-3 font-mono">
-                      Rp{Number(pr.base_salary || 0).toLocaleString("id-ID")}
+                      Rp {Number(pr.base_salary || 0).toLocaleString("id-ID")}
                     </td>
 
                     {/* Attendance Metrics */}
@@ -3792,22 +3794,22 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
 
                     {/* Allowance */}
                     <td className="px-4 py-3 font-mono text-emerald-600">
-                      +Rp{Number(pr.allowance_amount || 0).toLocaleString("id-ID")}
+                      +Rp {Number(pr.allowance_amount || 0).toLocaleString("id-ID")}
                     </td>
 
                     {/* Deductions */}
                     <td className="px-4 py-3 font-mono text-destructive">
-                      -Rp{Number(pr.deduction_amount || 0).toLocaleString("id-ID")}
+                      -Rp {Number(pr.deduction_amount || 0).toLocaleString("id-ID")}
                     </td>
 
                     {/* Bonus */}
                     <td className="px-4 py-3 font-mono text-foreground/75">
-                      +Rp{Number(pr.bonus_amount || 0).toLocaleString("id-ID")}
+                      +Rp {Number(pr.bonus_amount || 0).toLocaleString("id-ID")}
                     </td>
 
                     {/* Net Salary */}
                     <td className="px-4 py-3 font-mono font-black text-foreground text-sm">
-                      Rp{Number(pr.net_salary || 0).toLocaleString("id-ID")}
+                      Rp {Number(pr.net_salary || 0).toLocaleString("id-ID")}
                     </td>
 
                     {/* Status Badge */}
@@ -4337,7 +4339,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                     <option value="Magang">Magang</option>
                   </select>
                 </div>
-                {currentUserRole !== "cashier" && (
+                {staffRoleResolved && currentUserRole !== "cashier" && (
                   <div>
                     <label className="font-bold text-foreground/80 block mb-1">
                       Gaji Pokok (Rp)
@@ -4384,7 +4386,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                 </select>
               </div>
 
-              {currentUserRole !== "cashier" && (
+              {staffRoleResolved && currentUserRole !== "cashier" && (
                 <div className="grid grid-cols-3 gap-2 pt-2">
                   <div>
                     <label className="font-bold text-muted-foreground block text-[0.68rem]">
@@ -4558,7 +4560,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
       {/* ======================================================== */}
       {/* MODAL: CETAK SLIP GAJI                                   */}
       {/* ======================================================== */}
-      {selectedPayslip && currentUserRole !== "cashier" && (
+      {selectedPayslip && staffRoleResolved && currentUserRole !== "cashier" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-[2rem] border border-border bg-card p-6 shadow-float space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
@@ -4617,25 +4619,25 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Gaji Pokok:</span>
                   <span className="font-mono font-semibold">
-                    Rp{Number(selectedPayslip.base_salary || 0).toLocaleString("id-ID")}
+                    Rp {Number(selectedPayslip.base_salary || 0).toLocaleString("id-ID")}
                   </span>
                 </div>
                 <div className="flex justify-between text-emerald-600">
                   <span>Tunjangan Kehadiran:</span>
                   <span className="font-mono font-semibold">
-                    +Rp{Number(selectedPayslip.allowance_amount || 0).toLocaleString("id-ID")}
+                    +Rp {Number(selectedPayslip.allowance_amount || 0).toLocaleString("id-ID")}
                   </span>
                 </div>
                 <div className="flex justify-between text-foreground/75">
                   <span>Bonus / Insentif:</span>
                   <span className="font-mono font-semibold">
-                    +Rp{Number(selectedPayslip.bonus_amount || 0).toLocaleString("id-ID")}
+                    +Rp {Number(selectedPayslip.bonus_amount || 0).toLocaleString("id-ID")}
                   </span>
                 </div>
                 <div className="flex justify-between text-destructive">
                   <span>Potongan Absensi:</span>
                   <span className="font-mono font-semibold">
-                    -Rp{Number(selectedPayslip.deduction_amount || 0).toLocaleString("id-ID")}
+                    -Rp {Number(selectedPayslip.deduction_amount || 0).toLocaleString("id-ID")}
                   </span>
                 </div>
               </div>
@@ -4643,7 +4645,7 @@ export function StaffManagement({ snapshot }: { snapshot?: any } = {}) {
               <div className="flex items-center justify-between text-sm font-black pt-1">
                 <span>TOTAL GAJI DITERIMA:</span>
                 <span className="font-mono text-base text-primary">
-                  Rp{Number(selectedPayslip.net_salary || 0).toLocaleString("id-ID")}
+                  Rp {Number(selectedPayslip.net_salary || 0).toLocaleString("id-ID")}
                 </span>
               </div>
 

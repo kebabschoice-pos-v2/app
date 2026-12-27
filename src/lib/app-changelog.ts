@@ -1,8 +1,19 @@
-export const APP_RELEASE_VERSION = "2.0.134";
+export const APP_RELEASE_VERSION = "2.0.135";
 
 
 
 
+export const APP_RELEASE_NOTES_v2_0_135 = {
+  version: "2.0.135",
+  title: "QA Forest Noir: notifikasi, SOP WIB, inventori, shift & analitik",
+  bullets: [
+    "Lonceng Owner HQ putih solid, header gradient, badge tanpa flicker, ambang kas keluar format ribuan",
+    "SOP HQ: slot belum lewat = Belum Waktunya, selaras jam WIB dengan lonceng",
+    "Inventori: konversi yield dinamis (gr/tiang/pack), pratinjau HPP benar, sembunyikan 1 pcs = 1 pcs",
+    "Shift & kas: riwayat tanpa flicker 0 shift, filter 7 hari WIB, ringkasan masuk/keluar per shift",
+    "Analitik & polish: margin/rank/slow-moving saat 0 transaksi, label QRIS bersih, gaji Rp dengan spasi",
+  ],
+};
 export const APP_RELEASE_NOTES_v2_0_134 = {
   version: "2.0.134",
   title: "Pusat notifikasi Owner HQ, push FCM, pengingat SOP lokal",
@@ -387,6 +398,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.135",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_135.title,
+    summary:
+      "Perbaikan QA Forest Noir: lonceng HQ tanpa flicker, SOP WIB akurat, konversi inventori, riwayat shift, guard analitik, dan polish payment/staff.",
+    location: "HQ Notifikasi, SOP, Inventori, Shift, Laporan & Staf",
+    targetRoute: "/dashboard",
+  },
   {
     version: "2.0.134",
     badge: "Fitur Baru",

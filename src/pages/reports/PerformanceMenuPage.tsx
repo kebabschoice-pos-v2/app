@@ -164,11 +164,18 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
     () => menuItems.reduce((acc, item) => acc + item.soldCount, 0),
     [menuItems],
   );
-  const bestSeller = useMemo(() => (menuItems.length > 0 ? menuItems[0] : null), [menuItems]);
+  const itemsWithSales = useMemo(
+    () => menuItems.filter((item) => item.soldCount > 0),
+    [menuItems],
+  );
+  const bestSeller = useMemo(
+    () => (itemsWithSales.length > 0 ? itemsWithSales[0] : null),
+    [itemsWithSales],
+  );
   const lowestSeller = useMemo(() => {
-    if (menuItems.length === 0) return null;
-    return [...menuItems].reverse()[0];
-  }, [menuItems]);
+    if (itemsWithSales.length === 0) return null;
+    return itemsWithSales[itemsWithSales.length - 1];
+  }, [itemsWithSales]);
 
   const avgMargin = useMemo(() => {
     if (analytics?.marginPercentage && totalRevenue > 0) {
@@ -181,9 +188,10 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
       );
       return Math.round((totalProfit / totalRevenue) * 100);
     }
-    if (menuItems.length === 0) return 0;
-    const sum = menuItems.reduce((acc, item) => acc + item.margin, 0);
-    return Math.round(sum / menuItems.length);
+    const recipeWithCost = menuItems.filter((item) => item.cost > 0 && item.recipeItemsCount > 0);
+    if (recipeWithCost.length === 0) return 0;
+    const sum = recipeWithCost.reduce((acc, item) => acc + item.margin, 0);
+    return Math.round(sum / recipeWithCost.length);
   }, [analytics?.marginPercentage, totalRevenue, menuItems]);
 
   // Unique categories
@@ -574,15 +582,15 @@ export function PerformanceMenuPage({ snapshot }: { snapshot?: Snapshot } = {}) 
                     {formatRupiah(item.revenue)}
                   </td>
                   <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                    {item.status === "best_seller" ? (
+                    {totalSold > 0 && item.status === "best_seller" ? (
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-foreground">
                         Best Seller
                       </span>
-                    ) : item.status === "growth" ? (
+                    ) : totalSold > 0 && item.status === "growth" ? (
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground/80">
                         Growth
                       </span>
-                    ) : item.status === "slow_moving" ? (
+                    ) : totalSold > 0 && item.status === "slow_moving" ? (
                       <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-semibold text-destructive">
                         Slow Moving
                       </span>

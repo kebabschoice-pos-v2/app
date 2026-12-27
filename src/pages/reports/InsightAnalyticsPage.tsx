@@ -356,7 +356,8 @@ export function InsightAnalyticsPage({ snapshot }: { snapshot?: Snapshot } = {})
             {formatRupiah(analytics?.averageAov || 0)}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Margin estimasi {analytics?.marginPercentage || 0}%
+            Margin estimasi{" "}
+            {(analytics?.totalOrders || 0) > 0 ? `${analytics?.marginPercentage || 0}%` : "-"}
           </p>
         </div>
       </div>

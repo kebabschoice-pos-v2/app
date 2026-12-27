@@ -295,6 +295,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   const [activeShift, setActiveShift] = useState<PosShift | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [shiftHistory, setShiftHistory] = useState<PosShift[]>([]);
+  const [shiftHistoryReady, setShiftHistoryReady] = useState(false);
   const [closedShiftForReport, setClosedShiftForReport] = useState<PosShift | null>(null);
   const [closedShiftOperatingData, setClosedShiftOperatingData] = useState<ShiftOperationalBundle | null>(null);
   const [isSharingShiftReport, setIsSharingShiftReport] = useState(false);
@@ -462,6 +463,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     // 1. Initial quick load from local storage (strictly matching active outlet if selected)
     try {
       const currentStoredOid =
@@ -997,7 +999,13 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     })();
 
     shiftInitPromiseRef.current = initTask;
+    initTask.finally(() => {
+      if (!cancelled) setShiftHistoryReady(true);
+    });
     initTask.catch(() => null);
+    return () => {
+      cancelled = true;
+    };
   }, [outletReloadTick]);
 
   // Live order sales during active shift (Cash vs Non-cash like QRIS/Transfer)
@@ -1760,14 +1768,22 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     return wibDateKey(activeShift.startTime) !== wibDateKey(new Date(clockNow)) || clockNow - start >= 24 * 60 * 60 * 1000;
   }, [activeShift, clockNow]);
 
-  const filteredShiftHistory = useMemo(() => shiftHistory.filter((shift) => {
-    const timestamp = new Date(shift.endTime || shift.startTime).getTime();
-    const dateKey = wibDateKey(shift.endTime || shift.startTime);
-    if (historyPeriod === "today") return dateKey === wibDateKey(new Date(clockNow));
-    if (historyPeriod === "7days") return timestamp >= clockNow - 7 * 24 * 60 * 60 * 1000;
-    if (historyPeriod === "30days") return timestamp >= clockNow - 30 * 24 * 60 * 60 * 1000;
-    return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
-  }), [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
+  const wibDayStartMs = (dateKey: string) => Date.parse(`${dateKey}T00:00:00+07:00`);
+
+  const filteredShiftHistory = useMemo(() => {
+    const todayKey = wibDateKey(new Date(clockNow));
+    const todayStart = wibDayStartMs(todayKey);
+    const sevenDayStart = todayStart - 6 * 24 * 60 * 60 * 1000;
+    const thirtyDayStart = todayStart - 29 * 24 * 60 * 60 * 1000;
+    return shiftHistory.filter((shift) => {
+      const dateKey = wibDateKey(shift.endTime || shift.startTime);
+      const dayStart = wibDayStartMs(dateKey);
+      if (historyPeriod === "today") return dateKey === todayKey;
+      if (historyPeriod === "7days") return dayStart >= sevenDayStart && dayStart <= todayStart;
+      if (historyPeriod === "30days") return dayStart >= thirtyDayStart && dayStart <= todayStart;
+      return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
+    });
+  }, [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
 
   /** Payload all-in-one (v2.0.133): kas per shift + stok masuk + kerusakan + SOP + catatan. */
   const buildAllInOneShiftReportPayload = () => {
@@ -2448,7 +2464,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                   {t("shift.shift_history", "Riwayat Shift")}
                 </span>
                 <span className="flex items-center gap-2 text-xs text-muted-foreground font-semibold">
-                  {shiftHistory.length} {t("shift.shifts_completed", "shift selesai")}
+                  {!shiftHistoryReady ? t("shift.loading_history", "Memuat riwayat…") : `${shiftHistory.filter((s) => s.status === "closed").length} ${t("shift.shifts_completed", "shift selesai")}`}
                   <ChevronDown className={`size-4 transition-transform ${isShiftHistoryOpen ? "rotate-180" : ""}`} />
                 </span>
               </button>
@@ -2534,13 +2550,19 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
                               </div>
                             </td>
                             <td className="py-2.5 px-2">
-                              <div className="font-bold text-foreground">{s.cashierName}</div>
-                              <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">
+                              <div className="font-bold text-foreground">{(s.cashierName && s.cashierName !== "Kasir" ? s.cashierName : (s as { cashier?: string }).cashier) || s.cashierName || "—"}</div>
+                              <div className="text-[10px] text-muted-foreground max-w-[11rem] leading-snug">
                                 {rowOutletName}
                               </div>
                             </td>
                             <td className="py-2.5 px-2 text-right tabular-nums">
                               {formatRupiah(openingCash)}
+                              {(cashIn > 0 || cashOut > 0) && (
+                                <div className="text-[9px] font-semibold text-muted-foreground mt-0.5 space-y-0.5">
+                                  {cashIn > 0 ? <div>Masuk +{formatRupiah(cashIn)}</div> : null}
+                                  {cashOut > 0 ? <div>Keluar -{formatRupiah(cashOut)}</div> : null}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2.5 px-2 text-right tabular-nums text-success font-semibold">
                               +{formatRupiah(cashSales)}

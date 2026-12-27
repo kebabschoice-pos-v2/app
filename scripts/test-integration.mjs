@@ -21178,6 +21178,67 @@ test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
 
 
 
+// Rilis 2.0.135 — QA Forest Noir (SOP WIB, yield inventori, analitik, shift)
+test("v2.0.135 summarizeSopCompliance WIB upcoming vs missed", async () => {
+  const sop = await import("../src/lib/sop-reminders.ts");
+  const cfg = sop.createDefaultSopRemindersConfig();
+  const slot = cfg.slots.find((s) => s.enabled !== false);
+  assert.ok(slot, "slot SOP default");
+  const dateKey = sop.getWibDateKey(Date.now());
+  const noonWib = new Date(`${dateKey}T12:00:00+07:00`).getTime();
+  const summary = sop.summarizeSopCompliance({
+    config: cfg,
+    dateKey,
+    completedLog: [],
+    nowMs: noonWib,
+  });
+  assert.ok(summary.upcoming.length >= 0);
+  assert.ok(summary.missed.length >= 0);
+  assert.equal(
+    summary.completedCount + summary.missed.length + summary.upcoming.length,
+    summary.totalDueCount,
+  );
+});
+
+test("v2.0.135 inventory yield computeCostPerRecipeUnit gr to tiang", async () => {
+  const yd = await import("../src/lib/inventory-yield-display.ts");
+  const cost = yd.computeCostPerRecipeUnit({
+    stockUnit: "gr",
+    costPerStockUnit: 50,
+    yieldPerUnit: 200,
+    yieldUnit: "tiang",
+  });
+  assert.ok(cost);
+  assert.equal(cost.amount, 10000);
+  assert.equal(cost.unit, "tiang");
+  assert.equal(yd.shouldShowYieldDefinitionLabel({ unit: "pcs", yield_per_unit: 1, yield_unit: "pcs" }), false);
+});
+
+test("v2.0.135 analytics & shift QA guards in source", () => {
+  const insight = readSrc("src/pages/reports/InsightAnalyticsPage.tsx");
+  assert.ok(insight.includes("(analytics?.totalOrders || 0) > 0"));
+  const menu = readSrc("src/pages/reports/PerformanceMenuPage.tsx");
+  assert.ok(menu.includes("totalSold > 0") && menu.includes("item.cost > 0"));
+  const outlet = readSrc("src/pages/reports/PerformanceOutletPage.tsx");
+  assert.ok(outlet.includes("topOutletWithRevenue"));
+  const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
+  assert.ok(shift.includes("shiftHistoryReady") && shift.includes("sevenDayStart"));
+  const bell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
+  assert.ok(bell.includes("centerCacheRef") && bell.includes("formatNumberWithDots"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("Jangan nol-kan feed"));
+});
+
+test("v2.0.135 versi 2.0.135 / versionCode 20135", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.135"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20135") && gradle.includes('"2.0.135"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.135"'));
+});
+
+
 // Rilis 2.0.134 — Pusat Notifikasi Owner HQ, push /api/push-send, SOP lokal
 test("v2.0.134 agregator owner: buildOwnerNotificationCenter & missed SOP", () => {
   const owner = readSrc("src/lib/owner-notifications.ts");

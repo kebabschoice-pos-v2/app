@@ -154,14 +154,21 @@ export function SopRemindersHqPage({ businessId }: { businessId?: string }) {
     void loadLog();
   }, [loadLog]);
 
+  const [clockMs, setClockMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setClockMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const compliance = useMemo(
     () =>
       summarizeSopCompliance({
         config,
         dateKey: logDate,
         completedLog: log,
+        nowMs: logDate === getWibDateKey(clockMs) ? clockMs : Date.parse(`${logDate}T23:59:00+07:00`),
       }),
-    [config, logDate, log],
+    [config, logDate, log, clockMs],
   );
 
   const logBySlot = useMemo(() => {
@@ -445,6 +452,7 @@ export function SopRemindersHqPage({ businessId }: { businessId?: string }) {
               ) : (
                 compliance.slotsDue.map((slot) => {
                   const done = compliance.completed.some((c) => c.id === slot.id);
+                  const upcoming = compliance.upcoming.some((c) => c.id === slot.id);
                   const entry = logBySlot.get(slot.id);
                   return (
                     <div key={slot.id} className="flex items-start justify-between gap-2 rounded-lg border border-border px-2.5 py-2">
@@ -467,9 +475,13 @@ export function SopRemindersHqPage({ businessId }: { businessId?: string }) {
                         <span className="inline-flex shrink-0 items-center gap-1 text-[0.6875rem] font-black" style={{ color: FOREST }}>
                           <CheckCircle2 className="size-3.5" /> Selesai
                         </span>
+                      ) : upcoming ? (
+                        <span className="shrink-0 text-[0.6875rem] font-black text-muted-foreground">
+                          Belum Waktunya
+                        </span>
                       ) : (
                         <span className="shrink-0 text-[0.6875rem] font-black" style={{ color: "#B91C1C" }}>
-                          Belum Dikerjakan
+                          Terlewat
                         </span>
                       )}
                     </div>

@@ -616,7 +616,7 @@ export function PaymentSettingsPage() {
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="size-4 text-primary" />
                     <span className="text-xs font-black text-foreground">
-                      Mode QRIS Toko (`qris_conversion_mode`)
+                      Mode QRIS Toko
                     </span>
                   </div>
                   <span className="text-[11px] text-muted-foreground">

@@ -152,6 +152,12 @@ export function sopTimeToMinutes(time: string): number {
   return (h ?? 0) * 60 + (m ?? 0);
 }
 
+/** Menit sejak tengah malam WIB (0–1439), selaras dengan Pusat Notifikasi Owner. */
+export function wibClockMinutesFromMs(ms: number): number {
+  const shifted = new Date(ms + 7 * 60 * 60 * 1000);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
 export function getWibDateKey(input: Date | number = Date.now()): string {
   // WIB = UTC+7, tanpa DST → aritmetika langsung, hemat dan deterministik.
   const shifted = new Date((input instanceof Date ? input.getTime() : input) + 7 * 60 * 60 * 1000);
@@ -428,34 +434,56 @@ export function makeSopSnooze(slotId: string, nowMs: number = Date.now(), durati
   };
 }
 
-/** Ringkasan kepatuhan untuk laporan / HQ: slot aktif hingga jam tertentu vs log selesai. */
+/** Ringkasan kepatuhan untuk laporan / HQ (jam WIB, selaras lonceng notifikasi). */
 export function summarizeSopCompliance(input: {
   config: SopRemindersConfig | null | undefined;
   dateKey: string;
   completedLog: SopComplianceLogEntry[] | null | undefined;
-  upToMinutes?: number;
+  nowMs?: number;
+  graceMinutes?: number;
 }): {
   slotsDue: SopReminderSlot[];
   completed: SopReminderSlot[];
   missed: SopReminderSlot[];
+  upcoming: SopReminderSlot[];
   completedCount: number;
   totalDueCount: number;
 } {
   const cfg = parseSopRemindersConfig(input.config);
-  const upTo = input.upToMinutes ?? 23 * 60 + 59;
+  const grace = input.graceMinutes ?? 30;
+  const nowMs = input.nowMs ?? Date.now();
+  const todayKey = getWibDateKey(nowMs);
+  const viewingToday = input.dateKey === todayKey;
+  const nowMin = viewingToday ? wibClockMinutesFromMs(nowMs) : 24 * 60;
+
   const slotsDue = cfg.slots
-    .filter((s) => s.enabled !== false && sopTimeToMinutes(s.time) <= upTo)
+    .filter((s) => s.enabled !== false)
     .sort((a, b) => sopTimeToMinutes(a.time) - sopTimeToMinutes(b.time));
+
   const completed: SopReminderSlot[] = [];
   const missed: SopReminderSlot[] = [];
+  const upcoming: SopReminderSlot[] = [];
+
   for (const slot of slotsDue) {
-    if (isSlotCompletedToday(input.completedLog, slot.id, input.dateKey)) completed.push(slot);
-    else missed.push(slot);
+    if (isSlotCompletedToday(input.completedLog, slot.id, input.dateKey)) {
+      completed.push(slot);
+      continue;
+    }
+    const slotMin = sopTimeToMinutes(slot.time);
+    if (viewingToday && nowMin < slotMin + grace) {
+      upcoming.push(slot);
+    } else if (!viewingToday && input.dateKey > todayKey) {
+      upcoming.push(slot);
+    } else {
+      missed.push(slot);
+    }
   }
+
   return {
     slotsDue,
     completed,
     missed,
+    upcoming,
     completedCount: completed.length,
     totalDueCount: slotsDue.length,
   };

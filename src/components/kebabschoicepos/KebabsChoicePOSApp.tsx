@@ -18064,10 +18064,14 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
 
   useEffect(() => {
     const businessId = snapshot.businessId;
-    if (!businessId || !isHQRoleCheck(snapshot.role || "")) {
+    const role = (snapshot.role || "").toLowerCase();
+    if (!businessId || !isHQRoleCheck(role)) {
       setHqOperationalStatus(EMPTY_HQ_OPERATIONAL_STATUS);
-      setOwnerNotificationFeed(null);
-      setOwnerNotificationFeedReady(false);
+      // Jangan nol-kan feed saat role masih loading — cegah flicker badge lonceng.
+      if (!businessId || role) {
+        setOwnerNotificationFeed(null);
+        setOwnerNotificationFeedReady(false);
+      }
       previousHqNotices.current = null;
       return;
     }

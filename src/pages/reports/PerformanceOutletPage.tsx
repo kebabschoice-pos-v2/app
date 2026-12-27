@@ -183,11 +183,15 @@ export function PerformanceOutletPage({ snapshot }: { snapshot?: Snapshot } = {}
         ? analytics?.totalProfitEstimate || 0
         : 0;
   const displayMarginPct =
-    displayRevenue > 0
-      ? Math.round((displayProfit / displayRevenue) * 100)
-      : analytics?.marginPercentage || 0;
-  const displayAov = selectedOutlet ? selectedOutlet.aov : analytics?.averageAov || 0;
-  const topOutlet = outlets[0] || { name: "Outlet Utama", revenue: 0, growth: "+0%" };
+    displayRevenue > 0 ? Math.round((displayProfit / displayRevenue) * 100) : 0;
+  const displayAov =
+    displayOrders > 0
+      ? selectedOutlet
+        ? selectedOutlet.aov
+        : analytics?.averageAov || 0
+      : 0;
+  const topOutletWithRevenue = outlets.find((o) => o.revenue > 0);
+  const topOutlet = topOutletWithRevenue || { name: "-", revenue: 0, growth: "-" };
 
   // Chart data (nama cabang utuh tanpa terpotong)
   const chartData = outlets.map((o) => ({

@@ -104,3 +104,56 @@ export function computeStockYieldEquivalent(
 
   return null;
 }
+
+/** Sembunyikan label konversi redundan (mis. 1 pcs = 1 pcs). */
+export function shouldShowYieldDefinitionLabel(item: YieldDisplayItem): boolean {
+  const label = formatYieldDefinitionLabel(item);
+  if (!label) return false;
+  const y = Number(item.yield_per_unit);
+  if (!(y > 1)) return false;
+  const stockUnit = normalizeYieldUnit(item.unit);
+  const yieldUnit = normalizeYieldUnit(item.yield_unit);
+  if (stockUnit && yieldUnit && stockUnit === yieldUnit) return false;
+  return true;
+}
+
+export function shouldShowYieldConversionFields(
+  stockUnit: string,
+  yieldPerUnit?: number | null,
+  yieldUnit?: string | null,
+): boolean {
+  const stockN = normalizeYieldUnit(stockUnit);
+  const recipeN = normalizeYieldUnit(yieldUnit);
+  const y = Number(yieldPerUnit);
+  if (stockN === "gram" || stockN === "ml") {
+    return y > 1 && Boolean(recipeN) && isBulkUnit(recipeN);
+  }
+  return stockN !== "gram" && stockN !== "ml";
+}
+
+/** Harga per satuan resep/kemasan dari harga beli satuan stok + konversi yield. */
+export function computeCostPerRecipeUnit(input: {
+  stockUnit: string;
+  costPerStockUnit: number;
+  yieldPerUnit?: number | null;
+  yieldUnit?: string | null;
+}): { amount: number; unit: string } | null {
+  const y = Number(input.yieldPerUnit);
+  const cost = Number(input.costPerStockUnit) || 0;
+  if (!Number.isFinite(y) || y <= 0 || cost <= 0) return null;
+
+  const stockN = normalizeYieldUnit(input.stockUnit);
+  const recipeN = normalizeYieldUnit(input.yieldUnit);
+  if (!recipeN || stockN === recipeN) return null;
+
+  if (isMetricSmall(stockN) && isBulkUnit(recipeN)) {
+    return { amount: Math.round(cost * y), unit: input.yieldUnit || recipeN };
+  }
+  if (stockN === "pcs" && recipeN === "pack") {
+    return { amount: Math.round(cost * y), unit: input.yieldUnit || "pack" };
+  }
+  if (isBulkUnit(stockN) && (isMetricSmall(recipeN) || recipeN === "pcs")) {
+    return { amount: Math.round(cost / y), unit: input.yieldUnit || recipeN };
+  }
+  return { amount: Math.round(cost / y), unit: input.yieldUnit || recipeN };
+}

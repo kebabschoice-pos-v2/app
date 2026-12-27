@@ -111,7 +111,7 @@ export const DICTIONARY: Record<AppLanguage, Record<string, string>> = {
     "pos.coming_soon": "segera hadir",
     "pos.customer_name": "Nama Pelanggan",
     "pos.customer_name_placeholder": "Contoh: Budi / Antrean 12",
-    "pos.wa_optional": "No. WA (Opsional)",
+    "pos.wa_optional": "No. WhatsApp (Opsional)",
     "pos.wa_placeholder": "0812xxxx (Kirim Struk WA)",
     "pos.continue_to_payment": "Lanjut ke Pembayaran",
     "pos.edit_details": "Ubah Data",

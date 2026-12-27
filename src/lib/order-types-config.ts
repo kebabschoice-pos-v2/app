@@ -250,3 +250,12 @@ export function orderTypeGridColumnsClass(count: number): string {
   if (n === 3) return "grid-cols-3";
   return "grid-cols-4";
 }
+
+/** Grid tipe pesanan di modal POS: 3 kolom di HP, 4 kolom dari sm ke atas (hingga 4 channel). */
+export function orderTypeGridResponsiveClass(count: number): string {
+  const n = Math.max(1, Math.min(4, Math.floor(count) || 1));
+  if (n <= 1) return "grid-cols-1";
+  if (n === 2) return "grid-cols-2";
+  if (n === 3) return "grid-cols-3";
+  return "grid-cols-3 sm:grid-cols-4";
+}

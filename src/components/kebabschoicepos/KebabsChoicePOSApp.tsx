@@ -392,7 +392,7 @@ import {
 } from "@/lib/outlet-operational-config";
 import {
   ORDER_TYPE_DEFINITIONS,
-  orderTypeGridColumnsClass,
+  orderTypeGridResponsiveClass,
   parseOrderTypesConfig,
   pickDefaultOrderType,
 } from "@/lib/order-types-config";
@@ -12178,57 +12178,79 @@ function PosPage({
                 </div>
               )}
 
-              {/* Tipe pesanan + info pelanggan — grid proporsional 1–4 channel aktif (v2.0.133) */}
-              <div className="space-y-1">
-                <div className="grid grid-cols-12 gap-1 items-stretch">
-                  <div className="col-span-12 sm:col-span-7">
-                    <div
-                      className={cn("grid gap-1", orderTypeGridColumnsClass(enabledPosOrderTypes.length))}
-                      role="group"
-                      aria-label="Pilih Tipe Pesanan"
-                    >
-                      {enabledPosOrderTypes.map((tItem) => (
-                        <button
-                          key={tItem.key}
-                          type="button"
-                          onClick={() => {
-                            playPosSound("option");
-                            setOrderType(tItem.key);
-                          }}
-                          className={cn(
-                            "h-8 min-w-0 rounded-lg text-[0.6875rem] font-bold border flex items-center justify-center cursor-pointer text-center truncate px-1 active:scale-95 transition-transform duration-100",
-                            orderType === tItem.key
-                              ? channelMetaMap[tItem.key]?.activeClass ||
-                                  "bg-primary text-primary-foreground border-primary shadow-xs"
-                              : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
-                          )}
-                        >
-                          {tItem.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="col-span-12 sm:col-span-5 flex items-center">
-                    <input
-                      type="text"
-                      aria-label="Nama Pelanggan / Antrean"
-                      title="Nama Pelanggan / Antrean (Otomatis Daftar Member Cepat CRM)"
-                      placeholder={t("pos.customer_name_placeholder", "Nama / Antrean — Daftar Member Cepat")}
-                      value={customerQueueName}
-                      onChange={(e) => setCustomerQueueName(e.target.value)}
-                      className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
+              {/* Tipe pesanan (lebar penuh) + input pelanggan di bawahnya (v2.0.138) */}
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-foreground">
+                    {t("pos.order_type", "Tipe Pesanan")}
+                  </p>
+                  <div
+                    className={cn(
+                      "grid w-full gap-2",
+                      orderTypeGridResponsiveClass(enabledPosOrderTypes.length),
+                    )}
+                    role="group"
+                    aria-label="Pilih Tipe Pesanan"
+                  >
+                    {enabledPosOrderTypes.map((tItem) => (
+                      <button
+                        key={tItem.key}
+                        type="button"
+                        onClick={() => {
+                          playPosSound("option");
+                          setOrderType(tItem.key);
+                        }}
+                        className={cn(
+                          "h-9 min-w-0 rounded-lg text-[0.6875rem] sm:text-xs font-bold border flex items-center justify-center cursor-pointer text-center px-2 whitespace-nowrap active:scale-95 transition-transform duration-100",
+                          orderType === tItem.key
+                            ? channelMetaMap[tItem.key]?.activeClass ||
+                                "bg-primary text-primary-foreground border-primary shadow-xs"
+                            : "bg-secondary/60 border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                        )}
+                      >
+                        {tItem.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div className="grid grid-cols-12 gap-1 items-stretch">
-                  <div className="col-span-12 sm:col-span-5 flex items-center">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <label
+                      htmlFor="pos-step2-customer-name"
+                      className="text-xs font-bold text-foreground"
+                    >
+                      {t("pos.customer_name", "Nama Pelanggan")}
+                    </label>
                     <input
+                      id="pos-step2-customer-name"
+                      type="text"
+                      autoComplete="off"
+                      aria-label="Nama Pelanggan"
+                      title="Nama Pelanggan / Antrean (Otomatis Daftar Member Cepat CRM)"
+                      placeholder={t("pos.customer_name_placeholder", "Contoh: Budi / Antrean 12")}
+                      value={customerQueueName ?? ""}
+                      onChange={(e) => setCustomerQueueName(e.target.value)}
+                      className="w-full h-10 rounded-lg border border-[#D1D5DB] bg-white px-3 text-sm font-semibold text-[#111827] placeholder:text-slate-400 placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <label
+                      htmlFor="pos-step2-customer-wa"
+                      className="text-xs font-bold text-foreground"
+                    >
+                      {t("pos.wa_optional", "No. WhatsApp (Opsional)")}
+                    </label>
+                    <input
+                      id="pos-step2-customer-wa"
                       type="tel"
-                      aria-label="No. WA (Opsional)"
-                      placeholder={t("pos.wa_placeholder", "No. WA (opsional)")}
-                      value={newCustomerPhone}
+                      inputMode="tel"
+                      autoComplete="off"
+                      aria-label="No. WhatsApp (Opsional)"
+                      placeholder={t("pos.wa_placeholder", "0812xxxx (Kirim Struk WA)")}
+                      value={newCustomerPhone ?? ""}
                       onChange={(e) => setNewCustomerPhone(e.target.value)}
-                      className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full h-10 rounded-lg border border-[#D1D5DB] bg-white px-3 text-sm font-medium text-[#111827] placeholder:text-slate-400 placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
                   </div>
                 </div>

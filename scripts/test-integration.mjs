@@ -6467,7 +6467,7 @@ test("Verifies stable useEffect dependencies in PosPage/OrdersPage, Discount Rp 
     !posPageSlice.includes("Bungkus") &&
       (posPageSlice.includes('{ id: "take_away", label: "Take Away" }') ||
         (posPageSlice.includes("enabledPosOrderTypes.map((tItem)") &&
-          posPageSlice.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)"))) &&
+          posPageSlice.includes("orderTypeGridResponsiveClass(enabledPosOrderTypes.length)"))) &&
       !posPageSlice.includes('activeCartPopover === "channel"') &&
       !posPageSlice.includes('activeCartPopover === "customer"') &&
       !posPageSlice.includes("Struk #{lastReceiptNotice.orderNumber}"),
@@ -6637,7 +6637,7 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
   const step2HasDynamicChannelGrid =
     step2Modal.includes("enabledPosOrderTypes.map((tItem)") &&
     step2Modal.includes("{tItem.label}") &&
-    step2Modal.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)");
+    step2Modal.includes("orderTypeGridResponsiveClass(enabledPosOrderTypes.length)");
   const step2HasChannelButtons =
     step2Modal.includes('{ id: "take_away", label: "Take Away" }') ||
     step2HasDynamicChannelGrid;
@@ -6660,10 +6660,23 @@ test("Enforces compact proportional menu cards (p-2.5, rounded-lg/rounded-md), c
       step2Modal.includes("Member") &&
       step2HasChannelButtons &&
       step2HasAllChannels &&
-      (step2Modal.includes("grid-cols-2 sm:grid-cols-4 gap-1.5") || step2CompactLayout) &&
-      (step2Modal.includes("disabled") || step2CompactLayout) &&
-      (step2Modal.includes("Nama Pelanggan / Antrean") || step2Modal.includes('aria-label="Nama Pelanggan / Antrean"')) &&
-      (step2Modal.includes("No. WA (Opsional)") || step2Modal.includes('aria-label="No. WA (Opsional)"')) &&
+      step2Modal.includes('t("pos.order_type", "Tipe Pesanan")') &&
+      step2Modal.includes("grid-cols-1 sm:grid-cols-2 gap-3") &&
+      step2Modal.includes('id="pos-step2-customer-name"') &&
+      step2Modal.includes('id="pos-step2-customer-wa"') &&
+      step2Modal.includes('htmlFor="pos-step2-customer-name"') &&
+      step2Modal.includes('htmlFor="pos-step2-customer-wa"') &&
+      step2Modal.includes('t("pos.customer_name", "Nama Pelanggan")') &&
+      step2Modal.includes('t("pos.wa_optional", "No. WhatsApp (Opsional)")') &&
+      step2Modal.includes('placeholder={t("pos.customer_name_placeholder", "Contoh: Budi / Antrean 12")}') &&
+      step2Modal.includes('placeholder={t("pos.wa_placeholder", "0812xxxx (Kirim Struk WA)")}') &&
+      step2Modal.includes('value={customerQueueName ?? ""}') &&
+      step2Modal.includes('value={newCustomerPhone ?? ""}') &&
+      step2Modal.includes("placeholder:text-slate-400 placeholder:opacity-100") &&
+      step2Modal.includes("text-[#111827]") &&
+      step2Modal.includes("border-[#D1D5DB]") &&
+      step2Modal.includes("min-w-0") &&
+      step2Modal.includes("whitespace-nowrap") &&
       step2Modal.includes("Lanjut ke Pembayaran • {formatRupiah(total)}") &&
       step2Modal.includes("setIsPaymentModalOpen(true)"),
     "Step 2 Customer & Order Type popup must render via createPortal(..., document.body) with solid card, Umum|Member tabs, channels, customer inputs, and Lanjut ke Pembayaran CTA",
@@ -20904,6 +20917,10 @@ test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
     assert.strictEqual(orderTypes.pickDefaultOrderType({ enabled: ["gofood", "shopeefood"] }), "gofood");
     assert.strictEqual(orderTypes.orderTypeGridColumnsClass(1), "grid-cols-1");
     assert.strictEqual(orderTypes.orderTypeGridColumnsClass(4), "grid-cols-4");
+    assert.strictEqual(orderTypes.orderTypeGridResponsiveClass(1), "grid-cols-1");
+    assert.strictEqual(orderTypes.orderTypeGridResponsiveClass(2), "grid-cols-2");
+    assert.strictEqual(orderTypes.orderTypeGridResponsiveClass(3), "grid-cols-3");
+    assert.strictEqual(orderTypes.orderTypeGridResponsiveClass(4), "grid-cols-3 sm:grid-cols-4");
   });
 
   test("v2.0.133 (A): toggle channel tersimpan di outlet-operational-config & dipakai POS/HQ", () => {
@@ -20920,7 +20937,7 @@ test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
     const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
     assert.ok(app.includes("enabledPosOrderTypes"));
     assert.ok(app.includes("resetPosOrderSessionForNextCustomer"));
-    assert.ok(app.includes("orderTypeGridColumnsClass(enabledPosOrderTypes.length)"));
+    assert.ok(app.includes("orderTypeGridResponsiveClass(enabledPosOrderTypes.length)"));
     assert.ok(app.includes("pickDefaultOrderType(enabledPosOrderTypeKeysKey.split"));
   });
 
@@ -21319,14 +21336,10 @@ test("v2.0.137 thermal WYSIWYG modern58 sans-serif & divider 2px", () => {
   assert.ok(settings.includes("min={80}") && settings.includes("max={140}"));
 });
 
-test("v2.0.137 versi 2.0.137 / versionCode 20137", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.137"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20137") && gradle.includes('"2.0.137"'));
+test("v2.0.137 versi masih tercatat di changelog", () => {
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.137"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_137"));
+  assert.ok(cl.includes('version: "2.0.137"'));
 });
 
 test("v2.0.135 catatan rilis 2.0.135 tetap di changelog", () => {
@@ -21373,6 +21386,50 @@ test("v2.0.134 agregator owner: buildOwnerNotificationCenter & missed SOP", () =
     assert.ok(app.includes("pushEvents.orderVoided"));
   });
 
+
+// Rilis 2.0.138 — modal Data Pesanan & Pelanggan vertikal + placeholder WebView
+test("v2.0.138 modal data pesanan vertikal & placeholder Android WebView", () => {
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  const start = app.indexOf("LANGKAH 2 — POPUP DATA PESANAN & PELANGGAN");
+  const end = app.indexOf("LANGKAH 3 — MODAL METODE PEMBAYARAN");
+  assert.ok(start > 0 && end > start, "modal step 2 harus ada");
+  const modal = app.slice(start, end);
+  // Baris 2: label Tipe Pesanan + grid responsif (3 kolom HP sempit, 4 kolom sm+)
+  assert.ok(modal.includes('t("pos.order_type", "Tipe Pesanan")'));
+  assert.ok(modal.includes("orderTypeGridResponsiveClass(enabledPosOrderTypes.length)"));
+  assert.ok(modal.includes("whitespace-nowrap") && modal.includes("min-w-0"));
+  assert.ok(!modal.includes("truncate px-1"), "tombol channel tidak boleh truncate lama");
+  // Baris 3: 2 kolom sm+, 1 kolom HP + label statis
+  assert.ok(modal.includes("grid grid-cols-1 sm:grid-cols-2 gap-3"));
+  assert.ok(modal.includes('htmlFor="pos-step2-customer-name"'));
+  assert.ok(modal.includes('htmlFor="pos-step2-customer-wa"'));
+  assert.ok(modal.includes('t("pos.customer_name", "Nama Pelanggan")'));
+  assert.ok(modal.includes('t("pos.wa_optional", "No. WhatsApp (Opsional)")'));
+  // Placeholder eksplisit, value awal string kosong (bukan spasi)
+  assert.ok(modal.includes('placeholder={t("pos.customer_name_placeholder", "Contoh: Budi / Antrean 12")}'));
+  assert.ok(modal.includes('placeholder={t("pos.wa_placeholder", "0812xxxx (Kirim Struk WA)")}'));
+  assert.ok(modal.includes('value={customerQueueName ?? ""}'));
+  assert.ok(modal.includes('value={newCustomerPhone ?? ""}'));
+  // Kontras placeholder paksa untuk Android WebView
+  assert.ok(modal.includes("placeholder:text-slate-400 placeholder:opacity-100"));
+  assert.ok(modal.includes("text-[#111827]"));
+  assert.ok(modal.includes("border-[#D1D5DB]"));
+  assert.ok(modal.includes("border-[#D1D5DB] bg-white px-3"));
+  // Label i18n WA
+  const i18n = readSrc("src/lib/i18n.ts");
+  assert.ok(i18n.includes('"pos.wa_optional": "No. WhatsApp (Opsional)"'));
+  assert.ok(i18n.includes('"pos.customer_name_placeholder": "Contoh: Budi / Antrean 12"'));
+});
+
+test("v2.0.138 versi 2.0.138 / versionCode 20138", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.138"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20138") && gradle.includes('"2.0.138"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.138"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_138"));
+});
 
 await settleAsyncTests();
 

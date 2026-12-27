@@ -1,8 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.137";
+export const APP_RELEASE_VERSION = "2.0.138";
 
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_138 = {
+  version: "2.0.138",
+  title: "Modal data pesanan & pelanggan lebih rapi, placeholder selalu terlihat",
+  bullets: [
+    "Modal Data Pesanan & Pelanggan tersusun vertikal: switch Umum | Member, label & grid Tipe Pesanan simetris 4 kolom (3 kolom di HP sempit), input pelanggan 2 kolom sejajar, tombol Tahan + Lanjut ke Pembayaran lebar penuh",
+    "Teks tombol channel tidak lagi terpotong (min-w-0, whitespace-nowrap) sehingga ShopeeFood & Take Away muat utuh",
+    "Placeholder Nama Pelanggan dan No. WhatsApp (Opsional) selalu kontras di APK Android WebView: latar putih solid, border #D1D5DB, teks #111827",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_137 = {
   version: "2.0.137",
@@ -419,6 +429,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.138",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_138.title,
+    summary:
+      "Modal Data Pesanan & Pelanggan disusun vertikal dengan label Tipe Pesanan dan grid responsif, tombol channel tidak terpotong, placeholder input kontras di APK WebView.",
+    location: "POS Kasir — Modal Data Pesanan & Pelanggan",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.137",
     badge: "Perbaikan",

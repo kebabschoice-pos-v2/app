@@ -17,6 +17,10 @@ import {
   getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "@/lib/receipt-format";
+import {
+  applyThermalFontScaleToReceiptSettings,
+  readThermalReceiptOptions,
+} from "@/lib/receipt-thermal-modern";
 
 export interface ReceiptPaperItem {
   name: string;
@@ -113,22 +117,40 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const showFooter = settings.show_footer !== false;
 
     const paperSize = settings.paper_size || "58mm";
+    const thermalOpts = readThermalReceiptOptions(settings);
+    const layoutSettings = applyThermalFontScaleToReceiptSettings(settings);
+    const useModernSans = thermalOpts.style === "modern";
+    const thermalBold = thermalOpts.weight === "bold";
+    const previewFontFamily = useModernSans
+      ? '"Roboto", "Inter", "Segoe UI", Arial, sans-serif'
+      : undefined;
+
     const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
     const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
 
-    // Pixel sizes with fallbacks
-    const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
-      ? Number(settings.logo_width_px)
+    // Pixel sizes with fallbacks (termasuk thermal_font_scale)
+    const logoWidthPx = Number.isFinite(Number(layoutSettings.logo_width_px))
+      ? Number(layoutSettings.logo_width_px)
       : (paperSize === "80mm" ? 200 : 150);
-    const storeNamePx = scaleTextPx(Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20);
-    const headerInfoPx = scaleTextPx(Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12);
-    const metaTextPx = scaleTextPx(Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11);
-    const itemTextPx = scaleTextPx(Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13);
+    const storeNamePx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.store_name_px)) ? Number(layoutSettings.store_name_px) : 20,
+    );
+    const headerInfoPx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.header_info_px)) ? Number(layoutSettings.header_info_px) : 12,
+    );
+    const metaTextPx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.meta_text_px)) ? Number(layoutSettings.meta_text_px) : 11,
+    );
+    const itemTextPx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 13,
+    );
     const menuTextLarge =
       String((settings as { menu_text_size?: string }).menu_text_size || "normal").toLowerCase() ===
       "large";
     const itemRowFontPx = menuTextLarge ? Math.round(itemTextPx * 1.35) : itemTextPx;
-    const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
+    const totalTextPx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.total_text_px)) ? Number(layoutSettings.total_text_px) : 16,
+    );
     // TOTAL: Normal -> ukuran normal + bold; Besar -> ikut menu besar (double-height) + bold
     const totalDisplayPx =
       settings.font_size === "sm"
@@ -137,8 +159,12 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           ? Math.round(totalTextPx * 1.15)
           : totalTextPx;
     const totalWeightClass = "font-black";
-    const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
-    const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
+    const footerTextPx = scaleTextPx(
+      Number.isFinite(Number(layoutSettings.footer_text_px)) ? Number(layoutSettings.footer_text_px) : 11,
+    );
+    const qrSizePx = Number.isFinite(Number(layoutSettings.qr_size_px))
+      ? Number(layoutSettings.qr_size_px)
+      : 150;
     const feedLines = Number.isFinite(Number(settings.feed_lines))
       ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))
       : 2;
@@ -246,11 +272,15 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         data-paper-size={paperSize}
         ref={ref}
         className={cn(
-          "relative mx-auto w-full bg-white font-mono text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
+          "relative mx-auto w-full bg-white text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
+          useModernSans ? "font-sans" : "font-mono",
           paperSize === "80mm" ? "max-w-[400px] px-4 pt-3.5" : "max-w-[300px] px-3.5 pt-3",
           className,
         )}
-        style={{ paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5}px` }}
+        style={{
+          paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5}px`,
+          ...(previewFontFamily ? { fontFamily: previewFontFamily } : {}),
+        }}
       >
         {/* Paper Size & Dot Matrix Badge */}
         <div className="flex items-center justify-between border-b border-dashed border-zinc-300 pb-1 mb-2 text-[0.62rem] font-mono text-zinc-500 font-semibold tracking-wider uppercase select-none">
@@ -283,7 +313,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           {showBusinessName && (
             <h3
               style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
-              className="font-black tracking-normal text-zinc-950 leading-tight"
+              className={cn(
+                "tracking-normal text-zinc-950 leading-tight",
+                thermalBold ? "font-black" : "font-bold",
+              )}
             >
               {printableStoreTitle}
             </h3>
@@ -321,7 +354,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         <div className="my-2.5 border-t border-dashed border-zinc-400" />
 
         {/* 2. Order Metadata (2 Baris Ringkas) */}
-        <div style={{ fontSize: `${metaTextPx}px` }} className="space-y-0.5 text-zinc-700 font-mono">
+        <div
+          style={{ fontSize: `${metaTextPx}px` }}
+          className={cn("space-y-0.5 text-zinc-700", useModernSans ? "font-sans" : "font-mono")}
+        >
           <div className="flex justify-between items-center gap-2 overflow-hidden">
             <span className="shrink-0 font-bold text-zinc-950">{compactHeader.orderLineLeft}</span>
             <span className="truncate text-right text-zinc-900">{compactHeader.orderLineRight}</span>

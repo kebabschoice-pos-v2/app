@@ -7,6 +7,10 @@ import { cn } from "@/lib/utils";
 import { formatNumberWithDots, parseNumberFromDots } from "@/lib/input-formatters";
 import type { OwnerNotificationCenterSnapshot } from "@/lib/owner-notifications";
 import {
+  getCachedOwnerNotificationCenter,
+  setOwnerNotificationDisplayCache,
+} from "@/lib/owner-notification-display-cache";
+import {
   readOwnerNotificationPreferences,
   saveOwnerNotificationPreferences,
   type OwnerNotificationCategoryKey,
@@ -102,12 +106,10 @@ export function HqOwnerNotificationBell({
     };
   }, [open]);
 
-  const centerCacheRef = useRef<OwnerNotificationCenterSnapshot>(EMPTY_CENTER);
-
   const center = useMemo(() => {
     void readBump;
     if (!feed) {
-      return centerCacheRef.current;
+      return getCachedOwnerNotificationCenter(businessId);
     }
     const readActivityKeys = readOwnerActivityReadKeys(businessId);
     const built = buildOwnerNotificationCenter({
@@ -115,7 +117,7 @@ export function HqOwnerNotificationBell({
       prefs,
       readActivityKeys,
     });
-    centerCacheRef.current = built;
+    setOwnerNotificationDisplayCache(businessId, { center: built, feed, ready });
     return built;
   }, [feed, prefs, businessId, readBump]);
 

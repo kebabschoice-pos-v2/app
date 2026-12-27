@@ -798,6 +798,13 @@ export async function updateReceiptSettings(
       qr_url: typeof payload.qr_url === "string" ? payload.qr_url.trim() : "",
       qr_label: typeof payload.qr_label === "string" ? payload.qr_label.trim() : "",
       print_mode: normalizeReceiptPrintMode(payload.print_mode) as ReceiptPrintMode,
+      thermal_print_style: (payload.thermal_print_style === "fast" ? "fast" : "modern") as
+        | "modern"
+        | "fast",
+      thermal_font_weight: (payload.thermal_font_weight === "normal" ? "normal" : "bold") as
+        | "bold"
+        | "normal",
+      thermal_font_scale: Number.isFinite(Number(payload.thermal_font_scale)) ? Math.max(85, Math.min(125, Math.round(Number(payload.thermal_font_scale) / 5) * 5)) : 100,
       logo_shape: normalizeLogoShape(payload.logo_shape),
       logo_width_px: Number.isFinite(Number(payload.logo_width_px))
         ? Math.round(Number(payload.logo_width_px))
@@ -1194,6 +1201,9 @@ export async function updateReceiptSettings(
     const saved: ReceiptSettings = {
       ...cleanJsonPayload,
       print_mode: cleanPayload.print_mode as ReceiptPrintMode,
+      thermal_print_style: cleanPayload.thermal_print_style,
+      thermal_font_weight: cleanPayload.thermal_font_weight,
+      thermal_font_scale: cleanPayload.thermal_font_scale,
       paper_size: cleanPayload.paper_size as "58mm" | "80mm",
       business_id: targetBusinessId,
       outlet_id: targetOutletId,

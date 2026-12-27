@@ -48,6 +48,9 @@ export interface ReceiptSettings {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  thermal_print_style?: "modern" | "fast";
+  thermal_font_weight?: "bold" | "normal";
+  thermal_font_scale?: number;
   /** Mode Cepat: ukuran teks baris item menu (default normal). */
   menu_text_size?: MenuTextSize;
   logo_shape?: "square" | "circle" | "rounded";
@@ -94,6 +97,9 @@ export interface ReceiptSettingsInput {
   qr_url?: string;
   qr_label?: string;
   print_mode?: ReceiptPrintMode;
+  thermal_print_style?: "modern" | "fast";
+  thermal_font_weight?: "bold" | "normal";
+  thermal_font_scale?: number;
   /** Mode Cepat: ukuran teks baris item menu (default normal). */
   menu_text_size?: MenuTextSize;
   logo_shape?: "square" | "circle" | "rounded";
@@ -262,6 +268,9 @@ export function getDefaultReceiptSettings(
     qr_url: "",
     qr_label: "",
     print_mode: normalizeReceiptPrintMode("wysiwyg_image"),
+    thermal_print_style: "modern",
+    thermal_font_weight: "bold",
+    thermal_font_scale: 100,
     menu_text_size: "normal",
     logo_shape: "square",
     logo_width_px: 150,
@@ -566,6 +575,9 @@ export function getActiveReceiptSettings(
         qr_url: typeof parsed.qr_url === "string" ? parsed.qr_url : "",
         qr_label: typeof parsed.qr_label === "string" ? parsed.qr_label : "",
         print_mode: normalizeReceiptPrintMode(parsed.print_mode),
+        thermal_print_style: (parsed.thermal_print_style === "fast" ? "fast" : "modern") as "modern" | "fast",
+        thermal_font_weight: parsed.thermal_font_weight === "normal" ? "normal" : "bold",
+        thermal_font_scale: Number.isFinite(Number(parsed.thermal_font_scale)) ? Math.max(85, Math.min(125, Math.round(Number(parsed.thermal_font_scale) / 5) * 5)) : 100,
         logo_shape: normalizeLogoShape(parsed.logo_shape),
         logo_width_px: Number.isFinite(Number(parsed.logo_width_px)) ? Number(parsed.logo_width_px) : (parsed.paper_size === "80mm" ? 200 : 150),
         store_name_px: Number.isFinite(Number(parsed.store_name_px)) ? Number(parsed.store_name_px) : 20,

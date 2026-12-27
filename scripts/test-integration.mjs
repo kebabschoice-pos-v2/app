@@ -20421,8 +20421,8 @@ test("v2.0.121: kontrol px teks disembunyikan di Mode Cepat dan tampil lagi di M
 
   const settingsPage = readSrcLf("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
   assert.ok(
-    settingsPage.includes("shouldShowReceiptTextPxControls(form.print_mode)"),
-    "ReceiptSettingsPage harus menurunkan visibilitas kontrol px dari print_mode",
+    settingsPage.includes("thermalStyleForUi") && settingsPage.includes("normalizeThermalPrintStyle"),
+    "ReceiptSettingsPage harus menurunkan visibilitas kontrol px dari thermal_print_style / print_mode",
   );
   const pxGuardCount = (settingsPage.match(/\{showTextPxControls && \(/g) || []).length;
   assert.strictEqual(
@@ -21222,20 +21222,68 @@ test("v2.0.135 analytics & shift QA guards in source", () => {
   const outlet = readSrc("src/pages/reports/PerformanceOutletPage.tsx");
   assert.ok(outlet.includes("topOutletWithRevenue"));
   const shift = readSrc("src/pages/pos/PosShiftCashPage.tsx");
-  assert.ok(shift.includes("shiftHistoryReady") && shift.includes("sevenDayStart"));
+  assert.ok(
+    shift.includes("shiftHistoryReady") && shift.includes("shiftPassesWibHistoryFilter"),
+  );
   const bell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
-  assert.ok(bell.includes("centerCacheRef") && bell.includes("formatNumberWithDots"));
+  assert.ok(
+    bell.includes("getCachedOwnerNotificationCenter") && bell.includes("formatNumberWithDots"),
+  );
   const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
   assert.ok(app.includes("Jangan nol-kan feed"));
 });
 
-test("v2.0.135 versi 2.0.135 / versionCode 20135", () => {
+
+// Rilis 2.0.136 — QA sisa, struk thermal modern, filter shift start_time WIB
+test("v2.0.136 shiftPassesWibHistoryFilter 7 hari by start_time not end_time", async () => {
+  const { shiftPassesWibHistoryFilter } = await import("../src/lib/pos-shift-history-filter.ts");
+  const nowMs = Date.parse("2026-12-27T12:00:00+07:00");
+  const shift = {
+    startTime: "2026-12-18T10:00:00+07:00",
+    status: "closed",
+  };
+  assert.ok(
+    !shiftPassesWibHistoryFilter(shift, { period: "7days", nowMs }),
+    "shift started 9 days ago must not pass 7-day filter even if ended recently",
+  );
+  const recent = { startTime: "2026-12-25T08:00:00+07:00", status: "closed" };
+  assert.ok(shiftPassesWibHistoryFilter(recent, { period: "7days", nowMs }));
+});
+
+test("v2.0.136 receipt-thermal-modern normalizers", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.normalizeThermalPrintStyle("modern"), "modern");
+  assert.strictEqual(mod.normalizeThermalPrintStyle("fast"), "fast");
+  assert.strictEqual(mod.normalizeThermalPrintStyle(null, "fast_text"), "fast");
+  assert.strictEqual(mod.normalizeThermalFontScale(102), 100);
+  assert.strictEqual(mod.normalizeThermalFontScale(103), 105);
+  assert.strictEqual(mod.normalizeThermalFontScale(122), 120);
+  const scaled = mod.applyThermalFontScaleToReceiptSettings({ item_text_px: 13, thermal_font_scale: 110 });
+  assert.strictEqual(scaled.item_text_px, 14);
+});
+
+test("v2.0.136 owner notification display cache module", () => {
+  const cache = readSrc("src/lib/owner-notification-display-cache.ts");
+  assert.ok(cache.includes("displayByBusiness"));
+  const bell = readSrc("src/components/hq/HqOwnerNotificationBell.tsx");
+  assert.ok(bell.includes("getCachedOwnerNotificationCenter"));
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("setOwnerNotificationDisplayCache"));
+});
+
+test("v2.0.136 versi 2.0.136 / versionCode 20136", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.135"'));
+  assert.ok(pkg.includes('"version": "2.0.136"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20135") && gradle.includes('"2.0.135"'));
+  assert.ok(gradle.includes("20136") && gradle.includes('"2.0.136"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.135"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.136"'));
+});
+
+test("v2.0.135 catatan rilis 2.0.135 tetap di changelog", () => {
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_135"));
+  assert.ok(cl.includes('version: "2.0.135"'));
 });
 
 

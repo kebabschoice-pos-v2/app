@@ -1,7 +1,18 @@
-export const APP_RELEASE_VERSION = "2.0.135";
+export const APP_RELEASE_VERSION = "2.0.136";
 
 
 
+
+
+export const APP_RELEASE_NOTES_v2_0_136 = {
+  version: "2.0.136",
+  title: "QA sisa v2.0.135, struk thermal modern 58mm, filter shift WIB",
+  bullets: [
+    "Lonceng Owner HQ: cache modul per bisnis, badge tidak flicker saat ganti rute",
+    "Shift kas: filter 7 hari pakai start_time WIB, nama kasir dari staff/query",
+    "Struk thermal: mode Modern (sans-serif kanvas) vs Cepat ESC/POS, berat & skala font di pengaturan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_135 = {
   version: "2.0.135",
@@ -398,6 +409,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.136",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_136.title,
+    summary:
+      "Badge lonceng HQ cache modul, filter riwayat shift 7 hari by start_time WIB, struk thermal modern sans-serif dengan kontrol berat & skala font.",
+    location: "HQ Notifikasi, Shift Kas, Pengaturan Struk & Cetak Thermal",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.135",
     badge: "Perbaikan",

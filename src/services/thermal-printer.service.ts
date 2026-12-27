@@ -96,6 +96,12 @@ import {
   clipCanvasForLogoShape,
   normalizeReceiptPrintMode,
 } from "../lib/receipt-normalize.ts";
+import {
+  applyThermalFontScaleToReceiptSettings,
+  modernThermalCanvasFont,
+  normalizeThermalPrintStyle,
+  readThermalReceiptOptions,
+} from "../lib/receipt-thermal-modern.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -1211,6 +1217,9 @@ export async function renderThermalReceiptWysiwygRaster(
   const PAD = paperSize === "80mm" ? 24 : 14;
   const CONTENT_W = canvasWidth - PAD * 2;
 
+  const thermalOpts = readThermalReceiptOptions(settings);
+  const layoutSettings = applyThermalFontScaleToReceiptSettings(settings);
+
   const showLogo = settings.show_logo ?? payload.show_logo ?? payload.showLogo ?? true;
   const showBusinessName = settings.show_business_name ?? payload.show_business_name ?? payload.showBusinessName ?? true;
   const showAddress = settings.show_address ?? payload.show_address ?? payload.showAddress ?? true;
@@ -1221,17 +1230,17 @@ export async function renderThermalReceiptWysiwygRaster(
   const showDiscount = settings.show_discount ?? payload.show_discount ?? payload.showDiscount ?? true;
   const showFooter = settings.show_footer ?? payload.show_footer ?? payload.showFooter ?? true;
 
-  const logoWidthPx = Number.isFinite(Number(settings.logo_width_px))
-    ? Number(settings.logo_width_px)
+  const logoWidthPx = Number.isFinite(Number(layoutSettings.logo_width_px))
+    ? Number(layoutSettings.logo_width_px)
     : (paperSize === "80mm" ? 200 : 150);
   const fontSizeScale = settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
   const scaleTextPx = (value: number) => Math.max(1, Math.round(value * fontSizeScale));
-  const storeNamePx = scaleTextPx(Number.isFinite(Number(settings.store_name_px)) ? Number(settings.store_name_px) : 20);
-  const headerInfoPx = scaleTextPx(Number.isFinite(Number(settings.header_info_px)) ? Number(settings.header_info_px) : 12);
-  const metaTextPx = scaleTextPx(Number.isFinite(Number(settings.meta_text_px)) ? Number(settings.meta_text_px) : 11);
-  const itemTextPx = scaleTextPx(Number.isFinite(Number(settings.item_text_px)) ? Number(settings.item_text_px) : 13);
-  const totalTextPx = scaleTextPx(Number.isFinite(Number(settings.total_text_px)) ? Number(settings.total_text_px) : 16);
-  const footerTextPx = scaleTextPx(Number.isFinite(Number(settings.footer_text_px)) ? Number(settings.footer_text_px) : 11);
+  const storeNamePx = scaleTextPx(Number.isFinite(Number(layoutSettings.store_name_px)) ? Number(layoutSettings.store_name_px) : 20);
+  const headerInfoPx = scaleTextPx(Number.isFinite(Number(layoutSettings.header_info_px)) ? Number(layoutSettings.header_info_px) : 12);
+  const metaTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.meta_text_px)) ? Number(layoutSettings.meta_text_px) : 11);
+  const itemTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 13);
+  const totalTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.total_text_px)) ? Number(layoutSettings.total_text_px) : 16);
+  const footerTextPx = scaleTextPx(Number.isFinite(Number(layoutSettings.footer_text_px)) ? Number(layoutSettings.footer_text_px) : 11);
   const qrSizePx = Number.isFinite(Number(settings.qr_size_px)) ? Number(settings.qr_size_px) : 150;
 
   const showQr = settings.show_qr ?? payload.show_qr ?? payload.showQr ?? false;
@@ -1373,8 +1382,9 @@ export async function renderThermalReceiptWysiwygRaster(
   const renderLayout = (ctx: CanvasRenderingContext2D, draw: boolean): number => {
     let y = 14;
 
-    const fontStack = `"Inter", "Roboto", "Segoe UI", Arial, sans-serif`;
     const monoStack = `"Roboto Mono", "Courier New", monospace`;
+    const fontFor = (px: number, emphasis: "body" | "store" | "total" = "body") =>
+      modernThermalCanvasFont(px, thermalOpts.weight, emphasis);
 
     // 1. Logo
     if (showLogo && logoImg && logoImg.width > 0 && logoImg.height > 0) {
@@ -1392,7 +1402,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // 2. Store Name
     if (showBusinessName) {
-      ctx.font = `900 ${storeNamePx}px ${fontStack}`;
+      ctx.font = fontFor(storeNamePx, "store");
       ctx.textAlign = "center";
       ctx.fillStyle = "#000000";
       const wrappedStore = wrapCanvasText(ctx, storeTitle, CONTENT_W);
@@ -1404,7 +1414,7 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     // 3. Header info: Alamat, Telp, Ucapan Awal
-    ctx.font = `500 ${headerInfoPx}px ${fontStack}`;
+    ctx.font = fontFor(headerInfoPx);
     ctx.textAlign = "center";
     ctx.fillStyle = "#000000";
 
@@ -1422,7 +1432,7 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     if (headerMessage) {
-      ctx.font = `italic 500 ${headerInfoPx}px ${fontStack}`;
+      ctx.font = `italic ${fontFor(headerInfoPx)}`;
       const wrapped = wrapCanvasText(ctx, `"${headerMessage}"`, CONTENT_W);
       for (const l of wrapped) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
@@ -1518,7 +1528,7 @@ export async function renderThermalReceiptWysiwygRaster(
     for (const it of payload.items || []) {
       const formattedItem = formatReceiptItem(it);
       const priceBreakdown = getReceiptItemPriceBreakdown(it);
-      ctx.font = `700 ${itemTextPx}px ${fontStack}`;
+      ctx.font = fontFor(itemTextPx, "store");
       ctx.textAlign = "left";
       ctx.fillStyle = "#000000";
       const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
@@ -1539,7 +1549,7 @@ export async function renderThermalReceiptWysiwygRaster(
       }
       for (const modifier of formattedItem.modifiers) {
         const varPx = Math.max(9, itemTextPx - 2);
-        ctx.font = `500 ${varPx}px ${fontStack}`;
+        ctx.font = fontFor(varPx);
         const addon = priceBreakdown.addons.find(
           (line) => line.name.toLowerCase() === modifier.toLowerCase(),
         );
@@ -1676,7 +1686,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // 7. Footer
     if (showFooter && footerMessage) {
-      ctx.font = `500 ${footerTextPx}px ${fontStack}`;
+      ctx.font = fontFor(footerTextPx);
       ctx.textAlign = "center";
       ctx.fillStyle = "#000000";
       const footerMsg = footerMessage.trimEnd();
@@ -1700,7 +1710,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
       if (qrLabel) {
         y += 4;
-        ctx.font = `700 ${Math.max(9, footerTextPx - 1)}px ${fontStack}`;
+        ctx.font = fontFor(Math.max(9, footerTextPx - 1), "store");
         ctx.textAlign = "center";
         ctx.fillStyle = "#000000";
         if (draw) ctx.fillText(sanitizeEscPosText(qrLabel), canvasWidth / 2, y + 8);
@@ -2846,11 +2856,14 @@ async function printReceiptInternal(
     effectiveSettings.print_mode ??
     payload.print_mode ??
     (payload as any).printMode;
-  const printMode = normalizeReceiptPrintMode(resolvedPrintMode);
+  const thermalStyle = normalizeThermalPrintStyle(
+    effectiveSettings.thermal_print_style ?? (effectiveSettings as any).thermalPrintStyle,
+    resolvedPrintMode,
+  );
   let buffer: Uint8Array;
-  if (printMode === "fast_text") {
+  if (thermalStyle === "fast") {
     buffer = encodeEscPosReceipt(effectivePayload, effectiveSettings, logoBytes);
-  } else if (printMode === "wysiwyg_image" && isClient()) {
+  } else if (thermalStyle === "modern" && isClient()) {
     try {
       buffer = await renderThermalReceiptCanvas(effectivePayload, effectiveSettings as ReceiptSettings);
     } catch (wysiwygErr) {

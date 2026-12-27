@@ -68,6 +68,8 @@ import {
   shouldShowCashDifferenceInCloseModal,
   shouldShowExpectedCashInCloseModal,
 } from "@/lib/blind-close-shift";
+import { shiftPassesWibHistoryFilter } from "@/lib/pos-shift-history-filter";
+import { resolveShiftCashierDisplayName } from "@/lib/pos-shift-cashier";
 import { SHIFT_SALES_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 
 interface CashMovement {
@@ -960,7 +962,7 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
 
                 return {
                   id: h.id,
-                  cashierName: h.cashier_name || "Kasir",
+                  cashierName: resolveShiftCashierDisplayName(h, branchStaffList, resolvedCashier),
                   cashierId: h.cashier_id || h.user_id,
                   teamMembers: h.team_members,
                   outletName: resolvedHistOutletName,
@@ -1768,21 +1770,15 @@ export function PosShiftCashPage({ snapshot }: { snapshot?: any } = {}) {
     return wibDateKey(activeShift.startTime) !== wibDateKey(new Date(clockNow)) || clockNow - start >= 24 * 60 * 60 * 1000;
   }, [activeShift, clockNow]);
 
-  const wibDayStartMs = (dateKey: string) => Date.parse(`${dateKey}T00:00:00+07:00`);
-
   const filteredShiftHistory = useMemo(() => {
-    const todayKey = wibDateKey(new Date(clockNow));
-    const todayStart = wibDayStartMs(todayKey);
-    const sevenDayStart = todayStart - 6 * 24 * 60 * 60 * 1000;
-    const thirtyDayStart = todayStart - 29 * 24 * 60 * 60 * 1000;
-    return shiftHistory.filter((shift) => {
-      const dateKey = wibDateKey(shift.endTime || shift.startTime);
-      const dayStart = wibDayStartMs(dateKey);
-      if (historyPeriod === "today") return dateKey === todayKey;
-      if (historyPeriod === "7days") return dayStart >= sevenDayStart && dayStart <= todayStart;
-      if (historyPeriod === "30days") return dayStart >= thirtyDayStart && dayStart <= todayStart;
-      return (!historyStartDate || dateKey >= historyStartDate) && (!historyEndDate || dateKey <= historyEndDate);
-    });
+    return shiftHistory.filter((shift) =>
+      shiftPassesWibHistoryFilter(shift, {
+        period: historyPeriod,
+        nowMs: clockNow,
+        customStart: historyStartDate,
+        customEnd: historyEndDate,
+      }),
+    );
   }, [shiftHistory, historyPeriod, historyStartDate, historyEndDate, clockNow]);
 
   /** Payload all-in-one (v2.0.133): kas per shift + stok masuk + kerusakan + SOP + catatan. */

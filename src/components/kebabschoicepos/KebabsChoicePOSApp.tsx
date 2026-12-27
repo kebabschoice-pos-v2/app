@@ -412,6 +412,10 @@ import {
   HqOwnerNotificationBell,
   type OwnerNotificationFeed,
 } from "@/components/hq/HqOwnerNotificationBell";
+import {
+  clearOwnerNotificationDisplayCache,
+  setOwnerNotificationDisplayCache,
+} from "@/lib/owner-notification-display-cache";
 import { fetchOwnerNotificationFeedExtras } from "@/services/owner-notification-feed.service";
 import { rescheduleSopLocalNotifications } from "@/services/sop-local-notification.service";
 import { computeOjolCommission, parseChannelPrices } from "@/lib/channel-pricing";
@@ -18369,11 +18373,16 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
         });
 
       if (!cancelled) {
-        setOwnerNotificationFeed({
+        const nextFeed = {
           stockPending,
           maintenanceOpen,
           shiftsToday,
           ...extras,
+        };
+        setOwnerNotificationFeed(nextFeed);
+        setOwnerNotificationDisplayCache(businessId, {
+          feed: nextFeed,
+          ready: true,
         });
         setOwnerNotificationFeedReady(true);
       }
@@ -19608,6 +19617,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       } catch {}
     }
     // Hapus token perangkat sebelum signOut karena RLS butuh sesi aktif.
+    clearOwnerNotificationDisplayCache();
     await unregisterPushNotifications().catch(() => {});
     await supabase.auth.signOut();
     const targetAfterLogout = isNativeApkEnvironment() ? "/login/pos" : "/";

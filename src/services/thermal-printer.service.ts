@@ -827,7 +827,7 @@ function padLine(left: string, right: string, maxLen: number): string {
 
 function formatCurrency(num: number | undefined | null): string {
   const n = Number(num);
-  return "Rp" + (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("id-ID");
+  return "Rp " + (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString("id-ID");
 }
 
 /**
@@ -1127,7 +1127,7 @@ export function canvasToEscPosBandedRaster(
   }
   const trimmedHeight = lastDarkRow >= 0 ? Math.min(height, lastDarkRow + 1 + 2) : 1;
 
-  const BAND_HEIGHT = 64;
+  const BAND_HEIGHT = 256;
   const chunks: Uint8Array[] = [];
 
   // Initialize printer
@@ -1178,7 +1178,7 @@ export function canvasToEscPosBandedRaster(
 
   // Dynamic paper feed: ESC d <feed_lines> (range 0–6).
   // When feed_lines === 0, send ZERO feed/cut bytes after the final raster band.
-  const rawFeed = options?.feedLines !== undefined ? options.feedLines : 2;
+  const rawFeed = options?.feedLines !== undefined ? options.feedLines : 4;
   const feedLines = Number.isFinite(Number(rawFeed))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeed))))
     : 2;
@@ -1435,9 +1435,9 @@ export async function renderThermalReceiptWysiwygRaster(
 
   // Two-pass layout function
   const renderLayout = (ctx: CanvasRenderingContext2D, draw: boolean): number => {
-    let y = 14;
+    let y = modern58 ? 4 : 14;
 
-    const fontFor = (px: number, emphasis: "body" | "store" | "total" = "body") =>
+    const fontFor = (px: number, emphasis: "body" | "store" | "meta" | "item" | "total" = "body") =>
       modernThermalCanvasFont(px, thermalOpts.weight, emphasis);
     const dividerStroke = () => {
       ctx.strokeStyle = "#000000";
@@ -1461,7 +1461,7 @@ export async function renderThermalReceiptWysiwygRaster(
         ctx.drawImage(logoImg, drawX, y, targetW, targetH);
         ctx.restore();
       }
-      y += targetH + 10;
+      y += targetH + (modern58 ? 6 : 10);
     }
 
     // 2. Store Name
@@ -1514,20 +1514,20 @@ export async function renderThermalReceiptWysiwygRaster(
     ctx.font = fontFor(metaFontPx);
     ctx.fillStyle = "#000000";
 
-    const drawMetaRow = (label: string, value: string, boldValue = false) => {
+    const drawMetaRow = (label: string, value: string) => {
       if (draw) {
         ctx.textAlign = "left";
-        ctx.font = fontFor(metaFontPx);
+        ctx.font = fontFor(metaFontPx, "meta");
         ctx.fillText(sanitizeEscPosText(label), PAD, y + metaFontPx * 0.85);
 
         ctx.textAlign = "right";
-        ctx.font = modernThermalCanvasFont(metaFontPx, thermalOpts.weight, boldValue ? "store" : "body");
+        ctx.font = fontFor(metaFontPx, "meta");
         ctx.fillText(sanitizeEscPosText(value), canvasWidth - PAD, y + metaFontPx * 0.85);
       }
       y += lineStep(metaFontPx);
     };
 
-const compactHeader = buildCompactReceiptHeader({
+    const compactHeader = buildCompactReceiptHeader({
       orderNumber: payload.orderNumber,
       createdAt: payload.createdAt || payload.date,
       cashierName: showCashier !== false ? payload.cashierName : "-",
@@ -1537,8 +1537,8 @@ const compactHeader = buildCompactReceiptHeader({
       customerQueueName: payload.customerQueueName,
       showCashier: showCashier !== false,
     });
-    drawMetaRow(compactHeader.orderLineLeft, compactHeader.orderLineRight, true);
-    drawMetaRow(compactHeader.detailLineLeft, compactHeader.detailLineRight, false);
+    drawMetaRow(compactHeader.orderLineLeft, compactHeader.orderLineRight);
+    drawMetaRow(compactHeader.detailLineLeft, compactHeader.detailLineRight);
 
     if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
       y += 4;
@@ -1558,12 +1558,12 @@ const compactHeader = buildCompactReceiptHeader({
         let textY = y + queueInnerPad + queueLinePx * 0.85;
         ctx.textAlign = "center";
         if (qText) {
-          ctx.font = fontFor(queueLinePx, "store");
+          ctx.font = fontFor(queueLinePx, "meta");
           ctx.fillText(sanitizeEscPosText(`Antrean: ${qText}`), canvasWidth / 2, textY);
           textY += lineStep(queueLinePx);
         }
         if (ojolCode) {
-          ctx.font = fontFor(Math.max(9, queueLinePx - 1), "store");
+          ctx.font = fontFor(Math.max(9, queueLinePx - 1), "meta");
           ctx.fillText(`Kode Ojol: ${ojolCode}`, canvasWidth / 2, textY);
         }
       }
@@ -1579,7 +1579,7 @@ const compactHeader = buildCompactReceiptHeader({
     for (const it of payload.items || []) {
       const formattedItem = formatReceiptItem(it);
       const priceBreakdown = getReceiptItemPriceBreakdown(it);
-      ctx.font = fontFor(itemTextPx, "store");
+      ctx.font = fontFor(itemTextPx, "item");
       ctx.textAlign = "left";
       ctx.fillStyle = "#000000";
       const mainAmount = formatReceiptAmount(priceBreakdown.mainAmount);
@@ -1589,10 +1589,11 @@ const compactHeader = buildCompactReceiptHeader({
         const line = wrappedName[lineIndex]!;
         if (draw) {
           ctx.textAlign = "left";
+          ctx.font = fontFor(itemTextPx, "item");
           ctx.fillText(line, PAD, y + itemTextPx * 0.85);
           if (lineIndex === 0) {
             ctx.textAlign = "right";
-            ctx.font = fontFor(itemTextPx, "store");
+            ctx.font = fontFor(itemTextPx, "item");
             ctx.fillText(mainAmount, canvasWidth - PAD, y + itemTextPx * 0.85);
           }
         }
@@ -1638,10 +1639,10 @@ const compactHeader = buildCompactReceiptHeader({
     const serviceChargeVal = payload.serviceCharge ?? payload.serviceChargeAmount;
     const taxVal = payload.tax ?? payload.taxAmount;
 
-    const drawTotalRow = (label: string, valStr: string, isBold = false) => {
+    const drawTotalRow = (label: string, valStr: string) => {
       if (draw) {
         ctx.textAlign = "left";
-        ctx.font = fontFor(totItemPx, isBold ? "store" : "body");
+        ctx.font = fontFor(totItemPx, "body");
         ctx.fillText(label, PAD, y + totItemPx * 0.85);
         ctx.textAlign = "right";
         ctx.fillText(valStr, canvasWidth - PAD, y + totItemPx * 0.85);
@@ -1698,12 +1699,15 @@ const compactHeader = buildCompactReceiptHeader({
     }
     y += lineStep(totalDrawPx) + 4;
 
-    drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true);
-
     if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
-      drawTotalRow("Tunai Diterima", formatCurrency(payload.cashTendered));
+      drawTotalRow("TUNAI", formatCurrency(payload.cashTendered));
       const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
-      drawTotalRow("KEMBALI", formatCurrency(change), true);
+      drawTotalRow("KEMBALI", formatCurrency(change));
+    } else {
+      drawTotalRow(
+        formatReceiptPaymentMethod(payload.paymentMethod),
+        formatCurrency(payload.total),
+      );
     }
 
     // Divider
@@ -1737,7 +1741,7 @@ const compactHeader = buildCompactReceiptHeader({
 
       if (qrLabel) {
         y += 4;
-        ctx.font = fontFor(Math.max(9, footerTextPx - 1), "store");
+        ctx.font = fontFor(Math.max(9, footerTextPx - 1), "body");
         ctx.textAlign = "center";
         ctx.fillStyle = "#000000";
         if (draw) ctx.fillText(sanitizeEscPosText(qrLabel), canvasWidth / 2, y + 8);
@@ -1777,10 +1781,12 @@ const compactHeader = buildCompactReceiptHeader({
     (settings as any).feed_lines ??
     (payload as any).feed_lines ??
     (payload as any).feedLines ??
-    2;
+    (modern58 ? 4 : 2);
   const feedLines = Number.isFinite(Number(rawFeedLines))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
-    : 2;
+    : modern58
+      ? 4
+      : 2;
 
   // Convert to banded 1-bit monochrome raster
   return canvasToEscPosBandedRaster(renderCanvas, {
@@ -2133,7 +2139,13 @@ export function encodeEscPosReceipt(
     const change = Math.max(0, payload.change ?? payload.cashTendered - payload.total);
     appendLine(formatTwoColumn("KEMBALI", formatCurrency(change), maxChars));
   } else {
-    appendLine(formatReceiptPaymentMethod(payload.paymentMethod));
+    appendLine(
+      formatTwoColumn(
+        formatReceiptPaymentMethod(payload.paymentMethod),
+        formatCurrency(payload.total),
+        maxChars,
+      ),
+    );
   }
 
   // Divider
@@ -2191,14 +2203,17 @@ export function encodeEscPosReceipt(
 
   // Perintah feed akhir dinamis mengikuti setting feed_lines (default 2 baris, rentang 0–6 baris).
   // Saat feed_lines === 0, benar-benar 0 byte feed tambahan (tanpa 0x0A, ESC J, ESC d, atau GS V).
+  const modern58Esc = isModern58mmThermalLayout(settings);
   const rawFeedLines =
     (settings as any).feed_lines ??
     (payload as any).feed_lines ??
     (payload as any).feedLines ??
-    2;
+    (modern58Esc ? 4 : 2);
   const feedLines = Number.isFinite(Number(rawFeedLines))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
-    : 2;
+    : modern58Esc
+      ? 4
+      : 2;
 
   if (feedLines > 0) {
     appendBytes([0x1b, 0x64, feedLines]);
@@ -2259,12 +2274,12 @@ export async function encodeEscPosReceiptAsync(
  * Write binary buffer in chunks to Bluetooth characteristic to avoid GATT buffer overflow
  */
 async function sendToBtCharacteristic(characteristic: any, data: Uint8Array): Promise<void> {
-  const CHUNK_SIZE = 120;
-  const interChunkDelayMs =
-    isClient() && (window as any).Capacitor?.isNativePlatform?.() ? 2 : 3;
+  const preferWithoutResponse = Boolean(characteristic.writeValueWithoutResponse);
+  const CHUNK_SIZE = preferWithoutResponse ? 512 : 240;
+  const interChunkDelayMs = preferWithoutResponse ? 3 : 5;
   for (let offset = 0; offset < data.length; offset += CHUNK_SIZE) {
     const chunk = data.subarray(offset, Math.min(offset + CHUNK_SIZE, data.length));
-    if (characteristic.writeValueWithoutResponse) {
+    if (preferWithoutResponse) {
       await characteristic.writeValueWithoutResponse(chunk);
     } else {
       await characteristic.writeValue(chunk);

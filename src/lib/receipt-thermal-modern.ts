@@ -19,16 +19,20 @@ const MODERN_FONT_STACK =
  * Ukuran font dasar kanvas 384px @ skala 100% — setara ~2.8–3mm body, ~4mm TOTAL di kertas 58mm.
  */
 export const THERMAL_58MM_BASE_PX_AT_100 = {
-  store_name_px: 27,
-  header_info_px: 21,
-  meta_text_px: 22,
-  item_text_px: 24,
-  modifier_text_px: 21,
-  total_text_px: 33,
-  payment_text_px: 24,
-  footer_text_px: 22,
+  store_name_px: 22,
+  header_info_px: 20,
+  meta_text_px: 20,
+  item_text_px: 23,
+  modifier_text_px: 20,
+  total_text_px: 30,
+  payment_text_px: 20,
+  footer_text_px: 20,
   logo_width_px: 220,
 } as const;
+
+/** Skala DB: 100 = Sedang, 120 = Besar (~118% visual). */
+export const THERMAL_SIZE_PRESET_SEDANG = 100;
+export const THERMAL_SIZE_PRESET_BESAR = 120;
 
 /** Nilai px lama (pre v2.0.137) — dianggap belum dikalibrasi, diganti basis 203 DPI. */
 const LEGACY_THERMAL_PX_DEFAULTS: Record<keyof typeof THERMAL_58MM_BASE_PX_AT_100, number> = {
@@ -65,12 +69,11 @@ export function normalizeThermalFontWeight(value?: string | null): ThermalFontWe
   return v === "normal" ? "normal" : "bold";
 }
 
-/** 80–140%, step 5, default 100. */
+/** Hanya dua preset ukuran struk modern 58mm: Sedang (100) atau Besar (120). */
 export function normalizeThermalFontScale(value?: number | string | null): number {
   const n = Number(value);
-  if (!Number.isFinite(n)) return 100;
-  const stepped = Math.round(n / 5) * 5;
-  return Math.max(80, Math.min(140, stepped));
+  if (!Number.isFinite(n)) return THERMAL_SIZE_PRESET_SEDANG;
+  return n >= 110 ? THERMAL_SIZE_PRESET_BESAR : THERMAL_SIZE_PRESET_SEDANG;
 }
 
 export function thermalFontScaleMultiplier(scalePct: number): number {
@@ -154,16 +157,23 @@ export function getModernThermalFontStack(weight: ThermalFontWeight): string {
   return `${MODERN_FONT_STACK} ${bodyWeight} ${headingWeight}`;
 }
 
-/** Canvas font shorthand untuk bagian body (px sudah diskalakan). */
+export type ThermalCanvasEmphasis = "body" | "store" | "meta" | "item" | "total";
+
+/**
+ * Hierarki font Mode Modern 58mm (v2.0.139): hanya baris item & TOTAL yang bold.
+ * `weight` dari DB diabaikan agar cetak tetap bersih di WebView/Android.
+ */
 export function modernThermalCanvasFont(
   px: number,
-  weight: ThermalFontWeight,
-  emphasis: "body" | "store" | "total" = "body",
+  _weight: ThermalFontWeight,
+  emphasis: ThermalCanvasEmphasis = "body",
 ): string {
   const size = Math.max(8, Math.round(px));
-  let w = weight === "bold" ? 600 : 500;
-  if (emphasis === "store") w = weight === "bold" ? 800 : 600;
-  if (emphasis === "total") w = weight === "bold" ? 800 : 700;
+  let w = 400;
+  if (emphasis === "store") w = 500;
+  if (emphasis === "meta" || emphasis === "body") w = 400;
+  if (emphasis === "item") w = 700;
+  if (emphasis === "total") w = 800;
   return `${w} ${size}px ${MODERN_FONT_STACK}`;
 }
 

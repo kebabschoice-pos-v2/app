@@ -145,7 +145,9 @@ export function ReceiptSettingsPage() {
   // v2.0.121: Mode Cepat (fast_text) memakai font bawaan ESC/POS, jadi kontrol ukuran teks px
   // disembunyikan. Nilai px tetap dipertahankan di state form/DB agar tidak hilang saat berganti mode.
   const thermalStyleForUi = normalizeThermalPrintStyle(form.thermal_print_style, form.print_mode);
-  const showTextPxControls = thermalStyleForUi !== "fast";
+  const showModern58SizePresets =
+    thermalStyleForUi === "modern" && (form.paper_size || "58mm") === "58mm";
+  const showTextPxControls = thermalStyleForUi !== "fast" && !showModern58SizePresets;
 
   function applyReceiptSettingsToForm(settings: ReceiptSettings) {
     setForm({
@@ -1196,80 +1198,94 @@ export function ReceiptSettingsPage() {
                 </div>
 
 
-                <div className="rounded-xl border border-border/80 bg-primary/5 p-3 space-y-4">
-                  <div>
-                    <p className="text-xs font-bold text-foreground mb-1">Gaya Font Thermal 58mm (Modern)</p>
-                    <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
-                      Sans-serif kanvas 384px untuk cetak Bluetooth/USB. Mode Cepat memakai font ROM ESC/POS printer.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => setForm({ ...form, thermal_font_weight: "bold" })}
-                      className={cn(
-                        "h-9 rounded-lg border text-xs font-bold",
-                        (form.thermal_font_weight ?? "bold") === "bold"
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-card text-muted-foreground",
-                      )}
-                    >
-                      Tebal (Default)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => setForm({ ...form, thermal_font_weight: "normal" })}
-                      className={cn(
-                        "h-9 rounded-lg border text-xs font-bold",
-                        form.thermal_font_weight === "normal"
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-card text-muted-foreground",
-                      )}
-                    >
-                      Normal
-                    </button>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                      <span className="text-foreground/90">Skala Font Thermal</span>
-                      <span className="font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md text-[0.7rem]">
-                        {normalizeThermalFontScale(form.thermal_font_scale ?? 100)}%
-                      </span>
+                {showModern58SizePresets ? (
+                  <div className="rounded-xl border border-border/80 bg-primary/5 p-3 space-y-3">
+                    <div>
+                      <p className="text-xs font-bold text-foreground mb-1">Ukuran Struk 58mm (Modern)</p>
+                      <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
+                        Pilih Sedang atau Besar. Hanya nama pesanan &amp; TOTAL yang dicetak tebal; preview langsung
+                        mengikuti.
+                      </p>
                     </div>
-                    <input
-                      type="range"
-                      min={80}
-                      max={140}
-                      step={5}
-                      disabled={!canEdit}
-                      value={normalizeThermalFontScale(form.thermal_font_scale ?? 100)}
-                      onChange={(e) =>
-                        setForm({ ...form, thermal_font_scale: Number(e.target.value) })
-                      }
-                      className="w-full accent-primary cursor-pointer h-1.5 bg-muted rounded-lg"
-                    />
-                    <div className="flex gap-2 mt-2">
-                      {[85, 100, 120].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          disabled={!canEdit}
-                          onClick={() => setForm({ ...form, thermal_font_scale: preset })}
-                          className={cn(
-                            "flex-1 h-8 rounded-lg border text-[0.7rem] font-bold",
-                            normalizeThermalFontScale(form.thermal_font_scale ?? 100) === preset
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border bg-card text-muted-foreground",
-                          )}
-                        >
-                          {preset}%
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            thermal_font_scale: 100,
+                            thermal_font_weight: "normal",
+                          })
+                        }
+                        className={cn(
+                          "h-10 rounded-lg border text-xs font-bold",
+                          normalizeThermalFontScale(form.thermal_font_scale ?? 100) === 100
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground",
+                        )}
+                      >
+                        Sedang (Default)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            thermal_font_scale: 120,
+                            thermal_font_weight: "normal",
+                          })
+                        }
+                        className={cn(
+                          "h-10 rounded-lg border text-xs font-bold",
+                          normalizeThermalFontScale(form.thermal_font_scale ?? 100) === 120
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground",
+                        )}
+                      >
+                        Besar
+                      </button>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl border border-border/80 bg-primary/5 p-3 space-y-4">
+                    <div>
+                      <p className="text-xs font-bold text-foreground mb-1">Gaya Font Thermal 58mm (Modern)</p>
+                      <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
+                        Sans-serif kanvas 384px untuk cetak Bluetooth/USB. Mode Cepat memakai font ROM ESC/POS printer.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setForm({ ...form, thermal_font_weight: "bold" })}
+                        className={cn(
+                          "h-9 rounded-lg border text-xs font-bold",
+                          (form.thermal_font_weight ?? "bold") === "bold"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground",
+                        )}
+                      >
+                        Tebal (Default)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setForm({ ...form, thermal_font_weight: "normal" })}
+                        className={cn(
+                          "h-9 rounded-lg border text-xs font-bold",
+                          form.thermal_font_weight === "normal"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground",
+                        )}
+                      >
+                        Normal
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Editor Ukuran Elemen Struk (px) Header */}
                 <div className="border-t border-border pt-4">

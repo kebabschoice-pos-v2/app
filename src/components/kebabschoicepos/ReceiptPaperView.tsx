@@ -183,7 +183,12 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         : menuTextLarge
           ? Math.round(totalTextPx * 1.15)
           : totalTextPx;
-    const totalWeightClass = "font-black";
+    const totalWeightClass = modern58 ? "font-extrabold" : "font-black";
+    const itemWeightClass = modern58
+      ? "font-bold"
+      : menuTextLarge
+        ? "font-black leading-snug"
+        : "font-bold";
     const footerTextPx =
       modernLayout?.footer_text_px ??
       scaleTextPx(
@@ -353,7 +358,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
               className={cn(
                 "tracking-normal text-zinc-950 leading-tight",
-                thermalBold ? "font-black" : "font-bold",
+                modern58 ? "font-medium" : thermalBold ? "font-black" : "font-bold",
               )}
             >
               {printableStoreTitle}
@@ -397,11 +402,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           className={cn("space-y-0.5 text-zinc-700", useModernSans ? "font-sans" : "font-mono")}
         >
           <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className="shrink-0 font-bold text-zinc-950">{compactHeader.orderLineLeft}</span>
+            <span className={cn("shrink-0 text-zinc-950", modern58 ? "font-normal" : "font-bold")}>{compactHeader.orderLineLeft}</span>
             <span className="truncate text-right text-zinc-900">{compactHeader.orderLineRight}</span>
           </div>
           <div className="flex justify-between items-baseline gap-2 overflow-hidden">
-            <span className="truncate font-semibold text-zinc-900">{compactHeader.detailLineLeft}</span>
+            <span className={cn("truncate text-zinc-900", modern58 ? "font-normal" : "font-semibold")}>{compactHeader.detailLineLeft}</span>
             <span className="shrink-0 text-right text-zinc-900">{compactHeader.detailLineRight}</span>
           </div>
 
@@ -454,7 +459,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             );
             return (
               <div key={idx} className="space-y-0.5">
-                <div className={`flex justify-between items-baseline gap-1 text-zinc-950 ${menuTextLarge ? "font-black leading-snug" : "font-bold"}`}>
+                <div className={`flex justify-between items-baseline gap-1 text-zinc-950 ${itemWeightClass}`}>
                   <span style={{ wordBreak: "normal", overflowWrap: "break-word" }} className="min-w-0">
                     {formattedItem.label}
                   </span>
@@ -549,20 +554,23 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             <span>{formatRupiah(data.total)}</span>
           </div>
 
-          <div className="font-bold text-zinc-950">{formatReceiptPaymentMethod(data.paymentMethod)}</div>
-
-          {cashVal !== undefined && cashVal > 0 && (
-            <div className="pt-0.5 space-y-0.5 border-t border-dashed border-zinc-200 mt-1">
-              <div className="flex justify-between text-zinc-700">
-                <span>Tunai Diterima</span>
-                <span className="font-bold text-zinc-900">{formatRupiah(cashVal)}</span>
+          {cashVal !== undefined && cashVal > 0 ? (
+            <div className="space-y-0.5 pt-0.5">
+              <div className="flex justify-between text-zinc-800 font-normal">
+                <span>TUNAI</span>
+                <span>{formatRupiah(cashVal)}</span>
               </div>
               {changeVal !== undefined && (
-                <div className="flex justify-between text-zinc-900 font-semibold">
+                <div className="flex justify-between text-zinc-800 font-normal">
                   <span>KEMBALI</span>
-                  <span className="font-black text-zinc-950">{formatRupiah(changeVal)}</span>
+                  <span>{formatRupiah(changeVal)}</span>
                 </div>
               )}
+            </div>
+          ) : (
+            <div className="flex justify-between text-zinc-800 font-normal">
+              <span>{formatReceiptPaymentMethod(data.paymentMethod)}</span>
+              <span>{formatRupiah(data.total)}</span>
             </div>
           )}
         </div>
@@ -608,7 +616,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             {qrLabel && (
               <p
                 style={{ fontSize: `${Math.max(9, footerTextPx - 1)}px` }}
-                className="font-bold text-zinc-700 text-center tracking-wide"
+                className={cn("text-zinc-700 text-center tracking-wide", modern58 ? "font-normal" : "font-bold")}
               >
                 {qrLabel}
               </p>

@@ -8828,9 +8828,8 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
     );
     assert.ok(
       btJavaCode.includes("CHUNK_DELAY_MS") &&
-        (btJavaCode.includes("WRITE_CHUNK_BYTES = 128") ||
-          btJavaCode.includes("WRITE_CHUNK_BYTES = 256")),
-      "BluetoothPrinterPlugin must use 128-byte chunks with inter-chunk CHUNK_DELAY_MS",
+        btJavaCode.includes("WRITE_CHUNK_BYTES = 1024"),
+      "BluetoothPrinterPlugin must use large SPP chunks (1024 bytes) with inter-chunk CHUNK_DELAY_MS",
     );
 
     console.log(`  ✅ [PASS] ${name}`);
@@ -8964,8 +8963,8 @@ console.log("\n▶ 125. RECEIPT HYBRID PRINT ENGINE, STRICT WORD BOUNDARY & 58MM
       "thermal-printer.service must include canvasToEscPosBandedRaster and renderThermalReceiptWysiwygRaster",
     );
     assert.ok(
-      thermal.includes("BAND_HEIGHT = 64"),
-      "Banded raster must enforce max 64px vertical bands to prevent buffer overflow",
+      thermal.includes("BAND_HEIGHT = 256"),
+      "Banded raster uses tall GS v 0 bands (256px) to reduce stutter on Bluetooth",
     );
     assert.ok(
       thermal.includes('printMode === "wysiwyg_image"'),
@@ -10405,15 +10404,15 @@ await (async () => {
       "order and compact date must share one line",
     );
     assert.ok(
-      edgeLines.some((line) => line.startsWith("TOTAL") && line.includes("Rp15.000")),
+      edgeLines.some((line) => line.startsWith("TOTAL") && line.includes("Rp 15.000")),
       "total and compact price must share one line",
     );
     assert.ok(
-      edgeLines.some((line) => line.startsWith("TUNAI") && line.includes("Rp20.000")),
+      edgeLines.some((line) => line.startsWith("TUNAI") && line.includes("Rp 20.000")),
       "cash and amount must share one line",
     );
     assert.ok(
-      edgeLines.some((line) => line.startsWith("KEMBALI") && line.includes("Rp5.000")),
+      edgeLines.some((line) => line.startsWith("KEMBALI") && line.includes("Rp 5.000")),
       "change and amount must share one line",
     );
     assert.ok(
@@ -18080,7 +18079,11 @@ test("Regression: preview thermal menampilkan varian, modifier gratis, dan harga
   assert.ok(
     paperView.includes("+{formatReceiptAmount(addonAmounts.get(modifier.toLowerCase()) || 0)}"),
   );
-  assert.ok(paperView.includes("font-bold text-zinc-950"), "baris nama menu harus tebal");
+  assert.ok(
+    paperView.includes("font-bold text-zinc-950") ||
+      (paperView.includes("itemWeightClass") && paperView.includes('? "font-bold"')),
+    "baris nama menu harus tebal",
+  );
 });
 
 test("Regression: nomor order menampilkan tepat satu tanda pagar", () => {
@@ -20866,7 +20869,7 @@ test("v2.0.132: receipt logo ESC/POS raster cache di thermal-printer", async () 
   const src = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(src.includes("receiptLogoRasterCache"), "Map cache raster harus ada");
   assert.ok(src.includes("resolveReceiptLogoRasterBytes"), "helper raster cache harus ada");
-  assert.ok(src.includes("CHUNK_SIZE = 120"), "Bluetooth chunk v2.0.132 harus 120 byte");
+  assert.ok(src.includes("preferWithoutResponse ? 512 : 240"), "Bluetooth BLE chunk harus 512/240 byte");
 });
 
 test("v2.0.132: hasPersistedReceiptSettingsCache diekspor", async () => {
@@ -21273,22 +21276,22 @@ test("v2.0.136 receipt-thermal-modern normalizers", async () => {
   assert.strictEqual(mod.normalizeThermalPrintStyle("fast"), "fast");
   assert.strictEqual(mod.normalizeThermalPrintStyle(null, "fast_text"), "fast");
   assert.strictEqual(mod.normalizeThermalFontScale(102), 100);
-  assert.strictEqual(mod.normalizeThermalFontScale(103), 105);
+  assert.strictEqual(mod.normalizeThermalFontScale(103), 100);
   assert.strictEqual(mod.normalizeThermalFontScale(122), 120);
   const fastScaled = mod.applyThermalFontScaleToReceiptSettings({
     item_text_px: 13,
-    thermal_font_scale: 110,
+    thermal_font_scale: 120,
     thermal_print_style: "fast",
     paper_size: "58mm",
   });
-  assert.strictEqual(fastScaled.item_text_px, 14);
+  assert.strictEqual(fastScaled.item_text_px, 16);
   const modernScaled = mod.applyThermalFontScaleToReceiptSettings({
     item_text_px: 13,
-    thermal_font_scale: 110,
+    thermal_font_scale: 120,
     thermal_print_style: "modern",
     paper_size: "58mm",
   });
-  assert.strictEqual(modernScaled.item_text_px, 26);
+  assert.strictEqual(modernScaled.item_text_px, 28);
 });
 
 test("v2.0.136 owner notification display cache module", () => {
@@ -21307,21 +21310,12 @@ test("v2.0.136 versi masih tercatat di changelog", () => {
 });
 
 // Rilis 2.0.137 — kalibrasi font thermal 58mm @ 203 DPI
-test("v2.0.137 thermal 58mm basis px @ scale 100 & font scale 80-140", async () => {
+test("v2.0.137 thermal 58mm basis kanvas 384px masih dipakai", async () => {
   const mod = await import("../src/lib/receipt-thermal-modern.ts");
   assert.strictEqual(mod.THERMAL_CANVAS_WIDTH_58MM, 384);
-  assert.strictEqual(mod.normalizeThermalFontScale(79), 80);
-  assert.strictEqual(mod.normalizeThermalFontScale(141), 140);
-  assert.strictEqual(mod.normalizeThermalFontScale(85), 85);
-  assert.strictEqual(mod.normalizeThermalFontScale(120), 120);
   const at100 = mod.thermal58mmBasePxAtScale(100);
-  assert.ok(at100.item_text_px >= 22, `item ${at100.item_text_px}`);
-  assert.ok(at100.meta_text_px >= 22, `meta ${at100.meta_text_px}`);
-  assert.ok(at100.total_text_px >= 30, `total ${at100.total_text_px}`);
-  const at80 = mod.thermal58mmBasePxAtScale(80);
-  const at140 = mod.thermal58mmBasePxAtScale(140);
-  assert.ok(at80.item_text_px < at100.item_text_px);
-  assert.ok(at140.item_text_px > at100.item_text_px);
+  assert.strictEqual(at100.item_text_px, 23);
+  assert.strictEqual(at100.total_text_px, 30);
 });
 
 test("v2.0.137 thermal WYSIWYG modern58 sans-serif & divider 2px", () => {
@@ -21332,8 +21326,6 @@ test("v2.0.137 thermal WYSIWYG modern58 sans-serif & divider 2px", () => {
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   assert.ok(preview.includes("resolveModern58mmLayoutPx"));
   assert.ok(preview.includes("modifierTextPx"));
-  const settings = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
-  assert.ok(settings.includes("min={80}") && settings.includes("max={140}"));
 });
 
 test("v2.0.137 versi masih tercatat di changelog", () => {
@@ -21421,14 +21413,57 @@ test("v2.0.138 modal data pesanan vertikal & placeholder Android WebView", () =>
   assert.ok(i18n.includes('"pos.customer_name_placeholder": "Contoh: Budi / Antrean 12"'));
 });
 
-test("v2.0.138 versi 2.0.138 / versionCode 20138", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.138"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20138") && gradle.includes('"2.0.138"'));
+test("v2.0.138 versi masih tercatat di changelog", () => {
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.138"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_138"));
+  assert.ok(cl.includes('version: "2.0.138"'));
+});
+
+
+// Rilis 2.0.139 — hierarki font struk 58mm, Sedang/Besar, cetak Bluetooth mulus
+test("v2.0.139 thermal hierarchy Sedang/Besar & bold hanya item+TOTAL", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.normalizeThermalFontScale(79), mod.THERMAL_SIZE_PRESET_SEDANG);
+  assert.strictEqual(mod.normalizeThermalFontScale(115), mod.THERMAL_SIZE_PRESET_BESAR);
+  assert.strictEqual(mod.normalizeThermalFontScale(100), 100);
+  assert.strictEqual(mod.normalizeThermalFontScale(120), 120);
+
+  const sedang = mod.thermal58mmBasePxAtScale(100);
+  const besar = mod.thermal58mmBasePxAtScale(120);
+  assert.ok(sedang.total_text_px > sedang.item_text_px);
+  assert.ok(sedang.item_text_px > sedang.meta_text_px);
+  assert.ok(besar.total_text_px > besar.item_text_px);
+  assert.ok(besar.item_text_px > besar.meta_text_px);
+  assert.ok(besar.total_text_px > sedang.total_text_px);
+
+  const itemFont = mod.modernThermalCanvasFont(23, "normal", "item");
+  const totalFont = mod.modernThermalCanvasFont(30, "normal", "total");
+  const metaFont = mod.modernThermalCanvasFont(20, "bold", "meta");
+  assert.ok(itemFont.startsWith("700 "));
+  assert.ok(totalFont.startsWith("800 "));
+  assert.ok(metaFont.startsWith("400 "), metaFont);
+
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes('return "Rp " +'));
+  assert.ok(thermal.includes('drawTotalRow("TUNAI"'));
+  assert.ok(!thermal.includes('drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true)'));
+  assert.ok(thermal.includes("BAND_HEIGHT = 256"));
+  assert.ok(thermal.includes("preferWithoutResponse ? 512 : 240"));
+
+  const settingsPage = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
+  assert.ok(settingsPage.includes("showModern58SizePresets"));
+  assert.ok(settingsPage.includes("Sedang (Default)"));
+  assert.ok(settingsPage.includes("thermal_font_scale: 120"));
+});
+
+test("v2.0.139 versi 2.0.139 / versionCode 20139", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.139"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20139") && gradle.includes('"2.0.139"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.139"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_139"));
 });
 
 await settleAsyncTests();

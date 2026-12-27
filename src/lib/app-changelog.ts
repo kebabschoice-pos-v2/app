@@ -1,8 +1,19 @@
-export const APP_RELEASE_VERSION = "2.0.138";
+export const APP_RELEASE_VERSION = "2.0.139";
 
 
 
 
+
+
+export const APP_RELEASE_NOTES_v2_0_139 = {
+  version: "2.0.139",
+  title: "Struk thermal 58mm: hierarki font, Sedang/Besar, cetak mulus",
+  bullets: [
+    "Mode Modern: hanya baris item & TOTAL yang bold; meta, TUNAI/KEMBALI, footer normal",
+    "Ukuran struk 58mm disederhanakan jadi Sedang (100) & Besar (120); preview selaras cetak",
+    "Nominal Rp dengan spasi, tanpa baris TUNAI dobel, feed bawah lebih lega, chunk Bluetooth lebih besar",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_138 = {
   version: "2.0.138",
@@ -429,6 +440,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.139",
+    badge: "Peningkatan",
+    title: APP_RELEASE_NOTES_v2_0_139.title,
+    summary:
+      "Hierarki font struk thermal 58mm lebih jelas, kontrol ukuran Sedang/Besar, perbaikan TUNAI/Rp/feed, dan pengiriman raster Bluetooth lebih mulus.",
+    location: "Pengaturan Struk — Mode Cetak Thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.138",
     badge: "Perbaikan",

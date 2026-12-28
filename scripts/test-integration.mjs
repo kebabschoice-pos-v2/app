@@ -21502,14 +21502,87 @@ test("v2.0.140 ESC J white-gap raster smaller than full-height GS v 0", async ()
   assert.ok(stripped.length < fullBandLen, "payload ESC J harus lebih kecil dari raster penuh");
 });
 
-test("v2.0.140 versi 2.0.140 / versionCode 20140", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.140"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20140") && gradle.includes('"2.0.140"'));
+test("v2.0.140 versi masih tercatat di changelog", () => {
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.140"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_140"));
+  assert.ok(cl.includes('version: "2.0.140"'));
+});
+
+// Rilis 2.0.141 — jarak vertikal struk 58mm, ESC J >= 16 baris, feed 6 baris
+test("v2.0.141 jarak vertikal kanvas & preview: line-height 1.4, divider 12px, gap item/logo/TOTAL", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_LINE_HEIGHT_MULT, 1.4);
+  assert.strictEqual(mod.THERMAL_LOGO_GAP_PX, 10);
+  assert.strictEqual(mod.THERMAL_DIVIDER_PAD_PX, 12);
+  assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 10);
+  assert.strictEqual(mod.THERMAL_TOTAL_GAP_PX, 8);
+  assert.strictEqual(mod.THERMAL_MODERN58_FEED_LINES, 6);
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("THERMAL_DIVIDER_PAD_PX"));
+  assert.ok(thermal.includes("THERMAL_ITEM_GAP_PX"));
+  assert.ok(thermal.includes("THERMAL_LOGO_GAP_PX"));
+  assert.ok(thermal.includes("THERMAL_TOTAL_GAP_PX"));
+  assert.ok(thermal.includes("dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX)"));
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("space-y-[10px]"));
+  assert.ok(preview.includes("my-3 border-t-2 border-dashed border-zinc-400"));
+  assert.ok(preview.includes("THERMAL_MODERN58_FEED_LINES"));
+});
+
+test("v2.0.141 ESC J hanya memotong celah putih >= 16 baris (celah 14 baris tetap raster)", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  assert.strictEqual(tpMod.THERMAL_RASTER_WHITE_GAP_ESC_J_MIN, 16);
+  const mockWidth = 384;
+  const mockHeight = 120;
+  const makeCanvas = (marks) => {
+    const rgba = new Uint8Array(mockWidth * mockHeight * 4).fill(255);
+    for (const y of marks) {
+      const idx = (y * mockWidth + 10) * 4;
+      rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+    }
+    return {
+      width: mockWidth,
+      height: mockHeight,
+      getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+    };
+  };
+  const opsOf = (bytes) => {
+    const ops = [];
+    let cursor = 2;
+    while (cursor < bytes.length) {
+      if (bytes[cursor] === 0x1d && bytes[cursor + 1] === 0x76) {
+        const h = bytes[cursor + 6] | (bytes[cursor + 7] << 8);
+        ops.push({ type: "band", h });
+        cursor += 8 + 48 * h;
+      } else if (bytes[cursor] === 0x1b && bytes[cursor + 1] === 0x4a) {
+        ops.push({ type: "escJ", n: bytes[cursor + 2] });
+        cursor += 3;
+      } else {
+        throw new Error(`Unexpected byte at ${cursor}`);
+      }
+    }
+    return ops;
+  };
+  const thin = tpMod.canvasToEscPosBandedRaster(makeCanvas([10, 25]), { feedLines: 0 });
+  assert.deepStrictEqual(opsOf(thin), [{ type: "band", h: 18 }], "celah 14 baris (<16) harus tetap GS v 0");
+  assert.ok(!thin.some((b, i) => b === 0x1b && thin[i + 1] === 0x4a), "celah <16 tidak boleh jadi ESC J");
+  const wide = tpMod.canvasToEscPosBandedRaster(makeCanvas([10, 40]), { feedLines: 0 });
+  assert.ok(wide.some((b, i) => b === 0x1b && wide[i + 1] === 0x4a), "celah >=16 harus jadi ESC J");
+});
+
+test("v2.0.141 feed bawah modern58 = 6 baris & versi 2.0.141 / 20141", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("(modern58 ? THERMAL_MODERN58_FEED_LINES : 2)"));
+  assert.ok(thermal.includes("Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines)"));
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("Math.max(THERMAL_MODERN58_FEED_LINES, rawPreviewFeed)"));
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.141"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20141") && gradle.includes('"2.0.141"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.141"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_141"));
 });
 
 await settleAsyncTests();

@@ -98,6 +98,11 @@ import {
 } from "../lib/receipt-normalize.ts";
 import {
   THERMAL_LINE_HEIGHT_MULT,
+  THERMAL_LOGO_GAP_PX,
+  THERMAL_DIVIDER_PAD_PX,
+  THERMAL_ITEM_GAP_PX,
+  THERMAL_TOTAL_GAP_PX,
+  THERMAL_MODERN58_FEED_LINES,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   modernThermalCanvasFont,
@@ -1083,8 +1088,8 @@ export async function imageToEscPosRasterBytes(
 export const encodeLogoToEscPos = imageToEscPosRasterBytes;
 export const imageToEscPosRaster = imageToEscPosRasterBytes;
 
-/** Min consecutive white rows replaced by ESC J feed instead of raster zeros (v2.0.140). */
-export const THERMAL_RASTER_WHITE_GAP_ESC_J_MIN = 4;
+/** Min consecutive white rows replaced by ESC J feed instead of raster zeros (v2.0.141: 16 baris). */
+export const THERMAL_RASTER_WHITE_GAP_ESC_J_MIN = 16;
 
 function thermalRowHasInk(
   data: Uint8ClampedArray,
@@ -1504,6 +1509,13 @@ export async function renderThermalReceiptWysiwygRaster(
       ctx.setLineDash([]);
     };
 
+    // Garis putus-putus dengan ruang napas di atas & bawah (v2.0.141)
+    const dividerGap = (above: number, below: number) => {
+      y += above;
+      if (draw) dividerStroke();
+      y += below;
+    };
+
     // 1. Logo
     if (showLogo && logoImg && logoImg.width > 0 && logoImg.height > 0) {
       const targetW = Math.min(CONTENT_W, logoWidthPx);
@@ -1515,7 +1527,7 @@ export async function renderThermalReceiptWysiwygRaster(
         ctx.drawImage(logoImg, drawX, y, targetW, targetH);
         ctx.restore();
       }
-      y += targetH + (modern58 ? 6 : 10);
+      y += targetH + (modern58 ? THERMAL_LOGO_GAP_PX : 10);
     }
 
     // 2. Store Name
@@ -1546,7 +1558,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
     if (showPhone && phoneText) {
       if (draw) ctx.fillText(sanitizeEscPosText(`Telp: ${phoneText}`), canvasWidth / 2, y + headerInfoPx * 0.85);
-      y += Math.round(headerInfoPx * 1.2);
+      y += lineStep(headerInfoPx);
     }
 
     if (headerMessage) {
@@ -1554,14 +1566,18 @@ export async function renderThermalReceiptWysiwygRaster(
       const wrapped = wrapCanvasText(ctx, `"${headerMessage}"`, CONTENT_W);
       for (const l of wrapped) {
         if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
-        y += Math.round(headerInfoPx * 1.2);
+        y += lineStep(headerInfoPx);
       }
     }
 
     // Divider
-    y += 4;
-    if (draw) dividerStroke();
-    y += 10;
+    if (modern58) {
+      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+    } else {
+      y += 4;
+      if (draw) dividerStroke();
+      y += 10;
+    }
 
     // 4. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
     const metaFontPx = Math.max(9, metaTextPx);
@@ -1625,9 +1641,13 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     // Divider
-    y += 4;
-    if (draw) dividerStroke();
-    y += 10;
+    if (modern58) {
+      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+    } else {
+      y += 4;
+      if (draw) dividerStroke();
+      y += 10;
+    }
 
     // 5. Items List
     for (const it of payload.items || []) {
@@ -1679,13 +1699,17 @@ export async function renderThermalReceiptWysiwygRaster(
           y += lineStep(varPx);
         }
       }
-      y += 3;
+      y += modern58 ? THERMAL_ITEM_GAP_PX : 3;
     }
 
     // Divider
-    y += 4;
-    if (draw) dividerStroke();
-    y += 10;
+    if (modern58) {
+      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+    } else {
+      y += 4;
+      if (draw) dividerStroke();
+      y += 10;
+    }
 
     // 6. Totals
     const totItemPx = modern58 ? paymentTextPx : Math.max(10, paymentTextPx - 1);
@@ -1720,9 +1744,13 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     // Grand Total Row
-    y += 2;
-    if (draw) dividerStroke();
-    y += 8;
+    if (modern58) {
+      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+    } else {
+      y += 2;
+      if (draw) dividerStroke();
+      y += 8;
+    }
 
     const isSmallReceiptFont = !modern58 && settings.font_size === "sm";
     const menuTextLargeCanvas =
@@ -1751,7 +1779,7 @@ export async function renderThermalReceiptWysiwygRaster(
       ctx.textAlign = "right";
       ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalDrawPx * 0.85);
     }
-    y += lineStep(totalDrawPx) + 4;
+    y += lineStep(totalDrawPx) + (modern58 ? THERMAL_TOTAL_GAP_PX : 4);
 
     if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
       drawTotalRow("TUNAI", formatCurrency(payload.cashTendered));
@@ -1765,9 +1793,13 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     // Divider
-    y += 4;
-    if (draw) dividerStroke();
-    y += 10;
+    if (modern58) {
+      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+    } else {
+      y += 4;
+      if (draw) dividerStroke();
+      y += 10;
+    }
 
     // 7. Footer
     if (showFooter && footerMessage) {
@@ -1835,13 +1867,13 @@ export async function renderThermalReceiptWysiwygRaster(
     (settings as any).feed_lines ??
     (payload as any).feed_lines ??
     (payload as any).feedLines ??
-    (modern58 ? 4 : 2);
+    (modern58 ? THERMAL_MODERN58_FEED_LINES : 2);
   const parsedFeedLines = Number.isFinite(Number(rawFeedLines))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
     : modern58
       ? 4
       : 2;
-  const feedLines = modern58 ? Math.max(4, parsedFeedLines) : parsedFeedLines;
+  const feedLines = modern58 ? Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines) : parsedFeedLines;
 
   // Convert to banded 1-bit monochrome raster
   return canvasToEscPosBandedRaster(renderCanvas, {
@@ -2263,11 +2295,11 @@ export function encodeEscPosReceipt(
     (settings as any).feed_lines ??
     (payload as any).feed_lines ??
     (payload as any).feedLines ??
-    (modern58Esc ? 4 : 2);
+    (modern58Esc ? THERMAL_MODERN58_FEED_LINES : 2);
   const feedLines = Number.isFinite(Number(rawFeedLines))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
     : modern58Esc
-      ? 4
+      ? THERMAL_MODERN58_FEED_LINES
       : 2;
 
   if (feedLines > 0) {

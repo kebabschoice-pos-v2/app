@@ -10,8 +10,19 @@ export const THERMAL_CANVAS_WIDTH_58MM = 384;
 /** Padding horizontal tipis pada kanvas 58mm (area konten ~370px). */
 export const THERMAL_CANVAS_PAD_58MM = 7;
 
-/** Line-height vertikal agar baris tidak berdempetan di kertas fisik. */
-export const THERMAL_LINE_HEIGHT_MULT = 1.3;
+/** Line-height vertikal agar descender (g, j, p, y) tidak menyentuh baris bawah (v2.0.141: 1.4x). */
+export const THERMAL_LINE_HEIGHT_MULT = 1.4;
+
+/** Jarak logo ke nama cabang di bawahnya (px kanvas 384px). */
+export const THERMAL_LOGO_GAP_PX = 10;
+/** Padding vertikal di atas & bawah garis putus-putus (divider). */
+export const THERMAL_DIVIDER_PAD_PX = 12;
+/** Jarak ekstra antar item menu yang berbeda. */
+export const THERMAL_ITEM_GAP_PX = 10;
+/** Jarak baris TOTAL ke TUNAI/non-tunai. */
+export const THERMAL_TOTAL_GAP_PX = 8;
+/** Feed kertas bawah default Mode Modern 58mm (ESC d 6). */
+export const THERMAL_MODERN58_FEED_LINES = 6;
 
 /** Poppins offline-first untuk Mode Modern 58mm (v2.0.140). */
 export const MODERN_THERMAL_FONT_STACK = THERMAL_POPPINS_FONT_STACK;

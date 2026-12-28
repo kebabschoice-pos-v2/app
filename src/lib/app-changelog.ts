@@ -1,10 +1,20 @@
-export const APP_RELEASE_VERSION = "2.0.140";
+export const APP_RELEASE_VERSION = "2.0.141";
 
 
 
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_141 = {
+  version: "2.0.141",
+  title: "Jarak vertikal struk 58mm lebih lega, feed bawah 6 baris",
+  bullets: [
+    "Line-height teks Poppins 1.4x dan garis pemisah diberi ruang 12px atas/bawah agar descender tidak menempel",
+    "Gap 10px antar item menu, 10px logo ke nama cabang, dan 8px TOTAL ke TUNAI",
+    "Encoder ESC J kini hanya memotong celah putih >= 16 baris; feed bawah modern 58mm menjadi 6 baris",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_140 = {
   version: "2.0.140",
@@ -451,6 +461,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.141",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_141.title,
+    summary:
+      "Jarak vertikal struk thermal 58mm dilonggarkan (line-height 1.4x, padding divider 12px, gap item & logo) dan feed bawah 6 baris agar hasil cetak tidak berdempetan.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.140",
     badge: "Perbaikan",

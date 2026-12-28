@@ -25,18 +25,18 @@ function test(name, fn) {
   totalTests++;
   // Test yang mengembalikan Promise TIDAK boleh dianggap lulus sebelum selesai.
   if (fn.constructor.name === "AsyncFunction") {
-    pendingAsyncTests.push(
-      (async () => {
-        try {
-          await fn();
-          console.log(`  ✅ [PASS] ${name}`);
-          passedTests++;
-        } catch (err) {
-          console.error(`  ❌ [FAIL] ${name}:`, err.message);
-          throw err;
-        }
-      })(),
-    );
+    // Dijalankan berurutan: beberapa test async mengganti globalThis.document/window
+    // sementara, sehingga Promise.all membuat mock kanvas saling timpa (v2.0.144).
+    pendingAsyncTests.push(async () => {
+      try {
+        await fn();
+        console.log(`  ✅ [PASS] ${name}`);
+        passedTests++;
+      } catch (err) {
+        console.error(`  ❌ [FAIL] ${name}:`, err.message);
+        throw err;
+      }
+    });
     return;
   }
   try {
@@ -49,10 +49,11 @@ function test(name, fn) {
   }
 }
 
-/** Tunggu semua test async; gagal keras bila ada yang reject. */
+/** Tunggu semua test async satu per satu; gagal keras bila ada yang reject. */
 async function settleAsyncTests() {
-  if (pendingAsyncTests.length === 0) return;
-  await Promise.all(pendingAsyncTests);
+  for (const run of pendingAsyncTests) {
+    await run();
+  }
 }
 
 console.log("\n==================================================");
@@ -21827,7 +21828,7 @@ test("v2.0.143 raster modern58 kirim celah putih GS v 0 penuh (tidak ada ESC J)"
 
 test("v2.0.143 WYSIWYG modern58 payload akhir tanpa ESC J di tengah data", async () => {
   const tpMod = await import("../src/services/thermal-printer.service.ts");
-  const rec = { texts: [] };
+  const rec = { texts: [], footer: null, renderCanvasHeight: 0 };
   const fakeDocument = {
     createElement(tag) {
       if (tag !== "canvas") return {};
@@ -21841,7 +21842,14 @@ test("v2.0.143 WYSIWYG modern58 payload akhir tanpa ESC J di tengah data", async
           strokeRect() {}, fillRect() {}, drawImage() {},
           measureText(text) { const m = /^(\d+)\s+(\d+)px/.exec(state.font); const px = m ? Number(m[2]) : 16;
             return { width: String(text).length * px * 0.55 }; },
-          fillText(text, x, y) { rec.texts.push(String(text)); },
+          fillText(text, x, y) {
+            rec.texts.push(String(text));
+            const s = String(text);
+            if (s.startsWith("Terima kasih")) {
+              const m = /^(\d+)\s+(\d+)px/.exec(state.font);
+              rec.footer = { canvasH: canvas.height, y, px: m ? Number(m[2]) : 16 };
+            }
+          },
           getImageData() {
             const w = canvas.width, h = canvas.height, data = new Uint8ClampedArray(w * h * 4).fill(255);
             for (let i = 0; i < rec.texts.length; i++) for (let yy = 20 + i * 28; yy < 44 + i * 28; yy++)
@@ -21885,14 +21893,166 @@ test("v2.0.143 WYSIWYG modern58 payload akhir tanpa ESC J di tengah data", async
   assert.ok(readSrc("src/services/thermal-printer.service.ts").includes("stripWhiteGapEscJ: modern58 ? THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J : true"));
 });
 
-test("v2.0.143 versi 2.0.143 / versionCode 20143", () => {
+test("v2.0.144 WYSIWYG modern58: footer Terima kasih tergambar & band raster setinggi kanvas penuh", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const rec = { texts: [], footer: null };
+  const fakeDocument = {
+    createElement(tag) {
+      if (tag !== "canvas") return {};
+      const canvas = { width: 384, height: 200, getContext() {
+        const state = { font: "400 16px sans-serif", textBaseline: "top" };
+        return {
+          get font() { return state.font; }, set font(v) { state.font = v; },
+          get textBaseline() { return state.textBaseline; }, set textBaseline(v) { state.textBaseline = v; },
+          textAlign: "left", fillStyle: "#000", strokeStyle: "#000", lineWidth: 1,
+          save() {}, restore() {}, setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+          strokeRect() {}, fillRect() {}, drawImage() {},
+          measureText(text) { const m = /^(\d+)\s+(\d+)px/.exec(state.font); const px = m ? Number(m[2]) : 16;
+            return { width: String(text).length * px * 0.55 }; },
+          fillText(text, x, y) {
+            const s = String(text);
+            rec.texts.push(s);
+            if (s.startsWith("Terima kasih")) {
+              const m = /^(\d+)\s+(\d+)px/.exec(state.font);
+              rec.footer = { canvasH: canvas.height, y, px: m ? Number(m[2]) : 16 };
+            }
+          },
+          getImageData() {
+            const w = canvas.width, h = canvas.height, data = new Uint8ClampedArray(w * h * 4).fill(255);
+            for (let yy = 20; yy < 44; yy++) for (let k = 0; k < 20; k++) {
+              const idx = (yy * w + 20 + k) * 4; data[idx] = data[idx + 1] = data[idx + 2] = 0;
+            }
+            return { data };
+          },
+        }; } };
+      return canvas;
+    },
+  };
+  const hadW = Object.hasOwn(globalThis, "window");
+  const hadD = Object.hasOwn(globalThis, "document");
+  const pw = globalThis.window, pd = globalThis.document;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: fakeDocument });
+  let bytes;
+  try {
+    bytes = await tpMod.renderThermalReceiptWysiwygRaster(
+      {
+        storeName: "Kebabs Choice", outletName: "Pasar Jum'at", phone: "0859-1066-60608",
+        orderNumber: "PJ-011", createdAt: "2026-12-28T12:55:00", orderType: "take_away",
+        customerName: "Jiki", paymentMethod: "CASH", cashTendered: 25000, change: 0, total: 25000,
+        items: [{ name: "Mentai", variantName: "XL", quantity: 1, price: 16000, subtotal: 16000, modifiers: ["Tidak Pedas"] }],
+      },
+      {
+        thermal_print_style: "modern", paper_size: "58mm", thermal_font_scale: 100,
+        show_logo: false, show_address: false, show_phone: true, show_queue: false,
+        show_footer: true, store_name: "Kebabs Choice", phone: "0859-1066-60608",
+        receipt_footer: "Terima kasih atas kunjungan Anda. Kritik & Saran: wa.me/0859106660608",
+      },
+    );
+  } finally {
+    if (hadW) Object.defineProperty(globalThis, "window", { configurable: true, value: pw });
+    else delete globalThis.window;
+    if (hadD) Object.defineProperty(globalThis, "document", { configurable: true, value: pd });
+    else delete globalThis.document;
+  }
+  assert.ok(rec.footer, "footer 'Terima kasih' harus digambar di kanvas 384px");
+  assert.ok(rec.texts.includes("#PJ-011"), "meta #PJ-011 harus digambar");
+  assert.ok(rec.texts.includes("Take Away"), "tipe pesanan Take Away harus digambar");
+  assert.ok(rec.footer.y + rec.footer.px <= rec.footer.canvasH - 10, "footer harus utuh di dalam kanvas dengan ruang bawah aman 10px");
+  let bandSum = 0;
+  let cursor = 2;
+  while (cursor < bytes.length) {
+    if (bytes[cursor] === 0x1d && bytes[cursor + 1] === 0x76) {
+      const h = bytes[cursor + 6] | (bytes[cursor + 7] << 8);
+      bandSum += h;
+      cursor += 8 + 48 * h;
+    } else if (bytes[cursor] === 0x1b && bytes[cursor + 1] === 0x4a) {
+      cursor += 3;
+    } else {
+      break;
+    }
+  }
+  assert.strictEqual(bandSum, rec.footer.canvasH, "band raster modern58 harus setinggi kanvas penuh (ruang bawah ikut terkirim)");
+});
+
+test("v2.0.144 versi 2.0.144 / versionCode 20144", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.143"'));
+  assert.ok(pkg.includes('"version": "2.0.144"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.144"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20143") && gradle.includes('"2.0.143"'));
+  assert.ok(gradle.includes("20144") && gradle.includes('"2.0.144"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.143"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.144"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_144"));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_143"));
+  assert.strictEqual(cl.includes('APP_RELEASE_VERSION = "2.0.143"'), false);
+});
+
+test("v2.0.144 meta di bawah divider pertama lebih lega (kanvas + preview)", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_DIVIDER_PAD_PX, 12);
+  assert.strictEqual(mod.THERMAL_DIVIDER_META_BELOW_PX, 18);
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("THERMAL_DIVIDER_META_BELOW_PX"));
+  assert.ok(thermal.includes("drawSectionDivider(THERMAL_DIVIDER_META_BELOW_PX)"));
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("THERMAL_DIVIDER_META_BELOW_PX"));
+  assert.ok(preview.includes("marginBottom: `${THERMAL_DIVIDER_META_BELOW_PX}px`"));
+});
+
+test("v2.0.144 preserveFullCanvasHeight mengirim tinggi kanvas penuh (ruang bawah footer ikut)", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const mockWidth = 384;
+  const mockHeight = 300;
+  const rgba = new Uint8Array(mockWidth * mockHeight * 4).fill(255);
+  // Tinta hanya di baris 10 (sisa 289 baris putih)
+  for (let x = 0; x < 20; x++) {
+    const idx = (10 * mockWidth + x) * 4;
+    rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+  }
+  const canvas = {
+    width: mockWidth,
+    height: mockHeight,
+    getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+  };
+  const bandHeightSum = (bytes) => {
+    let sum = 0;
+    let cursor = 2;
+    while (cursor < bytes.length) {
+      if (bytes[cursor] === 0x1d && bytes[cursor + 1] === 0x76) {
+        const h = bytes[cursor + 6] | (bytes[cursor + 7] << 8);
+        sum += h;
+        cursor += 8 + 48 * h;
+      } else if (bytes[cursor] === 0x1b && bytes[cursor + 1] === 0x4a) {
+        cursor += 3;
+      } else {
+        break;
+      }
+    }
+    return sum;
+  };
+  const trimmed = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 0, stripWhiteGapEscJ: false });
+  const full = tpMod.canvasToEscPosBandedRaster(canvas, {
+    feedLines: 0,
+    stripWhiteGapEscJ: false,
+    preserveFullCanvasHeight: true,
+  });
+  assert.strictEqual(bandHeightSum(trimmed), 13, "tanpa opsi tetap dipangkas setelah tinta terakhir + 2px");
+  assert.strictEqual(bandHeightSum(full), mockHeight, "preserveFullCanvasHeight mengirim seluruh tinggi kanvas");
+  assert.ok(full.length > trimmed.length);
+  assert.ok(
+    readSrc("src/services/thermal-printer.service.ts").includes("preserveFullCanvasHeight: modern58"),
+    "renderThermalReceiptWysiwygRaster modern58 wajib mengirim tinggi kanvas penuh",
+  );
+});
+
+test("v2.0.144 native Android drain proporsional payload sebelum socket ditutup", () => {
+  const java = readSrc("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+  assert.ok(java.includes("BT_DRAIN_BYTES_PER_SEC = 8000L"));
+  assert.ok(java.includes("drainWaitMs = FLUSH_SETTLE_MS"));
+  assert.ok(java.includes("Thread.sleep(drainWaitMs)"));
+  assert.ok(java.includes("WRITE_CHUNK_BYTES = 4096"));
+  assert.ok(!java.includes("CHUNK_DELAY_MS"));
 });
 
 test("v2.0.142 jarak baseline top, 1.22x/1.30x, feed 7x 0x0A masih ada di kode", () => {

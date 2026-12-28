@@ -21,6 +21,8 @@ export const THERMAL_MAIN_LINE_HEIGHT_MULT = 1.3;
 export const THERMAL_LOGO_GAP_PX = 10;
 /** Padding vertikal minimal di atas & bawah garis putus-putus (divider). */
 export const THERMAL_DIVIDER_PAD_PX = 12;
+/** Ruang ekstra di bawah divider header → meta (#PJ, pelanggan, Take Away) agar tidak mepet garis. */
+export const THERMAL_DIVIDER_META_BELOW_PX = 18;
 /** Jarak ekstra antar item menu yang berbeda (v2.0.142: 12 px). */
 export const THERMAL_ITEM_GAP_PX = 12;
 /** Jarak baris TOTAL ke TUNAI/non-tunai. */

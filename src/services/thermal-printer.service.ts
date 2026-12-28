@@ -102,6 +102,7 @@ import {
   THERMAL_MAIN_LINE_HEIGHT_MULT,
   THERMAL_LOGO_GAP_PX,
   THERMAL_DIVIDER_PAD_PX,
+  THERMAL_DIVIDER_META_BELOW_PX,
   THERMAL_ITEM_GAP_PX,
   THERMAL_TOTAL_GAP_PX,
   THERMAL_MODERN58_FEED_LINES,
@@ -1183,6 +1184,11 @@ export function canvasToEscPosBandedRaster(
     trailingLineFeeds?: number;
     /** Ganti celah putih >= THERMAL_RASTER_WHITE_GAP_ESC_J_MIN dengan ESC J (nonaktifkan untuk modern 58mm). */
     stripWhiteGapEscJ?: boolean;
+    /**
+     * Mode raster penuh (stripWhiteGapEscJ=false): kirim seluruh tinggi kanvas termasuk ruang kosong
+     * bawah (ruang aman footer), bukan dipangkas setelah baris tinta terakhir (v2.0.144).
+     */
+    preserveFullCanvasHeight?: boolean;
   },
 ): Uint8Array {
   const threshold = options?.luminanceThreshold ?? 170;
@@ -1211,9 +1217,12 @@ export function canvasToEscPosBandedRaster(
   const stripWhiteGapEscJ = options?.stripWhiteGapEscJ !== false;
 
   if (!stripWhiteGapEscJ) {
-    // WYSIWYG penuh: setiap baris kanvas (termasuk celah putih antar item/divider) sebagai raster GS v 0
-    for (let sy = 0; sy < trimmedHeight; sy += BAND_HEIGHT) {
-      const h = Math.min(BAND_HEIGHT, trimmedHeight - sy);
+    // WYSIWYG penuh: setiap baris kanvas (termasuk celah putih antar item/divider dan ruang bawah)
+    // dikirim sebagai raster GS v 0. v2.0.144: jangan pangkas ruang bawah agar tinggi 1:1 dengan kanvas.
+    const fullHeight =
+      options?.preserveFullCanvasHeight && height > 0 ? height : trimmedHeight;
+    for (let sy = 0; sy < fullHeight; sy += BAND_HEIGHT) {
+      const h = Math.min(BAND_HEIGHT, fullHeight - sy);
       pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
     }
   } else {
@@ -1552,9 +1561,14 @@ export async function renderThermalReceiptWysiwygRaster(
       if (draw) dividerStroke();
       y += below;
     };
-    const drawSectionDivider = () => {
+    // v2.0.144: belowPadPx opsional agar divider header → meta bisa diberi ruang ekstra
+    const drawSectionDivider = (belowPadPx?: number) => {
       if (modern58) {
-        dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+        if (belowPadPx !== undefined) {
+          dividerGap(THERMAL_DIVIDER_PAD_PX, belowPadPx);
+        } else {
+          dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+        }
       } else {
         y += 4;
         if (draw) dividerStroke();
@@ -1616,8 +1630,8 @@ export async function renderThermalReceiptWysiwygRaster(
       }
     }
 
-    // Divider
-    drawSectionDivider();
+    // Divider (v2.0.144: ruang bawah divider pertama lebih lega agar #PJ, nama pelanggan, waktu & Take Away tidak mepet garis)
+    drawSectionDivider(THERMAL_DIVIDER_META_BELOW_PX);
 
     // 4. Order Metadata (2 Baris Ringkas: #PJ-006/waktu lalu nama pembeli/tipe pesanan, rapat 1.22x)
     const metaFontPx = Math.max(9, metaTextPx);
@@ -1908,13 +1922,14 @@ export async function renderThermalReceiptWysiwygRaster(
       : 2;
   const feedLines = modern58 ? Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines) : parsedFeedLines;
 
-  // Convert to banded 1-bit monochrome raster (modern 58mm: raster penuh tanpa ESC J, ESC d 6 + 7x 0x0A)
+  // Convert to banded 1-bit monochrome raster (modern 58mm: raster penuh tanpa ESC J, tinggi kanvas utuh, ESC d 6 + 7x 0x0A)
   return canvasToEscPosBandedRaster(renderCanvas, {
     openDrawer: payload.openDrawer,
     autoCut: payload.autoCut,
     feedLines,
     trailingLineFeeds: modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES : 0,
     stripWhiteGapEscJ: modern58 ? THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J : true,
+    preserveFullCanvasHeight: modern58,
   });
 }
 

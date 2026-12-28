@@ -66,6 +66,12 @@ public class BluetoothPrinterPlugin extends Plugin {
 
     private static final int WRITE_CHUNK_BYTES = 4096;
     private static final long FLUSH_SETTLE_MS = 600L;
+    /**
+     * Estimasi throughput SPP Bluetooth 58mm murah (byte/detik) untuk menghitung waktu tunggu
+     * drain sebelum socket ditutup (v2.0.144). Menutup socket terlalu cepat memotong ekor
+     * payload sehingga footer "Terima kasih" dan feed kertas tidak pernah tercetak.
+     */
+    private static final long BT_DRAIN_BYTES_PER_SEC = 8000L;
 
     private final ExecutorService printExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "KebabsChoice-BT-SPP");
@@ -360,9 +366,14 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
                 outputStream.flush();
 
-                // Beri jeda 600ms agar seluruh data yang masih berada di buffer Bluetooth Android selesai dikirim tuntas ke kepala cetak printer thermal
+                // v2.0.144: jangan tutup socket hanya setelah 600ms tetap. OutputStream Bluetooth
+                // mengembalikan kontrol sebelum seluruh byte benar-benar terkirim ke printer, dan
+                // socket.close() yang terlalu cepat memotong ekor payload (footer "Terima kasih"
+                // ikut hilang). Tunggu drain proporsional dengan ukuran payload.
+                long drainWaitMs = FLUSH_SETTLE_MS
+                        + Math.min(5000L, (long) Math.ceil((escPosBytes.length * 1000.0) / BT_DRAIN_BYTES_PER_SEC));
                 try {
-                    Thread.sleep(FLUSH_SETTLE_MS);
+                    Thread.sleep(drainWaitMs);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                 }

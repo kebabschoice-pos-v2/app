@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.143";
+export const APP_RELEASE_VERSION = "2.0.144";
+
+export const APP_RELEASE_NOTES_v2_0_144 = {
+  version: "2.0.144",
+  title: "Struk 58mm: meta lebih lega di bawah garis & footer Terima kasih kembali tercetak",
+  bullets: [
+    "Baris nomor pesanan, nama pelanggan, waktu beli, dan tipe pesanan (Take Away) diberi jarak 18px di bawah garis putus-putus pertama",
+    "Kanvas cetak 58mm Mode Modern kini dikirim setinggi kanvas penuh (termasuk ruang bawah), bukan dipangkas setelah tinta terakhir",
+    "Plugin Bluetooth Android menunggu drain sesuai ukuran payload sebelum menutup socket agar footer 'Terima kasih' dan feed kertas tidak terpotong",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_143 = {
   version: "2.0.143",
@@ -475,6 +485,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.144",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_144.title,
+    summary:
+      "Baris meta struk 58mm Mode Modern diberi ruang lebih lega di bawah garis putus-putus pertama, dan raster cetak dikirim setinggi kanvas penuh dengan drain Bluetooth proporsional agar footer Terima kasih tidak terpotong.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.143",
     badge: "Perbaikan",

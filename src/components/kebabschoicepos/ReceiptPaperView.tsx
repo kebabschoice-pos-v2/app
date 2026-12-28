@@ -23,6 +23,7 @@ import {
   THERMAL_MAIN_LINE_HEIGHT_MULT,
   THERMAL_MODERN58_FEED_LINES,
   THERMAL_MODERN58_LF_TAIL_BYTES,
+  THERMAL_DIVIDER_META_BELOW_PX,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   readThermalReceiptOptions,
@@ -409,8 +410,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           )}
         </div>
 
-        {/* Divider */}
-        <div className={thermalDividerClass} />
+        {/* Divider (v2.0.144: ruang bawah divider header → meta lebih lega) */}
+        <div
+          className={thermalDividerClass}
+          style={modern58 ? { marginBottom: `${THERMAL_DIVIDER_META_BELOW_PX}px` } : undefined}
+        />
 
         {/* 2. Order Metadata (2 Baris Ringkas) */}
         <div

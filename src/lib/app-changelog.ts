@@ -1,10 +1,20 @@
-export const APP_RELEASE_VERSION = "2.0.141";
+export const APP_RELEASE_VERSION = "2.0.142";
 
 
 
 
 
 
+
+export const APP_RELEASE_NOTES_v2_0_142 = {
+  version: "2.0.142",
+  title: "Jarak vertikal struk 58mm lebih rapi, KEMBALI & Terima kasih keluar penuh",
+  bullets: [
+    "Baseline teks kanvas 384px konsisten top; pasangan rapat (nama cabang-Telp, meta, TUNAI-KEMBALI) 1.22x",
+    "Item, modifier, divider, dan TOTAL diberi ruang lega (1.30x, divider 12px, gap antar item 12px)",
+    "Akhir data raster 58mm kini mengirim 7x Line Feed (0x0A) setelah ESC d 6 agar teks bawah keluar utuh di atas sobekan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_141 = {
   version: "2.0.141",
@@ -461,6 +471,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.142",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_142.title,
+    summary:
+      "Jarak vertikal struk thermal 58mm diseimbangkan (baseline top, pasangan rapat 1.22x, blok item lega 1.30x) dan feed bawah 7x 0x0A membuat KEMBALI serta Terima kasih keluar penuh.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.141",
     badge: "Perbaikan",

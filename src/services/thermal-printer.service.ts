@@ -98,11 +98,15 @@ import {
 } from "../lib/receipt-normalize.ts";
 import {
   THERMAL_LINE_HEIGHT_MULT,
+  THERMAL_TIGHT_LINE_HEIGHT_MULT,
+  THERMAL_MAIN_LINE_HEIGHT_MULT,
   THERMAL_LOGO_GAP_PX,
   THERMAL_DIVIDER_PAD_PX,
   THERMAL_ITEM_GAP_PX,
   THERMAL_TOTAL_GAP_PX,
   THERMAL_MODERN58_FEED_LINES,
+  THERMAL_MODERN58_LF_TAIL_BYTES,
+  THERMAL_BOTTOM_SAFETY_PX,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   modernThermalCanvasFont,
@@ -1174,6 +1178,8 @@ export function canvasToEscPosBandedRaster(
     autoCut?: boolean;
     luminanceThreshold?: number;
     feedLines?: number;
+    /** Byte Line Feed ASCII murni (0x0A) setelah feed terakhir (v2.0.142: 7 byte untuk 58mm). */
+    trailingLineFeeds?: number;
   },
 ): Uint8Array {
   const threshold = options?.luminanceThreshold ?? 170;
@@ -1244,6 +1250,15 @@ export function canvasToEscPosBandedRaster(
     : 2;
   if (feedLines > 0) {
     chunks.push(new Uint8Array([0x1b, 0x64, feedLines]));
+  }
+
+  // v2.0.142: sebagian printer 58mm mengabaikan/memperpendek ESC d n, jadi kirim LF ASCII murni
+  const rawTrailingLf = Number(options?.trailingLineFeeds ?? 0);
+  const trailingLineFeeds = Number.isFinite(rawTrailingLf)
+    ? Math.max(0, Math.min(32, Math.floor(rawTrailingLf)))
+    : 0;
+  if (trailingLineFeeds > 0) {
+    chunks.push(new Uint8Array(trailingLineFeeds).fill(0x0a));
   }
 
   if (options?.openDrawer) {
@@ -1492,12 +1507,21 @@ export async function renderThermalReceiptWysiwygRaster(
     return lines;
   };
 
-  // Two-pass layout function
+  // Two-pass layout function (v2.0.142: textBaseline "top" -> koordinat y = tepi atas baris)
   const renderLayout = (ctx: CanvasRenderingContext2D, draw: boolean): number => {
     let y = modern58 ? 4 : 14;
+    ctx.textBaseline = "top";
 
     const fontFor = (px: number, emphasis: "body" | "store" | "meta" | "item" | "total" = "body") =>
       modernThermalCanvasFont(px, thermalOpts.weight, emphasis);
+    const tightStep = (px: number) => Math.round(px * THERMAL_TIGHT_LINE_HEIGHT_MULT);
+    const mainStep = (px: number) => Math.round(px * THERMAL_MAIN_LINE_HEIGHT_MULT);
+    // Langkah baris modern 58mm: rapat 1.22x untuk pasangan sekelompok, 1.30x untuk item/modifier/footer.
+    const headerStep = (px: number) => (modern58 ? tightStep(px) : lineStep(px));
+    const metaRowStep = (px: number) => (modern58 ? tightStep(px) : lineStep(px));
+    const itemRowStep = (px: number) => (modern58 ? mainStep(px) : lineStep(px));
+    const totalRowStep = (px: number) => (modern58 ? tightStep(px) : lineStep(px));
+    const footerRowStep = (px: number) => (modern58 ? mainStep(px) : lineStep(px));
     const dividerStroke = () => {
       ctx.strokeStyle = "#000000";
       ctx.lineWidth = modern58 ? 2 : 1;
@@ -1509,11 +1533,20 @@ export async function renderThermalReceiptWysiwygRaster(
       ctx.setLineDash([]);
     };
 
-    // Garis putus-putus dengan ruang napas di atas & bawah (v2.0.141)
+    // Garis putus-putus dengan ruang kosong nyata di atas & bawah (v2.0.142: >= 12px)
     const dividerGap = (above: number, below: number) => {
       y += above;
       if (draw) dividerStroke();
       y += below;
+    };
+    const drawSectionDivider = () => {
+      if (modern58) {
+        dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+      } else {
+        y += 4;
+        if (draw) dividerStroke();
+        y += 10;
+      }
     };
 
     // 1. Logo
@@ -1537,13 +1570,13 @@ export async function renderThermalReceiptWysiwygRaster(
       ctx.fillStyle = "#000000";
       const wrappedStore = wrapCanvasText(ctx, storeTitle, CONTENT_W);
       for (const l of wrappedStore) {
-        if (draw) ctx.fillText(l, canvasWidth / 2, y + storeNamePx * 0.85);
-        y += lineStep(storeNamePx);
+        if (draw) ctx.fillText(l, canvasWidth / 2, y);
+        y += headerStep(storeNamePx);
       }
-      y += 2;
+      if (!modern58) y += 2;
     }
 
-    // 3. Header info: Alamat, Telp, Ucapan Awal
+    // 3. Header info: Alamat, Telp, Ucapan Awal (rapat 1.22x dari nama cabang ke Telp)
     ctx.font = fontFor(headerInfoPx);
     ctx.textAlign = "center";
     ctx.fillStyle = "#000000";
@@ -1551,35 +1584,29 @@ export async function renderThermalReceiptWysiwygRaster(
     if (showAddress && addressText) {
       const wrapped = wrapCanvasText(ctx, addressText, CONTENT_W);
       for (const l of wrapped) {
-        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
-        y += lineStep(headerInfoPx);
+        if (draw) ctx.fillText(l, canvasWidth / 2, y);
+        y += headerStep(headerInfoPx);
       }
     }
 
     if (showPhone && phoneText) {
-      if (draw) ctx.fillText(sanitizeEscPosText(`Telp: ${phoneText}`), canvasWidth / 2, y + headerInfoPx * 0.85);
-      y += lineStep(headerInfoPx);
+      if (draw) ctx.fillText(sanitizeEscPosText(`Telp: ${phoneText}`), canvasWidth / 2, y);
+      y += headerStep(headerInfoPx);
     }
 
     if (headerMessage) {
       ctx.font = `italic ${fontFor(headerInfoPx)}`;
       const wrapped = wrapCanvasText(ctx, `"${headerMessage}"`, CONTENT_W);
       for (const l of wrapped) {
-        if (draw) ctx.fillText(l, canvasWidth / 2, y + headerInfoPx * 0.85);
-        y += lineStep(headerInfoPx);
+        if (draw) ctx.fillText(l, canvasWidth / 2, y);
+        y += headerStep(headerInfoPx);
       }
     }
 
     // Divider
-    if (modern58) {
-      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
-    } else {
-      y += 4;
-      if (draw) dividerStroke();
-      y += 10;
-    }
+    drawSectionDivider();
 
-    // 4. Order Metadata (6 Baris Rata Kiri-Kanan Presisi)
+    // 4. Order Metadata (2 Baris Ringkas: #PJ-006/waktu lalu nama pembeli/tipe pesanan, rapat 1.22x)
     const metaFontPx = Math.max(9, metaTextPx);
     ctx.font = fontFor(metaFontPx);
     ctx.fillStyle = "#000000";
@@ -1588,13 +1615,13 @@ export async function renderThermalReceiptWysiwygRaster(
       if (draw) {
         ctx.textAlign = "left";
         ctx.font = fontFor(metaFontPx, "meta");
-        ctx.fillText(sanitizeEscPosText(label), PAD, y + metaFontPx * 0.85);
+        ctx.fillText(sanitizeEscPosText(label), PAD, y);
 
         ctx.textAlign = "right";
         ctx.font = fontFor(metaFontPx, "meta");
-        ctx.fillText(sanitizeEscPosText(value), canvasWidth - PAD, y + metaFontPx * 0.85);
+        ctx.fillText(sanitizeEscPosText(value), canvasWidth - PAD, y);
       }
-      y += lineStep(metaFontPx);
+      y += metaRowStep(metaFontPx);
     };
 
     const compactHeader = buildCompactReceiptHeader({
@@ -1611,46 +1638,41 @@ export async function renderThermalReceiptWysiwygRaster(
     drawMetaRow(compactHeader.detailLineLeft, compactHeader.detailLineRight);
 
     if (showQueue && (payload.queueNumber || payload.customerQueueName || payload.ojolOrderCode)) {
-      y += 4;
+      y += modern58 ? 6 : 4;
       const qText = [payload.queueNumber, payload.customerQueueName].filter(Boolean).join(" - ");
       const ojolCode = payload.ojolOrderCode ? sanitizeEscPosText(payload.ojolOrderCode) : "";
       const queueInnerPad = modern58 ? 6 : 4;
       const queueLinePx = metaFontPx;
       const queueLineCount = (qText ? 1 : 0) + (ojolCode ? 1 : 0);
-      const queueBoxH =
-        queueInnerPad * 2 + lineStep(queueLinePx) * queueLineCount + (queueLineCount > 1 ? 2 : 0);
+      const queueBoxH = queueInnerPad * 2 + metaRowStep(queueLinePx) * queueLineCount;
       if (draw) {
         ctx.strokeStyle = "#000000";
         ctx.lineWidth = modern58 ? 2 : 1;
         ctx.setLineDash([3, 3]);
         ctx.strokeRect(PAD, y, CONTENT_W, queueBoxH);
         ctx.setLineDash([]);
-        let textY = y + queueInnerPad + queueLinePx * 0.85;
+        let textY = y + queueInnerPad;
         ctx.textAlign = "center";
         if (qText) {
           ctx.font = fontFor(queueLinePx, "meta");
           ctx.fillText(sanitizeEscPosText(`Antrean: ${qText}`), canvasWidth / 2, textY);
-          textY += lineStep(queueLinePx);
+          textY += metaRowStep(queueLinePx);
         }
         if (ojolCode) {
           ctx.font = fontFor(Math.max(9, queueLinePx - 1), "meta");
           ctx.fillText(`Kode Ojol: ${ojolCode}`, canvasWidth / 2, textY);
         }
       }
-      y += queueBoxH + 4;
+      y += queueBoxH + (modern58 ? 6 : 4);
     }
 
     // Divider
-    if (modern58) {
-      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
-    } else {
-      y += 4;
-      if (draw) dividerStroke();
-      y += 10;
-    }
+    drawSectionDivider();
 
     // 5. Items List
-    for (const it of payload.items || []) {
+    const itemList = payload.items || [];
+    for (let itemIndex = 0; itemIndex < itemList.length; itemIndex++) {
+      const it = itemList[itemIndex]!;
       const formattedItem = formatReceiptItem(it);
       const priceBreakdown = getReceiptItemPriceBreakdown(it);
       ctx.font = fontFor(itemTextPx, "item");
@@ -1664,14 +1686,15 @@ export async function renderThermalReceiptWysiwygRaster(
         if (draw) {
           ctx.textAlign = "left";
           ctx.font = fontFor(itemTextPx, "item");
-          ctx.fillText(line, PAD, y + itemTextPx * 0.85);
+          ctx.fillText(line, PAD, y);
           if (lineIndex === 0) {
             ctx.textAlign = "right";
             ctx.font = fontFor(itemTextPx, "item");
-            ctx.fillText(mainAmount, canvasWidth - PAD, y + itemTextPx * 0.85);
+            ctx.fillText(mainAmount, canvasWidth - PAD, y);
           }
         }
-        y += lineStep(itemTextPx);
+        // 1.30x itemPx sebelum modifier agar "- Tidak Pedas" tidak menempel ke nama item
+        y += itemRowStep(itemTextPx);
       }
       for (const modifier of formattedItem.modifiers) {
         const varPx = Math.max(9, modifierTextPx);
@@ -1689,27 +1712,27 @@ export async function renderThermalReceiptWysiwygRaster(
           const line = wrappedModifier[lineIndex]!;
           if (draw) {
             ctx.textAlign = "left";
-            ctx.fillText(`- ${line}`, PAD + 12, y + varPx * 0.85);
+            ctx.fillText(`- ${line}`, PAD + 12, y);
             if (lineIndex === 0 && addonAmount) {
               ctx.textAlign = "right";
               ctx.font = fontFor(varPx);
-              ctx.fillText(addonAmount, canvasWidth - PAD, y + varPx * 0.85);
+              ctx.fillText(addonAmount, canvasWidth - PAD, y);
             }
           }
-          y += lineStep(varPx);
+          // 1.30x bodyPx setelah baris modifier
+          y += itemRowStep(varPx);
         }
       }
-      y += modern58 ? THERMAL_ITEM_GAP_PX : 3;
+      // Gap antar-item 12 px setelah modifier terakhir sebelum item berikutnya
+      if (modern58) {
+        if (itemIndex < itemList.length - 1) y += THERMAL_ITEM_GAP_PX;
+      } else {
+        y += 3;
+      }
     }
 
     // Divider
-    if (modern58) {
-      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
-    } else {
-      y += 4;
-      if (draw) dividerStroke();
-      y += 10;
-    }
+    drawSectionDivider();
 
     // 6. Totals
     const totItemPx = modern58 ? paymentTextPx : Math.max(10, paymentTextPx - 1);
@@ -1721,11 +1744,11 @@ export async function renderThermalReceiptWysiwygRaster(
       if (draw) {
         ctx.textAlign = "left";
         ctx.font = fontFor(totItemPx, "body");
-        ctx.fillText(label, PAD, y + totItemPx * 0.85);
+        ctx.fillText(label, PAD, y);
         ctx.textAlign = "right";
-        ctx.fillText(valStr, canvasWidth - PAD, y + totItemPx * 0.85);
+        ctx.fillText(valStr, canvasWidth - PAD, y);
       }
-      y += lineStep(totItemPx);
+      y += totalRowStep(totItemPx);
     };
 
     if (payload.subtotal !== undefined && payload.subtotal > 0 && (discountVal || taxVal || serviceChargeVal)) {
@@ -1775,11 +1798,13 @@ export async function renderThermalReceiptWysiwygRaster(
     if (draw) {
       ctx.textAlign = "left";
       ctx.font = fontFor(totalDrawPx, "total");
-      ctx.fillText("TOTAL", PAD, y + totalDrawPx * 0.85);
+      ctx.fillText("TOTAL", PAD, y);
       ctx.textAlign = "right";
-      ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y + totalDrawPx * 0.85);
+      ctx.fillText(formatCurrency(payload.total), canvasWidth - PAD, y);
     }
-    y += lineStep(totalDrawPx) + (modern58 ? THERMAL_TOTAL_GAP_PX : 4);
+    y +=
+      (modern58 ? footerRowStep(totalDrawPx) : lineStep(totalDrawPx)) +
+      (modern58 ? THERMAL_TOTAL_GAP_PX : 4);
 
     if (/^(cash|tunai)$/i.test(payload.paymentMethod || "") && payload.cashTendered && payload.cashTendered > 0) {
       drawTotalRow("TUNAI", formatCurrency(payload.cashTendered));
@@ -1793,13 +1818,7 @@ export async function renderThermalReceiptWysiwygRaster(
     }
 
     // Divider
-    if (modern58) {
-      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
-    } else {
-      y += 4;
-      if (draw) dividerStroke();
-      y += 10;
-    }
+    drawSectionDivider();
 
     // 7. Footer
     if (showFooter && footerMessage) {
@@ -1809,8 +1828,8 @@ export async function renderThermalReceiptWysiwygRaster(
       const footerMsg = footerMessage.trimEnd();
       const wrappedFooter = wrapCanvasText(ctx, footerMsg, CONTENT_W);
       for (const l of wrappedFooter) {
-        if (draw) ctx.fillText(l, canvasWidth / 2, y + footerTextPx * 0.85);
-        y += lineStep(footerTextPx);
+        if (draw) ctx.fillText(l, canvasWidth / 2, y);
+        y += footerRowStep(footerTextPx);
       }
     }
 
@@ -1827,16 +1846,17 @@ export async function renderThermalReceiptWysiwygRaster(
 
       if (qrLabel) {
         y += 4;
-        ctx.font = fontFor(Math.max(9, footerTextPx - 1), "body");
+        const qrLabelPx = Math.max(9, footerTextPx - 1);
+        ctx.font = fontFor(qrLabelPx, "body");
         ctx.textAlign = "center";
         ctx.fillStyle = "#000000";
-        if (draw) ctx.fillText(sanitizeEscPosText(qrLabel), canvasWidth / 2, y + 8);
-        y += 12;
+        if (draw) ctx.fillText(sanitizeEscPosText(qrLabel), canvasWidth / 2, y);
+        y += modern58 ? tightStep(qrLabelPx) : 12;
       }
     }
 
-    // Sisakan padding bawah maks 2px (akan dipangkas otomatis oleh canvasToEscPosBandedRaster maks 2px dari piksel hitam terakhir)
-    y += 2;
+    // Ruang bawah aman agar baris terakhir ("Terima kasih") & garis penutup tidak pernah terpotong kanvas
+    y += modern58 ? THERMAL_BOTTOM_SAFETY_PX : 2;
     return y;
   };
 
@@ -1875,11 +1895,12 @@ export async function renderThermalReceiptWysiwygRaster(
       : 2;
   const feedLines = modern58 ? Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines) : parsedFeedLines;
 
-  // Convert to banded 1-bit monochrome raster
+  // Convert to banded 1-bit monochrome raster (modern 58mm: 6 baris ESC d + 7x 0x0A murni)
   return canvasToEscPosBandedRaster(renderCanvas, {
     openDrawer: payload.openDrawer,
     autoCut: payload.autoCut,
     feedLines,
+    trailingLineFeeds: modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES : 0,
   });
 }
 
@@ -3260,6 +3281,7 @@ async function renderKitchenTicketWysiwygRaster(
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = "#000000";
+  ctx.textBaseline = "top";
   y = PAD;
   for (const line of lines) {
     const trimmed = line.trimEnd();
@@ -3269,7 +3291,7 @@ async function renderKitchenTicketWysiwygRaster(
     const px = isHeader ? headerPx : isItem ? itemPx : metaPx;
     ctx.font = `${isHeader || isItem ? "900" : "600"} ${px}px ${fontStack}`;
     ctx.textAlign = isHeader ? "center" : "left";
-    ctx.fillText(trimmed, isHeader ? canvasWidth / 2 : PAD, y + px);
+    ctx.fillText(trimmed, isHeader ? canvasWidth / 2 : PAD, y);
     y += Math.round(px * 1.35) + 4;
   }
 

@@ -21514,7 +21514,7 @@ test("v2.0.141 jarak vertikal kanvas & preview: line-height 1.4, divider 12px, g
   assert.strictEqual(mod.THERMAL_LINE_HEIGHT_MULT, 1.4);
   assert.strictEqual(mod.THERMAL_LOGO_GAP_PX, 10);
   assert.strictEqual(mod.THERMAL_DIVIDER_PAD_PX, 12);
-  assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 10);
+  assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 12);
   assert.strictEqual(mod.THERMAL_TOTAL_GAP_PX, 8);
   assert.strictEqual(mod.THERMAL_MODERN58_FEED_LINES, 6);
   const thermal = readSrc("src/services/thermal-printer.service.ts");
@@ -21524,7 +21524,7 @@ test("v2.0.141 jarak vertikal kanvas & preview: line-height 1.4, divider 12px, g
   assert.ok(thermal.includes("THERMAL_TOTAL_GAP_PX"));
   assert.ok(thermal.includes("dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX)"));
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
-  assert.ok(preview.includes("space-y-[10px]"));
+  assert.ok(preview.includes("space-y-[12px]"));
   assert.ok(preview.includes("my-3 border-t-2 border-dashed border-zinc-400"));
   assert.ok(preview.includes("THERMAL_MODERN58_FEED_LINES"));
 });
@@ -21576,13 +21576,233 @@ test("v2.0.141 feed bawah modern58 = 6 baris & versi 2.0.141 / 20141", () => {
   assert.ok(thermal.includes("Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines)"));
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   assert.ok(preview.includes("Math.max(THERMAL_MODERN58_FEED_LINES, rawPreviewFeed)"));
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.141"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20141") && gradle.includes('"2.0.141"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.141"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_141"));
+  assert.ok(cl.includes('version: "2.0.141"'));
+});
+
+// Rilis 2.0.142 — bedah jarak vertikal struk 58mm (baseline top, 1.22x rapat / 1.30x utama, 7x 0x0A)
+test("v2.0.142 render kanvas 58mm: baseline top, pasangan rapat 1.22x, divider lega, ekor 7x 0x0A", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_TIGHT_LINE_HEIGHT_MULT, 1.22);
+  assert.strictEqual(mod.THERMAL_MAIN_LINE_HEIGHT_MULT, 1.3);
+  assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 12);
+  assert.strictEqual(mod.THERMAL_MODERN58_LF_TAIL_BYTES, 7);
+
+  const rec = { texts: [], dividers: [] };
+  const createCtx = (canvas) => {
+    const state = { font: "400 16px sans-serif", textAlign: "left", textBaseline: "alphabetic", lastMoveY: 0 };
+    return {
+      get font() { return state.font; },
+      set font(v) { state.font = v; },
+      get textAlign() { return state.textAlign; },
+      set textAlign(v) { state.textAlign = v; },
+      get textBaseline() { return state.textBaseline; },
+      set textBaseline(v) { state.textBaseline = v; },
+      fillStyle: "#000", strokeStyle: "#000", lineWidth: 1,
+      save() {}, restore() {}, setLineDash() {}, beginPath() {},
+      moveTo(x, y) { state.lastMoveY = y; },
+      lineTo() {},
+      stroke() { rec.dividers.push({ y: state.lastMoveY }); },
+      strokeRect() {},
+      fillRect() {},
+      drawImage() {},
+      measureText(text) {
+        const m = /^(\d+)\s+(\d+)px/.exec(state.font);
+        const px = m ? Number(m[2]) : 16;
+        return { width: String(text).length * px * 0.55 };
+      },
+      fillText(text, x, y) {
+        const m = /^(\d+)\s+(\d+)px/.exec(state.font);
+        const weight = m ? Number(m[1]) : 400;
+        const px = m ? Number(m[2]) : 16;
+        rec.texts.push({
+          text: String(text), x, y, px, weight,
+          align: state.textAlign,
+          baseline: state.textBaseline,
+        });
+      },
+      getImageData() {
+        const w = canvas.width;
+        const h = canvas.height;
+        const data = new Uint8ClampedArray(w * h * 4).fill(255);
+        for (const t of rec.texts) {
+          const top = Math.max(0, Math.floor(t.y));
+          const bottom = Math.min(h - 1, Math.floor(t.y + t.px));
+          const x0 = Math.max(0, Math.floor(t.x));
+          for (let yy = top; yy <= bottom; yy++) {
+            for (let k = 0; k < 8; k++) {
+              const idx = (yy * w + Math.min(w - 1, x0 + k)) * 4;
+              data[idx] = data[idx + 1] = data[idx + 2] = 0;
+            }
+          }
+        }
+        return { data };
+      },
+    };
+  };
+  const fakeDocument = {
+    createElement(tag) {
+      if (tag !== "canvas") return {};
+      const canvas = { width: 300, height: 150, getContext() { return createCtx(canvas); } };
+      return canvas;
+    },
+  };
+  const hadWindow = Object.hasOwn(globalThis, "window");
+  const prevWindow = globalThis.window;
+  const hadDocument = Object.hasOwn(globalThis, "document");
+  const prevDocument = globalThis.document;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: fakeDocument });
+
+  let bytes;
+  try {
+    const payload = {
+      storeName: "Kebabs Choice",
+      outletName: "Pasar Jum'at",
+      phone: "0859-1066-60608",
+      orderNumber: "PJ-20261228-006",
+      createdAt: "2026-12-28T11:30:00",
+      orderType: "take_away",
+      customerName: "Giku",
+      paymentMethod: "CASH",
+      cashTendered: 50000,
+      change: 28000,
+      total: 22000,
+      items: [
+        { name: "Barbecue", variantName: "Small", quantity: 1, price: 11000, subtotal: 11000, modifiers: ["Tidak Pedas"] },
+        { name: "Cheesy", variantName: "Small", quantity: 1, price: 11000, subtotal: 11000, modifiers: ["Pedas"] },
+      ],
+    };
+    const settings = {
+      thermal_print_style: "modern",
+      paper_size: "58mm",
+      thermal_font_scale: 100,
+      show_logo: false,
+      show_address: false,
+      show_phone: true,
+      show_queue: false,
+      show_footer: true,
+      store_name: "Kebabs Choice",
+      phone: "0859-1066-60608",
+      receipt_footer: "Terima kasih",
+    };
+    bytes = await tpMod.renderThermalReceiptWysiwygRaster(payload, settings);
+  } finally {
+    if (hadWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: prevWindow });
+    else delete globalThis.window;
+    if (hadDocument) Object.defineProperty(globalThis, "document", { configurable: true, value: prevDocument });
+    else delete globalThis.document;
+  }
+
+  // Ekor payload: ESC d 6 lalu 7 byte 0x0A murni
+  const last10 = Array.from(bytes.slice(-10));
+  assert.deepStrictEqual(last10.slice(-7), [0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a], "ekor raster 58mm wajib 7x 0x0A");
+  assert.deepStrictEqual(last10.slice(0, 3), [0x1b, 0x64, 6], "sebelum 7x 0x0A harus ESC d 6");
+
+  // Semua teks memakai textBaseline "top"
+  assert.ok(rec.texts.length > 8, "ada teks yang tergambar");
+  assert.ok(rec.texts.every((t) => t.baseline === "top"), "textBaseline harus konsisten top");
+
+  const find = (needle) => rec.texts.find((t) => t.text.includes(needle));
+  const store = find("Kebabs Choice");
+  const telp = find("Telp:");
+  const order = find("#PJ-006");
+  const time = find("28/12/2026");
+  const customer = find("Giku");
+  const orderType = find("Take Away");
+  const item1 = find("Barbecue");
+  const mod1 = find("Tidak Pedas");
+  const item2 = find("Cheesy");
+  const mod2 = rec.texts.find((t) => t.text === "- Pedas");
+  const total = find("TOTAL");
+  const tunai = find("TUNAI");
+  const kembali = find("KEMBALI");
+  const footer = find("Terima kasih");
+  for (const [name, node] of Object.entries({ store, telp, order, time, customer, orderType, item1, mod1, item2, mod2, total, tunai, kembali, footer })) {
+    assert.ok(node, `teks ${name} harus tergambar`);
+  }
+  assert.strictEqual(store.px, 21);
+  assert.strictEqual(item1.px, 26);
+  assert.strictEqual(total.px, 26);
+  assert.strictEqual(item1.weight, 700);
+  assert.strictEqual(total.weight, 700);
+  assert.strictEqual(mod1.px, 21);
+  assert.strictEqual(mod1.weight, 400);
+
+  // Pasangan rapat 1.22x bodyPx
+  const tight = Math.round(21 * 1.22);
+  assert.strictEqual(telp.y - store.y, tight, "nama cabang -> Telp harus rapat 1.22x");
+  assert.strictEqual(customer.y - order.y, tight, "baris nomor pesanan -> baris nama pembeli harus rapat 1.22x");
+  assert.strictEqual(kembali.y - tunai.y, tight, "TUNAI -> KEMBALI harus rapat 1.22x");
+
+  // Item -> modifier 1.30x itemPx; modifier -> item berikutnya 1.30x bodyPx + 12px
+  const mainItem = Math.round(26 * 1.3);
+  const mainBody = Math.round(21 * 1.3);
+  assert.strictEqual(mod1.y - item1.y, mainItem, "modifier harus maju round(itemPx*1.30) dari nama item");
+  assert.strictEqual(item2.y - mod1.y, mainBody + 12, "item berikutnya harus 1.30x bodyPx + gap 12px setelah modifier");
+  assert.strictEqual(mod2.y - item2.y, mainItem);
+
+  // TOTAL -> TUNAI 8px setelah langkah utama TOTAL
+  assert.strictEqual(tunai.y - total.y, mainItem + 8, "TOTAL -> TUNAI harus 1.30x TOTAL + 8px");
+
+  // Divider: ruang kosong nyata >= 11px di atas & bawah, tidak ada kotak teks yang menabrak pita divider
+  assert.ok(rec.dividers.length >= 4, "minimal 4 divider");
+  for (const d of rec.dividers) {
+    const bandTop = d.y - 11;
+    const bandBottom = d.y + 11;
+    for (const t of rec.texts) {
+      const top = t.y;
+      const bottom = t.y + t.px;
+      assert.ok(
+        bottom <= bandTop || top >= bandBottom,
+        `teks "${t.text}" (${top}..${bottom}) terlalu dekat divider y=${d.y}`,
+      );
+    }
+  }
+
+  // Kanvas cukup tinggi: baris terakhir ("Terima kasih") utuh + ruang bawah
+  const lowest = rec.texts.reduce((m, t) => Math.max(m, t.y + t.px), 0);
+  assert.ok(lowest + 10 <= 100000, "sanity");
+  assert.ok(footer.y + footer.px <= lowest);
+  assert.ok(rec.texts.every((t) => t.y >= 0 && t.y + t.px < 2000), "semua teks harus berada di dalam kanvas");
+});
+
+test("v2.0.142 encoder: trailingLineFeeds 7 menambahkan 7x 0x0A setelah ESC d", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const w = 384, h = 40;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  const idx = (10 * w + 10) * 4;
+  rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+  const canvas = { width: w, height: h, getContext: () => ({ getImageData: () => ({ data: rgba }) }) };
+  const out = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 6, trailingLineFeeds: 7 });
+  assert.deepStrictEqual(Array.from(out.slice(-10)), [0x1b, 0x64, 6, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a]);
+  const plain = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 6 });
+  assert.deepStrictEqual(Array.from(plain.slice(-3)), [0x1b, 0x64, 6], "tanpa trailingLineFeeds tetap berakhir ESC d 6");
+});
+
+test("v2.0.142 versi 2.0.142 / versionCode 20142 & preview sinkron", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.142"'));
+  const lock = readSrc("package-lock.json");
+  assert.ok(lock.includes('"version": "2.0.142"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20142") && gradle.includes('"2.0.142"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.142"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_142"));
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes('ctx.textBaseline = "top"'));
+  assert.ok(thermal.includes("THERMAL_TIGHT_LINE_HEIGHT_MULT"));
+  assert.ok(thermal.includes("THERMAL_MAIN_LINE_HEIGHT_MULT"));
+  assert.ok(thermal.includes("THERMAL_BOTTOM_SAFETY_PX"));
+  assert.ok(thermal.includes("trailingLineFeeds: modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES : 0"));
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("tightLineHeightStyle") && preview.includes("mainLineHeightStyle"));
+  assert.ok(preview.includes("space-y-[12px]"));
+  assert.ok(preview.includes("mt-3 pt-3"));
+  assert.ok(preview.includes("mb-[10px]"));
 });
 
 await settleAsyncTests();

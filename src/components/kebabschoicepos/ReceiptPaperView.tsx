@@ -19,8 +19,10 @@ import {
 } from "@/lib/receipt-format";
 import {
   THERMAL_CANVAS_WIDTH_58MM,
-  THERMAL_LINE_HEIGHT_MULT,
+  THERMAL_TIGHT_LINE_HEIGHT_MULT,
+  THERMAL_MAIN_LINE_HEIGHT_MULT,
   THERMAL_MODERN58_FEED_LINES,
+  THERMAL_MODERN58_LF_TAIL_BYTES,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   readThermalReceiptOptions,
@@ -216,8 +218,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const thermalDividerClass = modern58
       ? "my-3 border-t-2 border-dashed border-zinc-400"
       : "my-2.5 border-t border-dashed border-zinc-400";
-    const lineHeightStyle = (px: number) =>
-      modern58 ? { lineHeight: THERMAL_LINE_HEIGHT_MULT } : undefined;
+    // v2.0.142: pasangan rapat 1.22x (header/meta/TUNAI-KEMBALI), blok utama 1.30x (item/modifier/footer)
+    const tightLineHeightStyle = (px: number) =>
+      modern58 ? { lineHeight: THERMAL_TIGHT_LINE_HEIGHT_MULT } : undefined;
+    const mainLineHeightStyle = (px: number) =>
+      modern58 ? { lineHeight: THERMAL_MAIN_LINE_HEIGHT_MULT } : undefined;
     const modernGapClass = (base: string, modern: string) => (modern58 ? modern : base);
 
     const showQr = Boolean(settings.show_qr);
@@ -329,7 +334,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           className,
         )}
         style={{
-          paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5}px`,
+          paddingBottom: `${feedLines === 0 ? 4 : feedLines * 6 + 5 + (modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES * 6 : 0)}px`,
           ...(previewFontFamily ? { fontFamily: previewFontFamily } : {}),
           ...(modern58 && paperSize === "58mm"
             ? { width: `${THERMAL_CANVAS_WIDTH_58MM}px`, maxWidth: "100%" }
@@ -343,9 +348,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         </div>
 
         {/* 1. Header (Center) */}
-        <div className={cn("text-center", modernGapClass("space-y-1", "space-y-2.5"))}>
+        <div className={cn("text-center", modernGapClass("space-y-1", "space-y-0"))}>
           {showLogo && (croppedLogoUrl || activeLogoUrl) && (
-            <div className="flex justify-center pb-0">
+            <div className={cn("flex justify-center pb-0", modern58 ? "mb-[10px]" : "")}>
               <img
                 src={croppedLogoUrl || activeLogoUrl}
                 alt="Logo Struk"
@@ -366,7 +371,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {showBusinessName && (
             <h3
-              style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(storeNamePx) }}
+              style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word", ...tightLineHeightStyle(storeNamePx) }}
               className={cn(
                 "tracking-normal text-zinc-950",
                 modern58 ? "font-normal" : cn("leading-tight", thermalBold ? "font-black" : "font-bold"),
@@ -378,7 +383,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {showAddress && addressText && (
             <p
-              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(headerInfoPx) }}
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...tightLineHeightStyle(headerInfoPx) }}
               className={cn("px-1 text-zinc-700", modernGapClass("leading-tight", ""))}
             >
               {addressText}
@@ -387,7 +392,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {showPhone && phoneText && (
             <p
-              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(headerInfoPx) }}
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...tightLineHeightStyle(headerInfoPx) }}
               className={cn("text-zinc-700", modernGapClass("leading-tight", ""))}
             >
               Telp: {phoneText}
@@ -396,8 +401,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {headerMessage && (
             <p
-              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(headerInfoPx) }}
-              className={cn("italic px-1 pt-0.5 text-zinc-700", modernGapClass("leading-tight", ""))}
+              style={{ fontSize: `${headerInfoPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...tightLineHeightStyle(headerInfoPx) }}
+              className={cn("italic px-1 text-zinc-700", modernGapClass("pt-0.5 leading-tight", ""))}
             >
               "{headerMessage}"
             </p>
@@ -409,8 +414,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
         {/* 2. Order Metadata (2 Baris Ringkas) */}
         <div
-          style={{ fontSize: `${metaTextPx}px`, ...lineHeightStyle(metaTextPx) }}
-          className={cn(modernGapClass("space-y-0.5", "space-y-1"), "text-zinc-700", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
+          style={{ fontSize: `${metaTextPx}px`, ...tightLineHeightStyle(metaTextPx) }}
+          className={cn(modernGapClass("space-y-0.5", "space-y-0"), "text-zinc-700", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           <div className="flex justify-between items-center gap-2 overflow-hidden">
             <span className={cn("shrink-0 text-zinc-950", modern58 ? "font-normal" : "font-bold")}>{compactHeader.orderLineLeft}</span>
@@ -430,7 +435,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             >
               {(data.queueNumber || data.customerQueueName) && (
                 <div
-                  style={{ fontSize: `${metaTextPx}px`, ...lineHeightStyle(metaTextPx) }}
+                  style={{ fontSize: `${metaTextPx}px`, ...tightLineHeightStyle(metaTextPx) }}
                   className={cn("text-zinc-800 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
                   Antrean:{" "}
@@ -443,7 +448,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                 <div
                   style={{
                     fontSize: `${Math.max(9, metaTextPx - 1)}px`,
-                    ...lineHeightStyle(Math.max(9, metaTextPx - 1)),
+                    ...tightLineHeightStyle(Math.max(9, metaTextPx - 1)),
                   }}
                   className={cn("text-zinc-600 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
@@ -459,8 +464,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
         {/* 3. Items List */}
         <div
-          style={{ fontSize: `${itemRowFontPx}px`, ...lineHeightStyle(itemRowFontPx) }}
-          className={cn(modernGapClass("space-y-1.5", "space-y-[10px]"), useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
+          style={{ fontSize: `${itemRowFontPx}px`, ...mainLineHeightStyle(itemRowFontPx) }}
+          className={cn(modernGapClass("space-y-1.5", "space-y-[12px]"), useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           {data.items.map((item, idx) => {
             const formattedItem = formatReceiptItem(item);
@@ -469,7 +474,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               priceBreakdown.addons.map((addon) => [addon.name.toLowerCase(), addon.amount]),
             );
             return (
-              <div key={idx} className="space-y-0.5">
+              <div key={idx} className={cn(modernGapClass("space-y-0.5", "space-y-0"))}>
                 <div className={`flex justify-between items-baseline gap-1 text-zinc-950 ${itemWeightClass}`}>
                   <span style={{ wordBreak: "normal", overflowWrap: "break-word" }} className="min-w-0">
                     {formattedItem.label}
@@ -479,7 +484,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                 {formattedItem.modifiers.map((modifier, modifierIndex) => (
                   <div
                     key={modifierIndex}
-                    style={{ fontSize: `${modifierTextPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...lineHeightStyle(modifierTextPx) }}
+                    style={{ fontSize: `${modifierTextPx}px`, wordBreak: "normal", overflowWrap: "break-word", ...mainLineHeightStyle(modifierTextPx) }}
                     className="flex justify-between gap-1 whitespace-pre-wrap text-zinc-600"
                   >
                     <span>{`  - ${modifier}`}</span>
@@ -500,8 +505,8 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
         {/* 4. Subtotal & Totals */}
         <div
-          style={{ fontSize: `${paymentTextPx}px`, ...lineHeightStyle(paymentTextPx) }}
-          className={cn("space-y-1", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
+          style={{ fontSize: `${paymentTextPx}px`, ...tightLineHeightStyle(paymentTextPx) }}
+          className={cn(modernGapClass("space-y-1", "space-y-0"), useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           {data.subtotal !== undefined && data.subtotal > 0 && (discountVal > 0 || taxVal > 0 || serviceChargeVal > 0) && (
             <div className="flex justify-between text-zinc-700">
@@ -555,10 +560,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
 
           {/* TOTAL (Hitam Tebal Monokrom) */}
           <div
-            style={{ fontSize: `${totalDisplayPx}px` }}
+            style={{ fontSize: `${totalDisplayPx}px`, ...mainLineHeightStyle(totalDisplayPx) }}
             className={cn(
               "flex justify-between items-baseline border-t border-dashed border-zinc-400 text-zinc-950",
-              modern58 ? "pt-2" : "pt-1",
+              modern58 ? "mt-3 pt-3" : "pt-1",
               totalWeightClass,
             )}
           >
@@ -567,7 +572,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           </div>
 
           {cashVal !== undefined && cashVal > 0 ? (
-            <div className={cn(modernGapClass("space-y-0.5 pt-0.5", "space-y-1 pt-2"))}>
+            <div className={cn(modernGapClass("space-y-0.5 pt-0.5", "space-y-0 pt-2"))}>
               <div className="flex justify-between text-zinc-800 font-normal">
                 <span>TUNAI</span>
                 <span>{formatRupiah(cashVal)}</span>
@@ -597,7 +602,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               fontSize: `${footerTextPx}px`,
               wordBreak: "normal",
               overflowWrap: "break-word",
-              ...lineHeightStyle(footerTextPx),
+              ...mainLineHeightStyle(footerTextPx),
             }}
             className={cn(
               "text-center px-1 whitespace-pre-line text-zinc-700",

@@ -1,4 +1,24 @@
-export const APP_RELEASE_VERSION = "2.0.146";
+export const APP_RELEASE_VERSION = "2.0.148";
+
+export const APP_RELEASE_NOTES_v2_0_148 = {
+  version: "2.0.148",
+  title: "Struk 58mm Mode Modern: ekor kertas di bawah Terima kasih tinggal 2x LF",
+  bullets: [
+    "Ekor Line Feed dikurangi menjadi 2x 0x0A (~6 mm) tanpa ESC d agar kertas kosong di bawah 'Terima kasih' minimal",
+    "Raster tetap dipangkas 2 px setelah baris tinta terakhir dan drain Bluetooth tetap aman v2.0.144 (600 ms + proporsional)",
+    "Poppins 500/700, threshold 195, dan satu garis di atas TOTAL tidak berubah",
+  ],
+};
+
+export const APP_RELEASE_NOTES_v2_0_147 = {
+  version: "2.0.147",
+  title: "Struk 58mm Mode Modern: sisa kertas bawah Terima kasih dipendekkan (ekor 4x LF)",
+  bullets: [
+    "Ekor Line Feed dikurangi dari 6x menjadi 4x 0x0A — tetap tanpa ESC d, sisa kertas bawah ~1 cm",
+    "Drain Bluetooth Android tetap aman v2.0.144 (600 ms + proporsional) agar footer tidak terpotong saat socket ditutup",
+    "Poppins 500/700, threshold 195, dan satu garis di atas TOTAL tidak berubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_146 = {
   version: "2.0.146",
@@ -506,6 +526,24 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.148",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_148.title,
+    summary:
+      "Ekor Line Feed struk 58mm Mode Modern dikurangi menjadi 2x 0x0A (~6 mm) tanpa ESC d dan raster tetap dipangkas tepat setelah baris tinta terakhir, sehingga ruang kosong di bawah Terima kasih hampir hilang; drain Bluetooth tetap aman v2.0.144.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
+  {
+    version: "2.0.147",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_147.title,
+    summary:
+      "Ekor Line Feed struk 58mm Mode Modern dikurangi dari 6x ke 4x 0x0A agar sisa kertas di bawah Terima kasih lebih pendek (~1 cm), sementara drain Bluetooth tetap aman v2.0.144 (600 ms + proporsional) sehingga footer tetap tercetak utuh.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.146",
     badge: "Perbaikan",

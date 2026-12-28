@@ -367,8 +367,8 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
                 outputStream.flush();
 
-                // v2.0.146: kembali ke drain aman v2.0.144 — settle 600 ms + drain proporsional
-                // (maks 5 dtk) agar ekor payload (footer "Terima kasih" + 6x LF) selesai sebelum socket ditutup.
+                // v2.0.147: drain aman v2.0.144 (600 ms + proporsional, maks 5 dtk) — footer utuh
+                // meski ekor hanya 5x LF (lebih hemat kertas daripada v2.0.146).
                 long drainWaitMs = FLUSH_SETTLE_MS
                         + Math.min(5000L, (long) Math.ceil((escPosBytes.length * 1000.0) / BT_DRAIN_BYTES_PER_SEC));
                 try {

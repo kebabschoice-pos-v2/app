@@ -29,8 +29,8 @@ export const THERMAL_ITEM_GAP_PX = 12;
 export const THERMAL_TOTAL_GAP_PX = 8;
 /** Feed ESC d Mode Modern 58mm — v2.0.145: 0 (hanya LF ASCII di ekor, hindari feed ganda). */
 export const THERMAL_MODERN58_FEED_LINES = 0;
-/** Jumlah byte Line Feed ASCII (0x0A) murni di ekor payload raster 58mm (v2.0.146: 6 ≈ ~1,5 cm, footer tidak terpotong). */
-export const THERMAL_MODERN58_LF_TAIL_BYTES = 6;
+/** Jumlah byte Line Feed ASCII (0x0A) murni di ekor payload raster 58mm (v2.0.148: 2 ≈ ~6 mm, minimal agar kertas tidak kosong; drain BT 600 ms tetap aman). */
+export const THERMAL_MODERN58_LF_TAIL_BYTES = 2;
 /** Ruang bawah minimal di kanvas setelah footer (dipangkas raster; tidak boros kertas). */
 export const THERMAL_BOTTOM_SAFETY_PX = 4;
 /** Threshold luminance 1-bit raster 58mm Mode Modern — lebih pekat di kertas thermal. */

@@ -27,12 +27,14 @@ export const THERMAL_DIVIDER_META_BELOW_PX = 18;
 export const THERMAL_ITEM_GAP_PX = 12;
 /** Jarak baris TOTAL ke TUNAI/non-tunai. */
 export const THERMAL_TOTAL_GAP_PX = 8;
-/** Feed kertas bawah default Mode Modern 58mm (ESC d 6). */
-export const THERMAL_MODERN58_FEED_LINES = 6;
-/** Jumlah byte Line Feed ASCII (0x0A) murni di ekor payload raster 58mm (v2.0.142). */
-export const THERMAL_MODERN58_LF_TAIL_BYTES = 7;
-/** Ruang bawah aman di kanvas agar baris terakhir (Terima kasih) tidak terpotong. */
-export const THERMAL_BOTTOM_SAFETY_PX = 10;
+/** Feed ESC d Mode Modern 58mm — v2.0.145: 0 (hanya LF ASCII di ekor, hindari feed ganda). */
+export const THERMAL_MODERN58_FEED_LINES = 0;
+/** Jumlah byte Line Feed ASCII (0x0A) murni di ekor payload raster 58mm (v2.0.145: 4 ≈ ~1 cm). */
+export const THERMAL_MODERN58_LF_TAIL_BYTES = 4;
+/** Ruang bawah minimal di kanvas setelah footer (dipangkas raster; tidak boros kertas). */
+export const THERMAL_BOTTOM_SAFETY_PX = 4;
+/** Threshold luminance 1-bit raster 58mm Mode Modern — lebih pekat di kertas thermal. */
+export const THERMAL_MODERN58_LUMINANCE_THRESHOLD = 195;
 /**
  * Mode Modern 58mm: jangan ganti celah putih kanvas dengan ESC J (banyak printer BT 58mm feed kurang → baris menumpuk).
  * Celah vertikal tetap dikirim sebagai baris putih GS v 0 (WYSIWYG 1:1 dengan piksel kanvas).
@@ -42,11 +44,11 @@ export const THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J = false;
 /** Poppins offline-first untuk Mode Modern 58mm (v2.0.140). */
 export const MODERN_THERMAL_FONT_STACK = THERMAL_POPPINS_FONT_STACK;
 
-/** Teks biasa Poppins 400 — Sedang (100). */
+/** Teks biasa Poppins 500 — Sedang (100). */
 export const THERMAL_58MM_REGULAR_PX_SEDANG = 21;
 /** Teks utama Poppins 700 — Sedang (100); sama untuk item & TOTAL. */
 export const THERMAL_58MM_MAIN_PX_SEDANG = 26;
-/** Teks biasa Poppins 400 — Besar (120). */
+/** Teks biasa Poppins 500 — Besar (120). */
 export const THERMAL_58MM_REGULAR_PX_BESAR = 24;
 /** Teks utama Poppins 700 — Besar (120). */
 export const THERMAL_58MM_MAIN_PX_BESAR = 30;
@@ -191,7 +193,7 @@ export function getModernThermalFontStack(_weight?: ThermalFontWeight): string {
 export type ThermalCanvasEmphasis = "body" | "store" | "meta" | "item" | "total";
 
 /**
- * Hierarki Poppins 2 ukuran (v2.0.140): hanya item & TOTAL Poppins 700; sisanya 400.
+ * Hierarki Poppins 2 ukuran (v2.0.145): item & TOTAL 700; sisanya Medium 500 (lebih pekat di thermal).
  */
 export function modernThermalCanvasFont(
   px: number,
@@ -199,7 +201,7 @@ export function modernThermalCanvasFont(
   emphasis: ThermalCanvasEmphasis = "body",
 ): string {
   const size = Math.max(8, Math.round(px));
-  const w = emphasis === "item" || emphasis === "total" ? 700 : 400;
+  const w = emphasis === "item" || emphasis === "total" ? 700 : 500;
   return `${w} ${size}px ${MODERN_THERMAL_FONT_STACK}`;
 }
 

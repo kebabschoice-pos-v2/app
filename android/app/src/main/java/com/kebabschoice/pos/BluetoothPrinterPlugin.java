@@ -65,13 +65,14 @@ public class BluetoothPrinterPlugin extends Plugin {
     public static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
     private static final int WRITE_CHUNK_BYTES = 4096;
-    private static final long FLUSH_SETTLE_MS = 600L;
+    /** v2.0.145: settle singkat 250 ms setelah flush; drain proporsional lebih kecil, footer tetap utuh. */
+    private static final long FLUSH_SETTLE_MS = 250L;
     /**
      * Estimasi throughput SPP Bluetooth 58mm murah (byte/detik) untuk menghitung waktu tunggu
-     * drain sebelum socket ditutup (v2.0.144). Menutup socket terlalu cepat memotong ekor
-     * payload sehingga footer "Terima kasih" dan feed kertas tidak pernah tercetak.
+     * drain sebelum socket ditutup. Menutup socket terlalu cepat memotong ekor payload sehingga
+     * footer "Terima kasih" dan feed kertas tidak pernah tercetak (v2.0.144/145).
      */
-    private static final long BT_DRAIN_BYTES_PER_SEC = 8000L;
+    private static final long BT_DRAIN_BYTES_PER_SEC = 16000L;
 
     private final ExecutorService printExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "KebabsChoice-BT-SPP");
@@ -366,12 +367,10 @@ public class BluetoothPrinterPlugin extends Plugin {
                 }
                 outputStream.flush();
 
-                // v2.0.144: jangan tutup socket hanya setelah 600ms tetap. OutputStream Bluetooth
-                // mengembalikan kontrol sebelum seluruh byte benar-benar terkirim ke printer, dan
-                // socket.close() yang terlalu cepat memotong ekor payload (footer "Terima kasih"
-                // ikut hilang). Tunggu drain proporsional dengan ukuran payload.
+                // v2.0.145: settle 250 ms + drain proporsional ringan (maks 1,5 dtk) agar cetak cepat
+                // tetapi ekor payload (footer "Terima kasih" + 4x LF) tetap selesai sebelum socket ditutup.
                 long drainWaitMs = FLUSH_SETTLE_MS
-                        + Math.min(5000L, (long) Math.ceil((escPosBytes.length * 1000.0) / BT_DRAIN_BYTES_PER_SEC));
+                        + Math.min(1500L, (long) Math.ceil((escPosBytes.length * 1000.0) / BT_DRAIN_BYTES_PER_SEC));
                 try {
                     Thread.sleep(drainWaitMs);
                 } catch (InterruptedException ie) {

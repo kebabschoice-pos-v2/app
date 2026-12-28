@@ -375,7 +375,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word", ...tightLineHeightStyle(storeNamePx) }}
               className={cn(
                 "tracking-normal text-zinc-950",
-                modern58 ? "font-normal" : cn("leading-tight", thermalBold ? "font-black" : "font-bold"),
+                modern58 ? "font-medium" : cn("leading-tight", thermalBold ? "font-black" : "font-bold"),
               )}
             >
               {printableStoreTitle}
@@ -422,11 +422,11 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           className={cn(modernGapClass("space-y-0.5", "space-y-0"), "text-zinc-700", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           <div className="flex justify-between items-center gap-2 overflow-hidden">
-            <span className={cn("shrink-0 text-zinc-950", modern58 ? "font-normal" : "font-bold")}>{compactHeader.orderLineLeft}</span>
+            <span className={cn("shrink-0 text-zinc-950", modern58 ? "font-medium" : "font-bold")}>{compactHeader.orderLineLeft}</span>
             <span className="truncate text-right text-zinc-900">{compactHeader.orderLineRight}</span>
           </div>
           <div className="flex justify-between items-baseline gap-2 overflow-hidden">
-            <span className={cn("truncate text-zinc-900", modern58 ? "font-normal" : "font-semibold")}>{compactHeader.detailLineLeft}</span>
+            <span className={cn("truncate text-zinc-900", modern58 ? "font-medium" : "font-semibold")}>{compactHeader.detailLineLeft}</span>
             <span className="shrink-0 text-right text-zinc-900">{compactHeader.detailLineRight}</span>
           </div>
 
@@ -440,10 +440,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               {(data.queueNumber || data.customerQueueName) && (
                 <div
                   style={{ fontSize: `${metaTextPx}px`, ...tightLineHeightStyle(metaTextPx) }}
-                  className={cn("text-zinc-800 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
+                  className={cn("text-zinc-800 uppercase", modern58 ? "font-medium" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
                   Antrean:{" "}
-                  <span className={cn("text-zinc-950", modern58 ? "font-normal" : "font-black")}>
+                  <span className={cn("text-zinc-950", modern58 ? "font-medium" : "font-black")}>
                     {sanitizeEscPosText([data.queueNumber, data.customerQueueName].filter(Boolean).join(" - "))}
                   </span>
                 </div>
@@ -454,9 +454,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                     fontSize: `${Math.max(9, metaTextPx - 1)}px`,
                     ...tightLineHeightStyle(Math.max(9, metaTextPx - 1)),
                   }}
-                  className={cn("text-zinc-600 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
+                  className={cn("text-zinc-600 uppercase", modern58 ? "font-medium" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
-                  Kode Ojol: <span className={cn("text-zinc-950", modern58 ? "font-normal" : "font-black")}>{sanitizeEscPosText(data.ojolOrderCode)}</span>
+                  Kode Ojol: <span className={cn("text-zinc-950", modern58 ? "font-medium" : "font-black")}>{sanitizeEscPosText(data.ojolOrderCode)}</span>
                 </div>
               )}
             </div>
@@ -520,21 +520,21 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           )}
 
           {showDiscount && discountVal > 0 && (
-            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-medium" : "font-medium")}>
               <span>Diskon Promosi</span>
               <span>-{formatRupiah(discountVal)}</span>
             </div>
           )}
 
           {Number(data.voucherDiscount) > 0 && (
-            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-medium" : "font-medium")}>
               <span>Voucher{data.voucherCode ? ` (${data.voucherCode})` : ""}</span>
               <span>-{formatRupiah(Number(data.voucherDiscount))}</span>
             </div>
           )}
 
           {Number(data.loyaltyDiscount) > 0 && (
-            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-medium" : "font-medium")}>
               <span>Tukar Poin</span>
               <span>-{formatRupiah(Number(data.loyaltyDiscount))}</span>
             </div>
@@ -567,7 +567,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             style={{ fontSize: `${totalDisplayPx}px`, ...mainLineHeightStyle(totalDisplayPx) }}
             className={cn(
               "flex justify-between items-baseline border-t border-dashed border-zinc-400 text-zinc-950",
-              modern58 ? "mt-3 pt-3" : "pt-1",
+              modern58 ? "border-t-0 mt-0 pt-0" : "pt-1",
               totalWeightClass,
             )}
           >
@@ -639,7 +639,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             {qrLabel && (
               <p
                 style={{ fontSize: `${Math.max(9, footerTextPx - 1)}px` }}
-                className={cn("text-zinc-700 text-center tracking-wide", modern58 ? "font-normal" : "font-bold")}
+                className={cn("text-zinc-700 text-center tracking-wide", modern58 ? "font-medium" : "font-bold")}
               >
                 {qrLabel}
               </p>

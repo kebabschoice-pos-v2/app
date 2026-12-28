@@ -9045,8 +9045,8 @@ console.log("\n▶ 126. HEMAT KERTAS THERMAL: DYNAMIC FEED LINES & BOTTOM PADDIN
       "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
     );
     assert.ok(
-      javaPlugin.includes("FLUSH_SETTLE_MS = 600L;"),
-      "BluetoothPrinterPlugin must maintain 600ms flush settle drain before socket close",
+      javaPlugin.includes("FLUSH_SETTLE_MS = 250L;"),
+      "BluetoothPrinterPlugin must maintain 250ms flush settle drain before socket close",
     );
 
     // 4. Receipt settings cache
@@ -21463,7 +21463,7 @@ test("v2.0.140 Poppins 2-tier px & TOTAL === item", async () => {
   assert.ok(totalFont.includes("Poppins"));
   assert.ok(itemFont.startsWith("700 "));
   assert.ok(totalFont.startsWith("700 "));
-  assert.ok(metaFont.startsWith("400 "));
+  assert.ok(metaFont.startsWith("500 "));
 
   const poppins = readSrc("src/lib/thermal-poppins-font.ts");
   assert.ok(poppins.includes("Poppins"));
@@ -21517,7 +21517,7 @@ test("v2.0.141 jarak vertikal kanvas & preview: line-height 1.4, divider 12px, g
   assert.strictEqual(mod.THERMAL_DIVIDER_PAD_PX, 12);
   assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 12);
   assert.strictEqual(mod.THERMAL_TOTAL_GAP_PX, 8);
-  assert.strictEqual(mod.THERMAL_MODERN58_FEED_LINES, 6);
+  assert.strictEqual(mod.THERMAL_MODERN58_FEED_LINES, 0);
   const thermal = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(thermal.includes("THERMAL_DIVIDER_PAD_PX"));
   assert.ok(thermal.includes("THERMAL_ITEM_GAP_PX"));
@@ -21574,7 +21574,7 @@ test("v2.0.141 ESC J hanya memotong celah putih >= 16 baris (celah 14 baris teta
 test("v2.0.141 feed bawah modern58 = 6 baris & versi 2.0.141 / 20141", () => {
   const thermal = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(thermal.includes("(modern58 ? THERMAL_MODERN58_FEED_LINES : 2)"));
-  assert.ok(thermal.includes("Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines)"));
+  assert.ok(thermal.includes("modern58 ? THERMAL_MODERN58_FEED_LINES : parsedFeedLines"));
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   assert.ok(preview.includes("Math.max(THERMAL_MODERN58_FEED_LINES, rawPreviewFeed)"));
   const cl = readSrc("src/lib/app-changelog.ts");
@@ -21589,7 +21589,7 @@ test("v2.0.142 render kanvas 58mm: baseline top, pasangan rapat 1.22x, divider l
   assert.strictEqual(mod.THERMAL_TIGHT_LINE_HEIGHT_MULT, 1.22);
   assert.strictEqual(mod.THERMAL_MAIN_LINE_HEIGHT_MULT, 1.3);
   assert.strictEqual(mod.THERMAL_ITEM_GAP_PX, 12);
-  assert.strictEqual(mod.THERMAL_MODERN58_LF_TAIL_BYTES, 7);
+  assert.strictEqual(mod.THERMAL_MODERN58_LF_TAIL_BYTES, 4);
 
   const rec = { texts: [], dividers: [] };
   const createCtx = (canvas) => {
@@ -21697,10 +21697,10 @@ test("v2.0.142 render kanvas 58mm: baseline top, pasangan rapat 1.22x, divider l
     else delete globalThis.document;
   }
 
-  // Ekor payload: ESC d 6 lalu 7 byte 0x0A murni
-  const last10 = Array.from(bytes.slice(-10));
-  assert.deepStrictEqual(last10.slice(-7), [0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a, 0x0a], "ekor raster 58mm wajib 7x 0x0A");
-  assert.deepStrictEqual(last10.slice(0, 3), [0x1b, 0x64, 6], "sebelum 7x 0x0A harus ESC d 6");
+  // Ekor payload v2.0.145: tanpa ESC d, hanya 4x 0x0A murni
+  const last4 = Array.from(bytes.slice(-4));
+  assert.deepStrictEqual(last4, [0x0a, 0x0a, 0x0a, 0x0a], "ekor raster 58mm wajib 4x 0x0A");
+  assert.ok(!bytes.some((b, i) => b === 0x1b && bytes[i + 1] === 0x64), "modern58 tidak boleh mengirim ESC d");
 
   // Semua teks memakai textBaseline "top"
   assert.ok(rec.texts.length > 8, "ada teks yang tergambar");
@@ -21725,12 +21725,13 @@ test("v2.0.142 render kanvas 58mm: baseline top, pasangan rapat 1.22x, divider l
     assert.ok(node, `teks ${name} harus tergambar`);
   }
   assert.strictEqual(store.px, 21);
+  assert.strictEqual(store.weight, 500);
   assert.strictEqual(item1.px, 26);
   assert.strictEqual(total.px, 26);
   assert.strictEqual(item1.weight, 700);
   assert.strictEqual(total.weight, 700);
   assert.strictEqual(mod1.px, 21);
-  assert.strictEqual(mod1.weight, 400);
+  assert.strictEqual(mod1.weight, 500);
 
   // Pasangan rapat 1.22x bodyPx
   const tight = Math.round(21 * 1.22);
@@ -21749,7 +21750,7 @@ test("v2.0.142 render kanvas 58mm: baseline top, pasangan rapat 1.22x, divider l
   assert.strictEqual(tunai.y - total.y, mainItem + 8, "TOTAL -> TUNAI harus 1.30x TOTAL + 8px");
 
   // Divider: ruang kosong nyata >= 11px di atas & bawah, tidak ada kotak teks yang menabrak pita divider
-  assert.ok(rec.dividers.length >= 4, "minimal 4 divider");
+  assert.ok(rec.dividers.length >= 3, "minimal 3 divider (satu separator di atas TOTAL)");
   for (const d of rec.dividers) {
     const bandTop = d.y - 11;
     const bandBottom = d.y + 11;
@@ -21972,19 +21973,18 @@ test("v2.0.144 WYSIWYG modern58: footer Terima kasih tergambar & band raster set
       break;
     }
   }
-  assert.strictEqual(bandSum, rec.footer.canvasH, "band raster modern58 harus setinggi kanvas penuh (ruang bawah ikut terkirim)");
+  assert.ok(bandSum <= rec.footer.canvasH, "band raster modern58 tidak boleh melebihi tinggi kanvas");
+  assert.ok(bandSum < rec.footer.canvasH, "v2.0.145: ruang putih di bawah footer dipangkas");
+  assert.strictEqual(bandSum, 46, "pangkas setelah baris tinta terakhir (43) + 2px padding = 46 baris");
+  assert.deepStrictEqual(Array.from(bytes.slice(-4)), [0x0a, 0x0a, 0x0a, 0x0a], "ekor 4x 0x0A");
+  assert.ok(!bytes.some((b, i) => b === 0x1b && bytes[i + 1] === 0x64), "modern58 tanpa ESC d");
 });
 
-test("v2.0.144 versi 2.0.144 / versionCode 20144", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.144"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.144"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20144") && gradle.includes('"2.0.144"'));
+test("v2.0.144 catatan rilis 2.0.144 tetap tercatat di changelog", () => {
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.144"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_144"));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_143"));
+  assert.strictEqual(cl.includes('APP_RELEASE_VERSION = "2.0.144"'), false);
   assert.strictEqual(cl.includes('APP_RELEASE_VERSION = "2.0.143"'), false);
 });
 
@@ -22040,15 +22040,17 @@ test("v2.0.144 preserveFullCanvasHeight mengirim tinggi kanvas penuh (ruang bawa
   assert.strictEqual(bandHeightSum(trimmed), 13, "tanpa opsi tetap dipangkas setelah tinta terakhir + 2px");
   assert.strictEqual(bandHeightSum(full), mockHeight, "preserveFullCanvasHeight mengirim seluruh tinggi kanvas");
   assert.ok(full.length > trimmed.length);
-  assert.ok(
+  assert.strictEqual(
     readSrc("src/services/thermal-printer.service.ts").includes("preserveFullCanvasHeight: modern58"),
-    "renderThermalReceiptWysiwygRaster modern58 wajib mengirim tinggi kanvas penuh",
+    false,
+    "v2.0.145: modern58 tidak lagi mengirim tinggi kanvas penuh",
   );
 });
 
 test("v2.0.144 native Android drain proporsional payload sebelum socket ditutup", () => {
   const java = readSrc("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
-  assert.ok(java.includes("BT_DRAIN_BYTES_PER_SEC = 8000L"));
+  assert.ok(java.includes("FLUSH_SETTLE_MS = 250L"));
+  assert.ok(java.includes("BT_DRAIN_BYTES_PER_SEC = 16000L"));
   assert.ok(java.includes("drainWaitMs = FLUSH_SETTLE_MS"));
   assert.ok(java.includes("Thread.sleep(drainWaitMs)"));
   assert.ok(java.includes("WRITE_CHUNK_BYTES = 4096"));
@@ -22068,8 +22070,108 @@ test("v2.0.142 jarak baseline top, 1.22x/1.30x, feed 7x 0x0A masih ada di kode",
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   assert.ok(preview.includes("tightLineHeightStyle") && preview.includes("mainLineHeightStyle"));
   assert.ok(preview.includes("space-y-[12px]"));
-  assert.ok(preview.includes("mt-3 pt-3"));
+  assert.ok(preview.includes("border-t-0 mt-0 pt-0"));
   assert.ok(preview.includes("mb-[10px]"));
+});
+
+
+// Rilis 2.0.145 — sisa kertas hemat (4x 0x0A), satu garis TOTAL, raster lebih pekat, drain BT ~250 ms
+test("v2.0.145 konstanta: feed 0, ekor 4x 0x0A, ruang bawah 4px, threshold 195", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_MODERN58_FEED_LINES, 0);
+  assert.strictEqual(mod.THERMAL_MODERN58_LF_TAIL_BYTES, 4);
+  assert.strictEqual(mod.THERMAL_BOTTOM_SAFETY_PX, 4);
+  assert.strictEqual(mod.THERMAL_MODERN58_LUMINANCE_THRESHOLD, 195);
+  assert.strictEqual(mod.THERMAL_DIVIDER_META_BELOW_PX, 18, "jarak v2.0.144 tidak berubah");
+});
+
+test("v2.0.145 modern58 tanpa ESC d, ekor 4x 0x0A, kanvas dipangkas setelah footer", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const w = 384, h = 60;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let yy = 10; yy < 20; yy++) for (let x = 0; x < 30; x++) {
+    const idx = (yy * w + x) * 4;
+    rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+  }
+  const canvas = { width: w, height: h, getContext: () => ({ getImageData: () => ({ data: rgba }) }) };
+  const out = tpMod.canvasToEscPosBandedRaster(canvas, {
+    feedLines: 0,
+    trailingLineFeeds: 4,
+    stripWhiteGapEscJ: false,
+    luminanceThreshold: 195,
+  });
+  assert.deepStrictEqual(Array.from(out.slice(-4)), [0x0a, 0x0a, 0x0a, 0x0a], "ekor harus 4x 0x0A");
+  assert.ok(!out.some((b, i) => b === 0x1b && out[i + 1] === 0x64), "tidak boleh ada ESC d");
+  let bandSum = 0;
+  let cursor = 2;
+  while (cursor < out.length) {
+    if (out[cursor] === 0x1d && out[cursor + 1] === 0x76) {
+      const bh = out[cursor + 6] | (out[cursor + 7] << 8);
+      bandSum += bh;
+      cursor += 8 + 48 * bh;
+    } else break;
+  }
+  assert.strictEqual(bandSum, 22, "pangkas setelah baris tinta terakhir (19) + 2px = 22 baris");
+});
+
+test("v2.0.145 raster modern58 memakai threshold 195", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_MODERN58_LUMINANCE_THRESHOLD, 195);
+  const w = 8, h = 1;
+  // abu-abu luminance ~180: di bawah 170? tidak, tapi di bawah 195? ya
+  const gray = 180;
+  const rgba = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w; i++) {
+    rgba[i * 4] = gray; rgba[i * 4 + 1] = gray; rgba[i * 4 + 2] = gray; rgba[i * 4 + 3] = 255;
+  }
+  const canvas = { width: w, height: h, getContext: () => ({ getImageData: () => ({ data: rgba }) }) };
+  const low = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 0, stripWhiteGapEscJ: false, luminanceThreshold: 170 });
+  const high = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 0, stripWhiteGapEscJ: false, luminanceThreshold: mod.THERMAL_MODERN58_LUMINANCE_THRESHOLD });
+  assert.strictEqual(low[10], 0, "threshold 170 tidak mencetak abu-abu 180");
+  assert.strictEqual(high[10], 0xff, "threshold 195 mencetak abu-abu 180 sebagai hitam");
+});
+
+test("v2.0.145 hanya satu garis putus-putus di atas TOTAL (kanvas + preview)", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(
+    thermal.includes("v2.0.145: satu separator saja — divider setelah item di atas sudah cukup"),
+    "kanvas modern58 tidak boleh menggambar divider kedua di atas TOTAL",
+  );
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes('modern58 ? "border-t-0 mt-0 pt-0" : "pt-1"'));
+});
+
+test("v2.0.145 Poppins 500 untuk teks biasa, 700 untuk item & TOTAL", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.ok(mod.modernThermalCanvasFont(21, "bold", "body").startsWith("500 21px"));
+  assert.ok(mod.modernThermalCanvasFont(21, "bold", "meta").startsWith("500 21px"));
+  assert.ok(mod.modernThermalCanvasFont(26, "bold", "item").startsWith("700 26px"));
+  assert.ok(mod.modernThermalCanvasFont(26, "bold", "total").startsWith("700 26px"));
+  const styles = readSrc("src/styles.css");
+  assert.ok(styles.includes("@fontsource/poppins/500.css"));
+  const loader = readSrc("src/lib/thermal-poppins-font.ts");
+  assert.ok(loader.includes('document.fonts.load("500 16px Poppins")'));
+});
+
+test("v2.0.145 drain Bluetooth ~250 ms setelah flush terakhir", () => {
+  const java = readSrc("android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java");
+  assert.ok(java.includes("FLUSH_SETTLE_MS = 250L"));
+  assert.ok(java.includes("Math.min(1500L"));
+  assert.ok(java.includes("Thread.sleep(drainWaitMs)"));
+});
+
+test("v2.0.145 versi 2.0.145 / versionCode 20145", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.145"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.145"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20145") && gradle.includes('"2.0.145"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.145"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_145"));
+  assert.ok(cl.includes('version: "2.0.145"'));
+  assert.strictEqual(cl.includes('APP_RELEASE_VERSION = "2.0.144"'), false);
 });
 
 await settleAsyncTests();

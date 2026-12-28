@@ -1,4 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.144";
+export const APP_RELEASE_VERSION = "2.0.145";
+
+export const APP_RELEASE_NOTES_v2_0_145 = {
+  version: "2.0.145",
+  title: "Struk 58mm Mode Modern: sisa kertas lebih hemat, satu garis TOTAL, cetak lebih pekat & cepat",
+  bullets: [
+    "Feed bawah kini cukup 4x Line Feed (0x0A) tanpa ESC d dan ruang putih di bawah 'Terima kasih' dipangkas sehingga sisa kertas ~1 cm",
+    "Garis putus-putus ganda di atas TOTAL dihapus — hanya satu separator antara item dan TOTAL",
+    "Ambang luminance raster 58mm dinaikkan ke 195 dengan Poppins 500 untuk teks biasa dan Poppins 700 untuk item & TOTAL agar hasil cetak lebih pekat",
+    "Drain Bluetooth Android dipercepat ke ~250 ms setelah flush terakhir dengan footer tetap tercetak utuh",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_144 = {
   version: "2.0.144",
@@ -485,6 +496,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.145",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_145.title,
+    summary:
+      "Struk 58mm Mode Modern kini memangkas ruang putih bawah dan hanya mengirim 4x Line Feed, menghapus garis putus ganda di atas TOTAL, mencetak lebih pekat dengan threshold 195 + Poppins 500/700, dan drain Bluetooth dipercepat ke ~250 ms.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.144",
     badge: "Perbaikan",

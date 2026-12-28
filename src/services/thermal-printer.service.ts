@@ -109,6 +109,7 @@ import {
   THERMAL_MODERN58_LF_TAIL_BYTES,
   THERMAL_BOTTOM_SAFETY_PX,
   THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J,
+  THERMAL_MODERN58_LUMINANCE_THRESHOLD,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   modernThermalCanvasFont,
@@ -1187,6 +1188,7 @@ export function canvasToEscPosBandedRaster(
     /**
      * Mode raster penuh (stripWhiteGapEscJ=false): kirim seluruh tinggi kanvas termasuk ruang kosong
      * bawah (ruang aman footer), bukan dipangkas setelah baris tinta terakhir (v2.0.144).
+     * v2.0.145: tidak dipakai lagi oleh modern58 (kanvas dipangkas setelah footer agar tidak boros kertas).
      */
     preserveFullCanvasHeight?: boolean;
   },
@@ -1218,7 +1220,7 @@ export function canvasToEscPosBandedRaster(
 
   if (!stripWhiteGapEscJ) {
     // WYSIWYG penuh: setiap baris kanvas (termasuk celah putih antar item/divider dan ruang bawah)
-    // dikirim sebagai raster GS v 0. v2.0.144: jangan pangkas ruang bawah agar tinggi 1:1 dengan kanvas.
+    // dikirim sebagai raster GS v 0. v2.0.145: ruang putih di bawah footer terakhir dipangkas.
     const fullHeight =
       options?.preserveFullCanvasHeight && height > 0 ? height : trimmedHeight;
     for (let sy = 0; sy < fullHeight; sy += BAND_HEIGHT) {
@@ -1795,7 +1797,7 @@ export async function renderThermalReceiptWysiwygRaster(
 
     // Grand Total Row
     if (modern58) {
-      dividerGap(THERMAL_DIVIDER_PAD_PX, THERMAL_DIVIDER_PAD_PX);
+      // v2.0.145: satu separator saja — divider setelah item di atas sudah cukup, jangan gambar garis kedua di atas TOTAL
     } else {
       y += 2;
       if (draw) dividerStroke();
@@ -1920,16 +1922,18 @@ export async function renderThermalReceiptWysiwygRaster(
     : modern58
       ? 4
       : 2;
-  const feedLines = modern58 ? Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines) : parsedFeedLines;
+  // v2.0.145: modern58 tidak mengirim ESC d — ekor kertas cukup 4x LF ASCII (0x0A)
+  const feedLines = modern58 ? THERMAL_MODERN58_FEED_LINES : parsedFeedLines;
 
-  // Convert to banded 1-bit monochrome raster (modern 58mm: raster penuh tanpa ESC J, tinggi kanvas utuh, ESC d 6 + 7x 0x0A)
+  // Convert to banded 1-bit monochrome raster
+  // modern 58mm (v2.0.145): raster WYSIWYG tanpa ESC J, dipangkas setelah tinta terakhir (footer), 4x 0x0A, tanpa ESC d, threshold 195
   return canvasToEscPosBandedRaster(renderCanvas, {
     openDrawer: payload.openDrawer,
     autoCut: payload.autoCut,
     feedLines,
+    luminanceThreshold: modern58 ? THERMAL_MODERN58_LUMINANCE_THRESHOLD : undefined,
     trailingLineFeeds: modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES : 0,
     stripWhiteGapEscJ: modern58 ? THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J : true,
-    preserveFullCanvasHeight: modern58,
   });
 }
 

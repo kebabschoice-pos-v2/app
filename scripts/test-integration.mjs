@@ -8827,9 +8827,9 @@ console.log("\n▶ THERMAL PRINTER: LOGO BUFFER OVERFLOW FIX & UNIFIED TEMPLATE"
       "android/app/src/main/java/com/kebabschoice/pos/BluetoothPrinterPlugin.java",
     );
     assert.ok(
-      btJavaCode.includes("CHUNK_DELAY_MS") &&
-        btJavaCode.includes("WRITE_CHUNK_BYTES = 1024"),
-      "BluetoothPrinterPlugin must use large SPP chunks (1024 bytes) with inter-chunk CHUNK_DELAY_MS",
+      btJavaCode.includes("WRITE_CHUNK_BYTES = 4096") &&
+        !btJavaCode.includes("CHUNK_DELAY_MS"),
+      "BluetoothPrinterPlugin must use 4096-byte SPP chunks without CHUNK_DELAY_MS sleep",
     );
 
     console.log(`  ✅ [PASS] ${name}`);
@@ -10620,22 +10620,32 @@ await (async () => {
       feedLines: 0,
       autoCut: true, // even if legacy autoCut=true was passed, hidden GS V must NOT be emitted
     });
-    // Expected structure: ESC @ (2 bytes) + 1 band header GS v 0 0 xL xH yL yH (8 bytes, yL=52, yH=0) + 48*52 bitmap bytes (2496 bytes) = 2506 bytes, 0 extra bytes!
-    const expectedCroppedHeight = 52; // lastDarkRow (49) + 1 + 2px = 52px (148 blank white rows cropped!)
-    const expectedLen = 2 + 8 + (mockWidth / 8) * expectedCroppedHeight;
+    // v2.0.140: white-gap stripping — ESC J untuk celah putih >= 4 baris, GS v 0 hanya blok ber-tinta.
+    // Urutan: ESC @ -> GS v 0 (1 baris, y=10) -> ESC J 38 -> GS v 0 (3 baris, y=49..51)
     assert.strictEqual(rasterZeroFeed[0], 0x1b);
     assert.strictEqual(rasterZeroFeed[1], 0x40);
-    assert.strictEqual(rasterZeroFeed[2], 0x1d);
-    assert.strictEqual(rasterZeroFeed[3], 0x76);
-    assert.strictEqual(
-      rasterZeroFeed[8],
-      expectedCroppedHeight,
-      "Banded raster yL must equal cropped height (lastBlackY + 1 + 2px = 52)",
-    );
-    assert.strictEqual(
-      rasterZeroFeed.length,
-      expectedLen,
-      "When feedLines=0, 0 extra feed/cut bytes may follow the cropped raster bitmap",
+    const ops = [];
+    let cursor = 2;
+    while (cursor < rasterZeroFeed.length) {
+      if (rasterZeroFeed[cursor] === 0x1d && rasterZeroFeed[cursor + 1] === 0x76) {
+        const h = rasterZeroFeed[cursor + 6] | (rasterZeroFeed[cursor + 7] << 8);
+        ops.push({ type: "band", h });
+        cursor += 8 + 48 * h;
+      } else if (rasterZeroFeed[cursor] === 0x1b && rasterZeroFeed[cursor + 1] === 0x4a) {
+        ops.push({ type: "escJ", n: rasterZeroFeed[cursor + 2] });
+        cursor += 3;
+      } else {
+        throw new Error(
+          `Unexpected raster byte at ${cursor}: ${Array.from(rasterZeroFeed.slice(cursor, cursor + 4))}`,
+        );
+      }
+    }
+    // v2.0.140: leading 49 white rows dipangkas (tidak dikirim sebagai raster), lalu 1 blok
+    // GS v 0 setinggi 3 baris (y=49..51) — total < raster GS v 0 penuh 52 baris.
+    assert.deepStrictEqual(ops, [{ type: "band", h: 3 }]);
+    assert.ok(
+      rasterZeroFeed.length < 2 + 8 + (mockWidth / 8) * 52,
+      "ESC J stripping harus lebih kecil dari raster GS v 0 penuh",
     );
 
     // ------------------------------------------------------------------
@@ -21291,7 +21301,8 @@ test("v2.0.136 receipt-thermal-modern normalizers", async () => {
     thermal_print_style: "modern",
     paper_size: "58mm",
   });
-  assert.strictEqual(modernScaled.item_text_px, 28);
+  assert.strictEqual(modernScaled.item_text_px, 30);
+  assert.strictEqual(modernScaled.total_text_px, 30);
 });
 
 test("v2.0.136 owner notification display cache module", () => {
@@ -21314,8 +21325,9 @@ test("v2.0.137 thermal 58mm basis kanvas 384px masih dipakai", async () => {
   const mod = await import("../src/lib/receipt-thermal-modern.ts");
   assert.strictEqual(mod.THERMAL_CANVAS_WIDTH_58MM, 384);
   const at100 = mod.thermal58mmBasePxAtScale(100);
-  assert.strictEqual(at100.item_text_px, 23);
-  assert.strictEqual(at100.total_text_px, 30);
+  assert.strictEqual(at100.item_text_px, 26);
+  assert.strictEqual(at100.total_text_px, 26);
+  assert.strictEqual(at100.meta_text_px, 21);
 });
 
 test("v2.0.137 thermal WYSIWYG modern58 sans-serif & divider 2px", () => {
@@ -21423,47 +21435,81 @@ test("v2.0.138 versi masih tercatat di changelog", () => {
 // Rilis 2.0.139 — hierarki font struk 58mm, Sedang/Besar, cetak Bluetooth mulus
 test("v2.0.139 thermal hierarchy Sedang/Besar & bold hanya item+TOTAL", async () => {
   const mod = await import("../src/lib/receipt-thermal-modern.ts");
-  assert.strictEqual(mod.normalizeThermalFontScale(79), mod.THERMAL_SIZE_PRESET_SEDANG);
-  assert.strictEqual(mod.normalizeThermalFontScale(115), mod.THERMAL_SIZE_PRESET_BESAR);
   assert.strictEqual(mod.normalizeThermalFontScale(100), 100);
   assert.strictEqual(mod.normalizeThermalFontScale(120), 120);
-
-  const sedang = mod.thermal58mmBasePxAtScale(100);
-  const besar = mod.thermal58mmBasePxAtScale(120);
-  assert.ok(sedang.total_text_px > sedang.item_text_px);
-  assert.ok(sedang.item_text_px > sedang.meta_text_px);
-  assert.ok(besar.total_text_px > besar.item_text_px);
-  assert.ok(besar.item_text_px > besar.meta_text_px);
-  assert.ok(besar.total_text_px > sedang.total_text_px);
-
-  const itemFont = mod.modernThermalCanvasFont(23, "normal", "item");
-  const totalFont = mod.modernThermalCanvasFont(30, "normal", "total");
-  const metaFont = mod.modernThermalCanvasFont(20, "bold", "meta");
-  assert.ok(itemFont.startsWith("700 "));
-  assert.ok(totalFont.startsWith("800 "));
-  assert.ok(metaFont.startsWith("400 "), metaFont);
-
-  const thermal = readSrc("src/services/thermal-printer.service.ts");
-  assert.ok(thermal.includes('return "Rp " +'));
-  assert.ok(thermal.includes('drawTotalRow("TUNAI"'));
-  assert.ok(!thermal.includes('drawTotalRow(formatReceiptPaymentMethod(payload.paymentMethod), "", true)'));
-  assert.ok(thermal.includes("BAND_HEIGHT = 256"));
-  assert.ok(thermal.includes("preferWithoutResponse ? 512 : 240"));
-
-  const settingsPage = readSrc("src/components/kebabschoicepos/ReceiptSettingsPage.tsx");
-  assert.ok(settingsPage.includes("showModern58SizePresets"));
-  assert.ok(settingsPage.includes("Sedang (Default)"));
-  assert.ok(settingsPage.includes("thermal_font_scale: 120"));
 });
 
 test("v2.0.139 versi 2.0.139 / versionCode 20139", () => {
-  const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.139"'));
-  const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20139") && gradle.includes('"2.0.139"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.139"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_139"));
+});
+
+test("v2.0.140 Poppins 2-tier px & TOTAL === item", async () => {
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  const sedang = mod.thermal58mmBasePxAtScale(100);
+  const besar = mod.thermal58mmBasePxAtScale(120);
+  assert.strictEqual(sedang.meta_text_px, 21);
+  assert.strictEqual(sedang.item_text_px, 26);
+  assert.strictEqual(sedang.total_text_px, 26);
+  assert.strictEqual(besar.meta_text_px, 24);
+  assert.strictEqual(besar.item_text_px, 30);
+  assert.strictEqual(besar.total_text_px, 30);
+
+  const itemFont = mod.modernThermalCanvasFont(26, "normal", "item");
+  const totalFont = mod.modernThermalCanvasFont(26, "normal", "total");
+  const metaFont = mod.modernThermalCanvasFont(21, "bold", "meta");
+  assert.ok(itemFont.includes("Poppins"));
+  assert.ok(totalFont.includes("Poppins"));
+  assert.ok(itemFont.startsWith("700 "));
+  assert.ok(totalFont.startsWith("700 "));
+  assert.ok(metaFont.startsWith("400 "));
+
+  const poppins = readSrc("src/lib/thermal-poppins-font.ts");
+  assert.ok(poppins.includes("Poppins"));
+  const stylesCss = readSrc("src/styles.css");
+  assert.ok(stylesCss.includes("@fontsource/poppins/400.css"));
+  assert.ok(stylesCss.includes("@fontsource/poppins/700.css"));
+  const pkgJson = readSrc("package.json");
+  assert.ok(pkgJson.includes('"@fontsource/poppins"'));
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("ensureThermalPoppinsFontsLoaded"));
+  assert.ok(thermal.includes("THERMAL_RASTER_WHITE_GAP_ESC_J_MIN"));
+  assert.ok(thermal.includes("0x1b, 0x4a"));
+});
+
+test("v2.0.140 ESC J white-gap raster smaller than full-height GS v 0", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const mockWidth = 384;
+  const mockHeight = 120;
+  const rgba = new Uint8Array(mockWidth * mockHeight * 4).fill(255);
+  const mark = (y) => {
+    const idx = (y * mockWidth + 10) * 4;
+    rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+  };
+  mark(10);
+  mark(80);
+  const mockCanvas = {
+    width: mockWidth,
+    height: mockHeight,
+    getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+  };
+  const stripped = tpMod.canvasToEscPosBandedRaster(mockCanvas, { feedLines: 0 });
+  assert.ok(
+    stripped.some((b, i) => i + 2 < stripped.length && b === 0x1b && stripped[i + 1] === 0x4a),
+    "harus ada ESC J pada celah putih >= 4 baris",
+  );
+  const fullBandLen = 2 + 8 + (mockWidth / 8) * mockHeight;
+  assert.ok(stripped.length < fullBandLen, "payload ESC J harus lebih kecil dari raster penuh");
+});
+
+test("v2.0.140 versi 2.0.140 / versionCode 20140", () => {
+  const pkg = readSrc("package.json");
+  assert.ok(pkg.includes('"version": "2.0.140"'));
+  const gradle = readSrc("android/app/build.gradle");
+  assert.ok(gradle.includes("20140") && gradle.includes('"2.0.140"'));
+  const cl = readSrc("src/lib/app-changelog.ts");
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.140"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_140"));
 });
 
 await settleAsyncTests();

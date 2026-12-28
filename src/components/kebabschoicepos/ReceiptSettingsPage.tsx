@@ -1198,12 +1198,12 @@ export function ReceiptSettingsPage() {
                 </div>
 
 
-                {showModern58SizePresets ? (
+                {showModern58SizePresets && (
                   <div className="rounded-xl border border-border/80 bg-primary/5 p-3 space-y-3">
                     <div>
                       <p className="text-xs font-bold text-foreground mb-1">Ukuran Struk 58mm (Modern)</p>
                       <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
-                        Pilih Sedang atau Besar. Hanya nama pesanan &amp; TOTAL yang dicetak tebal; preview langsung
+                        Poppins offline — pilih Sedang atau Besar. Hanya item pesanan &amp; TOTAL tebal (ukuran sama); preview langsung
                         mengikuti.
                       </p>
                     </div>
@@ -1245,43 +1245,6 @@ export function ReceiptSettingsPage() {
                         )}
                       >
                         Besar
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-border/80 bg-primary/5 p-3 space-y-4">
-                    <div>
-                      <p className="text-xs font-bold text-foreground mb-1">Gaya Font Thermal 58mm (Modern)</p>
-                      <p className="text-[0.68rem] text-muted-foreground leading-relaxed">
-                        Sans-serif kanvas 384px untuk cetak Bluetooth/USB. Mode Cepat memakai font ROM ESC/POS printer.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => setForm({ ...form, thermal_font_weight: "bold" })}
-                        className={cn(
-                          "h-9 rounded-lg border text-xs font-bold",
-                          (form.thermal_font_weight ?? "bold") === "bold"
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-card text-muted-foreground",
-                        )}
-                      >
-                        Tebal (Default)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => setForm({ ...form, thermal_font_weight: "normal" })}
-                        className={cn(
-                          "h-9 rounded-lg border text-xs font-bold",
-                          form.thermal_font_weight === "normal"
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-card text-muted-foreground",
-                        )}
-                      >
-                        Normal
                       </button>
                     </div>
                   </div>

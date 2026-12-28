@@ -1,4 +1,5 @@
 import type { ReceiptSettings } from "@/lib/receipt-settings-cache";
+import { THERMAL_POPPINS_FONT_STACK } from "./thermal-poppins-font.ts";
 
 export type ThermalPrintStyle = "modern" | "fast";
 export type ThermalFontWeight = "bold" | "normal";
@@ -12,25 +13,35 @@ export const THERMAL_CANVAS_PAD_58MM = 7;
 /** Line-height vertikal agar baris tidak berdempetan di kertas fisik. */
 export const THERMAL_LINE_HEIGHT_MULT = 1.3;
 
-const MODERN_FONT_STACK =
-  '"Roboto", "Inter", "Segoe UI", Arial, sans-serif';
+/** Poppins offline-first untuk Mode Modern 58mm (v2.0.140). */
+export const MODERN_THERMAL_FONT_STACK = THERMAL_POPPINS_FONT_STACK;
+
+/** Teks biasa Poppins 400 — Sedang (100). */
+export const THERMAL_58MM_REGULAR_PX_SEDANG = 21;
+/** Teks utama Poppins 700 — Sedang (100); sama untuk item & TOTAL. */
+export const THERMAL_58MM_MAIN_PX_SEDANG = 26;
+/** Teks biasa Poppins 400 — Besar (120). */
+export const THERMAL_58MM_REGULAR_PX_BESAR = 24;
+/** Teks utama Poppins 700 — Besar (120). */
+export const THERMAL_58MM_MAIN_PX_BESAR = 30;
 
 /**
- * Ukuran font dasar kanvas 384px @ skala 100% — setara ~2.8–3mm body, ~4mm TOTAL di kertas 58mm.
+ * Referensi dokumentasi / logo_width default @ Sedang.
+ * Layout efektif memakai dua tier tetap di {@link resolveModern58mmLayoutPx}.
  */
 export const THERMAL_58MM_BASE_PX_AT_100 = {
-  store_name_px: 22,
-  header_info_px: 20,
-  meta_text_px: 20,
-  item_text_px: 23,
-  modifier_text_px: 20,
-  total_text_px: 30,
-  payment_text_px: 20,
-  footer_text_px: 20,
+  store_name_px: THERMAL_58MM_REGULAR_PX_SEDANG,
+  header_info_px: THERMAL_58MM_REGULAR_PX_SEDANG,
+  meta_text_px: THERMAL_58MM_REGULAR_PX_SEDANG,
+  item_text_px: THERMAL_58MM_MAIN_PX_SEDANG,
+  modifier_text_px: THERMAL_58MM_REGULAR_PX_SEDANG,
+  total_text_px: THERMAL_58MM_MAIN_PX_SEDANG,
+  payment_text_px: THERMAL_58MM_REGULAR_PX_SEDANG,
+  footer_text_px: THERMAL_58MM_REGULAR_PX_SEDANG,
   logo_width_px: 220,
 } as const;
 
-/** Skala DB: 100 = Sedang, 120 = Besar (~118% visual). */
+/** Skala DB: 100 = Sedang, 120 = Besar. */
 export const THERMAL_SIZE_PRESET_SEDANG = 100;
 export const THERMAL_SIZE_PRESET_BESAR = 120;
 
@@ -80,21 +91,33 @@ export function thermalFontScaleMultiplier(scalePct: number): number {
   return normalizeThermalFontScale(scalePct) / 100;
 }
 
-/** Untuk unit test: basis 100% memenuhi floor keterbacaan fisik. */
+function modern58mmRegularPx(scalePct: number): number {
+  return normalizeThermalFontScale(scalePct) >= THERMAL_SIZE_PRESET_BESAR
+    ? THERMAL_58MM_REGULAR_PX_BESAR
+    : THERMAL_58MM_REGULAR_PX_SEDANG;
+}
+
+function modern58mmMainPx(scalePct: number): number {
+  return normalizeThermalFontScale(scalePct) >= THERMAL_SIZE_PRESET_BESAR
+    ? THERMAL_58MM_MAIN_PX_BESAR
+    : THERMAL_58MM_MAIN_PX_SEDANG;
+}
+
+/** Untuk unit test: dua tier tetap @ Sedang dan Besar (bukan skala linier). */
 export function thermal58mmBasePxAtScale(scalePct: number): Thermal58mmLayoutPx {
-  const m = thermalFontScaleMultiplier(scalePct);
-  const round = (v: number) => Math.max(1, Math.round(v * m));
+  const regular = modern58mmRegularPx(scalePct);
+  const main = modern58mmMainPx(scalePct);
   const b = THERMAL_58MM_BASE_PX_AT_100;
   return {
-    store_name_px: round(b.store_name_px),
-    header_info_px: round(b.header_info_px),
-    meta_text_px: round(b.meta_text_px),
-    item_text_px: round(b.item_text_px),
-    modifier_text_px: round(b.modifier_text_px),
-    total_text_px: round(b.total_text_px),
-    payment_text_px: round(b.payment_text_px),
-    footer_text_px: round(b.footer_text_px),
-    logo_width_px: round(b.logo_width_px),
+    store_name_px: regular,
+    header_info_px: regular,
+    meta_text_px: regular,
+    item_text_px: main,
+    modifier_text_px: regular,
+    total_text_px: main,
+    payment_text_px: regular,
+    footer_text_px: regular,
+    logo_width_px: b.logo_width_px,
   };
 }
 
@@ -111,57 +134,38 @@ function pickModern58BasePx(
 }
 
 /**
- * Layout px efektif untuk Mode Modern 58mm: basis 203 DPI × thermal_font_scale.
- * Nilai DB yang masih legacy default diganti basis baru agar cetak fisik tidak terlalu kecil.
+ * Layout px efektif Mode Modern 58mm — hanya dua ukuran (biasa vs item/TOTAL).
  */
 export function resolveModern58mmLayoutPx(
   settings: Partial<ReceiptSettings>,
 ): Thermal58mmLayoutPx & { pad_px: number } {
-  const scale = thermalFontScaleMultiplier(settings.thermal_font_scale ?? 100);
-  const round = (v: number) => Math.max(1, Math.round(v * scale));
-
-  const raw = {
-    store_name_px: pickModern58BasePx("store_name_px", settings.store_name_px),
-    header_info_px: pickModern58BasePx("header_info_px", settings.header_info_px),
-    meta_text_px: pickModern58BasePx("meta_text_px", settings.meta_text_px),
-    item_text_px: pickModern58BasePx("item_text_px", settings.item_text_px),
-    modifier_text_px: pickModern58BasePx(
-      "modifier_text_px",
-      settings.meta_text_px != null && settings.meta_text_px !== settings.item_text_px
-        ? Math.max(10, Number(settings.meta_text_px) - 1)
-        : undefined,
-    ),
-    total_text_px: pickModern58BasePx("total_text_px", settings.total_text_px),
-    payment_text_px: pickModern58BasePx("payment_text_px", settings.item_text_px),
-    footer_text_px: pickModern58BasePx("footer_text_px", settings.footer_text_px),
-    logo_width_px: pickModern58BasePx("logo_width_px", settings.logo_width_px),
-  };
+  const scalePct = settings.thermal_font_scale ?? 100;
+  const regular = modern58mmRegularPx(scalePct);
+  const main = modern58mmMainPx(scalePct);
+  const logoRaw = pickModern58BasePx("logo_width_px", settings.logo_width_px);
 
   return {
-    store_name_px: round(raw.store_name_px),
-    header_info_px: round(raw.header_info_px),
-    meta_text_px: round(raw.meta_text_px),
-    item_text_px: round(raw.item_text_px),
-    modifier_text_px: round(raw.modifier_text_px),
-    total_text_px: round(raw.total_text_px),
-    payment_text_px: round(raw.payment_text_px),
-    footer_text_px: round(raw.footer_text_px),
-    logo_width_px: round(raw.logo_width_px),
+    store_name_px: regular,
+    header_info_px: regular,
+    meta_text_px: regular,
+    item_text_px: main,
+    modifier_text_px: regular,
+    total_text_px: main,
+    payment_text_px: regular,
+    footer_text_px: regular,
+    logo_width_px: logoRaw,
     pad_px: THERMAL_CANVAS_PAD_58MM,
   };
 }
 
-export function getModernThermalFontStack(weight: ThermalFontWeight): string {
-  const bodyWeight = weight === "bold" ? 600 : 400;
-  const headingWeight = weight === "bold" ? 800 : 600;
-  return `${MODERN_FONT_STACK} ${bodyWeight} ${headingWeight}`;
+export function getModernThermalFontStack(_weight?: ThermalFontWeight): string {
+  return MODERN_THERMAL_FONT_STACK;
 }
 
 export type ThermalCanvasEmphasis = "body" | "store" | "meta" | "item" | "total";
 
 /**
- * Hierarki font Mode Modern 58mm (v2.0.139): hanya baris item & TOTAL yang bold.
- * `weight` dari DB diabaikan agar cetak tetap bersih di WebView/Android.
+ * Hierarki Poppins 2 ukuran (v2.0.140): hanya item & TOTAL Poppins 700; sisanya 400.
  */
 export function modernThermalCanvasFont(
   px: number,
@@ -169,12 +173,8 @@ export function modernThermalCanvasFont(
   emphasis: ThermalCanvasEmphasis = "body",
 ): string {
   const size = Math.max(8, Math.round(px));
-  let w = 400;
-  if (emphasis === "store") w = 500;
-  if (emphasis === "meta" || emphasis === "body") w = 400;
-  if (emphasis === "item") w = 700;
-  if (emphasis === "total") w = 800;
-  return `${w} ${size}px ${MODERN_FONT_STACK}`;
+  const w = emphasis === "item" || emphasis === "total" ? 700 : 400;
+  return `${w} ${size}px ${MODERN_THERMAL_FONT_STACK}`;
 }
 
 export function applyThermalFontScaleToReceiptSettings(

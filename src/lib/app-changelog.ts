@@ -1,9 +1,20 @@
-export const APP_RELEASE_VERSION = "2.0.139";
+export const APP_RELEASE_VERSION = "2.0.140";
 
 
 
 
 
+
+
+export const APP_RELEASE_NOTES_v2_0_140 = {
+  version: "2.0.140",
+  title: "Struk 58mm Poppins 2 ukuran, cetak Bluetooth lebih mulus",
+  bullets: [
+    "Font Poppins offline (400 & 700): teks biasa satu ukuran, item & TOTAL bold ukuran sama (Sedang/Besar)",
+    "Pengaturan struk 58mm Presisi: hanya tombol Sedang & Besar; preview selaras cetak",
+    "Raster struk memakai ESC J untuk celah putih; SPP Android kirim data tanpa jeda chunk JS",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_139 = {
   version: "2.0.139",
@@ -440,6 +451,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.140",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_140.title,
+    summary:
+      "Struk thermal 58mm Mode Presisi memakai Poppins offline dengan dua ukuran tetap; encoder ESC J memangkas celah putih; cetak Bluetooth SPP lebih mulus.",
+    location: "Pengaturan Struk & cetak thermal Bluetooth",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.139",
     badge: "Peningkatan",

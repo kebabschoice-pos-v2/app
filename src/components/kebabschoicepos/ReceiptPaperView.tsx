@@ -24,7 +24,9 @@ import {
   isModern58mmThermalLayout,
   readThermalReceiptOptions,
   resolveModern58mmLayoutPx,
+  MODERN_THERMAL_FONT_STACK,
 } from "@/lib/receipt-thermal-modern";
+
 
 export interface ReceiptPaperItem {
   name: string;
@@ -130,9 +132,12 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const modernLayout = modern58 ? resolveModern58mmLayoutPx({ ...settings, paper_size: paperSize }) : null;
     const useModernSans = thermalOpts.style === "modern";
     const thermalBold = thermalOpts.weight === "bold";
-    const previewFontFamily = useModernSans
-      ? '"Roboto", "Inter", "Segoe UI", Arial, sans-serif'
-      : undefined;
+    const previewFontFamily =
+      useModernSans && modern58
+        ? MODERN_THERMAL_FONT_STACK
+        : useModernSans
+          ? MODERN_THERMAL_FONT_STACK
+          : undefined;
 
     const fontSizeScale =
       modern58 ? 1 : settings.font_size === "sm" ? 0.75 : settings.font_size === "lg" ? 1.5 : 1;
@@ -164,6 +169,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       scaleTextPx(
         Number.isFinite(Number(layoutSettings.item_text_px)) ? Number(layoutSettings.item_text_px) : 24,
       );
+    const modernTextRegularPx = modernLayout?.meta_text_px ?? metaTextPx;
     const modifierTextPx = modernLayout?.modifier_text_px ?? Math.max(9, itemTextPx - 2);
     const paymentTextPx = modernLayout?.payment_text_px ?? itemTextPx;
     const menuTextLarge =
@@ -183,7 +189,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         : menuTextLarge
           ? Math.round(totalTextPx * 1.15)
           : totalTextPx;
-    const totalWeightClass = modern58 ? "font-extrabold" : "font-black";
+    const totalWeightClass = modern58 ? "font-bold" : "font-black";
     const itemWeightClass = modern58
       ? "font-bold"
       : menuTextLarge
@@ -199,9 +205,12 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
     const qrSizePx = Number.isFinite(Number(layoutSettings.qr_size_px))
       ? Number(layoutSettings.qr_size_px)
       : 150;
-    const feedLines = Number.isFinite(Number(settings.feed_lines))
+    const rawPreviewFeed = Number.isFinite(Number(settings.feed_lines))
       ? Math.max(0, Math.min(6, Math.floor(Number(settings.feed_lines))))
-      : 2;
+      : modern58
+        ? 4
+        : 2;
+    const feedLines = modern58 ? Math.max(4, rawPreviewFeed) : rawPreviewFeed;
 
     const thermalDividerClass = modern58
       ? "my-2.5 border-t-2 border-dashed border-zinc-400"
@@ -313,7 +322,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         ref={ref}
         className={cn(
           "relative mx-auto w-full bg-white text-zinc-900 border border-zinc-300 dark:border-zinc-700 shadow-sm transition-all select-text",
-          useModernSans ? "font-sans" : "font-mono",
+          useModernSans ? (modern58 ? "" : "font-sans") : "font-mono",
           paperSize === "80mm" ? "max-w-[400px] px-4 pt-3.5" : "max-w-full px-2 pt-3",
           className,
         )}
@@ -358,7 +367,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               style={{ fontSize: `${storeNamePx}px`, wordBreak: "normal", overflowWrap: "break-word" }}
               className={cn(
                 "tracking-normal text-zinc-950 leading-tight",
-                modern58 ? "font-medium" : thermalBold ? "font-black" : "font-bold",
+                modern58 ? "font-normal" : thermalBold ? "font-black" : "font-bold",
               )}
             >
               {printableStoreTitle}
@@ -399,7 +408,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* 2. Order Metadata (2 Baris Ringkas) */}
         <div
           style={{ fontSize: `${metaTextPx}px` }}
-          className={cn("space-y-0.5 text-zinc-700", useModernSans ? "font-sans" : "font-mono")}
+          className={cn("space-y-0.5 text-zinc-700", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           <div className="flex justify-between items-center gap-2 overflow-hidden">
             <span className={cn("shrink-0 text-zinc-950", modern58 ? "font-normal" : "font-bold")}>{compactHeader.orderLineLeft}</span>
@@ -420,10 +429,10 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
               {(data.queueNumber || data.customerQueueName) && (
                 <div
                   style={{ fontSize: `${metaTextPx}px`, ...lineHeightStyle(metaTextPx) }}
-                  className={cn("font-bold text-zinc-800 uppercase", useModernSans && "font-sans")}
+                  className={cn("text-zinc-800 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
                   Antrean:{" "}
-                  <span className="font-black text-zinc-950">
+                  <span className={cn("text-zinc-950", modern58 ? "font-normal" : "font-black")}>
                     {sanitizeEscPosText([data.queueNumber, data.customerQueueName].filter(Boolean).join(" - "))}
                   </span>
                 </div>
@@ -434,9 +443,9 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
                     fontSize: `${Math.max(9, metaTextPx - 1)}px`,
                     ...lineHeightStyle(Math.max(9, metaTextPx - 1)),
                   }}
-                  className={cn("font-bold text-zinc-600 uppercase", useModernSans && "font-sans")}
+                  className={cn("text-zinc-600 uppercase", modern58 ? "font-normal" : "font-bold", useModernSans && !modern58 && "font-sans")}
                 >
-                  Kode Ojol: <span className="font-black text-zinc-950">{sanitizeEscPosText(data.ojolOrderCode)}</span>
+                  Kode Ojol: <span className={cn("text-zinc-950", modern58 ? "font-normal" : "font-black")}>{sanitizeEscPosText(data.ojolOrderCode)}</span>
                 </div>
               )}
             </div>
@@ -449,7 +458,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* 3. Items List */}
         <div
           style={{ fontSize: `${itemRowFontPx}px`, ...lineHeightStyle(itemRowFontPx) }}
-          className={cn("space-y-1.5", useModernSans ? "font-sans" : "font-mono")}
+          className={cn("space-y-1.5", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           {data.items.map((item, idx) => {
             const formattedItem = formatReceiptItem(item);
@@ -490,7 +499,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
         {/* 4. Subtotal & Totals */}
         <div
           style={{ fontSize: `${paymentTextPx}px`, ...lineHeightStyle(paymentTextPx) }}
-          className={cn("space-y-1", useModernSans ? "font-sans" : "font-mono")}
+          className={cn("space-y-1", useModernSans ? (modern58 ? "" : "font-sans") : "font-mono")}
         >
           {data.subtotal !== undefined && data.subtotal > 0 && (discountVal > 0 || taxVal > 0 || serviceChargeVal > 0) && (
             <div className="flex justify-between text-zinc-700">
@@ -500,21 +509,21 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
           )}
 
           {showDiscount && discountVal > 0 && (
-            <div className="flex justify-between text-zinc-900 font-medium">
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
               <span>Diskon Promosi</span>
               <span>-{formatRupiah(discountVal)}</span>
             </div>
           )}
 
           {Number(data.voucherDiscount) > 0 && (
-            <div className="flex justify-between text-zinc-900 font-medium">
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
               <span>Voucher{data.voucherCode ? ` (${data.voucherCode})` : ""}</span>
               <span>-{formatRupiah(Number(data.voucherDiscount))}</span>
             </div>
           )}
 
           {Number(data.loyaltyDiscount) > 0 && (
-            <div className="flex justify-between text-zinc-900 font-medium">
+            <div className={cn("flex justify-between text-zinc-900", modern58 ? "font-normal" : "font-medium")}>
               <span>Tukar Poin</span>
               <span>-{formatRupiah(Number(data.loyaltyDiscount))}</span>
             </div>
@@ -588,7 +597,7 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
             }}
             className={cn(
               "text-center px-1 leading-relaxed whitespace-pre-line text-zinc-700",
-              useModernSans ? "font-sans" : "font-mono",
+              useModernSans ? (modern58 ? "" : "font-sans") : "font-mono",
             )}
           >
             {footerMessage}

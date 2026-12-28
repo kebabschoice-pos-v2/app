@@ -106,6 +106,7 @@ import {
   resolveModern58mmLayoutPx,
   THERMAL_CANVAS_PAD_58MM,
 } from "../lib/receipt-thermal-modern.ts";
+import { ensureThermalPoppinsFontsLoaded } from "../lib/thermal-poppins-font.ts";
 
 export type PaperSize = "58mm" | "80mm";
 export type PrinterConnectionType = "bluetooth" | "usb" | "rawbt" | "none";
@@ -1082,9 +1083,84 @@ export async function imageToEscPosRasterBytes(
 export const encodeLogoToEscPos = imageToEscPosRasterBytes;
 export const imageToEscPosRaster = imageToEscPosRasterBytes;
 
+/** Min consecutive white rows replaced by ESC J feed instead of raster zeros (v2.0.140). */
+export const THERMAL_RASTER_WHITE_GAP_ESC_J_MIN = 4;
+
+function thermalRowHasInk(
+  data: Uint8ClampedArray,
+  y: number,
+  width: number,
+  threshold: number,
+): boolean {
+  for (let x = 0; x < width; x++) {
+    const pixelIdx = (y * width + x) * 4;
+    const r = data[pixelIdx] ?? 255;
+    const g = data[pixelIdx + 1] ?? 255;
+    const b = data[pixelIdx + 2] ?? 255;
+    const a = data[pixelIdx + 3] ?? 255;
+    if (a > 64 && 0.299 * r + 0.587 * g + 0.114 * b < threshold) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function appendEscJFeedDotRows(chunks: Uint8Array[], dotRows: number): void {
+  let remaining = dotRows;
+  while (remaining > 0) {
+    const n = Math.min(255, remaining);
+    chunks.push(new Uint8Array([0x1b, 0x4a, n]));
+    remaining -= n;
+  }
+}
+
+function pushGsV0RasterBand(
+  chunks: Uint8Array[],
+  data: Uint8ClampedArray,
+  width: number,
+  widthBytes: number,
+  startY: number,
+  bandHeight: number,
+  threshold: number,
+): void {
+  const bandBitmapLen = widthBytes * bandHeight;
+  const xL = widthBytes & 0xff;
+  const xH = (widthBytes >> 8) & 0xff;
+  const yL = bandHeight & 0xff;
+  const yH = (bandHeight >> 8) & 0xff;
+  const header = [0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH];
+  const bandBuffer = new Uint8Array(header.length + bandBitmapLen);
+  bandBuffer.set(header, 0);
+  let offset = header.length;
+  for (let y = 0; y < bandHeight; y++) {
+    const actualY = startY + y;
+    for (let bx = 0; bx < widthBytes; bx++) {
+      let byteVal = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const actualX = bx * 8 + bit;
+        if (actualX < width) {
+          const pixelIdx = (actualY * width + actualX) * 4;
+          const r = data[pixelIdx] ?? 255;
+          const g = data[pixelIdx + 1] ?? 255;
+          const b = data[pixelIdx + 2] ?? 255;
+          const a = data[pixelIdx + 3] ?? 255;
+          if (a > 64) {
+            const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+            if (luminance < threshold) {
+              byteVal |= 1 << (7 - bit);
+            }
+          }
+        }
+      }
+      bandBuffer[offset++] = byteVal;
+    }
+  }
+  chunks.push(bandBuffer);
+}
+
 /**
- * Convert an HTML5 Canvas into ESC/POS banded 1-bit monochrome raster commands (GS v 0).
- * Slices the canvas vertically into bands of maximum 64px height to avoid GATT / SPP buffer overflow.
+ * Convert an HTML5 Canvas into ESC/POS raster (GS v 0) with ESC J white-gap stripping.
+ * Celah putih >= 4 baris tidak dikirim sebagai raster 0x00 — diganti feed ESC J n.
  */
 export function canvasToEscPosBandedRaster(
   canvas: HTMLCanvasElement,
@@ -1105,22 +1181,9 @@ export function canvasToEscPosBandedRaster(
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
 
-  // Auto-crop all trailing white pixel rows at bottom of bitmap (keep max 2px after last dark pixel)
   let lastDarkRow = -1;
   for (let y = height - 1; y >= 0; y--) {
-    let rowHasDark = false;
-    for (let x = 0; x < width; x++) {
-      const pixelIdx = (y * width + x) * 4;
-      const r = data[pixelIdx] ?? 255;
-      const g = data[pixelIdx + 1] ?? 255;
-      const b = data[pixelIdx + 2] ?? 255;
-      const a = data[pixelIdx + 3] ?? 255;
-      if (a > 64 && 0.299 * r + 0.587 * g + 0.114 * b < threshold) {
-        rowHasDark = true;
-        break;
-      }
-    }
-    if (rowHasDark) {
+    if (thermalRowHasInk(data, y, width, threshold)) {
       lastDarkRow = y;
       break;
     }
@@ -1129,55 +1192,47 @@ export function canvasToEscPosBandedRaster(
 
   const BAND_HEIGHT = 256;
   const chunks: Uint8Array[] = [];
-
-  // Initialize printer
   chunks.push(new Uint8Array(ESC_POS.INIT));
 
-  for (let startY = 0; startY < trimmedHeight; startY += BAND_HEIGHT) {
-    const currentBandHeight = Math.min(BAND_HEIGHT, trimmedHeight - startY);
-    const bandBitmapLen = widthBytes * currentBandHeight;
-    const xL = widthBytes & 0xff;
-    const xH = (widthBytes >> 8) & 0xff;
-    const yL = currentBandHeight & 0xff;
-    const yH = (currentBandHeight >> 8) & 0xff;
+  let y = 0;
+  while (y < trimmedHeight) {
+    while (y < trimmedHeight && !thermalRowHasInk(data, y, width, threshold)) {
+      y++;
+    }
+    if (y >= trimmedHeight) break;
 
-    // Header: GS v 0 0 xL xH yL yH
-    const header = [0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH];
-    const bandBuffer = new Uint8Array(header.length + bandBitmapLen);
-    bandBuffer.set(header, 0);
+    const segStart = y;
+    let segEnd = trimmedHeight;
 
-    let offset = header.length;
-    for (let y = 0; y < currentBandHeight; y++) {
-      const actualY = startY + y;
-      for (let bx = 0; bx < widthBytes; bx++) {
-        let byteVal = 0;
-        for (let bit = 0; bit < 8; bit++) {
-          const actualX = bx * 8 + bit;
-          if (actualX < width) {
-            const pixelIdx = (actualY * width + actualX) * 4;
-            const r = data[pixelIdx] ?? 255;
-            const g = data[pixelIdx + 1] ?? 255;
-            const b = data[pixelIdx + 2] ?? 255;
-            const a = data[pixelIdx + 3] ?? 255;
-
-            // Transparent pixel is treated as white
-            if (a > 64) {
-              const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-              if (luminance < threshold) {
-                byteVal |= 1 << (7 - bit);
-              }
-            }
-          }
+    while (y < trimmedHeight) {
+      if (thermalRowHasInk(data, y, width, threshold)) {
+        y++;
+        continue;
+      }
+      const whiteStart = y;
+      while (y < trimmedHeight && !thermalRowHasInk(data, y, width, threshold)) {
+        y++;
+      }
+      const whiteLen = y - whiteStart;
+      if (whiteLen >= THERMAL_RASTER_WHITE_GAP_ESC_J_MIN) {
+        segEnd = whiteStart;
+        for (let sy = segStart; sy < segEnd; sy += BAND_HEIGHT) {
+          const h = Math.min(BAND_HEIGHT, segEnd - sy);
+          pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
         }
-        bandBuffer[offset++] = byteVal;
+        appendEscJFeedDotRows(chunks, whiteLen);
+        break;
       }
     }
 
-    chunks.push(bandBuffer);
+    if (segEnd === trimmedHeight && segStart < trimmedHeight) {
+      for (let sy = segStart; sy < segEnd; sy += BAND_HEIGHT) {
+        const h = Math.min(BAND_HEIGHT, segEnd - sy);
+        pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
+      }
+    }
   }
 
-  // Dynamic paper feed: ESC d <feed_lines> (range 0–6).
-  // When feed_lines === 0, send ZERO feed/cut bytes after the final raster band.
   const rawFeed = options?.feedLines !== undefined ? options.feedLines : 4;
   const feedLines = Number.isFinite(Number(rawFeed))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeed))))
@@ -1186,12 +1241,10 @@ export function canvasToEscPosBandedRaster(
     chunks.push(new Uint8Array([0x1b, 0x64, feedLines]));
   }
 
-  // Cash drawer kick if requested (pulse pin, not paper feed)
   if (options?.openDrawer) {
     chunks.push(new Uint8Array(ESC_POS.CASH_DRAWER_KICK_PIN2));
   }
 
-  // Merge all chunks
   const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
   const result = new Uint8Array(totalLength);
   let pos = 0;
@@ -1199,7 +1252,6 @@ export function canvasToEscPosBandedRaster(
     result.set(c, pos);
     pos += c.length;
   }
-
   return result;
 }
 
@@ -1215,6 +1267,8 @@ export async function renderThermalReceiptWysiwygRaster(
   if (typeof window === "undefined" || typeof document === "undefined") {
     return encodeEscPosReceipt(payload, settings);
   }
+
+  await ensureThermalPoppinsFontsLoaded();
 
   const paperSize = settings.paper_size || payload.paper_size || payload.paperSize || "58mm";
   const canvasWidth = paperSize === "80mm" ? 576 : 384;
@@ -1634,7 +1688,7 @@ export async function renderThermalReceiptWysiwygRaster(
     y += 10;
 
     // 6. Totals
-    const totItemPx = Math.max(10, paymentTextPx - 1);
+    const totItemPx = modern58 ? paymentTextPx : Math.max(10, paymentTextPx - 1);
     const discountVal = payload.discount ?? payload.discountAmount;
     const serviceChargeVal = payload.serviceCharge ?? payload.serviceChargeAmount;
     const taxVal = payload.tax ?? payload.taxAmount;
@@ -1782,11 +1836,12 @@ export async function renderThermalReceiptWysiwygRaster(
     (payload as any).feed_lines ??
     (payload as any).feedLines ??
     (modern58 ? 4 : 2);
-  const feedLines = Number.isFinite(Number(rawFeedLines))
+  const parsedFeedLines = Number.isFinite(Number(rawFeedLines))
     ? Math.max(0, Math.min(6, Math.floor(Number(rawFeedLines))))
     : modern58
       ? 4
       : 2;
+  const feedLines = modern58 ? Math.max(4, parsedFeedLines) : parsedFeedLines;
 
   // Convert to banded 1-bit monochrome raster
   return canvasToEscPosBandedRaster(renderCanvas, {

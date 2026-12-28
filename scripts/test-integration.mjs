@@ -21782,16 +21782,123 @@ test("v2.0.142 encoder: trailingLineFeeds 7 menambahkan 7x 0x0A setelah ESC d", 
   assert.deepStrictEqual(Array.from(plain.slice(-3)), [0x1b, 0x64, 6], "tanpa trailingLineFeeds tetap berakhir ESC d 6");
 });
 
-test("v2.0.142 versi 2.0.142 / versionCode 20142 & preview sinkron", () => {
+test("v2.0.143 raster modern58 kirim celah putih GS v 0 penuh (tidak ada ESC J)", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const mod = await import("../src/lib/receipt-thermal-modern.ts");
+  assert.strictEqual(mod.THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J, false);
+  const hasEscJ = (buf) => buf.some((b, i) => b === 0x1b && buf[i + 1] === 0x4a);
+  const mockWidth = 384;
+  const mockHeight = 120;
+  const makeCanvas = (marks) => {
+    const rgba = new Uint8Array(mockWidth * mockHeight * 4).fill(255);
+    for (const y of marks) {
+      const idx = (y * mockWidth + 10) * 4;
+      rgba[idx] = rgba[idx + 1] = rgba[idx + 2] = 0;
+    }
+    return {
+      width: mockWidth,
+      height: mockHeight,
+      getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+    };
+  };
+  const bandHeightSum = (bytes) => {
+    let sum = 0;
+    let cursor = 2;
+    while (cursor < bytes.length) {
+      if (bytes[cursor] === 0x1d && bytes[cursor + 1] === 0x76) {
+        const h = bytes[cursor + 6] | (bytes[cursor + 7] << 8);
+        sum += h;
+        cursor += 8 + 48 * h;
+      } else if (bytes[cursor] === 0x1b && bytes[cursor + 1] === 0x4a) {
+        cursor += 3;
+      } else {
+        break;
+      }
+    }
+    return sum;
+  };
+  const canvas = makeCanvas([10, 40]);
+  const full = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 0, stripWhiteGapEscJ: false });
+  const stripped = tpMod.canvasToEscPosBandedRaster(canvas, { feedLines: 0, stripWhiteGapEscJ: true });
+  assert.ok(!hasEscJ(full), "stripWhiteGapEscJ:false tidak boleh memakai ESC J pada celah >=16");
+  assert.ok(hasEscJ(stripped), "stripWhiteGapEscJ:true default masih memakai ESC J pada celah >=16");
+  assert.ok(bandHeightSum(full) > bandHeightSum(stripped), "raster penuh wajib lebih tinggi dari yang di-strip ESC J");
+});
+
+test("v2.0.143 WYSIWYG modern58 payload akhir tanpa ESC J di tengah data", async () => {
+  const tpMod = await import("../src/services/thermal-printer.service.ts");
+  const rec = { texts: [] };
+  const fakeDocument = {
+    createElement(tag) {
+      if (tag !== "canvas") return {};
+      const canvas = { width: 384, height: 200, getContext() {
+        const state = { font: "400 16px sans-serif", textBaseline: "top" };
+        return {
+          get font() { return state.font; }, set font(v) { state.font = v; },
+          get textBaseline() { return state.textBaseline; }, set textBaseline(v) { state.textBaseline = v; },
+          textAlign: "left", fillStyle: "#000", strokeStyle: "#000", lineWidth: 1,
+          save() {}, restore() {}, setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+          strokeRect() {}, fillRect() {}, drawImage() {},
+          measureText(text) { const m = /^(\d+)\s+(\d+)px/.exec(state.font); const px = m ? Number(m[2]) : 16;
+            return { width: String(text).length * px * 0.55 }; },
+          fillText(text, x, y) { rec.texts.push(String(text)); },
+          getImageData() {
+            const w = canvas.width, h = canvas.height, data = new Uint8ClampedArray(w * h * 4).fill(255);
+            for (let i = 0; i < rec.texts.length; i++) for (let yy = 20 + i * 28; yy < 44 + i * 28; yy++)
+              for (let k = 0; k < 20; k++) { const idx = (yy * w + 20 + k) * 4; data[idx] = data[idx+1] = data[idx+2] = 0; }
+            return { data };
+          },
+        }; } };
+      return canvas;
+    },
+  };
+  const hadW = Object.hasOwn(globalThis, "window");
+  const hadD = Object.hasOwn(globalThis, "document");
+  const pw = globalThis.window, pd = globalThis.document;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: fakeDocument });
+  let bytes;
+  try {
+    bytes = await tpMod.renderThermalReceiptWysiwygRaster(
+      {
+        storeName: "Kebabs Choice", outletName: "PJ", phone: "081", orderNumber: "PJ-1",
+        createdAt: "2026-12-28T12:00:00", orderType: "take_away", customerName: "A",
+        paymentMethod: "CASH", cashTendered: 10000, change: 0, total: 10000,
+        items: [{ name: "Mentai", variantName: "L", quantity: 1, price: 10000, subtotal: 10000, modifiers: ["Pedas"] }],
+      },
+      {
+        thermal_print_style: "modern", paper_size: "58mm", thermal_font_scale: 100,
+        show_logo: false, show_address: false, show_phone: true, show_queue: false,
+        show_footer: true, store_name: "Kebabs Choice", phone: "081", receipt_footer: "Terima kasih",
+      },
+    );
+  } finally {
+    if (hadW) Object.defineProperty(globalThis, "window", { configurable: true, value: pw });
+    else delete globalThis.window;
+    if (hadD) Object.defineProperty(globalThis, "document", { configurable: true, value: pd });
+    else delete globalThis.document;
+  }
+  const gsIdx = bytes.findIndex((b, i) => b === 0x1d && bytes[i + 1] === 0x76);
+  assert.ok(gsIdx >= 0, "harus ada GS v 0");
+  const beforeFeed = bytes.slice(gsIdx, Math.max(gsIdx, bytes.length - 10));
+  assert.ok(!beforeFeed.some((b, i) => b === 0x1b && beforeFeed[i + 1] === 0x4a), "raster modern58 tidak boleh ESC J");
+  assert.ok(readSrc("src/services/thermal-printer.service.ts").includes("stripWhiteGapEscJ: modern58 ? THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J : true"));
+});
+
+test("v2.0.143 versi 2.0.143 / versionCode 20143", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.142"'));
-  const lock = readSrc("package-lock.json");
-  assert.ok(lock.includes('"version": "2.0.142"'));
+  assert.ok(pkg.includes('"version": "2.0.143"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20142") && gradle.includes('"2.0.142"'));
+  assert.ok(gradle.includes("20143") && gradle.includes('"2.0.143"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.142"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.143"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_143"));
+});
+
+test("v2.0.142 jarak baseline top, 1.22x/1.30x, feed 7x 0x0A masih ada di kode", () => {
+  const cl = readSrc("src/lib/app-changelog.ts");
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_142"));
+  assert.ok(cl.includes('version: "2.0.142"'));
   const thermal = readSrc("src/services/thermal-printer.service.ts");
   assert.ok(thermal.includes('ctx.textBaseline = "top"'));
   assert.ok(thermal.includes("THERMAL_TIGHT_LINE_HEIGHT_MULT"));

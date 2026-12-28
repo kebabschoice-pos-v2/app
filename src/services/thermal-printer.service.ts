@@ -107,6 +107,7 @@ import {
   THERMAL_MODERN58_FEED_LINES,
   THERMAL_MODERN58_LF_TAIL_BYTES,
   THERMAL_BOTTOM_SAFETY_PX,
+  THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J,
   applyThermalFontScaleToReceiptSettings,
   isModern58mmThermalLayout,
   modernThermalCanvasFont,
@@ -1180,6 +1181,8 @@ export function canvasToEscPosBandedRaster(
     feedLines?: number;
     /** Byte Line Feed ASCII murni (0x0A) setelah feed terakhir (v2.0.142: 7 byte untuk 58mm). */
     trailingLineFeeds?: number;
+    /** Ganti celah putih >= THERMAL_RASTER_WHITE_GAP_ESC_J_MIN dengan ESC J (nonaktifkan untuk modern 58mm). */
+    stripWhiteGapEscJ?: boolean;
   },
 ): Uint8Array {
   const threshold = options?.luminanceThreshold ?? 170;
@@ -1205,9 +1208,18 @@ export function canvasToEscPosBandedRaster(
   const chunks: Uint8Array[] = [];
   chunks.push(new Uint8Array(ESC_POS.INIT));
 
-  let y = 0;
-  while (y < trimmedHeight) {
-    while (y < trimmedHeight && !thermalRowHasInk(data, y, width, threshold)) {
+  const stripWhiteGapEscJ = options?.stripWhiteGapEscJ !== false;
+
+  if (!stripWhiteGapEscJ) {
+    // WYSIWYG penuh: setiap baris kanvas (termasuk celah putih antar item/divider) sebagai raster GS v 0
+    for (let sy = 0; sy < trimmedHeight; sy += BAND_HEIGHT) {
+      const h = Math.min(BAND_HEIGHT, trimmedHeight - sy);
+      pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
+    }
+  } else {
+    let y = 0;
+    while (y < trimmedHeight) {
+      while (y < trimmedHeight && !thermalRowHasInk(data, y, width, threshold)) {
       y++;
     }
     if (y >= trimmedHeight) break;
@@ -1236,10 +1248,11 @@ export function canvasToEscPosBandedRaster(
       }
     }
 
-    if (segEnd === trimmedHeight && segStart < trimmedHeight) {
-      for (let sy = segStart; sy < segEnd; sy += BAND_HEIGHT) {
-        const h = Math.min(BAND_HEIGHT, segEnd - sy);
-        pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
+      if (segEnd === trimmedHeight && segStart < trimmedHeight) {
+        for (let sy = segStart; sy < segEnd; sy += BAND_HEIGHT) {
+          const h = Math.min(BAND_HEIGHT, segEnd - sy);
+          pushGsV0RasterBand(chunks, data, width, widthBytes, sy, h, threshold);
+        }
       }
     }
   }
@@ -1895,12 +1908,13 @@ export async function renderThermalReceiptWysiwygRaster(
       : 2;
   const feedLines = modern58 ? Math.max(THERMAL_MODERN58_FEED_LINES, parsedFeedLines) : parsedFeedLines;
 
-  // Convert to banded 1-bit monochrome raster (modern 58mm: 6 baris ESC d + 7x 0x0A murni)
+  // Convert to banded 1-bit monochrome raster (modern 58mm: raster penuh tanpa ESC J, ESC d 6 + 7x 0x0A)
   return canvasToEscPosBandedRaster(renderCanvas, {
     openDrawer: payload.openDrawer,
     autoCut: payload.autoCut,
     feedLines,
     trailingLineFeeds: modern58 ? THERMAL_MODERN58_LF_TAIL_BYTES : 0,
+    stripWhiteGapEscJ: modern58 ? THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J : true,
   });
 }
 

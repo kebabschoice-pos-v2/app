@@ -1,10 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.142";
+export const APP_RELEASE_VERSION = "2.0.143";
 
-
-
-
-
-
+export const APP_RELEASE_NOTES_v2_0_143 = {
+  version: "2.0.143",
+  title: "Struk 58mm Mode Modern: jarak vertikal 1:1 ke kertas (tanpa ESC J antar blok)",
+  bullets: [
+    "Cetak raster 58mm Mode Modern tidak lagi memotong celah putih dengan ESC J — printer BT murah sering feed kurang sehingga baris menumpuk",
+    "Celah antar item, modifier, dan garis putus-putus dikirim sebagai baris putih GS v 0 persis seperti kanvas 384px",
+    "Feed bawah tetap ESC d 6 + 7x Line Feed (0x0A) agar KEMBALI dan Terima kasih keluar penuh di atas sobekan",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_142 = {
   version: "2.0.142",
@@ -471,6 +475,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.143",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_143.title,
+    summary:
+      "Encoder raster struk 58mm Mode Modern mengirim seluruh tinggi kanvas termasuk celah putih (tanpa ESC J) supaya jarak item/modifier/divider di kertas sama dengan preview.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.142",
     badge: "Perbaikan",

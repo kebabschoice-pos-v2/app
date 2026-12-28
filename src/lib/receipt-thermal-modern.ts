@@ -31,6 +31,11 @@ export const THERMAL_MODERN58_FEED_LINES = 6;
 export const THERMAL_MODERN58_LF_TAIL_BYTES = 7;
 /** Ruang bawah aman di kanvas agar baris terakhir (Terima kasih) tidak terpotong. */
 export const THERMAL_BOTTOM_SAFETY_PX = 10;
+/**
+ * Mode Modern 58mm: jangan ganti celah putih kanvas dengan ESC J (banyak printer BT 58mm feed kurang → baris menumpuk).
+ * Celah vertikal tetap dikirim sebagai baris putih GS v 0 (WYSIWYG 1:1 dengan piksel kanvas).
+ */
+export const THERMAL_MODERN58_STRIP_WHITE_GAP_ESC_J = false;
 
 /** Poppins offline-first untuk Mode Modern 58mm (v2.0.140). */
 export const MODERN_THERMAL_FONT_STACK = THERMAL_POPPINS_FONT_STACK;

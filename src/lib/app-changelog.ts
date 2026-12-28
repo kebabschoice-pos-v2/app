@@ -1,4 +1,14 @@
-export const APP_RELEASE_VERSION = "2.0.145";
+export const APP_RELEASE_VERSION = "2.0.146";
+
+export const APP_RELEASE_NOTES_v2_0_146 = {
+  version: "2.0.146",
+  title: "Struk 58mm Mode Modern: footer Terima kasih tidak terpotong lagi (drain BT aman & ekor 6x LF)",
+  bullets: [
+    "Ekor Line Feed 58mm dinaikkan dari 4x menjadi 6x 0x0A (tetap tanpa ESC d) agar baris terakhir 'Terima kasih' tidak terpotong",
+    "Drain Bluetooth Android dikembalikan ke nilai aman v2.0.144: settle 600 ms + drain proporsional ukuran payload (maks 5 dtk)",
+    "Poppins 500/700, threshold luminance 195, dan satu garis putus-putus di atas TOTAL tetap dipertahankan dari v2.0.145",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_145 = {
   version: "2.0.145",
@@ -496,6 +506,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.146",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_146.title,
+    summary:
+      "Tampilan struk 58mm Mode Modern v2.0.145 dipertahankan, dengan drain Bluetooth kembali ke nilai aman v2.0.144 (600 ms + proporsional) dan ekor Line Feed 6x 0x0A agar footer Terima kasih kembali tercetak utuh tanpa boros kertas.",
+    location: "Pengaturan Struk & cetak thermal 58mm",
+    targetRoute: "/receipt-settings",
+  },
   {
     version: "2.0.145",
     badge: "Perbaikan",

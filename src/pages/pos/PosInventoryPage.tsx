@@ -34,6 +34,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { resolveActiveStaffOutlet } from "@/services/outlet.service";
 import { computeStockYieldEquivalent } from "@/lib/inventory-yield-display";
+import {
+  convertStockRequestQuantityToBase,
+  describeStockRequestConversion,
+  hasWarehousePackConversion,
+  resolveDefaultStockRequestUnit,
+} from "@/lib/stock-request-unit";
 import { pushEvents } from "@/services/push-notifications.service";
 import {
   getInventoryItems,
@@ -118,11 +124,26 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
 
   // Stock Request Modal & State
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+
   const [requests, setRequests] = useState<StockRequest[]>([]);
   const [selectedItemId, setSelectedItemId] = useState("");
   const [requestQty, setRequestQty] = useState("");
   const [requestUnit, setRequestUnit] = useState<string>("");
   const [requestNotes, setRequestNotes] = useState("");
+  const selectedItem = useMemo(
+    () => items.find((i) => i.id === selectedItemId) || null,
+    [items, selectedItemId],
+  );
+  /** v2.0.149: pilih bahan → Satuan Permintaan otomatis satuan kemasan gudang
+   * (yield_unit / purchase_unit) bila ada konversi > 1, selain itu satuan dasar. */
+  const selectRequestItem = useCallback(
+    (itemId: string) => {
+      setSelectedItemId(itemId);
+      const found = items.find((i) => i.id === itemId);
+      setRequestUnit(found ? resolveDefaultStockRequestUnit(found) : "");
+    },
+    [items],
+  );
 
   const [requestsLoading, setRequestsLoading] = useState(false);
   const [requestsError, setRequestsError] = useState<string | null>(null);
@@ -473,13 +494,38 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
       }
 
       const clientRequestId = `sr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      const effectiveUnit = normalizeStockRequestUnit(requestUnit || item.unit);
+      const effectiveUnit = normalizeStockRequestUnit(
+        requestUnit || resolveDefaultStockRequestUnit(item),
+      );
+      const conversionInfo = describeStockRequestConversion({
+        item,
+        requestQty: qty,
+        requestUnit: effectiveUnit,
+      });
+      const baseConversion = convertStockRequestQuantityToBase({
+        item,
+        requestQty: qty,
+        requestUnit: effectiveUnit,
+      });
       const requestItems = [
         {
+          inventory_item_id: item.id,
           item_name: item.name,
           qty,
           unit: effectiveUnit,
-          notes: requestNotes.trim() || "Permintaan restock reguler kasir",
+          base_qty: baseConversion.quantity,
+          base_unit: baseConversion.unit,
+          notes: [
+            requestNotes.trim() || "Permintaan restock reguler kasir",
+            conversionInfo && conversionInfo.baseQuantity !== qty
+              ? `Konversi: ${conversionInfo.label}`
+              : null,
+            baseConversion.quantity !== qty
+              ? `Stok dasar: ${baseConversion.label}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" | "),
           urgency: (item.status === "kritis" ? "urgent" : "normal") as "normal" | "urgent",
         },
       ];
@@ -527,7 +573,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
             outletName,
             itemName: item.name,
             qty,
-            unit: item.unit,
+            unit: effectiveUnit,
             entityId: clientRequestId,
           });
         } catch (reqErr: any) {
@@ -712,7 +758,11 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
           </Button>
 
           <Button
-            onClick={() => setIsRequestModalOpen(true)}
+            onClick={() => {
+              setSelectedItemId("");
+              setRequestUnit("");
+              setIsRequestModalOpen(true);
+            }}
             size="sm"
             className="h-8 rounded-xl font-bold gap-1.5 text-xs shadow-brand"
           >
@@ -786,7 +836,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
               <Button
                 size="sm"
                 onClick={() => {
-                  setSelectedItemId(criticalItems[0]!.id);
+                  selectRequestItem(criticalItems[0]!.id);
                   setIsRequestModalOpen(true);
                 }}
                 className="h-8 shrink-0 rounded-xl text-xs font-bold"
@@ -1005,7 +1055,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                             variant="ghost"
                             size="sm"
                             onClick={() => {
-                              setSelectedItemId(item.id);
+                              selectRequestItem(item.id);
                               setIsRequestModalOpen(true);
                             }}
                             className="rounded-lg text-primary hover:text-primary hover:bg-primary/10 text-xs font-bold h-8"
@@ -1286,7 +1336,7 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                 <Label className="text-xs font-bold text-foreground">Pilih Bahan Baku</Label>
                 <select
                   value={selectedItemId}
-                  onChange={(e) => setSelectedItemId(e.target.value)}
+                  onChange={(e) => selectRequestItem(e.target.value)}
                   className="w-full mt-1 h-10 px-3 rounded-xl border border-border bg-background text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary"
                   required
                 >
@@ -1316,13 +1366,13 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
                 <div>
                   <Label className="text-xs font-bold text-foreground">Satuan Permintaan</Label>
                   <select
-                    value={requestUnit || (items.find((i) => i.id === selectedItemId)?.unit || "pcs")}
+                    value={requestUnit || (selectedItem ? resolveDefaultStockRequestUnit(selectedItem) : "pcs")}
                     onChange={(e) => setRequestUnit(e.target.value)}
                     className="w-full mt-1 h-10 px-3 rounded-xl border border-border bg-background text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary"
                   >
                     {Array.from(
                       new Set([
-                        items.find((i) => i.id === selectedItemId)?.unit || "pcs",
+                        ...(selectedItem ? [resolveDefaultStockRequestUnit(selectedItem), selectedItem.unit || "pcs"] : ["pcs"]),
                         ...STOCK_REQUEST_UNIT_OPTIONS,
                       ]),
                     ).map((u) => (
@@ -1333,18 +1383,34 @@ export function PosInventoryPage({ notificationUserId }: { notificationUserId: s
               </div>
               {(() => {
                 const found = items.find((i) => i.id === selectedItemId);
-                if (!found || !found.yield_per_unit) return null;
-                const eq = computeStockYieldEquivalent({
+                if (!found) return null;
+                const conv = describeStockRequestConversion({
+                  item: found,
+                  requestQty: requestQty,
+                  requestUnit: requestUnit || resolveDefaultStockRequestUnit(found),
+                });
+                const yieldEq = computeStockYieldEquivalent({
                   stock: Number(requestQty) || 0,
-                  unit: requestUnit || found.unit,
+                  unit: requestUnit || resolveDefaultStockRequestUnit(found),
                   yield_per_unit: found.yield_per_unit,
                   yield_unit: found.yield_unit,
                 });
-                return eq ? (
-                  <p className="text-[11px] font-semibold text-muted-foreground">
-                    Konversi kemasan: ≈ {Number(eq.quantity).toLocaleString("id-ID")} {eq.unit}
-                  </p>
-                ) : null;
+                return (
+                  <div className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-[11px] font-semibold text-muted-foreground space-y-0.5">
+                    {hasWarehousePackConversion(found) && (
+                      <p className="text-foreground">
+                        Satuan gudang: {resolveDefaultStockRequestUnit(found)}
+                        {" "}· 1 {found.yield_unit} = {Number(found.yield_per_unit).toLocaleString("id-ID")} {found.unit}
+                      </p>
+                    )}
+                    {conv && (
+                      <p>
+                        Konversi kemasan: {conv.label}
+                        {yieldEq ? ` (≈ ${Number(yieldEq.quantity).toLocaleString("id-ID")} ${yieldEq.unit})` : ""}
+                      </p>
+                    )}
+                  </div>
+                );
               })()}
 
               <div>

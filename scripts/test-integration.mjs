@@ -22162,18 +22162,18 @@ test("v2.0.147 drain Bluetooth tetap aman 600 ms + proporsional v2.0.144", () =>
   assert.ok(java.includes("Thread.sleep(drainWaitMs)"));
 });
 
-test("v2.0.148 versi 2.0.148 / versionCode 20148 + catatan v2.0.147 tetap ada", () => {
+test("v2.0.149 versi 2.0.149 / versionCode 20149 + catatan v2.0.148 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.148"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.148"'));
+  assert.ok(pkg.includes('"version": "2.0.149"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.149"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20148") && gradle.includes('"2.0.148"'));
+  assert.ok(gradle.includes("20149") && gradle.includes('"2.0.149"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.148"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.149"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_149"));
+  assert.ok(cl.includes('version: "2.0.149"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_148"));
-  assert.ok(cl.includes('version: "2.0.148"'));
-  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_147"));
-  assert.strictEqual(cl.includes('APP_RELEASE_VERSION = "2.0.147"'), false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.148"') === false);
 });
 
 test("v2.0.146 mempertahankan v2.0.145: Poppins 500/700, threshold 195, satu divider TOTAL", async () => {
@@ -22187,6 +22187,246 @@ test("v2.0.146 mempertahankan v2.0.145: Poppins 500/700, threshold 195, satu div
   const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
   assert.ok(preview.includes('modern58 ? "border-t-0 mt-0 pt-0" : "pt-1"'));
 });
+
+// --- v2.0.149: nomor pesanan harian, dedupe lintas tanggal, satuan stok gudang, optimistic WA ---
+test("v2.0.149: nomor pesanan harian berurutan & sinkron server #PJ-017 -> #PJ-018", async () => {
+  const lib = await loadTypeScriptModule("src/lib/order-number.ts");
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  const d = new Date("2026-12-28T10:00:00+07:00");
+  const dateKey = lib.getWibDateKey(d);
+  assert.strictEqual(lib.resolveNextDailyOrderSequence({ localCounterToday: 0, serverMaxToday: 0 }), 1);
+  assert.strictEqual(lib.resolveNextDailyOrderSequence({ localCounterToday: 3, serverMaxToday: 0 }), 4);
+  assert.strictEqual(lib.resolveNextDailyOrderSequence({ localCounterToday: 0, serverMaxToday: 17 }), 18);
+  assert.strictEqual(lib.resolveNextDailyOrderSequence({ localCounterToday: 5, serverMaxToday: 9 }), 10);
+
+  // sequential #PJ-001 -> #PJ-002 -> #PJ-003
+  const first = lib.createBranchOrderNumber({ outletId: "out-1", outletCode: "PJ01", outletName: "Pasar Jumat", now: d, storage });
+  const second = lib.createBranchOrderNumber({ outletId: "out-1", outletCode: "PJ01", outletName: "Pasar Jumat", now: d, storage });
+  const third = lib.createBranchOrderNumber({ outletId: "out-1", outletCode: "PJ01", outletName: "Pasar Jumat", now: d, storage });
+  assert.strictEqual(first, "PJ-20261228-001");
+  assert.strictEqual(second, "PJ-20261228-002");
+  assert.strictEqual(third, "PJ-20261228-003");
+  assert.strictEqual(lib.formatDisplayOrderNumber(first), "#PJ-001");
+  assert.strictEqual(lib.formatDisplayOrderNumber(third), "#PJ-003");
+
+  // Counter lokal kosong/reset sementara server sudah #PJ-017 -> harus #PJ-018
+  const resetStorage = { getItem: () => null, setItem: () => {} };
+  const afterReset = lib.createBranchOrderNumber({
+    outletId: "out-1",
+    outletCode: "PJ01",
+    outletName: "Pasar Jumat",
+    now: d,
+    storage: resetStorage,
+    serverMaxToday: 17,
+  });
+  assert.strictEqual(afterReset, "PJ-20261228-018");
+  assert.strictEqual(lib.formatDisplayOrderNumber(afterReset), "#PJ-018");
+
+  // Parse nomor dengan/tanpa # + offline suffix + split
+  assert.strictEqual(lib.extractOrderSequence("#PJ-018"), 18);
+  assert.strictEqual(lib.extractOrderSequence("PJ-20261228-017"), 17);
+  assert.strictEqual(lib.extractOrderSequence("SG-20261228-042"), 42);
+  assert.strictEqual(lib.extractOrderSequence("PJ-20261228-017-AB12"), 17);
+  assert.strictEqual(lib.extractOrderSequence("#PJ-001 Split 1/2"), 1);
+
+  // Max server hanya menghitung tanggal & prefix yang sama (WIB day)
+  const rows = [
+    { order_number: "PJ-20261227-099", created_at: "2026-12-27T10:00:00+07:00" },
+    { order_number: "PJ-20261228-004", created_at: "2026-12-28T10:00:00+07:00" },
+    { order_number: "#PJ-017", created_at: "2026-12-28T11:00:00+07:00" },
+    { order_number: "SG-20261228-050", created_at: "2026-12-28T11:00:00+07:00" },
+    { order_number: "PJ-20261228-005", created_at: "2026-12-28T12:00:00+07:00" },
+  ];
+  const range = lib.getWibDayRangeIso(d);
+  assert.strictEqual(
+    lib.maxDailyOrderSequenceFromRows(rows, { dateKey, prefix: "PJ", ...range }),
+    17,
+    "server max #PJ-017 dipakai walau ada 005/004 dan order tanggal lain diabaikan",
+  );
+  assert.strictEqual(
+    lib.maxDailyOrderSequenceFromRows(rows, { dateKey, prefix: "SG", ...range }),
+    50,
+    "prefix SG terpisah dari PJ",
+  );
+
+  // Sync counter menaikkan lokal ke server max, bukan menurunkan
+  const syncMem = new Map();
+  const syncStorage = {
+    getItem: (k) => syncMem.get(k) ?? null,
+    setItem: (k, v) => syncMem.set(k, String(v)),
+  };
+  assert.strictEqual(
+    lib.syncDailyOrderSequenceCounter({ outletId: "out-2", dateKey, serverMaxToday: 9, storage: syncStorage }),
+    9,
+  );
+  assert.strictEqual(
+    lib.syncDailyOrderSequenceCounter({ outletId: "out-2", dateKey, serverMaxToday: 2, storage: syncStorage }),
+    9,
+  );
+
+  // WIB date boundary: 2026-12-27T18:00Z = 2026-12-28 01:00 WIB
+  assert.strictEqual(lib.getWibDateKey(new Date("2026-12-27T18:00:00Z")), "20261228");
+  assert.strictEqual(lib.getWibDateKey(new Date("2026-12-27T16:59:59Z")), "20261227");
+
+  // POS app wiring: server max sync on boot/online/outlet change, no unknown-outlet reset
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("fetchServerMaxDailyOrderSequence"), "POS harus query max server");
+  assert.ok(app.includes("maxDailyOrderSequenceFromRows"), "POS harus parse max server");
+  assert.ok(app.includes("syncDailyOrderSequenceCounter"), "POS harus sinkron counter lokal");
+  assert.ok(app.includes('window.addEventListener("online"'), "sync saat kembali online");
+  assert.ok(app.includes("serverMaxToday"), "alokasi menerima serverMaxToday");
+  const receipts = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(receipts.includes("order_number: receiptOrderNumber"), "nomor sales_orders = nomor struk");
+  assert.ok(receipts.includes("order_number: receiptOrderNumber,"), "offlineTx ikut nomor struk");
+});
+
+test("v2.0.149: dedupe lintas tanggal tidak mencampur customer_name (#PJ-001 Budi vs kosong)", async () => {
+  const dedupe = await loadTypeScriptModule("src/lib/sales-order-dedupe.ts");
+  const rows = [
+    {
+      id: "order-25-budi",
+      order_number: "#PJ-001",
+      outlet_id: "outlet-pj",
+      created_at: "2026-12-25T10:00:00+07:00",
+      customer_name: "Budi",
+    },
+    {
+      id: "order-28-empty",
+      order_number: "#PJ-001",
+      outlet_id: "outlet-pj",
+      created_at: "2026-12-28T10:00:00+07:00",
+      customer_name: "",
+    },
+  ];
+  const deduped = dedupe.deduplicateSalesOrders(rows);
+  assert.strictEqual(deduped.length, 2, "transaksi berbeda ID/tanggal harus tetap 2 baris");
+  const day25 = deduped.find((r) => r.id === "order-25-budi");
+  const day28 = deduped.find((r) => r.id === "order-28-empty");
+  assert.strictEqual(day25.customer_name, "Budi");
+  assert.strictEqual(day28.customer_name, "", "nama kosong tanggal 28 tidak boleh mewarisi Budi");
+
+  // idempotency row tanggal sama tetap digabung ke server row
+  const sameTx = dedupe.deduplicateSalesOrders([
+    { id: "server-1", order_number: "PJ-20261228-010", outlet_id: "outlet-pj", created_at: "2026-12-28T10:00:00+07:00", customer_name: "Budi" },
+    { id: "client-1", idempotency_key: "client-1", order_number: "PJ-20261228-010", outlet_id: "outlet-pj", created_at: "2026-12-28T10:00:00+07:00", items: [{ name: "Kebab" }] },
+  ]);
+  assert.strictEqual(sameTx.length, 1);
+  assert.strictEqual(sameTx[0].id, "server-1");
+  assert.strictEqual(sameTx[0].customer_name, "Budi");
+
+  // identity key: id diutamakan; fallback outlet + tanggal + order_number
+  assert.strictEqual(dedupe.getSalesOrderIdentityKey(rows[0]), "id:order-25-budi");
+  const anonymous = { order_number: "PJ-20261228-003", outlet_id: "outlet-pj", created_at: "2026-12-28T10:00:00+07:00" };
+  assert.ok(dedupe.getSalesOrderIdentityKey(anonymous).includes("outlet-pj"));
+  assert.ok(dedupe.getSalesOrderIdentityKey(anonymous).includes("20261228"));
+
+  // reports & money & receipt tidak lagi memakai order_number sendirian
+  const reports = readSrc("src/services/reports.service.ts");
+  assert.ok(reports.includes("deduplicateSalesOrders(rawAllOrders)"));
+  assert.ok(reports.includes('String(existing.outlet_id || "") === String(rOrd.outlet_id || "")'), "reports merge order_number scoped by outlet");
+  assert.ok(reports.includes('String(existing.created_at || "").slice(0, 10) ==='), "reports merge order_number scoped by date");
+  const money = readSrc("src/pages/money/MoneyAllocationPage.tsx");
+  assert.ok(money.includes("duplicateByScopedNumber"), "money recent merge tidak order_number sendirian");
+  assert.ok(money.includes("normalizeSalesOrderNumberKey(r.order_number)"));
+  const receipt = readSrc("src/pages/pos/PosReceiptPage.tsx");
+  assert.ok(receipt.includes("m.id === lastRec.orderNumber"), "receipt last-match id primary");
+  const reporting = readSrc("src/lib/order-reporting.ts");
+  assert.ok(reporting.includes("datedRefKey"), "metadata ref-key hanya untuk kode bertanggal");
+  assert.ok(reporting.includes("scopedRefKey"), "metadata lookup outlet+order_number");
+  const app = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(app.includes("idempotency_key: resolvedQrisOrderId"));
+  assert.ok(app.includes("idempotency_key: localOrderId"));
+});
+
+test("v2.0.149: Satuan Permintaan Minta Tambah Stok otomatis satuan gudang & konversi realtime", async () => {
+  const unitLib = await loadTypeScriptModule("src/lib/stock-request-unit.ts");
+  const tortilla = { name: "Tortilla S", unit: "pcs", yield_per_unit: 20, yield_unit: "pack" };
+  const daging = { name: "Daging Kebab", unit: "gram", yield_per_unit: 2000, yield_unit: "tiang" };
+  const saus = { name: "Saus", unit: "ml", yield_per_unit: null, yield_unit: null };
+
+  assert.strictEqual(unitLib.resolveDefaultStockRequestUnit(tortilla), "pack");
+  assert.strictEqual(unitLib.resolveDefaultStockRequestUnit(daging), "tiang");
+  assert.strictEqual(unitLib.resolveDefaultStockRequestUnit(saus), "ml", "tanpa yield fallback ke satuan dasar");
+  assert.strictEqual(unitLib.resolveDefaultStockRequestUnit({ unit: "pcs", yield_per_unit: 1, yield_unit: "pack" }), "pcs", "yield <= 1 fallback satuan dasar");
+  assert.strictEqual(unitLib.resolveDefaultStockRequestUnit({ unit: "pcs", purchase_unit: "dus", yield_per_unit: 20, yield_unit: "pack" }), "dus", "purchase_unit eksplisit didukung");
+
+  const convTortilla = unitLib.describeStockRequestConversion({ item: tortilla, requestQty: 3, requestUnit: "pack" });
+  assert.strictEqual(convTortilla.baseQuantity, 60);
+  assert.strictEqual(convTortilla.baseUnit, "pcs");
+  assert.strictEqual(convTortilla.label, "3 pack = 60 pcs");
+  assert.strictEqual(convTortilla.isWarehouseUnit, true);
+
+  const convDaging = unitLib.describeStockRequestConversion({ item: daging, requestQty: 2, requestUnit: "tiang" });
+  assert.strictEqual(convDaging.baseQuantity, 4000);
+  assert.strictEqual(convDaging.baseUnit, "gram");
+  assert.strictEqual(convDaging.label, "2 tiang = 4.000 gram");
+
+  // manual change to base unit remains supported (dropdown tetap bisa diubah)
+  const convManual = unitLib.describeStockRequestConversion({ item: tortilla, requestQty: 5, requestUnit: "pcs" });
+  assert.strictEqual(convManual.baseQuantity, 5);
+  assert.strictEqual(convManual.isWarehouseUnit, false);
+
+  // HQ conversion to base stock unit
+  const baseTortilla = unitLib.convertStockRequestQuantityToBase({ item: tortilla, requestQty: 3, requestUnit: "pack" });
+  assert.strictEqual(baseTortilla.quantity, 60);
+  assert.strictEqual(baseTortilla.unit, "pcs");
+  const baseDaging = unitLib.convertStockRequestQuantityToBase({ item: daging, requestQty: 2, requestUnit: "tiang" });
+  assert.strictEqual(baseDaging.quantity, 4000);
+  assert.strictEqual(baseDaging.unit, "gram");
+
+  // POS page wiring
+  const posInv = readSrc("src/pages/pos/PosInventoryPage.tsx");
+  assert.ok(posInv.includes("resolveDefaultStockRequestUnit"), "default unit helper dipakai");
+  assert.ok(posInv.includes("selectRequestItem"), "ganti bahan reset satuan");
+  assert.ok(posInv.includes("describeStockRequestConversion"), "konversi realtime dipakai");
+  assert.ok(posInv.includes("convertStockRequestQuantityToBase"), "base qty dikirim");
+  assert.ok(posInv.includes("inventory_item_id: item.id"), "payload membawa inventory_item_id");
+  assert.ok(posInv.includes("base_qty"), "payload membawa base_qty");
+  assert.ok(!/localStorage\.setItem\((?!requestSeenKey\b)/.test(posInv), "POS stok tetap tanpa localStorage data");
+  const svc = readSrc("src/services/stock-requests.service.ts");
+  assert.ok(svc.includes("inventory_item_id: item.inventory_item_id || null"), "service menyimpan inventory_item_id");
+  const hq = readSrc("src/pages/inventory/StockTransferPage.tsx");
+  assert.ok(hq.includes("convertStockRequestQuantityToBase"), "HQ approve mengonversi qty ke satuan dasar");
+  assert.ok(hq.includes("quantity: convertedRequestQty.quantity"), "transfer memakai qty terkonversi");
+});
+
+test("v2.0.149: Siap Diambil optimistic UI, auto-switch tab, rollback", async () => {
+  const stages = await loadTypeScriptModule("src/lib/wa-order-stages.ts");
+  const rows = [
+    { id: "row-1", status: "paid", updated_at: "2026-12-28T10:00:00.000Z", ready_at: null },
+    { id: "row-2", status: "paid", updated_at: "2026-12-28T10:00:00.000Z" },
+  ];
+  const nowIso = "2026-12-28T10:01:00.000Z";
+  const patched = stages.applyWaOrderOptimisticStage(rows, "row-1", "ready", nowIso);
+  assert.strictEqual(patched[0].status, "ready");
+  assert.strictEqual(patched[0].ready_at, nowIso);
+  assert.strictEqual(patched[1].status, "paid", "row lain tidak berubah");
+  assert.strictEqual(stages.applyWaOrderOptimisticStage(rows, "row-1", "completed", nowIso)[0].completed_at, nowIso);
+  assert.strictEqual(stages.resolveWaOrderAutoStage("ready"), "ready");
+  assert.strictEqual(stages.resolveWaOrderAutoStage("paid"), "paid");
+  assert.strictEqual(stages.buildWaOrderOptimisticPatch("ready", nowIso).ready_at, nowIso);
+  const rolledBack = stages.rollbackWaOrderOptimisticStage(patched, rows[0]);
+  assert.strictEqual(rolledBack[0].status, "paid");
+  assert.strictEqual(rolledBack[0].ready_at, null);
+
+  const layer = readSrc("src/components/pos/PosWaPendingLayer.tsx");
+  assert.ok(layer.includes("applyOptimisticStatus"));
+  assert.ok(layer.includes("setRows((current) =>"));
+  assert.ok(layer.includes('setActiveStage("ready")'), "otomatis pindah ke tab Siap Diambil");
+  assert.ok(layer.includes("buildWaOrderOptimisticPatch"), "set ready_at/updated_at optimistis");
+  assert.ok(layer.includes("void load(\"self\", [row.id])"), "refetch background tanpa menahan UI");
+  assert.ok(layer.includes("busyIdsRef"), "anti-double-click per item ID");
+  assert.ok(layer.includes("markItemBusy"), "guard per item");
+  assert.ok(layer.includes('status: row.status, updated_at: row.updated_at'), "rollback saat gagal");
+  assert.ok(layer.includes("markWaPendingReady") && layer.includes("markWaPendingCompleted"));
+  // tab badge/aktif stage tetap memakai countWaOrderStages (langsung ter-update via optimistic rows)
+  assert.ok(layer.includes("countWaOrderStages(rows, clockNow)"));
+});
+
 
 await settleAsyncTests();
 

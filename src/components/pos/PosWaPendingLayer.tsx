@@ -39,6 +39,8 @@ import {
   WA_ORDER_STAGE_LABEL,
   WA_ORDER_STAGE_HINT,
   WA_ORDER_STAGE_TAB_ORDER,
+  applyWaOrderOptimisticStage,
+  buildWaOrderOptimisticPatch,
   buildWaOrderReadyMessage,
   buildWaOrderReadyUrl,
   countWaOrderStages,
@@ -200,6 +202,9 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       null,
     );
     const [busyId, setBusyId] = useState<string | null>(null);
+    // v2.0.149: anti-double-click per item ID (Set) agar tombol lain tidak terkunci
+    // dan klik ganda pada pesanan yang sama diabaikan sebelum request Supabase jalan.
+    const busyIdsRef = useRef<Set<string>>(new Set());
     const [clockNow, setClockNow] = useState(() => Date.now());
     const loadSequence = useRef(0);
     const previousPendingIds = useRef<Set<string> | null>(null);
@@ -402,18 +407,27 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
       };
     }, [businessId, outletId, rows, isQrisModalOpen, qrisModalAmount]);
 
-    /** Optimistic UI: kartu langsung pindah tahap di layar tanpa menunggu jaringan. */
+    /** Optimistic UI: kartu langsung pindah tahap di layar tanpa menunggu jaringan (< 50 ms). */
     const applyOptimisticStatus = (rowId: string, status: WaOrderStage) => {
+      const nowIso = new Date().toISOString();
+      const patch = buildWaOrderOptimisticPatch(status, nowIso);
       setRows((current) =>
-        current.map((item) =>
-          item.id === rowId ? { ...item, status, updated_at: new Date().toISOString() } : item,
+        applyWaOrderOptimisticStage(current, rowId, status, nowIso).map((item) =>
+          item.id === rowId ? { ...item, ...patch } : item,
         ),
       );
     };
 
+    const isItemBusy = (rowId: string) => busyIdsRef.current.has(rowId) || busyId === rowId;
+    const markItemBusy = (rowId: string, busy: boolean) => {
+      if (busy) busyIdsRef.current.add(rowId);
+      else busyIdsRef.current.delete(rowId);
+      setBusyId(busy ? rowId : null);
+    };
+
     const confirmPaid = async (row: WaPendingOrderRow) => {
-      if (busyId) return;
-      setBusyId(row.id);
+      if (isItemBusy(row.id)) return;
+      markItemBusy(row.id, true);
       applyOptimisticStatus(row.id, "paid");
       setUniquePrompt(null);
       setAmbiguous(null);
@@ -422,7 +436,8 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
         const settlementRef = row.qris_external_reference_id || `WA-${row.order_number}`;
         await onConfirmPaid(row, settlementRef);
         toast.success("Pembayaran Order WA lunas — pesanan masuk tahap Diproses");
-        await load("self", [row.id]);
+        // Background refresh: UI sudah pindah lebih dulu, tidak ada spinner yang menahan kasir.
+        void load("self", [row.id]);
       } catch (err) {
         setRows((current) =>
           current.map((item) =>
@@ -435,16 +450,22 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           description: err instanceof Error ? err.message : undefined,
         });
       } finally {
-        setBusyId(null);
+        markItemBusy(row.id, false);
       }
     };
 
     const advanceStage = async (row: WaPendingOrderRow) => {
       const next = nextWaOrderStage(row.status);
       // Menunggu Bayar -> Diproses dikerjakan confirmPaid (butuh catat omzet & stok).
-      if (!next || next === "awaiting_payment" || next === "paid" || busyId) return;
-      setBusyId(row.id);
+      if (!next || next === "awaiting_payment" || next === "paid" || isItemBusy(row.id)) return;
+      markItemBusy(row.id, true);
+      // Optimistic UI instan: status + ready_at / completed_at langsung tampil.
       applyOptimisticStatus(row.id, next);
+      // v2.0.149: pesanan yang ditandai Siap Diambil langsung memindahkan tab aktif
+      // ke "Siap Diambil" agar pesanan terlihat tanpa menunggu refetch jaringan.
+      if (next === "ready") {
+        setActiveStage("ready");
+      }
       try {
         if (next === "ready") {
           await markWaPendingReady(row.id, businessId);
@@ -453,7 +474,8 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           await markWaPendingCompleted(row.id, businessId);
           toast.success("Pesanan selesai — sudah diambil pelanggan");
         }
-        await load("self", [row.id]);
+        // Refresh di latar belakang tanpa loading spinner/full list blocking.
+        void load("self", [row.id]);
       } catch (err) {
         setRows((current) =>
           current.map((item) =>
@@ -466,7 +488,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
           description: err instanceof Error ? err.message : undefined,
         });
       } finally {
-        setBusyId(null);
+        markItemBusy(row.id, false);
       }
     };
 
@@ -632,7 +654,7 @@ export const PosWaPendingLayer = forwardRef<PosWaPendingLayerHandle, PosWaPendin
                 ) : (
                   stageRows.map((row) => {
                     const next = nextWaOrderStage(row.status);
-                    const isBusy = busyId === row.id;
+                    const isBusy = busyIdsRef.current.has(row.id) || busyId === row.id;
                     return (
                       <div key={row.id} data-testid={`wa-order-card-${row.status}`} className="space-y-2 rounded-xl border border-border p-3">
                         <div className="flex items-start justify-between gap-2">

@@ -604,7 +604,7 @@ import {
   resolveReceiptCustomerLabel,
 } from "@/lib/wa-pending-context";
 import { getReceiptItemPriceBreakdown } from "@/lib/receipt-format";
-import { createBranchOrderNumber, formatDisplayOrderNumber } from "@/lib/order-number";
+import { createBranchOrderNumber, formatDisplayOrderNumber, getWibDayRangeIso, maxDailyOrderSequenceFromRows, resolveOrderNumberPrefix, syncDailyOrderSequenceCounter } from "@/lib/order-number";
 import {
   getSelectedMenuOptionPrice,
   normalizeSelectedMenuOptions,
@@ -6377,9 +6377,64 @@ function isValidUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);
 }
 
+/**
+ * Query max sequence for a branch & WIB day from Supabase sales_orders.
+ * sales_orders has no branch_id column: branch = outlet_id; date = WIB day
+ * range on created_at (00:00–23:59:59 Asia/Jakarta). Rows from other days or
+ * other prefixes are ignored; short legacy codes only count when created_at is
+ * inside today's WIB range.
+ */
+async function fetchServerMaxDailyOrderSequence(input: {
+  businessId?: string | null;
+  outletId: string;
+  prefix?: string | null;
+  now?: Date;
+}): Promise<number> {
+  const outletId = String(input.outletId || "").trim();
+  if (!outletId || outletId === "all" || outletId === "unknown-outlet") return 0;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
+  const now = input.now ?? new Date();
+  const dateKey = (() => {
+    const shifted = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    return `${shifted.getUTCFullYear()}${String(shifted.getUTCMonth() + 1).padStart(2, "0")}${String(shifted.getUTCDate()).padStart(2, "0")}`;
+  })();
+  const { startIso, endIso } = getWibDayRangeIso(now);
+  try {
+    let query = supabase
+      .from("sales_orders")
+      .select("order_number, created_at, outlet_id")
+      .eq("outlet_id", outletId)
+      .gte("created_at", startIso)
+      .lte("created_at", endIso)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (input.businessId) query = query.eq("business_id", input.businessId);
+    const { data, error } = await query;
+    if (error) {
+      console.warn("[OrderNumber] server max query warning:", error.message);
+      return 0;
+    }
+    const max = maxDailyOrderSequenceFromRows(data || [], {
+      dateKey,
+      prefix: input.prefix || null,
+      startIso,
+      endIso,
+    });
+    if (max > 0) {
+      try {
+        syncDailyOrderSequenceCounter({ outletId, dateKey, serverMaxToday: max });
+      } catch {}
+    }
+    return max;
+  } catch (err) {
+    console.warn("[OrderNumber] server max query failed:", err);
+    return 0;
+  }
+}
+
 function allocatePosOrderNumber(
   outlet: { id: string; code?: string | null; name?: string } | null | undefined,
-  opts?: { offline?: boolean },
+  opts?: { offline?: boolean; serverMaxToday?: number },
 ): string {
   const outletId = outlet?.id || "unknown-outlet";
   return createBranchOrderNumber({
@@ -6387,6 +6442,7 @@ function allocatePosOrderNumber(
     outletCode: outlet?.code,
     outletName: outlet?.name,
     offline: opts?.offline === true,
+    serverMaxToday: Number(opts?.serverMaxToday) || 0,
   });
 }
 
@@ -7770,9 +7826,9 @@ function PosPage({
     );
     const kitchenOutletId = resolvePosOutletId();
     const kitchenOutlet = (snapshot.outlets || []).find((o) => o.id === kitchenOutletId);
-    const kn = allocatePosOrderNumber(
-      kitchenOutlet ?? (kitchenOutletId ? { id: kitchenOutletId } : null),
-    );
+    // Tiket dapur memakai nomor sendiri (KT-) — tidak boleh memakan nomor urut
+    // harian pesanan pelanggan (#PJ-001, #PJ-002, ...) supaya urutan tidak melompat.
+    const kn = `KT-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
     void printKitchenTicket(
       {
         orderNumber: kn,
@@ -9467,6 +9523,7 @@ function PosPage({
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const newSalesOrder: SalesOrder & Record<string, any> = {
       id: resolvedQrisOrderId,
+      idempotency_key: resolvedQrisOrderId,
       order_number: orderNumber,
       total: safeQrisTotal,
       payment_method: "qris",
@@ -9493,7 +9550,7 @@ function PosPage({
     if (snapshot.orders) {
       snapshot.orders = [
         newSalesOrder,
-        ...snapshot.orders.filter((o) => o.order_number !== orderNumber),
+        ...snapshot.orders.filter((o) => o.id !== newSalesOrder.id && !(o.order_number === orderNumber && String(o.created_at || "").slice(0, 10) === String(receiptData.createdAt).slice(0, 10))),
       ];
     }
 
@@ -9503,7 +9560,10 @@ function PosPage({
         const outKey = getOutletRecentOrdersKey(outId);
         const raw = localStorage.getItem(outKey);
         const existing: SalesOrder[] = raw ? JSON.parse(raw) : [];
-        const updated = [newSalesOrder, ...existing.filter((o) => o.order_number !== orderNumber)].slice(0, 100);
+        const updated = [
+          newSalesOrder,
+          ...existing.filter((o) => o.id !== newSalesOrder.id && !(o.order_number === orderNumber && String(o.created_at || "").slice(0, 10) === String(receiptData.createdAt).slice(0, 10))),
+        ].slice(0, 100);
         localStorage.setItem(outKey, JSON.stringify(updated));
         localStorage.setItem("kebabschoicepos_recent_orders", JSON.stringify(updated));
       } catch (e) {
@@ -9887,9 +9947,21 @@ function PosPage({
       return;
     }
 
-    const chosenOutletEarly = (snapshot.outlets || []).find((o) => o.id === chosenOutletId);
+    const chosenOutletEarly =
+      (snapshot.outlets || []).find((o) => o.id === chosenOutletId) ||
+      ({ id: chosenOutletId, code: localStorage.getItem("kebabschoicepos_active_outlet_code") || null, name: localStorage.getItem("kebabschoicepos_active_outlet_name") || null } as any);
+    const orderNumberPrefix = resolveOrderNumberPrefix(
+      chosenOutletEarly?.code,
+      chosenOutletEarly?.name,
+    );
+    const serverMaxToday = await fetchServerMaxDailyOrderSequence({
+      businessId: snapshot.businessId || null,
+      outletId: chosenOutletEarly?.id || chosenOutletId,
+      prefix: orderNumberPrefix,
+    });
     const orderNumber = allocatePosOrderNumber(chosenOutletEarly, {
       offline: typeof navigator !== "undefined" && navigator.onLine === false,
+      serverMaxToday,
     });
 
     let orderBusinessId = snapshot.businessId || "";
@@ -10045,9 +10117,13 @@ function PosPage({
       orderPayload.open_bill_id = activeOpenBill.id;
     }
 
+    // v2.0.149: nomor struk & nomor transaksi yang disimpan ke sales_orders harus
+    // sama persis. Untuk split bill pakai suffix " Split n/m" juga pada order_number
+    // yang dipersistensikan agar struk & laporan menunjuk transaksi yang sama.
     const receiptOrderNumber = checkoutExtras?.receiptSuffix
       ? `${orderNumber}${checkoutExtras.receiptSuffix}`
       : orderNumber;
+    orderPayload.order_number = receiptOrderNumber;
 
     // Order WhatsApp + QRIS: antre Menunggu Bayar — tanpa modal QRIS Lunas/Tahan
     if (paymentMethod === "qris" && orderType === "whatsapp") {
@@ -10453,7 +10529,7 @@ function PosPage({
 
     const offlineTx: OfflineTransaction = {
       idempotency_key: idempotencyKey,
-      order_number: orderNumber,
+      order_number: receiptOrderNumber,
       business_id: orderBusinessId,
       outlet_id: chosenOutletId || "all",
       shift_id: activeShift?.id || null,
@@ -10609,6 +10685,7 @@ function PosPage({
     // Construct local SalesOrder object and guarantee immediate appearance in Riwayat Order Hari Ini
     const newSalesOrder: SalesOrder & Record<string, any> = {
       id: localOrderId,
+      idempotency_key: localOrderId,
       order_number: receiptOrderNumber,
       total: checkoutTotal,
       payment_method: paymentMethod as any,
@@ -10634,7 +10711,7 @@ function PosPage({
     if (snapshot.orders) {
       snapshot.orders = [
         newSalesOrder,
-        ...snapshot.orders.filter((o) => o.order_number !== orderNumber),
+        ...snapshot.orders.filter((o) => o.id !== newSalesOrder.id && !(o.order_number === orderNumber && String(o.created_at || "").slice(0, 10) === String(receiptData.createdAt).slice(0, 10))),
       ];
     }
 
@@ -10644,7 +10721,10 @@ function PosPage({
         const outKey = getOutletRecentOrdersKey(outId);
         const raw = localStorage.getItem(outKey);
         const existing: SalesOrder[] = raw ? JSON.parse(raw) : [];
-        const updated = [newSalesOrder, ...existing.filter((o) => o.order_number !== orderNumber)].slice(0, 100);
+        const updated = [
+          newSalesOrder,
+          ...existing.filter((o) => o.id !== newSalesOrder.id && !(o.order_number === orderNumber && String(o.created_at || "").slice(0, 10) === String(receiptData.createdAt).slice(0, 10))),
+        ].slice(0, 100);
         localStorage.setItem(outKey, JSON.stringify(updated));
         localStorage.setItem("kebabschoicepos_recent_orders", JSON.stringify(updated));
       } catch (e) {
@@ -10716,7 +10796,11 @@ function PosPage({
       newSalesOrder.id = persistedOrderId;
       if (snapshot.orders) {
         snapshot.orders = snapshot.orders.map((savedOrder) =>
-          savedOrder.order_number === receiptOrderNumber ? newSalesOrder : savedOrder,
+          savedOrder.id === newSalesOrder.id ||
+          (savedOrder.order_number === receiptOrderNumber &&
+            String(savedOrder.created_at || "").slice(0, 10) === String(newSalesOrder.created_at || "").slice(0, 10))
+            ? newSalesOrder
+            : savedOrder,
         );
       }
       // Reconcile localStorage recent_orders to the canonical server id so the
@@ -16052,7 +16136,12 @@ function OrdersPage({
             const parsedRecent = JSON.parse(rawRecent);
             if (Array.isArray(parsedRecent)) {
               const updatedRecent = parsedRecent.map((r: any) =>
-                r && (r.id === ordId || r.order_number === ordNumber)
+                r &&
+                (r.id === ordId ||
+                  (!r.id &&
+                    r.order_number === ordNumber &&
+                    String(r.outlet_id || "") === String(actionModal.order?.outlet_id || "") &&
+                    String(r.created_at || "").slice(0, 10) === String(actionModal.order?.created_at || "").slice(0, 10)))
                   ? {
                       ...r,
                       status: newStatus,
@@ -18968,6 +19057,49 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
       setIsSidebarCollapsed(isPosMode);
     }
   }, [isPosMode]);
+
+  // v2.0.149: Sinkronkan counter nomor urut harian dari Supabase saat POS dibuka,
+  // pergantian outlet, kembali online, atau setelah update web/APK. Mencegah reset #PJ-001.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const businessId =
+      snapshot.businessId || localStorage.getItem("kebabschoicepos_active_business_id") || "";
+    const outletId =
+      snapshot.assignedOutletId ||
+      localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+      localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+      (snapshot.outlets || [])[0]?.id ||
+      "";
+    if (!outletId || outletId === "all" || outletId === "default") return;
+    const outlet = (snapshot.outlets || []).find((o) => o.id === outletId);
+    const prefix = resolveOrderNumberPrefix(outlet?.code, outlet?.name);
+    let cancelled = false;
+    const runSync = async () => {
+      try {
+        const max = await fetchServerMaxDailyOrderSequence({
+          businessId,
+          outletId,
+          prefix,
+        });
+        if (cancelled) return;
+        if (max > 0) {
+          syncDailyOrderSequenceCounter({
+            outletId,
+            serverMaxToday: max,
+          });
+        }
+      } catch (err) {
+        console.warn("[OrderNumber] counter sync warning:", err);
+      }
+    };
+    void runSync();
+    const handleOnline = () => void runSync();
+    window.addEventListener("online", handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [snapshot.businessId, snapshot.outlets, snapshot.assignedOutletId]);
 
   // Saat online di POS (saat boot /pos atau pergantian outlet), selalu sinkronkan receipt_settings terbaru dari HQ Supabase
   useEffect(() => {

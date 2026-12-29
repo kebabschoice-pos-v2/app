@@ -56,6 +56,7 @@ import {
 } from "@/lib/stock-request-edit";
 import { resolveActiveBusinessId } from "@/services/menu.service";
 import { chooseStockRequestOriginOutlet, getStockForRequest } from "@/lib/stock-request-stock";
+import { convertStockRequestQuantityToBase } from "@/lib/stock-request-unit";
 import { pushEvents } from "@/services/push-notifications.service";
 import { listenForPushDataUpdated } from "@/lib/push-data-updated";
 
@@ -480,9 +481,22 @@ export function StockTransferPage() {
         toast.error("Bahan baku yang diminta belum tersedia di Gudang Pusat atau cabang lain.");
         return;
       }
-      if (Number(sourceItem.stock) < Number(request.qty)) {
+      // v2.0.149: konversi qty permintaan (mis. 3 pack / 2 tiang) ke satuan stok
+      // dasar gudang (mis. 60 pcs / 4.000 gram) agar pengurangan stok pusat dan
+      // penambahan stok cabang sama persis dengan yield bahan baku.
+      const convertedRequestQty = convertStockRequestQuantityToBase({
+        item: {
+          name: sourceItem.name,
+          unit: sourceItem.unit,
+          yield_per_unit: sourceItem.yield_per_unit,
+          yield_unit: sourceItem.yield_unit,
+        },
+        requestQty: Number(request.qty) || 0,
+        requestUnit: request.unit,
+      });
+      if (Number(sourceItem.stock) < convertedRequestQty.quantity) {
         toast.error("Stok sumber tidak mencukupi", {
-          description: `${sourceItem.name} tersedia ${sourceItem.stock} ${sourceItem.unit}, diminta ${request.qty} ${request.unit}.`,
+          description: `${sourceItem.name} tersedia ${sourceItem.stock} ${sourceItem.unit}, diminta ${request.qty} ${request.unit}${convertedRequestQty.quantity !== Number(request.qty) ? ` (= ${convertedRequestQty.quantity} ${sourceItem.unit})` : ""}.`,
         });
         return;
       }
@@ -502,8 +516,8 @@ export function StockTransferPage() {
           {
             inventory_item_id: sourceItem.id,
             item_name: sourceItem.name,
-            quantity: Number(request.qty) || 0,
-            unit: sourceItem.unit || request.unit,
+            quantity: convertedRequestQty.quantity,
+            unit: sourceItem.unit || convertedRequestQty.unit || request.unit,
           },
         ],
       });
@@ -518,7 +532,11 @@ export function StockTransferPage() {
       });
 
       toast.success("Permintaan disetujui & transfer dibuat", {
-        description: `${request.item_name} ${Number(request.qty)} ${request.unit} dari ${origin?.name || "Gudang Pusat (HQ)"} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
+        description: `${request.item_name} ${Number(request.qty)} ${request.unit}${
+          convertedRequestQty.quantity !== Number(request.qty)
+            ? ` (= ${convertedRequestQty.quantity} ${sourceItem.unit})`
+            : ""
+        } dari ${origin?.name || "Gudang Pusat (HQ)"} untuk ${request.outlet_name}. Lanjutkan kirim dari daftar transfer.`,
       });
       // Push Notification Native ke tablet cabang peminta.
       pushEvents.stockRequestUpdated({

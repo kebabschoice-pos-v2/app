@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.148";
+export const APP_RELEASE_VERSION = "2.0.149";
+
+export const APP_RELEASE_NOTES_v2_0_149 = {
+  version: "2.0.149",
+  title: "Nomor pesanan harian anti-reset, nama pelanggan akurat, stok & antrean lebih cepat",
+  bullets: [
+    "Nomor pesanan harian (#PJ-001, #SG-001) kini disinkronkan dengan nomor urut tertinggi di Supabase per cabang dan tanggal WIB (Asia/Jakarta), lalu dialokasikan Math.max(local, server) + 1 sehingga tidak kembali ke #PJ-001 setelah logout, update APK, atau ganti perangkat",
+    "Nama pelanggan kosong tidak lagi tertukar dengan transaksi tanggal lain: dedupe/laporan memakai id transaksi (UUID) dan kombinasi cabang + tanggal WIB + order_number, bukan order_number pendek sendirian",
+    "Form Minta Tambah Stok di POS otomatis memilih Satuan Permintaan sesuai satuan kemasan gudang (Tortilla → pack, Daging Kebab → tiang) plus konversi real-time, dan persetujuan HQ mengonversi jumlah ke satuan stok dasar agar stok gudang & cabang akurat",
+    "Tombol Siap Diambil di panel Pesanan WA langsung memperbarui status secara optimistis dan berpindah otomatis ke tab Siap Diambil; tombol Selesai/Sudah Diambil memakai pola optimistic UI yang sama dengan rollback aman saat gagal",
+    "Pertahanan: layout/ukuran font/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_148 = {
   version: "2.0.148",
@@ -526,6 +538,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.149",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_149.title,
+    summary:
+      "Nomor pesanan harian per cabang kini sinkron dengan Supabase (tanggal WIB Asia/Jakarta) sehingga tidak pernah kembali ke #PJ-001; dedupe laporan memakai id + cabang + tanggal WIB sehingga nama pelanggan tidak tercampur lintas tanggal; Minta Tambah Stok otomatis memilih satuan gudang dan mengonversi jumlah untuk HQ; panel Pesanan WA memakai optimistic UI dan langsung pindah ke tab Siap Diambil.",
+    location: "POS Kasir, Laporan, Persediaan & Pesanan WA",
+    targetRoute: "/pos",
+  },
   {
     version: "2.0.148",
     badge: "Perbaikan",

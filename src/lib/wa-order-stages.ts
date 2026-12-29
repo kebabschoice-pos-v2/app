@@ -139,3 +139,51 @@ export function countWaOrderStages(
 export function totalWaOrderActive(counts: Record<WaOrderStage, number>): number {
   return WA_ORDER_STAGE_TAB_ORDER.reduce((total, stage) => total + (counts[stage] || 0), 0);
 }
+
+/**
+ * v2.0.149: optimistic UI transition for a WA pending order row.
+ * Returns the row immediately updated (status + ready_at / completed_at) so
+ * the cashier sees the new stage in < 50 ms before the network write finishes.
+ */
+export type WaOrderOptimisticPatch = {
+  status: WaOrderStage;
+  updated_at: string;
+  ready_at?: string | null;
+  completed_at?: string | null;
+};
+
+export function buildWaOrderOptimisticPatch(
+  status: WaOrderStage,
+  nowIso: string = new Date().toISOString(),
+): WaOrderOptimisticPatch {
+  const patch: WaOrderOptimisticPatch = { status, updated_at: nowIso };
+  if (status === "ready") patch.ready_at = nowIso;
+  if (status === "completed") patch.completed_at = nowIso;
+  return patch;
+}
+
+/** Tab tujuan otomatis setelah status berubah (Siap Diambil / Selesai). */
+export function resolveWaOrderAutoStage(status: WaOrderStage): WaOrderStage | null {
+  if (status === "ready") return "ready";
+  if (status === "completed") return null; // pesanan hilang dari tab aktif
+  if (status === "paid") return "paid";
+  return null;
+}
+
+/**
+ * Pure helper to apply optimistic stage change on a list of rows.
+ * Used by PosWaPendingLayer and unit tests (no React dependency).
+ */
+export function applyWaOrderOptimisticStage<
+  T extends { id: string; status?: string | null; updated_at?: string | null; ready_at?: string | null; completed_at?: string | null },
+>(rows: readonly T[], rowId: string, status: WaOrderStage, nowIso: string = new Date().toISOString()): T[] {
+  const patch = buildWaOrderOptimisticPatch(status, nowIso);
+  return rows.map((item) => (item.id === rowId ? { ...item, ...patch } : item));
+}
+
+/** Rollback a row to its previous snapshot after an actual Supabase failure. */
+export function rollbackWaOrderOptimisticStage<
+  T extends { id: string; status?: string | null; updated_at?: string | null; ready_at?: string | null; completed_at?: string | null },
+>(rows: readonly T[], previous: T): T[] {
+  return rows.map((item) => (item.id === previous.id ? { ...item, ...previous } : item));
+}

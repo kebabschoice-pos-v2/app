@@ -184,6 +184,10 @@ export type StockRequestSubmission = {
   item_name: string;
   qty: number;
   unit: string;
+  inventory_item_id?: string | null;
+  /** Snapshot of the unit conversion used at request time (kept in notes/review payload). */
+  base_qty?: number | null;
+  base_unit?: string | null;
   notes?: string | null;
   urgency?: "normal" | "urgent";
 };
@@ -227,6 +231,7 @@ export async function createStockRequests(input: {
   const payload = rows.map((item, idx) => ({
     business_id: businessId,
     outlet_id: outletId,
+    inventory_item_id: item.inventory_item_id || null,
     item_name: String(item.item_name).trim(),
     qty: Number(item.qty),
     unit: String(item.unit || "pcs").trim(),

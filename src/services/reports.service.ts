@@ -500,9 +500,14 @@ export async function getComprehensiveAnalytics(
                 !rawAllOrders.some(
                   (existing) =>
                     existing.id === rOrd.id ||
+                    // order_number pendek hanya cocok untuk transaksi tanggal & cabang yang sama.
                     (rOrd.order_number &&
+                      !rOrd.id &&
                       String(existing.order_number || "").trim().toLowerCase() ===
-                        String(rOrd.order_number).trim().toLowerCase()),
+                        String(rOrd.order_number).trim().toLowerCase() &&
+                      String(existing.outlet_id || "") === String(rOrd.outlet_id || "") &&
+                      String(existing.created_at || "").slice(0, 10) ===
+                        String(rOrd.created_at || "").slice(0, 10)),
                 )
               ) {
                 rawAllOrders.unshift({

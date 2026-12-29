@@ -906,14 +906,21 @@ export function MoneyAllocationPage({
               for (const r of recent) {
                 if (!r || (!r.id && !r.order_number)) continue;
                 if (r.business_id && !targetBizIds.includes(r.business_id)) continue;
-                const recentNum = normalizeSalesOrderNumberKey(r.order_number);
-                const duplicateByNumber =
-                  recentNum &&
+                // Identitas transaksi = id (UUID), lalu fallback outlet + tanggal WIB + order_number.
+                // order_number pendek (#PJ-001) bisa sama lintas tanggal, jadi tidak boleh dipakai sendirian.
+                const duplicateByScopedNumber =
+                  normalizeSalesOrderNumberKey(r.order_number) &&
+                  !r.id &&
                   validOrders.some(
-                    (v) => normalizeSalesOrderNumberKey(v.order_number) === recentNum,
+                    (v) =>
+                      normalizeSalesOrderNumberKey(v.order_number) ===
+                        normalizeSalesOrderNumberKey(r.order_number) &&
+                      String(v.outlet_id || "") === String(r.outlet_id || "") &&
+                      String(v.created_at || "").slice(0, 10) ===
+                        String(r.created_at || "").slice(0, 10),
                   );
-                const duplicateById = r.id && validOrders.some((v) => v.id === r.id);
-                if (!duplicateByNumber && !duplicateById) {
+                const duplicateById = Boolean(r.id && validOrders.some((v) => v.id === r.id));
+                if (!duplicateByScopedNumber && !duplicateById) {
                   validOrders.push(r);
                 }
               }
@@ -1532,8 +1539,14 @@ export function MoneyAllocationPage({
     );
     const validOrderIdByRef = new Map<string, string>();
     for (const ord of scopedOrdersForBom) {
-      if (ord.id) validOrderIdByRef.set(String(ord.id), String(ord.id));
-      if (ord.order_number) validOrderIdByRef.set(String(ord.order_number).trim(), String(ord.id));
+      if (!ord.id) continue;
+      validOrderIdByRef.set(String(ord.id), String(ord.id));
+      // Hanya nomor baku bertanggal (PJ-YYYYMMDD-NNN) yang unik untuk fallback ref;
+      // kode pendek #PJ-001 lintas tanggal tidak boleh menimpa pemetaan id transaksi lain.
+      const refNumber = String(ord.order_number || "").trim();
+      if (/^#?[A-Z]{2}-\d{8}-\d{3,}(?:-[A-Z0-9]{2,8})?$/i.test(refNumber)) {
+        validOrderIdByRef.set(refNumber, String(ord.id));
+      }
     }
 
     const authoritativeIngredientBom = accumulatePerInventoryBomFromOrders({

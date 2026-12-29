@@ -25,6 +25,8 @@ export interface ReportOrderItemLike extends ReportOrderItemTaxMeta {
 }
 
 export interface ReportOrderLike {
+  id?: string | null;
+  outlet_id?: string | null;
   created_at?: string | null;
   createdAt?: string | null;
   status?: string | null;
@@ -232,9 +234,20 @@ export function enrichReportOrderWithMergedMetadata(
     ord.order_number && String(ord.order_number).trim()
       ? String(ord.order_number).trim()
       : "";
+  // order_number ONLY as a reference key when it carries its own WIB/date
+  // (dated DB code) or an outlet-scoped key — never a bare short #PJ-001 which
+  // can collide across dates and leak another date's customer_name into an
+  // empty-customer transaction. Primary lookup is the transaction id (UUID).
+  const datedRefKey =
+    refKey && /^#?[A-Z]{2}-\d{8}-\d{3,}(?:-[A-Z0-9]{2,8})?(?:\s+Split\s+\d+\/\d+)?$/i.test(refKey)
+      ? refKey
+      : "";
+  const scopedRefKey = datedRefKey && ord.outlet_id ? `${ord.outlet_id}|${datedRefKey}` : "";
+  const metaById = idKey ? (metaByKey[idKey] as Record<string, unknown>) : undefined;
   const meta = mergeReportOrderMetadataMaps(
-    metaByKey[idKey] as Record<string, unknown>,
-    refKey ? (metaByKey[refKey] as Record<string, unknown>) : undefined,
+    metaById,
+    scopedRefKey ? (metaByKey[scopedRefKey] as Record<string, unknown>) : undefined,
+    datedRefKey ? (metaByKey[datedRefKey] as Record<string, unknown>) : undefined,
     (ord.order_metadata as Record<string, unknown>) || undefined,
     (ord.order_meta as Record<string, unknown>) || undefined,
     (ord.metadata as Record<string, unknown>) || undefined,

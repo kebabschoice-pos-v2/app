@@ -397,7 +397,12 @@ export function PosReceiptPage({ snapshot }: { snapshot?: any }) {
             const lastRec = JSON.parse(rawLast);
             if (lastRec && lastRec.orderNumber) {
               const matched = mapped.find(
-                (m) => m.order_number === lastRec.orderNumber || m.id === lastRec.orderNumber,
+                (m) =>
+                  m.id === lastRec.orderNumber ||
+                  (m.order_number === lastRec.orderNumber &&
+                    (!lastRec.createdAt ||
+                      !m.created_at ||
+                      String(m.created_at).slice(0, 10) === String(lastRec.createdAt).slice(0, 10))),
               );
               if (matched) {
                 if (lastRec.cashReceived !== undefined) matched.cashReceived = lastRec.cashReceived;

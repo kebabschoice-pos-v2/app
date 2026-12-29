@@ -22162,18 +22162,74 @@ test("v2.0.147 drain Bluetooth tetap aman 600 ms + proporsional v2.0.144", () =>
   assert.ok(java.includes("Thread.sleep(drainWaitMs)"));
 });
 
-test("v2.0.149 versi 2.0.149 / versionCode 20149 + catatan v2.0.148 tetap ada", () => {
+test("v2.0.150: outlet-device-login-save validasi, body create-staff & merge settings", async () => {
+  const lib = await loadTypeScriptModule("src/lib/outlet-device-login-save.ts");
+  assert.strictEqual(lib.OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS, 15_000);
+  assert.strictEqual(lib.OUTLET_DEVICE_LOGIN_NOTIFY_TIMEOUT_MS, 8_000);
+  const bad = lib.validateOutletDeviceLoginInput({
+    email: "x",
+    password: "123",
+    confirmPassword: "123",
+    isOwnerConfirmed: true,
+  });
+  assert.equal(bad.ok, false);
+  const ok = lib.validateOutletDeviceLoginInput({
+    email: "outlet@gmail.com",
+    password: "secret1",
+    confirmPassword: "secret1",
+    isOwnerConfirmed: true,
+    ownerEmail: "owner@gmail.com",
+  });
+  assert.equal(ok.ok, true);
+  const body = lib.buildOutletDeviceCreateStaffBody({
+    outletId: "oid-1",
+    outletName: "Pasar Jumat",
+    email: "Outlet@Gmail.Com",
+    password: "secret1",
+  });
+  assert.strictEqual(body.role, "cashier");
+  assert.strictEqual(body.is_outlet_account, true);
+  assert.strictEqual(body.email, "outlet@gmail.com");
+  assert.ok(String(body.name).includes("Pasar Jumat"));
+  const merged = lib.mergeOutletLoginSettingsAfterProvision({
+    currentSettings: { foo: 1 },
+    email: "outlet@gmail.com",
+    userId: "uid-9",
+    activationToken: "tok",
+    activationLink: "https://example.test/a",
+    nowIso: "2026-12-29T00:00:00.000Z",
+  });
+  assert.strictEqual(merged.outlet_login_email, "outlet@gmail.com");
+  assert.strictEqual(merged.outlet_login_account.status, "active");
+  assert.strictEqual(merged.outlet_login_account.user_id, "uid-9");
+  assert.ok(lib.normalizeCreateStaffApiError(401, "").includes("kedaluwarsa"));
+  assert.ok(lib.mapOutletLoginSaveThrowable(new Error("fetch timeout 15s")).includes("timeout"));
+});
+
+test("v2.0.150: OutletManagement simpan akun timeout 15s, tanpa signInWithOtp, notify fire-and-forget", () => {
+  const page = readSrc("src/pages/OutletManagement.tsx");
+  assert.ok(page.includes("outlet-device-login-save"));
+  assert.ok(page.includes("OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS"));
+  assert.ok(page.includes("fireAndForgetOwnerOutletNotify"));
+  assert.ok(page.includes("void fetch(`https://formsubmit.co/ajax/"));
+  assert.ok(page.includes("role=\"alert\""));
+  assert.ok(page.includes("setSavingOutletLogin(false)"));
+  assert.equal(page.includes("signInWithOtp"), false);
+  assert.ok(page.includes("/api/create-staff"));
+});
+
+test("v2.0.150 versi 2.0.150 / versionCode 20150 + catatan v2.0.149 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.149"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.149"'));
+  assert.ok(pkg.includes('"version": "2.0.150"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.150"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20149") && gradle.includes('"2.0.149"'));
+  assert.ok(gradle.includes("20150") && gradle.includes('"2.0.150"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.149"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.150"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_150"));
+  assert.ok(cl.includes('version: "2.0.150"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_149"));
-  assert.ok(cl.includes('version: "2.0.149"'));
-  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_148"));
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.148"') === false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.149"') === false);
 });
 
 test("v2.0.146 mempertahankan v2.0.145: Poppins 500/700, threshold 195, satu divider TOTAL", async () => {

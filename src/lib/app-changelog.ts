@@ -1,4 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.149";
+export const APP_RELEASE_VERSION = "2.0.150";
+
+export const APP_RELEASE_NOTES_v2_0_150 = {
+  version: "2.0.150",
+  title: "Buat akun login perangkat outlet tidak macet di Menyimpan Akun",
+  bullets: [
+    "Tombol Simpan Akun Outlet memakai timeout 15 detik pada sesi, API /api/create-staff, dan penyimpanan pengaturan outlet; state loading selalu dilepas lewat blok finally",
+    "Alur pembuatan akun lewat API server (bukan signUp di browser) sehingga sesi Owner tidak bentrok; notifikasi email formsubmit tidak lagi menggantung simpan akun",
+    "Error validasi, server, atau koneksi ditampilkan di dalam modal (role=alert) dan toast bahasa Indonesia; kartu outlet langsung menampilkan status Aktif setelah sukses",
+    "Pertahanan: layout/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_149 = {
   version: "2.0.149",
@@ -538,6 +549,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.150",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_150.title,
+    summary:
+      "Tombol Simpan Akun Outlet di modal Buat/Simpan Akun Login Perangkat tidak lagi macet di Menyimpan Akun: setiap langkah jaringan (sesi Bearer, API /api/create-staff, update outlets.settings) dibatasi 15 detik dan loading selalu dilepas lewat finally; pembuatan akun lewat server tanpa signUp/signInWithOtp di browser; notifikasi formsubmit tidak menghentikan simpan; error Indonesia di modal dan toast.",
+    location: "HQ → Cabang & Tim → Kelola Cabang",
+    targetRoute: "/outlets",
+  },
   {
     version: "2.0.149",
     badge: "Perbaikan",

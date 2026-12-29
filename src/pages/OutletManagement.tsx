@@ -36,7 +36,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseApiJson, resolveApiUrl } from "@/lib/api-url";
+import {
+  buildOutletDeviceCreateStaffBody,
+  createAbortableTimeout,
+  mapOutletLoginSaveThrowable,
+  mergeOutletLoginSettingsAfterProvision,
+  normalizeCreateStaffApiError,
+  OUTLET_DEVICE_LOGIN_NOTIFY_TIMEOUT_MS,
+  OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS,
+  validateOutletDeviceLoginInput,
+} from "@/lib/outlet-device-login-save";
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 import { OutletTablesManageModal } from "@/components/outlets/OutletTablesManageModal";
 import {
   createOutlet,
@@ -172,6 +183,7 @@ export function OutletManagement({
   const [ownerEmail, setOwnerEmail] = useState("");
   const [isOwnerConfirmed, setIsOwnerConfirmed] = useState(false);
   const [savingOutletLogin, setSavingOutletLogin] = useState(false);
+  const [outletLoginSaveError, setOutletLoginSaveError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [copiedProof, setCopiedProof] = useState(false);
 
@@ -519,6 +531,7 @@ export function OutletManagement({
     setIsOwnerConfirmed(false);
     setShowPassword(false);
     setCopiedProof(false);
+    setOutletLoginSaveError(null);
 
     try {
       const { data } = await supabase.auth.getUser();
@@ -534,54 +547,98 @@ export function OutletManagement({
     setOutletLoginModalOpen(true);
   }
 
+  function fireAndForgetOwnerOutletNotify(input: {
+    ownerEmail: string;
+    outletName: string;
+    outletEmail: string;
+    activationLink: string;
+  }) {
+    if (!input.ownerEmail?.includes("@")) return;
+    const notifyAbort = createAbortableTimeout(OUTLET_DEVICE_LOGIN_NOTIFY_TIMEOUT_MS);
+    void fetch(`https://formsubmit.co/ajax/${encodeURIComponent(input.ownerEmail)}`, {
+      method: "POST",
+      signal: notifyAbort.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        _subject: `[KebabsChoicePOS] Bukti Akun Perangkat POS: ${input.outletName}`,
+        outlet_name: input.outletName,
+        outlet_email: input.outletEmail,
+        owner_email: input.ownerEmail,
+        activation_link: input.activationLink,
+        message: `Halo Owner KebabsChoicePOS,\n\nAkun login perangkat kasir untuk cabang "${input.outletName}" (${input.outletEmail}) telah dibuat setelah Anda menyetujui di panel Outlet.\n\nTautan arsip aktivasi (opsional): ${input.activationLink}\n\nTerima kasih.`,
+        _captcha: "false",
+      }),
+    })
+      .catch((emailErr) => {
+        console.warn("[handleSaveOutletLogin] formsubmit email warning:", emailErr);
+      })
+      .finally(() => notifyAbort.cancel());
+  }
+
   async function handleSaveOutletLogin() {
     if (!outletLoginTarget) return;
 
-    if (!outletLoginEmail.trim() || !outletLoginEmail.includes("@")) {
-      toast.error("Alamat Gmail akun outlet tidak valid");
+    const validation = validateOutletDeviceLoginInput({
+      email: outletLoginEmail,
+      password: outletLoginPassword,
+      confirmPassword: outletLoginConfirmPassword,
+      isOwnerConfirmed,
+      ownerEmail,
+    });
+    if (!validation.ok) {
+      setOutletLoginSaveError(validation.message);
+      toast.error(validation.message);
       return;
     }
 
-    if (!outletLoginPassword || outletLoginPassword.length < 6) {
-      toast.error("Password login outlet minimal 6 karakter");
-      return;
-    }
-
-    if (outletLoginPassword !== outletLoginConfirmPassword) {
-      toast.error("Password dan Konfirmasi Password tidak cocok");
-      return;
-    }
-
-    if (!isOwnerConfirmed) {
-      toast.error(
-        `Wajib mencentang konfirmasi persetujuan keamanan ke Gmail Owner (${ownerEmail || "Owner"})`,
-      );
-      return;
-    }
-
+    setOutletLoginSaveError(null);
     setSavingOutletLogin(true);
     try {
-      const session = (await supabase.auth.getSession()).data.session;
-      const res = await fetch(resolveApiUrl("/api/create-staff"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session?.access_token || ""}`,
-        },
-        body: JSON.stringify({
-          name: `POS Outlet - ${outletLoginTarget.outlet_name}`,
-          email: outletLoginEmail.trim().toLowerCase(),
-          password: outletLoginPassword,
-          role: "cashier",
-          outlet_id: outletLoginTarget.id,
-          is_outlet_account: true,
-          owner_gmail_confirmed: true,
-        }),
-      });
+      const sessionResult = await withAsyncTimeout(
+        supabase.auth.getSession(),
+        OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS,
+        "Ambil sesi login",
+      );
+      const session = sessionResult.data.session;
+      if (!session?.access_token) {
+        throw new Error(
+          "Sesi login Owner tidak ditemukan. Silakan login ulang lalu coba lagi.",
+        );
+      }
 
-      const json = await parseApiJson(res, "Gagal membuat akun login perangkat outlet");
+      const saveAbort = createAbortableTimeout(OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS);
+      let res: Response;
+      try {
+        res = await fetch(resolveApiUrl("/api/create-staff"), {
+          method: "POST",
+          signal: saveAbort.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify(
+            buildOutletDeviceCreateStaffBody({
+              outletId: outletLoginTarget.id,
+              outletName: outletLoginTarget.outlet_name || outletLoginTarget.name || "Outlet",
+              email: outletLoginEmail,
+              password: outletLoginPassword,
+            }),
+          ),
+        });
+      } finally {
+        saveAbort.cancel();
+      }
+
+      const json = await withAsyncTimeout(
+        parseApiJson(res, "Gagal membuat akun login perangkat outlet"),
+        OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS,
+        "Baca respons server",
+      );
       if (!res.ok) {
-        throw new Error(json.error || "Gagal membuat akun login perangkat outlet");
+        throw new Error(normalizeCreateStaffApiError(res.status, json.error));
       }
       const newDeviceUserId =
         json?.user?.id && typeof json.user.id === "string" ? json.user.id : null;
@@ -589,94 +646,77 @@ export function OutletManagement({
       const token = "tok_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
       const originUrl = typeof window !== "undefined" ? window.location.origin : "";
       const activationLink = `${originUrl}/outlets?confirm_outlet=${outletLoginTarget.id}&token=${token}`;
+      const normalizedEmail = outletLoginEmail.trim().toLowerCase();
 
-      const { data: freshOutletRow } = await supabase
-        .from("outlets")
-        .select("settings")
-        .eq("id", outletLoginTarget.id)
-        .maybeSingle();
+      const { data: freshOutletRow, error: freshRowErr } = await withAsyncTimeout(
+        supabase.from("outlets").select("settings").eq("id", outletLoginTarget.id).maybeSingle(),
+        OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS,
+        "Muat pengaturan outlet",
+      );
+      if (freshRowErr) {
+        console.warn("[handleSaveOutletLogin] load settings warning:", freshRowErr);
+      }
 
-      // Base on server-cleaned settings (auto-revoke lama sudah jalan di /api/create-staff)
-      const currSettings: Record<string, any> =
+      const currSettings =
         freshOutletRow?.settings &&
         typeof freshOutletRow.settings === "object" &&
         !Array.isArray(freshOutletRow.settings)
-          ? (freshOutletRow.settings as Record<string, any>)
+          ? (freshOutletRow.settings as Record<string, unknown>)
           : outletLoginTarget.settings &&
               typeof outletLoginTarget.settings === "object" &&
               !Array.isArray(outletLoginTarget.settings)
-            ? (outletLoginTarget.settings as Record<string, any>)
+            ? (outletLoginTarget.settings as Record<string, unknown>)
             : {};
 
-      await supabase
-        .from("outlets")
-        .update({
-          settings: {
-            ...currSettings,
-            outlet_login_email: outletLoginEmail.trim().toLowerCase(),
-            outlet_login_created_at: new Date().toISOString(),
-            outlet_login_account: {
-              ...(currSettings.outlet_login_account &&
-              typeof currSettings.outlet_login_account === "object"
-                ? currSettings.outlet_login_account
-                : {}),
-              email: outletLoginEmail.trim().toLowerCase(),
-              ...(newDeviceUserId ? { user_id: newDeviceUserId } : {}),
-              status: "pending_confirmation",
-              token: token,
-              activation_link: activationLink,
-              created_at: new Date().toISOString(),
-            },
-          },
-        })
-        .eq("id", outletLoginTarget.id);
+      const mergedSettings = mergeOutletLoginSettingsAfterProvision({
+        currentSettings: currSettings,
+        email: normalizedEmail,
+        userId: newDeviceUserId,
+        activationToken: token,
+        activationLink,
+      });
 
-      // 1. Dispatch real email notification to Owner Gmail via formsubmit.co
-      try {
-        await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(ownerEmail)}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            _subject: `[KebabsChoicePOS] Konfirmasi Akun Perangkat POS: ${outletLoginTarget.outlet_name}`,
-            outlet_name: outletLoginTarget.outlet_name,
-            outlet_email: outletLoginEmail.trim().toLowerCase(),
-            owner_email: ownerEmail,
-            activation_link: activationLink,
-            message: `Halo Owner KebabsChoicePOS,\n\nTerdapat permintaan pembuatan akun login perangkat kasir untuk cabang "${outletLoginTarget.outlet_name}" (${outletLoginEmail}).\n\nUntuk mengonfirmasi dan mengaktifkan akun kasir ini, silakan klik tautan aktivasi berikut:\n${activationLink}\n\nTerima kasih.`,
-            _captcha: "false",
-          }),
-        });
-      } catch (emailErr) {
-        console.warn("[handleSaveOutletLogin] formsubmit email warning:", emailErr);
+      const { error: outletUpdateErr } = await withAsyncTimeout(
+        supabase
+          .from("outlets")
+          .update({ settings: mergedSettings as Json })
+          .eq("id", outletLoginTarget.id),
+        OUTLET_DEVICE_LOGIN_SAVE_TIMEOUT_MS,
+        "Simpan email login outlet",
+      );
+      if (outletUpdateErr) {
+        throw new Error(
+          `Akun berhasil dibuat, tetapi gagal menyimpan ke outlet: ${outletUpdateErr.message}`,
+        );
       }
 
-      // 2. Trigger Supabase magic link as backup
-      try {
-        await supabase.auth.signInWithOtp({
-          email: ownerEmail,
-          options: {
-            emailRedirectTo: activationLink,
-          },
-        });
-      } catch (otpErr) {
-        // ignore
-      }
+      fireAndForgetOwnerOutletNotify({
+        ownerEmail,
+        outletName: outletLoginTarget.outlet_name || outletLoginTarget.name || "Outlet",
+        outletEmail: normalizedEmail,
+        activationLink,
+      });
 
       toast.success(
-        `Email konfirmasi keamanan telah dikirim ke Gmail Owner (${ownerEmail})! Silakan klik link aktivasi di inbox Gmail.`,
-        { duration: 7000 },
+        `Akun login perangkat outlet ${normalizedEmail} berhasil dibuat dan aktif. Gunakan email & password ini di tablet kasir cabang.`,
+        { duration: 6000 },
       );
       setOutletLoginModalOpen(false);
-      await loadData();
+      void withAsyncTimeout(loadData(), 12_000, "Muat ulang daftar cabang").catch((loadErr) => {
+        console.warn("[handleSaveOutletLogin] loadData:", loadErr);
+      });
       if (onRefresh) {
-        await onRefresh();
+        void withAsyncTimeout(Promise.resolve(onRefresh()), 12_000, "Sinkron data HQ").catch(
+          (refreshErr) => {
+            console.warn("[handleSaveOutletLogin] onRefresh:", refreshErr);
+          },
+        );
       }
     } catch (err) {
       console.error("[handleSaveOutletLogin] Error:", err);
-      toast.error(err instanceof Error ? err.message : "Gagal menyimpan akun login outlet");
+      const message = mapOutletLoginSaveThrowable(err);
+      setOutletLoginSaveError(message);
+      toast.error(message);
     } finally {
       setSavingOutletLogin(false);
     }
@@ -2322,12 +2362,22 @@ export function OutletManagement({
                   </button>
                 </div>
               </div>
+
+              {outletLoginSaveError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs font-semibold text-destructive"
+                >
+                  {outletLoginSaveError}
+                </div>
+              ) : null}
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
               <Button
                 variant="ghost"
                 onClick={() => setOutletLoginModalOpen(false)}
+                disabled={savingOutletLogin}
                 className="rounded-xl text-xs"
               >
                 Batal

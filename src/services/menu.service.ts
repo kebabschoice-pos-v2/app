@@ -1309,9 +1309,11 @@ export async function toggleMenuItemStatus(
 ): Promise<boolean> {
   const bid = await resolveActiveBusinessId(businessId);
   const headers = await getAuthHeader();
+  const nowIso = new Date().toISOString();
+  let apiOk = false;
 
   try {
-    await fetch(resolveApiUrl("/api/menu"), {
+    const res = await fetch(resolveApiUrl("/api/menu"), {
       method: "POST",
       headers: {
         ...headers,
@@ -1324,14 +1326,31 @@ export async function toggleMenuItemStatus(
         business_id: bid,
       }),
     });
-  } catch {
-    // continue to direct DB update
+    const json = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string };
+    if (res.ok && json.success !== false) {
+      apiOk = true;
+    } else if (!apiOk) {
+      throw new Error(json.error || `Gagal mengubah status menu (${res.status})`);
+    }
+  } catch (err) {
+    if (!apiOk) {
+      const { error: prodErr } = await supabase
+        .from("products")
+        .update({ active, updated_at: nowIso })
+        .eq("id", id);
+      if (prodErr) {
+        throw err instanceof Error ? err : new Error("Gagal mengubah status menu");
+      }
+      try {
+        await supabase
+          .from("menu_items" as any)
+          .update({ active, updated_at: nowIso })
+          .eq("id", id);
+      } catch {
+        // optional table
+      }
+    }
   }
-
-  await supabase
-    .from("products")
-    .update({ active, updated_at: new Date().toISOString() })
-    .eq("id", id);
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("pos:menu-updated"));

@@ -136,12 +136,18 @@ export function resolveCanonicalVariantGroups(params: {
   relationalGroups?: ReadonlyArray<Record<string, any>> | null;
   customization?: Record<string, any> | null;
   hasVariantsFlag?: boolean | null;
+  /** HQ/POS sync: jika true dan DB relasional kosong, jangan hidupkan lagi JSON legacy. */
+  preferRelationalOnly?: boolean;
 }): CanonicalVariantGroup[] {
-  const { itemId, relationalGroups, customization, hasVariantsFlag } = params;
+  const { itemId, relationalGroups, customization, hasVariantsFlag, preferRelationalOnly } = params;
 
   // 1. Canonical relational DB groups (`menu_variant_groups` + `menu_variant_options`)
   if (Array.isArray(relationalGroups) && relationalGroups.length > 0) {
     return normalizeVariantGroups(relationalGroups, { dropEmptyNames: true, itemId });
+  }
+
+  if (preferRelationalOnly) {
+    return [];
   }
 
   // If the product/menu_item explicitly marks has_variants === false and relational table has 0 rows,
@@ -221,17 +227,14 @@ export function productHasConfigurableVariants(product: {
   modifiers?: unknown[] | null;
   variants?: unknown[] | null;
   addons?: unknown[] | null;
+  has_variants?: boolean | null;
 }): boolean {
-  if (
-    (product.variant_groups || []).some(
-      (g) => Array.isArray(g.options) && g.options.length > 0,
-    )
-  ) {
+  const groups = product.variant_groups || [];
+  if (groups.some((g) => Array.isArray(g.options) && g.options.length > 0)) {
     return true;
   }
-  if (Array.isArray(product.modifiers) && product.modifiers.length > 0) return true;
-  if (Array.isArray(product.variants) && product.variants.length > 0) return true;
-  if (Array.isArray(product.addons) && product.addons.length > 0) return true;
+  // Flag `has_variants` saja tidak cukup — cegah modal hantu saat grup sudah dihapus di DB.
+  if (product.has_variants === true && groups.length > 0) return true;
   return false;
 }
 

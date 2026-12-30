@@ -365,6 +365,8 @@ export function MenuManagement() {
 
   // Modal 4: Delete Confirmation
   const [deleteTarget, setDeleteTarget] = useState<MenuItem | null>(null);
+  const [batchSaveOpen, setBatchSaveOpen] = useState(false);
+  const [batchSaveAck, setBatchSaveAck] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   async function loadData() {
@@ -1221,6 +1223,14 @@ export function MenuManagement() {
     }
 
     setSubmitting(true);
+    const applyBatchToAll =
+      typeof window !== "undefined" &&
+      window.sessionStorage.getItem("kebabs_batch_menu_apply") === "1";
+    if (applyBatchToAll) {
+      try {
+        window.sessionStorage.removeItem("kebabs_batch_menu_apply");
+      } catch {}
+    }
     try {
       const variantValidation = validateVariantGroupsInput(variantGroups);
       if (!variantValidation.valid) {
@@ -1371,6 +1381,34 @@ export function MenuManagement() {
 
       // Update utama sudah sukses → tutup modal & lepas spinner SEKARANG, sebelum
       // sinkronisasi sekunder apa pun berjalan.
+
+      if (applyBatchToAll && editingItemId) {
+        const shared: Partial<MenuItemInput> = {
+          variant_groups: payload.variant_groups,
+          variants: payload.variants,
+          modifiers: payload.modifiers,
+          addons: payload.addons,
+          recipe_items: payload.recipe_items,
+        };
+        const targets = items.filter((i) => i.id !== editingItemId);
+        let ok = 0;
+        let fail = 0;
+        for (const target of targets) {
+          try {
+            await withAsyncTimeout(updateMenuItem(target.id, shared), 20_000, "Terapkan ke semua menu");
+            ok += 1;
+          } catch (e) {
+            fail += 1;
+            console.warn("[MenuManagement] batch apply", target.name, e);
+          }
+        }
+        if (ok > 0) {
+          toast.success(`Varian/resep diterapkan ke ${ok} menu lain` + (fail ? ` (${fail} gagal)` : ""));
+        } else if (targets.length > 0) {
+          toast.error("Gagal menerapkan ke menu lain");
+        }
+      }
+
       setItemModalOpen(false);
       setEditingItemId(null);
       setSubmitting(false);
@@ -1398,7 +1436,12 @@ export function MenuManagement() {
     }
   }
 
-  // Toggle active status
+  function triggerBatchMenuSave() {
+    const form = document.getElementById("menu-item-form") as HTMLFormElement | null;
+    form?.requestSubmit();
+  }
+
+  // Toggle active status — optimistic update + rollback bila server menolak.
   async function handleToggleStatus(item: MenuItem, currentActive: boolean) {
     const nextStatus = !currentActive;
     try {
@@ -3928,14 +3971,39 @@ export function MenuManagement() {
                   Batal
                 </Button>
                 <div className="flex items-center gap-2">
-                  <Button
-                    type="submit"
-                    disabled={submitting || uploadingImage}
-                    className="rounded-2xl font-bold shadow-brand gap-2"
-                  >
-                    {submitting && <RefreshCw className="size-4 animate-spin" />}
-                    {editingItemId ? "Simpan Perubahan Menu" : "Buat Menu Hidangan"}
-                  </Button>
+                  {editingItemId ? (
+                    <>
+                      <Button
+                        type="submit"
+                        disabled={submitting || uploadingImage}
+                        className="rounded-2xl font-bold shadow-brand gap-2 text-white"
+                        style={{ background: "linear-gradient(180deg, #007D10 0%, #01420F 100%)" }}
+                      >
+                        {submitting && <RefreshCw className="size-4 animate-spin" />}
+                        Simpan Menu Ini
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={submitting || uploadingImage}
+                        onClick={() => {
+                          setBatchSaveAck(false);
+                          setBatchSaveOpen(true);
+                        }}
+                        className="rounded-2xl font-bold gap-2 border border-[#01420F] text-[#02060E] bg-white hover:bg-[#007D10]/10"
+                      >
+                        Simpan ke Semua Menu
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="submit"
+                      disabled={submitting || uploadingImage}
+                      className="rounded-2xl font-bold shadow-brand gap-2"
+                    >
+                      {submitting && <RefreshCw className="size-4 animate-spin" />}
+                      Buat Menu Hidangan
+                    </Button>
+                  )}
                 </div>
               </div>
             </form>
@@ -4538,6 +4606,61 @@ export function MenuManagement() {
       )}
 
       {/* MODAL 4: DELETE CONFIRMATION MODAL */}
+
+      {batchSaveOpen && editingItemId && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#02060E]/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-[#01420F]/30 bg-white p-6 shadow-2xl text-[#02060E]">
+            <h3 className="text-lg font-black">Terapkan ke Semua Menu?</h3>
+            <p className="mt-2 text-sm text-[#02060E]/80">
+              Varian, modifier, add-on, dan resep dari menu ini akan disalin ke menu berikut:
+            </p>
+            <ul className="mt-3 max-h-40 overflow-y-auto rounded-xl border border-[#01420F]/20 bg-[#007D10]/5 p-3 text-xs space-y-1">
+              {items
+                .filter((i) => i.id !== editingItemId)
+                .map((i) => (
+                  <li key={i.id} className="font-medium">
+                    {i.name}
+                  </li>
+                ))}
+            </ul>
+            <label className="mt-4 flex items-start gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-[#007D10]"
+                checked={batchSaveAck}
+                onChange={(e) => setBatchSaveAck(e.target.checked)}
+              />
+              <span>Saya mengerti konfigurasi ini akan ditimpa di semua menu di atas.</span>
+            </label>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-2xl"
+                onClick={() => setBatchSaveOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                disabled={!batchSaveAck || submitting}
+                className="rounded-2xl font-bold text-white"
+                style={{ background: "linear-gradient(180deg, #007D10 0%, #01420F 100%)" }}
+                onClick={() => {
+                  try {
+                    window.sessionStorage.setItem("kebabs_batch_menu_apply", "1");
+                  } catch {}
+                  setBatchSaveOpen(false);
+                  triggerBatchMenuSave();
+                }}
+              >
+                Ya, Terapkan
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
           <div className="relative w-full max-w-sm rounded-[2rem] border border-border bg-card p-6 shadow-2xl text-center">

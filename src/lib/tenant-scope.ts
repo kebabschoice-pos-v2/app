@@ -6,6 +6,7 @@ import {
   isTenantScopeUuid,
   type VerifiedTenantScope,
 } from "./tenant-scope-core";
+import { purgeReceiptSettingsCachesExcept } from "./receipt-outlet-identity";
 
 export const ACTIVE_BUSINESS_STORAGE_KEY = "kebabschoicepos_active_business_id";
 export const ACTIVE_OUTLET_ID_KEYS = [
@@ -87,6 +88,10 @@ function persistTenantScope(scope: {
     }
     localStorage.setItem(ACTIVE_OUTLET_STORAGE_KEY, JSON.stringify(merged));
   } catch {}
+  purgeReceiptSettingsCachesExcept({
+    businessId: scope.businessId,
+    outletId: cleanOutletId,
+  });
 }
 
 let lastVerified: { key: string; at: number; scope: TenantScope } | null = null;

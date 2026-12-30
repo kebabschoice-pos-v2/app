@@ -187,7 +187,6 @@ function getPaidModifiers(item: ReceiptItemInput): Array<{ name: string; price: 
   return [
     ...(item.selected_addons || []),
     ...(item.selected_modifiers || []),
-    ...(item.modifiers || []),
     ...selectedGroupAddons,
   ]
     .flatMap((modifier) => {

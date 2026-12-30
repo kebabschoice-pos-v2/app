@@ -1,8 +1,6 @@
-import {
-  getActiveReceiptSettings,
-  resolveActivePosOutletName,
-} from "./receipt-settings-cache.ts";
-import { formatReceiptOrderNumber, formatReceiptStoreTitle } from "./receipt-format.ts";
+import { getActiveReceiptSettings } from "./receipt-settings-cache.ts";
+import { formatReceiptOrderNumber } from "./receipt-format.ts";
+import { resolveReceiptOutletIdentity } from "./receipt-outlet-identity.ts";
 
 export interface WhatsAppReceiptItem {
   name: string;
@@ -94,16 +92,22 @@ export function buildWhatsAppReceiptText(payload: WhatsAppReceiptPayload): strin
   const showDiscount = payload.showDiscount ?? settings.show_discount ?? true;
   const showFooter = payload.showFooter ?? settings.show_footer ?? true;
 
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId || null,
-  );
-  const storeTitle = formatReceiptStoreTitle(
-    payload.storeName ?? settings.store_name ?? "",
-    effectiveOutletName,
-  );
-  const addressText = payload.branchAddress ?? payload.address ?? settings.address ?? "";
-  const phoneText = payload.phone ?? settings.phone ?? "";
+  const receiptIdentity = resolveReceiptOutletIdentity({
+    settings,
+    businessId: payload.businessId ?? settings.business_id,
+    outletId: payload.outletId || null,
+    outletNameHint: payload.outletName,
+    storeNameHint: payload.storeName,
+  });
+  const storeTitle = receiptIdentity.storeTitle;
+  const addressText =
+    receiptIdentity.address ||
+    payload.branchAddress ||
+    payload.address ||
+    settings.address ||
+    "";
+  const phoneText =
+    receiptIdentity.phone || payload.phone || settings.phone || "";
   const headerMessage = payload.receiptHeader ?? settings.receipt_header ?? "";
   const footerMessage =
     payload.footerMessage ??

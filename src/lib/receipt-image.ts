@@ -20,6 +20,7 @@ import {
   getReceiptItemPriceBreakdown,
   type ReceiptItemInput,
 } from "./receipt-format.ts";
+import { resolveReceiptOutletIdentity } from "./receipt-outlet-identity.ts";
 import { clipCanvasForLogoShape } from "./receipt-normalize.ts";
 
 export const RECEIPT_IMAGE_WIDTH = 580;
@@ -212,17 +213,21 @@ function layoutReceipt(
   const showQr = payload.show_qr ?? payload.showQr ?? settings.show_qr ?? false;
   const qrLabel = (payload.qr_label ?? payload.qrLabel ?? settings.qr_label ?? "").trim();
 
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId || settings.outlet_id || null,
-  );
-  const storeTitle = formatReceiptStoreTitle(
-    payload.storeName ?? settings.store_name ?? "",
-    effectiveOutletName,
-  );
-  const phoneText = payload.phone ?? settings.phone ?? "";
+  const receiptIdentity = resolveReceiptOutletIdentity({
+    settings,
+    businessId: payload.businessId ?? settings.business_id,
+    outletId: payload.outletId || settings.outlet_id || null,
+    outletNameHint: payload.outletName,
+    storeNameHint: payload.storeName,
+  });
+  const storeTitle = receiptIdentity.storeTitle;
+  const phoneText = receiptIdentity.phone || payload.phone || settings.phone || "";
   const addressText =
-    payload.address ?? payload.branchAddress ?? settings.address ?? "";
+    receiptIdentity.address ||
+    payload.address ||
+    payload.branchAddress ||
+    settings.address ||
+    "";
   const footerText =
     payload.footerMessage ?? payload.receiptFooter ?? settings.receipt_footer ?? "";
 

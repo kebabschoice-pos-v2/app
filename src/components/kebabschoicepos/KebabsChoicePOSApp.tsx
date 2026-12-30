@@ -8643,11 +8643,7 @@ function PosPage({
       toast.info(`${product.name} ditandai habis hari ini`);
       return;
     }
-    const hasAnyVariantsOrMods =
-      (product.variant_groups || []).some((g) => g.options && g.options.length > 0) ||
-      Boolean(product.modifiers && product.modifiers.length > 0);
-
-    if (hasAnyVariantsOrMods) {
+    if (productHasConfigurableVariants(product)) {
       handleOpenCustomize(product);
       return;
     }
@@ -8739,26 +8735,9 @@ function PosPage({
     });
     setSelectedGroupOptions(initialGroupSelections);
 
-    // Legacy variant & level only apply when product has NO dynamic variant_groups
-    if (vGroups.length > 0) {
-      setSelectedVariant(null);
-      setSelectedLevel(null);
-    } else {
-      const defaultVar =
-        product.variants && product.variants.length > 0 ? (product.variants[0] ?? null) : null;
-      setSelectedVariant(defaultVar);
-
-      const levels = product.modifiers?.filter((m) => m.category === "level") || [];
-      const defaultLvl =
-        levels.find(
-          (l) =>
-            l.name.toLowerCase().includes("tidak pedas") ||
-            l.name.toLowerCase().includes("original"),
-        ) ||
-        levels[0] ||
-        null;
-      setSelectedLevel(defaultLvl);
-    }
+    // Tanpa variant_groups relasional: jangan preselect dari JSON legacy (modifier hantu).
+    setSelectedVariant(null);
+    setSelectedLevel(null);
 
     setSelectedPreps([]);
     setSelectedAddons([]);
@@ -11440,9 +11419,7 @@ function PosPage({
               )}
             >
               {filteredProducts.map((product) => {
-                const hasVariantsOrMods =
-                  productHasConfigurableVariants(product) ||
-                  (product as { has_variants?: boolean }).has_variants === true;
+                const hasVariantsOrMods = productHasConfigurableVariants(product);
                 const qtyInCart = cartQtyByProductId[product.id] || 0;
                 const isSoldOutToday = soldOutTodayIds.has(product.id);
                 const isPromo = Boolean(product.promo_price && product.promo_price < product.price);

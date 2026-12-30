@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { resolveActivePosOutletName, type ReceiptSettings } from "@/lib/receipt-settings-cache";
+import { type ReceiptSettings } from "@/lib/receipt-settings-cache";
+import { resolveReceiptOutletIdentity } from "@/lib/receipt-outlet-identity";
 import {
   logoShapePreviewClass,
   logoShapeSizeStyle,
@@ -13,7 +14,6 @@ import {
   formatReceiptAmount,
   formatReceiptItem,
   formatReceiptPaymentMethod,
-  formatReceiptStoreTitle,
   getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "@/lib/receipt-format";
@@ -261,18 +261,17 @@ export const ReceiptPaperView = React.forwardRef<HTMLDivElement, ReceiptPaperVie
       };
     }, [showLogo, activeLogoUrl]);
 
-    const effectiveOutletName = resolveActivePosOutletName(
-      data.outletName,
-      settings.outlet_id || null,
-    );
-    const storeTitle = formatReceiptStoreTitle(
-      settings.store_name ?? settings.business_name ?? "",
-      effectiveOutletName,
-    );
+    const receiptIdentity = resolveReceiptOutletIdentity({
+      settings,
+      businessId: settings.business_id,
+      outletId: settings.outlet_id ?? null,
+      outletNameHint: data.outletName,
+    });
+    const storeTitle = receiptIdentity.storeTitle;
 
     const printableStoreTitle = sanitizeEscPosText(storeTitle);
-    const addressText = sanitizeEscPosText(settings.address || "");
-    const phoneText = sanitizeEscPosText(settings.phone || "");
+    const addressText = sanitizeEscPosText(receiptIdentity.address || settings.address || "");
+    const phoneText = sanitizeEscPosText(receiptIdentity.phone || settings.phone || "");
     const headerMessage = sanitizeEscPosText(settings.receipt_header || "");
     const footerMessage = sanitizeEscPosText(settings.receipt_footer || "");
 

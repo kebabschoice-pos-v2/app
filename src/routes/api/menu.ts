@@ -583,6 +583,8 @@ export const Route = createFileRoute("/api/menu")({
                 ) {
                   menuItems[existingIdx].cost_price = Number((p as any).cost_price);
                 }
+                // products adalah sumber kebenaran status aktif saat merge dua tabel
+                menuItems[existingIdx].active = (p.active as any) !== false;
               } else {
                 const itemCropPos =
                   (p as any).image_crop_position ||
@@ -825,6 +827,7 @@ export const Route = createFileRoute("/api/menu")({
               customization: itemCustomization,
               hasVariantsFlag:
                 (item as any).has_variants ?? itemCustomization?.has_variants ?? null,
+              preferRelationalOnly: true,
             });
 
             const imgVersion = item.updated_at || itemRecipe?.updated_at || Date.now();
@@ -844,9 +847,10 @@ export const Route = createFileRoute("/api/menu")({
               image_aspect_ratio:
                 item.image_aspect_ratio || itemCustomization.image_aspect_ratio || "1:1",
               variant_groups: resolvedVariantGroups,
-              variants: itemCustomization.variants || resolvedVariantGroups[0]?.options || [],
-              modifiers: itemCustomization.modifiers || [],
-              addons: itemCustomization.addons || [],
+              has_variants: resolvedVariantGroups.length > 0,
+              variants: resolvedVariantGroups[0]?.options || [],
+              modifiers: [],
+              addons: [],
               recipe: itemRecipe
                 ? { ...itemRecipe, items: dedupedRecipeItems }
                 : null,
@@ -2304,14 +2308,62 @@ export const Route = createFileRoute("/api/menu")({
             return Response.json({ success: true });
           }
 
-          // 7. TOGGLE ACTIVE STATUS
+          // 7. TOGGLE ACTIVE STATUS (sinkron products + menu_items, termasuk alias id produk)
           if (action === "toggle-status") {
             const id = body.id;
             const active = Boolean(body.active);
-            await supabaseAdmin
+            const nowIso = new Date().toISOString();
+            if (!id) {
+              return Response.json({ error: "Item ID required" }, { status: 400 });
+            }
+
+            const syncIds = new Set<string>([String(id)]);
+            const { data: businessProducts } = await supabaseAdmin
               .from("products")
-              .update({ active, updated_at: new Date().toISOString() })
-              .eq("id", id);
+              .select("id, name")
+              .in("business_id", allBusinessIds);
+
+            const prodHit = (businessProducts || []).find((p: any) => p?.id === id);
+            if (!prodHit) {
+              try {
+                const { data: menuRow } = await supabaseAdmin
+                  .from("menu_items" as any)
+                  .select("id, name")
+                  .eq("id", id)
+                  .maybeSingle();
+                const menuName = String((menuRow as any)?.name || "").trim().toLowerCase();
+                if (menuName) {
+                  for (const p of businessProducts || []) {
+                    if (String(p?.name || "").trim().toLowerCase() === menuName && p?.id) {
+                      syncIds.add(p.id);
+                    }
+                  }
+                }
+              } catch {
+                // menu_items table optional
+              }
+            } else {
+              syncIds.add(prodHit.id);
+            }
+
+            const idList = Array.from(syncIds);
+            const { error: prodErr } = await supabaseAdmin
+              .from("products")
+              .update({ active, updated_at: nowIso })
+              .in("id", idList);
+            if (prodErr) {
+              return Response.json({ success: false, error: prodErr.message }, { status: 500 });
+            }
+
+            try {
+              await supabaseAdmin
+                .from("menu_items" as any)
+                .update({ active, updated_at: nowIso })
+                .in("id", idList);
+            } catch {
+              // relational fallback
+            }
+
             return Response.json({ success: true, active });
           }
 

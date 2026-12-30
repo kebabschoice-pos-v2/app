@@ -78,6 +78,7 @@ import {
   getReceiptItemPriceBreakdown,
   sanitizeEscPosText,
 } from "../lib/receipt-format.ts";
+import { resolveReceiptOutletIdentity } from "../lib/receipt-outlet-identity.ts";
 import { generateQrDataUrl } from "../lib/qr-tools.ts";
 import {
   buildKitchenTicketText,
@@ -1400,16 +1401,20 @@ export async function renderThermalReceiptWysiwygRaster(
   const qrUrl = (settings.qr_url ?? payload.qr_url ?? payload.qrUrl ?? "").trim();
   const qrLabel = (settings.qr_label ?? payload.qr_label ?? payload.qrLabel ?? "").trim();
 
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId,
-  );
-  const storeTitle = formatReceiptStoreTitle(
-    settings.store_name ?? payload.storeName ?? "",
-    effectiveOutletName,
-  );
-  const addressText = settings.address ?? payload.branchAddress ?? payload.address ?? "";
-  const phoneText = settings.phone ?? payload.phone ?? "";
+  const receiptIdentity = resolveReceiptOutletIdentity({
+    settings,
+    businessId: payload.businessId ?? settings.business_id,
+    outletId: payload.outletId,
+    outletNameHint: payload.outletName,
+    storeNameHint: payload.storeName,
+  });
+  const storeTitle = receiptIdentity.storeTitle;
+  const addressText =
+    receiptIdentity.address ||
+    payload.branchAddress ||
+    payload.address ||
+    "";
+  const phoneText = receiptIdentity.phone || payload.phone || "";
   const headerMessage =
     settings.receipt_header ?? payload.headerMessage ?? payload.receiptHeader ?? "";
   const footerMessage =
@@ -2047,26 +2052,23 @@ export function encodeEscPosReceipt(
     payload.paperSize ||
     "58mm";
 
-  // Settings from HQ /receipt-settings take priority #1 (including deliberately cleared fields)
-  const effectiveOutletName = resolveActivePosOutletName(
-    payload.outletName,
-    payload.outletId,
-  );
-  const storeTitle = formatReceiptStoreTitle(
-    settings.store_name ?? payload.storeName ?? "",
-    effectiveOutletName,
-  );
+  const receiptIdentityEsc = resolveReceiptOutletIdentity({
+    settings,
+    businessId: payload.businessId ?? settings.business_id,
+    outletId: payload.outletId,
+    outletNameHint: payload.outletName,
+    storeNameHint: payload.storeName,
+  });
+  const storeTitle = receiptIdentityEsc.storeTitle;
 
   const addressText =
-    settings.address ??
-    payload.branchAddress ??
-    payload.address ??
+    receiptIdentityEsc.address ||
+    payload.branchAddress ||
+    payload.address ||
     "";
 
   const phoneText =
-    settings.phone ??
-    payload.phone ??
-    "";
+    receiptIdentityEsc.phone || payload.phone || "";
 
   const headerMessage =
     settings.receipt_header ??
@@ -3565,8 +3567,8 @@ export async function testThermalPrint(
     outletId: settings.outlet_id || undefined,
     storeName: settings.store_name ?? cfg.storeName ?? "",
     outletName: "Outlet Uji Coba",
-    address: settings.address ?? cfg.branchAddress ?? "",
-    phone: settings.phone ?? (cfg as any).phone ?? "",
+    address: cfg.branchAddress ?? "",
+    phone: (cfg as any).phone ?? "",
     headerMessage: settings.receipt_header ?? "",
     footerMessage: settings.receipt_footer ?? cfg.footerMessage ?? "",
     logoUrl: settings.logo_url || "/logo-brand.png?v=2",

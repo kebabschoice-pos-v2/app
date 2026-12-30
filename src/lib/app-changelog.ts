@@ -1,4 +1,15 @@
-export const APP_RELEASE_VERSION = "2.0.150";
+export const APP_RELEASE_VERSION = "2.0.151";
+
+export const APP_RELEASE_NOTES_v2_0_151 = {
+  version: "2.0.151",
+  title: "Header struk cabang aktif, menu nonaktif persisten, tanpa modifier hantu",
+  bullets: [
+    "Header struk thermal, preview, reprint, dan WA memakai identitas outlet yang sedang login (mis. Segog), bukan cache receipt_settings cabang lain; cache receipt dibersihkan saat ganti outlet",
+    "Status aktif/nonaktif menu sinkron ke products dan menu_items lewat API toggle-status; varian menu tidak lagi dihidupkan dari JSON legacy saat DB kosong",
+    "POS tidak membuka modal varian hantu; struk hanya mencetak modifier yang benar-benar dipilih; HQ Edit Menu: Simpan Menu Ini dan Simpan ke Semua Menu dengan konfirmasi",
+    "Pertahanan: layout/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_150 = {
   version: "2.0.150",
@@ -549,6 +560,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.151",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_151.title,
+    summary:
+      "Pra-operasional cabang: header struk selalu identitas outlet aktif; menu nonaktif tetap nonaktif setelah refresh; POS dan struk bebas modifier/add-on hantu dari cache legacy; HQ bisa menyalin varian/resep ke semua menu.",
+    location: "POS Kasir, Struk, HQ Menu",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.150",
     badge: "Perbaikan",

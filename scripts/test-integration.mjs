@@ -19553,24 +19553,26 @@ test("Header struk 1 baris tanpa label/kata cabang terpisah atau duplikasi nama"
   const thermal = readSrcLf("src/services/thermal-printer.service.ts");
   const receiptImg = readSrcLf("src/lib/receipt-image.ts");
   const waReceipt = readSrcLf("src/lib/whatsapp-receipt.ts");
+  const singleLineReceiptTitle = (src) =>
+    (src.includes("formatReceiptStoreTitle") || src.includes("resolveReceiptOutletIdentity"));
   assert.ok(
-    paperView.includes("formatReceiptStoreTitle") && !paperView.includes("Cabang: {"),
+    singleLineReceiptTitle(paperView) && !paperView.includes("Cabang: {"),
     "ReceiptPaperView harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
   );
   assert.ok(
-    thermal.includes("formatReceiptStoreTitle") &&
+    singleLineReceiptTitle(thermal) &&
       !thermal.includes("Cabang: ${") &&
       !thermal.includes('`Cabang'),
     "thermal-printer.service (Mode Presisi & Mode Cepat) harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
   );
   assert.ok(
-    receiptImg.includes("formatReceiptStoreTitle") &&
+    singleLineReceiptTitle(receiptImg) &&
       !receiptImg.includes("Cabang: ${") &&
       !receiptImg.includes('`Cabang'),
     "receipt-image.ts harus memakai formatReceiptStoreTitle tanpa baris Cabang terpisah",
   );
   assert.ok(
-    waReceipt.includes("formatReceiptStoreTitle") && !waReceipt.includes("Cabang:"),
+    singleLineReceiptTitle(waReceipt) && !waReceipt.includes("Cabang:"),
     "whatsapp-receipt.ts harus memakai formatReceiptStoreTitle dan tidak boleh mencetak baris 'Cabang:'",
   );
 });
@@ -20385,23 +20387,28 @@ test("v2.0.121: formatReceiptStoreTitle bebas kata 'Cabang' dan pemisah '-' untu
   const thermal = readSrcLf("src/services/thermal-printer.service.ts");
   const receiptImg = readSrcLf("src/lib/receipt-image.ts");
   const waReceipt = readSrcLf("src/lib/whatsapp-receipt.ts");
+  const singleLineReceiptTitleSrc = (src) =>
+    src.includes("formatReceiptStoreTitle") || src.includes("resolveReceiptOutletIdentity");
+  const receiptHeaderTitleCalls = (src) =>
+    (src.match(/resolveReceiptOutletIdentity\(/g) || []).length +
+    (src.match(/formatReceiptStoreTitle\(/g) || []).length;
   assert.ok(
-    paperView.includes("formatReceiptStoreTitle") && !/Cabang:/.test(paperView),
+    singleLineReceiptTitleSrc(paperView) && !/Cabang:/.test(paperView),
     "ReceiptPaperView (preview POS, modal struk, ReceiptSettingsPage) harus memakai formatReceiptStoreTitle tanpa 'Cabang:'",
   );
   assert.ok(
-    thermal.includes("formatReceiptStoreTitle") &&
-      (thermal.match(/formatReceiptStoreTitle\(/g) || []).length >= 2 &&
+    singleLineReceiptTitleSrc(thermal) &&
+      receiptHeaderTitleCalls(thermal) >= 2 &&
       !/Cabang:/.test(thermal) &&
       !/`Cabang/.test(thermal),
     "thermal-printer.service Mode Cepat & Mode Presisi harus memakai formatReceiptStoreTitle tanpa 'Cabang'",
   );
   assert.ok(
-    receiptImg.includes("formatReceiptStoreTitle") && !/`?Cabang:/.test(receiptImg),
+    singleLineReceiptTitleSrc(receiptImg) && !/`?Cabang:/.test(receiptImg),
     "receipt-image.ts harus memakai formatReceiptStoreTitle tanpa 'Cabang'",
   );
   assert.ok(
-    waReceipt.includes("formatReceiptStoreTitle") && !waReceipt.includes("Cabang:"),
+    singleLineReceiptTitleSrc(waReceipt) && !waReceipt.includes("Cabang:"),
     "whatsapp-receipt.ts harus memakai formatReceiptStoreTitle tanpa baris 'Cabang:'",
   );
 });
@@ -22218,18 +22225,72 @@ test("v2.0.150: OutletManagement simpan akun timeout 15s, tanpa signInWithOtp, n
   assert.ok(page.includes("/api/create-staff"));
 });
 
-test("v2.0.150 versi 2.0.150 / versionCode 20150 + catatan v2.0.149 tetap ada", () => {
+test("v2.0.151 versi 2.0.151 / versionCode 20151 + catatan v2.0.150 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.150"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.150"'));
+  assert.ok(pkg.includes('"version": "2.0.151"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.151"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20150") && gradle.includes('"2.0.150"'));
+  assert.ok(gradle.includes("20151") && gradle.includes('"2.0.151"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.150"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.151"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_151"));
+  assert.ok(cl.includes('version: "2.0.151"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_150"));
-  assert.ok(cl.includes('version: "2.0.150"'));
-  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_149"));
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.149"') === false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.150"') === false);
+});
+
+test("v2.0.151: header struk pakai resolveReceiptOutletIdentity di thermal/preview/WA", () => {
+  const thermal = readSrc("src/services/thermal-printer.service.ts");
+  assert.ok(thermal.includes("resolveReceiptOutletIdentity"));
+  const thermalHeader = thermal.split("resolveReceiptOutletIdentity(")[1] || "";
+  assert.ok(!thermalHeader.includes("settings.store_name"), "header struk tidak boleh pakai store_name global");
+  assert.ok(!thermalHeader.includes("settings.address"), "header struk tidak boleh pakai address global");
+  const preview = readSrc("src/components/kebabschoicepos/ReceiptPaperView.tsx");
+  assert.ok(preview.includes("resolveReceiptOutletIdentity"));
+  const wa = readSrc("src/lib/whatsapp-receipt.ts");
+  assert.ok(wa.includes("resolveReceiptOutletIdentity"));
+  const ident = readSrc("src/lib/receipt-outlet-identity.ts");
+  assert.ok(ident.includes("purgeReceiptSettingsCachesExcept"));
+});
+
+test("v2.0.151: tenant-scope bersihkan cache receipt saat ganti outlet", () => {
+  const ts = readSrc("src/lib/tenant-scope.ts");
+  assert.ok(ts.includes("purgeReceiptSettingsCachesExcept"));
+});
+
+test("v2.0.151: menu preferRelationalOnly + toggle-status products & menu_items", () => {
+  const api = readSrc("src/routes/api/menu.ts");
+  assert.ok(api.includes("preferRelationalOnly: true"));
+  assert.ok(api.includes("menuItems[existingIdx].active"));
+  assert.ok(api.includes('if (action === "toggle-status")'));
+  assert.ok(api.includes('.from("menu_items"'));
+  const svc = readSrc("src/services/menu.service.ts");
+  assert.ok(svc.includes('action: "toggle-status"'));
+  assert.ok(svc.includes("json.success"));
+});
+
+test("v2.0.151: POS tanpa modifier hantu — productHasConfigurableVariants & mapHistoryItem", () => {
+  const pos = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(pos.includes("productHasConfigurableVariants(product)"));
+  assert.ok(!pos.includes("product.modifiers"));
+  const rf = readSrc("src/lib/receipt-format.ts");
+  const getPaid = rf.split("function getPaidModifiers")[1].split("export function")[0];
+  assert.ok(!getPaid.includes("item.modifiers"));
+  const mv = readSrc("src/lib/menu-variants.ts");
+  assert.ok(mv.includes("preferRelationalOnly"));
+});
+
+test("v2.0.151: HQ MenuManagement Simpan ke Semua Menu + konfirmasi", () => {
+  const mm = readSrc("src/pages/MenuManagement.tsx");
+  assert.ok(mm.includes("Simpan ke Semua Menu"));
+  assert.ok(mm.includes("kebabs_batch_menu_apply"));
+  assert.ok(mm.includes("Simpan Menu Ini"));
+});
+
+test("v2.0.151 thermal v2.0.148 tidak berubah: LF tail 2, threshold 195", () => {
+  const mod = readSrc("src/lib/receipt-thermal-modern.ts");
+  assert.ok(mod.includes("THERMAL_MODERN58_LF_TAIL_BYTES = 2"));
+  assert.ok(mod.includes("THERMAL_MODERN58_LUMINANCE_THRESHOLD = 195"));
 });
 
 test("v2.0.146 mempertahankan v2.0.145: Poppins 500/700, threshold 195, satu divider TOTAL", async () => {

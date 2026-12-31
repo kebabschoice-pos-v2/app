@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.151";
+export const APP_RELEASE_VERSION = "2.0.152";
+
+export const APP_RELEASE_NOTES_v2_0_152 = {
+  version: "2.0.152",
+  title: "QRIS terpisah per cabang dengan pengaman anti salah rekening di POS",
+  bullets: [
+    "HQ /payment kini menyediakan pemilih cabang Forest Noir dengan status ringkas QRIS Terpasang / Nonaktif / Belum Diatur sehingga setiap cabang dapat mengatur payload QRIS, gambar, nama merchant, NMID, dan mode QRIS secara terpisah",
+    "Konfigurasi disimpan aman di JSONB outlets.settings.qris milik cabang terpilih (plus sinkronisasi nmid & payment_settings cabang itu saja) tanpa menimpa outlet_login_account, receipt, atau key lain, serta tanpa migrasi SQL baru",
+    "Prefill kompatibilitas mundur dari pengaturan global lama hanya berlaku untuk cabang utama lama (Pasar Jumat / PJ01) dan tidak pernah otomatis disalin ke cabang lain seperti Segog (SG01)",
+    "POS memakai resolver ketat src/lib/outlet-qris.ts dan isolasi cache lokal per outlet_id (dibersihkan saat ganti cabang/logout); bila cabang aktif belum memiliki QRIS, POS menampilkan peringatan: QRIS untuk cabang [Nama Cabang] belum diatur. Atur dulu di HQ → Pembayaran.",
+    "Pertahanan: layout/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_151 = {
   version: "2.0.151",
@@ -560,6 +572,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.152",
+    badge: "Fitur Baru",
+    title: APP_RELEASE_NOTES_v2_0_152.title,
+    summary:
+      "Multi-cabang QRIS: setiap cabang kini menyimpan QRIS sendiri di outlets.settings.qris lewat tab pemilih cabang Forest Noir di HQ → Pembayaran; POS menolak fallback lintas cabang, mengisolasi cache lokal per outlet_id, dan menampilkan nama merchant/NMID cabang aktif atau peringatan jelas bila belum diatur.",
+    location: "HQ → Pembayaran & POS Checkout QRIS",
+    targetRoute: "/payment",
+  },
   {
     version: "2.0.151",
     badge: "Perbaikan",

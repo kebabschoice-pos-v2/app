@@ -7099,10 +7099,13 @@ test("Verifies all 6 feature groups across PaymentSettings, Receipt Image PNG, P
   const registerCode = read("src/components/kebabschoicepos/RegisterExperience.tsx");
 
   // 1. Dynamic QRIS EMVCo in qris.service.ts & PaymentSettingsPage.tsx + POS QRIS modal
+  const outletQrisCode = read("src/lib/outlet-qris.ts");
   assert.ok(
     qrisServiceCode.includes("convertStaticQrisToDynamic") &&
       paymentSettingsCode.includes("Payload Teks QRIS Statis (Untuk Nominal Otomatis)") &&
-      paymentSettingsCode.includes("qris_static_payload") &&
+      (paymentSettingsCode.includes("qris_static_payload") ||
+        (paymentSettingsCode.includes("mergeOutletQrisIntoSettings") &&
+          outletQrisCode.includes("qris_static_payload"))) &&
       paymentSettingsCode.includes("decodeQrFromImage") &&
       posAppCode.includes("qrisStaticPayload") &&
       posAppCode.includes("generateQrDataUrl"),
@@ -7426,16 +7429,22 @@ test("PaymentSettingsPage (/payment) enables Simpan Perubahan without NMID, pers
     "utf8",
   );
 
+  const outletQrisCode = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/outlet-qris.ts"),
+    "utf8",
+  );
+  const payCombined = `${payCode}\n${outletQrisCode}`;
   assert.ok(
     payCode.includes("Simpan Perubahan") &&
       payCode.includes("disabled={isSaving}") &&
       !payCode.includes("disabled={!qrisNmid") &&
-      payCode.includes("qris_static_image_url") &&
-      payCode.includes("qris_static_payload") &&
-      payCode.includes("qris_mode") &&
-      payCode.includes("qris_conversion_mode") &&
-      payCode.includes("nmid"),
-    "PaymentSettingsPage must keep Simpan Perubahan enabled when not saving (even with empty NMID) and save all QRIS fields to outlets.settings + localStorage",
+      payCode.includes("mergeOutletQrisIntoSettings") &&
+      payCombined.includes("qris_static_image_url") &&
+      payCombined.includes("qris_static_payload") &&
+      payCombined.includes("qris_mode") &&
+      payCombined.includes("qris_conversion_mode") &&
+      payCombined.includes("nmid"),
+    "PaymentSettingsPage must keep Simpan Perubahan enabled when not saving (even with empty NMID) and save all QRIS fields to outlets.settings via mergeOutletQrisIntoSettings",
   );
 
   assert.ok(
@@ -12928,10 +12937,12 @@ test("logStaticQrisConfirmation propagates a rejected write end-to-end", async (
     "isUnknownColumnError",
     "readQrisPaymentTime",
     "qrisEmv",
-    `${outputText}\nreturn { logStaticQrisConfirmation };`,
+    "outletQris",
+    `const { formatOutletQrisDisabledMessage, formatOutletQrisNotConfiguredMessage, outletQrisConfigToPaySettings, readOutletQrisCache, removeOutletQrisCache, resolveOutletQris, saveOutletQrisCache } = outletQris;\n${outputText}\nreturn { logStaticQrisConfirmation };`,
   );
 
   const emv = await loadTypeScriptModule("src/lib/qris-emv.ts");
+  const outletQrisMod = await loadTypeScriptModule("src/lib/outlet-qris.ts");
   const mod = factory(
     "qris_transactions",
     { from: rejectAll },
@@ -12942,6 +12953,7 @@ test("logStaticQrisConfirmation propagates a rejected write end-to-end", async (
     qrisSchema.isUnknownColumnError,
     qrisSchema.readQrisPaymentTime,
     emv,
+    outletQrisMod,
   );
 
   await assert.rejects(
@@ -19961,6 +19973,7 @@ await (async () => {
       },
     });
     const qrisEmvMod = await import("../src/lib/qris-emv.ts");
+    const outletQrisMod = await loadTypeScriptModule("src/lib/outlet-qris.ts");
     let supabaseCalls = 0;
     const makeSupabaseStub = (behavior) => ({
       from: (table) => {
@@ -19971,7 +19984,8 @@ await (async () => {
       removeChannel: async () => {},
     });
     const buildService = (supabaseStub) => {
-      const body = `const { QRIS_API_TIMEOUT_MS, buildOfflineQrisResponse, getQrisMerchantSnapshot, isQrisOffline, saveQrisMerchantSnapshot } = qrisOffline;
+      const body = `const { QRIS_API_TIMEOUT_MS, buildOfflineQrisResponse, clearOutletQrisMerchantSnapshot, getQrisMerchantSnapshot, isQrisOffline, saveQrisMerchantSnapshot } = qrisOffline;
+const { formatOutletQrisDisabledMessage, formatOutletQrisNotConfiguredMessage, outletQrisConfigToPaySettings, readOutletQrisCache, removeOutletQrisCache, resolveOutletQris, saveOutletQrisCache } = outletQris;
 const { applyQrisConversionMode, computeCrc16Ccitt, convertStaticQrisToDynamic, convertStaticQrisWithAmount, formatTLV, isTemporaryDynamicQrisPayload, normalizeQrisConversionMode, normalizeQrisPayload, validateQrisPayload } = qrisEmv;
 ${outputText}
 return { generateDynamicQris, buildAutoAmountQrisPayload, generateQrisPayload };`;
@@ -19985,6 +19999,7 @@ return { generateDynamicQris, buildAutoAmountQrisPayload, generateQrisPayload };
         "isUnknownColumnError",
         "readQrisPaymentTime",
         "qrisEmv",
+        "outletQris",
         body,
       )(
         supabaseStub,
@@ -19996,6 +20011,7 @@ return { generateDynamicQris, buildAutoAmountQrisPayload, generateQrisPayload };
         qrisSchema.isUnknownColumnError,
         qrisSchema.readQrisPaymentTime,
         qrisEmvMod,
+        outletQrisMod,
       );
     };
 
@@ -22225,18 +22241,19 @@ test("v2.0.150: OutletManagement simpan akun timeout 15s, tanpa signInWithOtp, n
   assert.ok(page.includes("/api/create-staff"));
 });
 
-test("v2.0.151 versi 2.0.151 / versionCode 20151 + catatan v2.0.150 tetap ada", () => {
+test("v2.0.152 versi 2.0.152 / versionCode 20152 + catatan v2.0.151 & v2.0.150 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.151"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.151"'));
+  assert.ok(pkg.includes('"version": "2.0.152"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.152"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20151") && gradle.includes('"2.0.151"'));
+  assert.ok(gradle.includes("20152") && gradle.includes('"2.0.152"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.151"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.152"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_152"));
+  assert.ok(cl.includes('version: "2.0.152"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_151"));
-  assert.ok(cl.includes('version: "2.0.151"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_150"));
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.150"') === false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.151"') === false);
 });
 
 test("v2.0.151: header struk pakai resolveReceiptOutletIdentity di thermal/preview/WA", () => {
@@ -22542,6 +22559,401 @@ test("v2.0.149: Siap Diambil optimistic UI, auto-switch tab, rollback", async ()
   assert.ok(layer.includes("markWaPendingReady") && layer.includes("markWaPendingCompleted"));
   // tab badge/aktif stage tetap memakai countWaOrderStages (langsung ter-update via optimistic rows)
   assert.ok(layer.includes("countWaOrderStages(rows, clockNow)"));
+});
+
+test("v2.0.152: Resolusi QRIS per cabang (PJ01 vs SG01), anti-bocor, prefill legacy & merge JSONB aman", async () => {
+  const outletQris = await loadTypeScriptModule("src/lib/outlet-qris.ts");
+  const { formatTLV, computeCrc16Ccitt, verifyQrisCrc, getQrisMerchantName } = qrisEmvHelpers;
+
+  const makeStaticQris = (merchantName, nmid, city = "JAKARTA") => {
+    const body =
+      formatTLV("00", "01") +
+      formatTLV("01", "11") +
+      formatTLV(
+        "51",
+        formatTLV("00", "ID.CO.QRIS.WWW") +
+          formatTLV("01", nmid) +
+          formatTLV("02", "0204UME"),
+      ) +
+      formatTLV("52", "5812") +
+      formatTLV("53", "360") +
+      formatTLV("58", "ID") +
+      formatTLV("59", merchantName) +
+      formatTLV("60", city) +
+      "6304";
+    return `${body}${computeCrc16Ccitt(body)}`;
+  };
+
+  const pjPayload = makeStaticQris("KEBABS PASAR JUMAT", "ID1025000000001", "DEPOK");
+  const sgPayload = makeStaticQris("KEBABS SEGOG", "ID1025000000002", "BANDUNG");
+  assert.ok(verifyQrisCrc(pjPayload) && verifyQrisCrc(sgPayload));
+
+  const pjOutlet = {
+    id: "outlet-pj01",
+    name: "Kebab's Choice - Pasar Jumat",
+    code: "PJ01",
+    settings: {
+      qris: {
+        enabled: true,
+        payload: pjPayload,
+        raw_qris: pjPayload,
+        merchant_name: "KEBABS PASAR JUMAT",
+        nmid: "ID1025000000001",
+        image_url: "data:image/png;base64,PJ01IMG",
+        conversion_mode: "static_with_amount",
+        updated_at: "2026-12-31T01:00:00.000Z",
+      },
+      outlet_login_account: { email: "pj01@kebabschoice.id" },
+    },
+  };
+
+  const sgOutlet = {
+    id: "outlet-sg01",
+    name: "Kebab's Choice - Segog",
+    code: "SG01",
+    settings: {
+      qris: {
+        enabled: true,
+        payload: sgPayload,
+        raw_qris: sgPayload,
+        merchant_name: "KEBABS SEGOG",
+        nmid: "ID1025000000002",
+        image_url: "data:image/png;base64,SG01IMG",
+        conversion_mode: "dynamic_010212",
+        updated_at: "2026-12-31T02:00:00.000Z",
+      },
+    },
+  };
+
+  // 1. PJ01 memakai QRIS PJ01, SG01 memakai QRIS SG01
+  const resPj = outletQris.resolveOutletQris({ outletId: "outlet-pj01", outlets: [pjOutlet, sgOutlet] });
+  const resSg = outletQris.resolveOutletQris({ outletId: "outlet-sg01", outlets: [pjOutlet, sgOutlet] });
+  assert.strictEqual(resPj.status, "configured");
+  assert.strictEqual(resPj.source, "outlet_settings_qris");
+  assert.strictEqual(resPj.config.payload, pjPayload);
+  assert.strictEqual(resPj.config.nmid, "ID1025000000001");
+  assert.strictEqual(resPj.config.merchant_name, "KEBABS PASAR JUMAT");
+  assert.strictEqual(resPj.config.image_url, "data:image/png;base64,PJ01IMG");
+
+  assert.strictEqual(resSg.status, "configured");
+  assert.strictEqual(resSg.source, "outlet_settings_qris");
+  assert.strictEqual(resSg.config.payload, sgPayload);
+  assert.strictEqual(resSg.config.nmid, "ID1025000000002");
+  assert.strictEqual(resSg.config.merchant_name, "KEBABS SEGOG");
+  assert.strictEqual(resSg.config.conversion_mode, "dynamic_010212");
+
+  // 2. Anti-bocor: SG01 / cabang baru tanpa QRIS TIDAK BOLEH fallback ke QRIS PJ01
+  const sgEmpty = {
+    id: "outlet-sg01",
+    name: "Kebab's Choice - Segog",
+    code: "SG01",
+    settings: { outlet_login_account: { email: "sg01@kebabschoice.id" } },
+  };
+  const resSgEmpty = outletQris.resolveOutletQris({
+    outletId: "outlet-sg01",
+    outlets: [pjOutlet, sgEmpty],
+  });
+  assert.strictEqual(resSgEmpty.status, "not_configured", "SG01 tanpa QRIS wajib not_configured");
+  assert.strictEqual(resSgEmpty.config, null, "SG01 tidak boleh mewarisi config PJ01");
+  assert.strictEqual(
+    resSgEmpty.warningMessage,
+    "QRIS untuk cabang Kebab's Choice - Segog belum diatur. Atur dulu di HQ → Pembayaran.",
+  );
+
+  // Branch dengan settings.qris kosong eksplisit tidak boleh mundur ke field legacy
+  const sgExplicitEmpty = {
+    id: "outlet-sg-empty",
+    name: "Cabang Baru",
+    code: "CB01",
+    settings: {
+      qris: { enabled: true, payload: "", nmid: "", image_url: "" },
+      qris_static_payload: pjPayload,
+      nmid: "ID1025000000001",
+    },
+  };
+  const resExplicitEmpty = outletQris.resolveOutletQris({ outlet: sgExplicitEmpty });
+  assert.strictEqual(resExplicitEmpty.status, "not_configured");
+  assert.strictEqual(resExplicitEmpty.config, null);
+
+  // Branch dengan enabled: false mengembalikan status disabled
+  const sgDisabled = {
+    id: "outlet-sg-off",
+    name: "Kebab's Choice - Segog",
+    code: "SG01",
+    settings: { qris: { enabled: false, payload: sgPayload, nmid: "ID1025000000002" } },
+  };
+  const resDisabled = outletQris.resolveOutletQris({ outlet: sgDisabled });
+  assert.strictEqual(resDisabled.status, "disabled");
+  assert.ok(resDisabled.warningMessage.includes("dinonaktifkan"));
+
+  // 3. Backward compatibility prefill di HQ /payment: hanya PJ01 yang mendapat prefill legacy global
+  const legacyGlobal = {
+    qrisEnabled: true,
+    qrisStaticPayload: pjPayload,
+    qrisNmid: "ID1025000000001",
+    qrisStaticImageUrl: "data:image/png;base64,LEGACY",
+    qrisConversionMode: "static_with_amount",
+  };
+  const pjNoSettings = { id: "outlet-pj01", name: "Kebab's Choice - Pasar Jumat", code: "PJ01", settings: {} };
+  const pjPrefill = outletQris.resolveHqOutletQrisPrefill({ outlet: pjNoSettings, localLegacySettings: legacyGlobal });
+  assert.strictEqual(pjPrefill.isLegacyPrefill, true, "PJ01 mendapat prefill dari setting lama");
+  assert.strictEqual(pjPrefill.config.payload, pjPayload);
+
+  const sgPrefill = outletQris.resolveHqOutletQrisPrefill({ outlet: sgEmpty, localLegacySettings: legacyGlobal });
+  assert.strictEqual(sgPrefill.isLegacyPrefill, false, "SG01 tidak boleh mendapat prefill PJ01/global");
+  assert.strictEqual(sgPrefill.config, null);
+  assert.strictEqual(sgPrefill.status, "not_configured");
+
+  // 4. Merge settings.qris tidak menghapus outlet_login_account, receipt, tax_settings, atau key lain
+  const existingSettings = {
+    outlet_login_account: { email: "sg01@kebabschoice.id", status: "active" },
+    receipt: { store_name: "Kebab's Choice - Segog", qr_url: "https://instagram.com/kebabschoice", footer: "Terima kasih" },
+    tax_settings: { taxEnabled: true, taxRate: 10 },
+    order_types_config: { dine_in: true },
+    custom_flag: "preserve-me",
+    payment_settings: { cashEnabled: true, customPayNote: "keep-note" },
+  };
+  const merged = outletQris.mergeOutletQrisIntoSettings(existingSettings, {
+    enabled: true,
+    payload: sgPayload,
+    nmid: "id1025000000002",
+    image_url: "data:image/png;base64,SG01IMG",
+    conversion_mode: "dynamic_010212",
+    updated_at: "2026-12-31T06:00:00.000Z",
+    sharedPaymentSettings: { cashEnabled: true, cardEnabled: false },
+  });
+  assert.deepStrictEqual(merged.outlet_login_account, existingSettings.outlet_login_account);
+  assert.deepStrictEqual(merged.receipt, existingSettings.receipt, "settings.receipt termasuk qr_url promo tidak boleh tertimpa");
+  assert.deepStrictEqual(merged.tax_settings, existingSettings.tax_settings);
+  assert.deepStrictEqual(merged.order_types_config, existingSettings.order_types_config);
+  assert.strictEqual(merged.custom_flag, "preserve-me");
+  assert.strictEqual(merged.payment_settings.customPayNote, "keep-note");
+  assert.strictEqual(merged.nmid, "ID1025000000002");
+  assert.strictEqual(merged.qris.payload, sgPayload);
+  assert.strictEqual(merged.qris.raw_qris, sgPayload);
+  assert.strictEqual(merged.qris.merchant_name, getQrisMerchantName(sgPayload));
+  assert.strictEqual(merged.qris.updated_at, "2026-12-31T06:00:00.000Z");
+  // Immutability: object awal tidak ikut termutasi
+  assert.strictEqual(existingSettings.qris, undefined);
+});
+
+test("v2.0.152: Isolasi cache lokal QRIS per outlet_id & purge saat ganti cabang", async () => {
+  const outletQris = await loadTypeScriptModule("src/lib/outlet-qris.ts");
+  const qrisOffline = await import("../src/lib/qris-offline-cache.ts");
+  const { formatTLV, computeCrc16Ccitt, verifyQrisCrc } = qrisEmvHelpers;
+
+  const makeMemStorage = () => {
+    const map = new Map();
+    return {
+      get length() { return map.size; },
+      key: (i) => Array.from(map.keys())[i] ?? null,
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => { map.set(String(k), String(v)); },
+      removeItem: (k) => { map.delete(k); },
+      clear: () => { map.clear(); },
+    };
+  };
+
+  const mem = makeMemStorage();
+  const pjBody =
+    formatTLV("00", "01") +
+    formatTLV("01", "11") +
+    formatTLV("51", formatTLV("00", "ID.CO.QRIS.WWW") + formatTLV("01", "ID1025000000001") + formatTLV("02", "0204UME")) +
+    formatTLV("52", "5812") +
+    formatTLV("53", "360") +
+    formatTLV("58", "ID") +
+    formatTLV("59", "KEBABS PASAR JUMAT") +
+    formatTLV("60", "DEPOK") +
+    "6304";
+  const pjPayload = `${pjBody}${computeCrc16Ccitt(pjBody)}`;
+
+  const sgBody =
+    formatTLV("00", "01") +
+    formatTLV("01", "11") +
+    formatTLV("51", formatTLV("00", "ID.CO.QRIS.WWW") + formatTLV("01", "ID1025000000002") + formatTLV("02", "0204UME")) +
+    formatTLV("52", "5812") +
+    formatTLV("53", "360") +
+    formatTLV("58", "ID") +
+    formatTLV("59", "KEBABS SEGOG") +
+    formatTLV("60", "BANDUNG") +
+    "6304";
+  const sgPayload = `${sgBody}${computeCrc16Ccitt(sgBody)}`;
+
+  // 1. Key per outlet terpisah & tolak "all"/"default"/kosong
+  assert.strictEqual(outletQris.getOutletQrisCacheKey("all"), null);
+  assert.strictEqual(outletQris.getOutletQrisCacheKey(""), null);
+  assert.notStrictEqual(
+    outletQris.getOutletQrisCacheKey("outlet-pj01"),
+    outletQris.getOutletQrisCacheKey("outlet-sg01"),
+  );
+
+  // 2. Simpan PJ01 + legacy global QRIS, lalu baca SG01 -> harus null
+  outletQris.saveOutletQrisCache(
+    "outlet-pj01",
+    {
+      enabled: true,
+      payload: pjPayload,
+      raw_qris: pjPayload,
+      merchant_name: "KEBABS PASAR JUMAT",
+      nmid: "ID1025000000001",
+      image_url: "",
+      conversion_mode: "static_with_amount",
+      mode: "static",
+      updated_at: "2026-12-31T01:00:00.000Z",
+    },
+    mem,
+  );
+  mem.setItem(
+    outletQris.OUTLET_QRIS_LEGACY_STORAGE_KEY,
+    JSON.stringify({ cashEnabled: true, qrisStaticPayload: pjPayload, qrisNmid: "ID1025000000001" }),
+  );
+  assert.strictEqual(outletQris.readOutletQrisCache("outlet-pj01", mem).merchant_name, "KEBABS PASAR JUMAT");
+  assert.strictEqual(outletQris.readOutletQrisCache("outlet-sg01", mem), null, "SG01 tidak boleh membaca cache PJ01");
+
+  // 3. Offline snapshot store tidak boleh membocorkan snapshot PJ01 ke SG01
+  const prevStorage = globalThis.localStorage;
+  const prevWin = globalThis.window;
+  const prevNav = globalThis.navigator;
+  try {
+    globalThis.localStorage = mem;
+    globalThis.window = { localStorage: mem };
+    globalThis.navigator = { onLine: false };
+    qrisOffline.saveQrisMerchantSnapshot(
+      { qrisNmid: "ID1025000000001", qrisMerchantName: "KEBABS PASAR JUMAT", qrisStaticPayload: pjPayload },
+      { businessId: "biz-1", outletId: "outlet-pj01" },
+    );
+    assert.strictEqual(
+      qrisOffline.getQrisMerchantSnapshot("outlet-sg01", "biz-1"),
+      null,
+      "getQrisMerchantSnapshot(SG01) tidak boleh fallback ke snapshot aktif PJ01",
+    );
+    assert.strictEqual(
+      qrisOffline.buildOfflineQrisResponse({
+        businessId: "biz-1",
+        outletId: "outlet-sg01",
+        orderNumber: "SG-001",
+        amount: 20000,
+      }),
+      null,
+      "buildOfflineQrisResponse(SG01) wajib null saat hanya PJ01 yang punya snapshot",
+    );
+
+    // 4. Purge saat pindah ke SG01 menghapus cache PJ01, snapshot PJ01, & field QRIS global, tapi menjaga cashEnabled
+    outletQris.purgeOutletQrisCachesExcept("outlet-sg01", mem);
+    assert.strictEqual(outletQris.readOutletQrisCache("outlet-pj01", mem), null);
+    assert.strictEqual(qrisOffline.getQrisMerchantSnapshot("outlet-pj01", "biz-1"), null);
+    const legacyAfter = JSON.parse(mem.getItem(outletQris.OUTLET_QRIS_LEGACY_STORAGE_KEY));
+    assert.strictEqual(legacyAfter.cashEnabled, true, "toggle tunai tetap tersimpan");
+    assert.strictEqual(legacyAfter.qrisStaticPayload, undefined, "payload QRIS global wajib dibersihkan");
+    assert.strictEqual(legacyAfter.qrisNmid, undefined, "NMID QRIS global wajib dibersihkan");
+
+    // 5. Uji generateDynamicQris memakai payload SG01 (bukan PJ01) dan menolak cabang belum diatur
+    globalThis.navigator = { onLine: true };
+    const serviceSrc = fs.readFileSync(path.join(process.cwd(), "src/services/qris.service.ts"), "utf8");
+    const stripped = serviceSrc
+      .replace(/^import[^;]*;$/gm, "")
+      .replace(/^export \* from[^;]*;$/gm, "")
+      .replace(/^export \{[\s\S]*?\};?$/gm, "")
+      .replace(/^export\s+/gm, "")
+      .replace(/import\.meta\.env\?\.PROD/g, "undefined");
+    const { outputText } = ts.transpileModule(stripped, {
+      compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES5, esModuleInterop: true },
+    });
+    const dbRows = {
+      "outlet-pj01": {
+        id: "outlet-pj01",
+        name: "Kebab's Choice - Pasar Jumat",
+        settings: { qris: { enabled: true, payload: pjPayload, merchant_name: "KEBABS PASAR JUMAT", nmid: "ID1025000000001", conversion_mode: "static_with_amount" } },
+      },
+      "outlet-sg01": {
+        id: "outlet-sg01",
+        name: "Kebab's Choice - Segog",
+        settings: { qris: { enabled: true, payload: sgPayload, merchant_name: "KEBABS SEGOG", nmid: "ID1025000000002", conversion_mode: "dynamic_010212" } },
+      },
+      "outlet-new": {
+        id: "outlet-new",
+        name: "Kebab's Choice - Cabang Baru",
+        settings: {},
+      },
+    };
+    const supabaseStub = {
+      from: () => ({
+        select: () => ({
+          eq: (_col, val) => ({ maybeSingle: async () => ({ data: dbRows[val] || null, error: null }) }),
+        }),
+        insert: async () => ({ error: null }),
+      }),
+    };
+    const svc = new Function(
+      "supabase",
+      "QRIS_FALLBACK_POLL_INTERVAL_MS",
+      "qrisOffline",
+      "assertQrisLedgerWritten",
+      "buildQrisInsertPayload",
+      "buildQrisSettlementUpdate",
+      "isUnknownColumnError",
+      "readQrisPaymentTime",
+      "qrisEmv",
+      "outletQris",
+      `const { QRIS_API_TIMEOUT_MS, buildOfflineQrisResponse, clearOutletQrisMerchantSnapshot, getQrisMerchantSnapshot, isQrisOffline, saveQrisMerchantSnapshot } = qrisOffline;
+const { formatOutletQrisDisabledMessage, formatOutletQrisNotConfiguredMessage, outletQrisConfigToPaySettings, readOutletQrisCache, removeOutletQrisCache, resolveOutletQris, saveOutletQrisCache } = outletQris;
+const { applyQrisConversionMode, computeCrc16Ccitt, convertStaticQrisToDynamic, convertStaticQrisWithAmount, formatTLV, isTemporaryDynamicQrisPayload, normalizeQrisConversionMode, normalizeQrisPayload, validateQrisPayload } = qrisEmv;
+${outputText}
+return { generateDynamicQris, QrisConfigurationError };`,
+    )(
+      supabaseStub,
+      10000,
+      qrisOffline,
+      qrisSchema.assertQrisLedgerWritten,
+      qrisSchema.buildQrisInsertPayload,
+      qrisSchema.buildQrisSettlementUpdate,
+      qrisSchema.isUnknownColumnError,
+      qrisSchema.readQrisPaymentTime,
+      qrisEmvHelpers,
+      outletQris,
+    );
+
+    const outPj = await svc.generateDynamicQris({ businessId: "biz-1", outletId: "outlet-pj01", orderNumber: "PJ-001", amount: 25000 });
+    assert.strictEqual(outPj.merchant_name, "KEBABS PASAR JUMAT");
+    assert.strictEqual(outPj.nmid, "ID1025000000001");
+    assert.ok(outPj.qris_payload.includes("540525000") && outPj.qris_payload.includes("010211") && verifyQrisCrc(outPj.qris_payload));
+
+    const outSg = await svc.generateDynamicQris({ businessId: "biz-1", outletId: "outlet-sg01", orderNumber: "SG-001", amount: 30000 });
+    assert.strictEqual(outSg.merchant_name, "KEBABS SEGOG");
+    assert.strictEqual(outSg.nmid, "ID1025000000002");
+    assert.ok(outSg.qris_payload.includes("540530000") && outSg.qris_payload.includes("010212") && verifyQrisCrc(outSg.qris_payload));
+
+    await assert.rejects(
+      () => svc.generateDynamicQris({ businessId: "biz-1", outletId: "outlet-new", orderNumber: "NEW-001", amount: 15000 }),
+      (err) =>
+        err.name === "QrisConfigurationError" &&
+        err.message === "QRIS untuk cabang Kebab's Choice - Cabang Baru belum diatur. Atur dulu di HQ → Pembayaran.",
+    );
+  } finally {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevNav === undefined) delete globalThis.navigator;
+    else globalThis.navigator = prevNav;
+  }
+
+  // 6. Kontrak wiring tenant-scope, PaymentSettingsPage (Forest Noir, tanpa amber/oranye), & POS
+  const tenantScopeSrc = readSrc("src/lib/tenant-scope.ts");
+  assert.ok(tenantScopeSrc.includes("purgeOutletQrisCachesExcept(cleanOutletId)"));
+  const authSrc = readSrc("src/components/kebabschoicepos/AuthExperience.tsx");
+  assert.ok(authSrc.includes("purgeOutletQrisCachesExcept(null)"));
+  const paySrc = readSrc("src/pages/settings/PaymentSettingsPage.tsx");
+  assert.ok(paySrc.includes("QRIS Terpasang") && paySrc.includes("Belum Diatur"));
+  assert.ok(paySrc.includes("#007D10") && paySrc.includes("#01420F") && paySrc.includes("#02060E"));
+  assert.ok(!/amber|orange/i.test(paySrc), "PaymentSettingsPage tidak boleh memakai warna amber/oranye");
+  assert.ok(paySrc.includes("OUTLETS_LIST_WITH_SETTINGS_SELECT"), "PaymentSettingsPage wajib memakai kolom live outlets");
+  assert.ok(paySrc.includes("mergeOutletQrisIntoSettings") && paySrc.includes('.eq("id", selectedOutlet.id)'));
+  assert.ok(!paySrc.includes("for (const out of allOutlets)"), "PaymentSettingsPage tidak boleh menimpa semua outlet sekaligus");
+  const posSrc = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(posSrc.includes("resolveOutletQris(") && posSrc.includes("purgeOutletQrisCachesExcept("));
+  assert.ok(!posSrc.includes("fallbackOutletWithPay"), "POS tidak boleh fallback QRIS ke outlet lain");
+  assert.ok(posSrc.includes("formatOutletQrisNotConfiguredMessage"));
 });
 
 

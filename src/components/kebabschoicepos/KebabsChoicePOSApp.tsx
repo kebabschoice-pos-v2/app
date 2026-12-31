@@ -311,7 +311,19 @@ import {
 } from "@/lib/receipt-settings-timeout";
 import { resolveReceiptSettingsForPrint } from "@/lib/receipt-print-settings";
 import { prefetchReceiptLogo } from "@/lib/receipt-logo-cache";
-import { saveQrisMerchantSnapshot } from "@/lib/qris-offline-cache";
+import {
+  clearOutletQrisMerchantSnapshot,
+  saveQrisMerchantSnapshot,
+} from "@/lib/qris-offline-cache";
+import {
+  formatOutletQrisNotConfiguredMessage,
+  purgeOutletQrisCachesExcept,
+  readOutletQrisCache,
+  removeOutletQrisCache,
+  resolveOutletQris,
+  saveOutletQrisCache,
+  saveSharedNonQrisPaymentToggles,
+} from "@/lib/outlet-qris";
 import {
   buildVariantGroupsByItemMap,
   collectCatalogIdAliases,
@@ -1388,6 +1400,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     if (matchedOutletAccount?.id) {
       localStorage.setItem("kebabschoicepos_active_outlet_id", matchedOutletAccount.id);
       localStorage.setItem("kebabschoicepos_selected_outlet_id", matchedOutletAccount.id);
+      purgeOutletQrisCachesExcept(matchedOutletAccount.id);
       try {
         localStorage.setItem(
           "kebabschoicepos_active_outlet",
@@ -1572,10 +1585,24 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
         bestOutletTaxTs = ts;
       }
     }
-    if (setObj.payment_settings) {
-      try {
-        localStorage.setItem("kebabschoicepos_payment_settings", JSON.stringify(setObj.payment_settings));
-      } catch {}
+    if (setObj.payment_settings && o.id === preferredActiveOutletId) {
+      // Only persist non-QRIS payment toggles globally; QRIS is strictly scoped per outlet_id.
+      saveSharedNonQrisPaymentToggles(setObj.payment_settings);
+    }
+    if (o.id === preferredActiveOutletId) {
+      const outletQris = resolveOutletQris({
+        outlet: o,
+        outletId: o.id,
+        outletName: o.name,
+        settings: setObj,
+      });
+      purgeOutletQrisCachesExcept(o.id);
+      if (outletQris.status === "configured" && outletQris.config) {
+        saveOutletQrisCache(o.id, outletQris.config);
+      } else {
+        removeOutletQrisCache(o.id);
+        clearOutletQrisMerchantSnapshot(o.id, business.id);
+      }
     }
   }
 
@@ -6681,6 +6708,7 @@ function PosPage({
           : activeOutlets[0]?.id);
       if (targetId && targetId !== selectedOutletId) {
         setSelectedOutletId(targetId);
+        purgeOutletQrisCachesExcept(targetId);
         try {
           localStorage.setItem("kebabschoicepos_active_outlet_id", targetId);
           localStorage.setItem("kebabschoicepos_selected_outlet_id", targetId);
@@ -6696,6 +6724,7 @@ function PosPage({
   // Sync selected outlet to localStorage when changed
   useEffect(() => {
     if (selectedOutletId && selectedOutletId !== "all") {
+      purgeOutletQrisCachesExcept(selectedOutletId);
       try {
         localStorage.setItem("kebabschoicepos_active_outlet_id", selectedOutletId);
         localStorage.setItem("kebabschoicepos_selected_outlet_id", selectedOutletId);
@@ -6976,7 +7005,7 @@ function PosPage({
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
 
-  // Payment settings & cash tender
+  // Payment settings & cash tender (QRIS strictly isolated per active outlet_id)
   const [cashTendered, setCashTendered] = useState<number>(0);
   const [paymentSettings, setPaymentSettings] = useState<{
     cashEnabled: boolean;
@@ -6984,50 +7013,58 @@ function PosPage({
     cardEnabled: boolean;
     transferEnabled: boolean;
     qrisNmid: string;
+    qrisMerchantName: string;
     qrisStaticImageUrl: string;
-    /** Raw static QRIS text (outlets.settings.qris_static_payload) -> dynamic QRIS with auto amount */
+    /** Raw static QRIS text (outlets.settings.qris.payload / qris_static_payload) -> dynamic QRIS with auto amount */
     qrisStaticPayload: string;
     qrisConversionMode: QrisConversionMode;
+    qrisResolutionStatus: "configured" | "not_configured" | "disabled";
+    qrisWarningMessage: string;
   }>({
     cashEnabled: true,
     qrisEnabled: true,
     cardEnabled: true,
     transferEnabled: false,
     qrisNmid: "",
+    qrisMerchantName: "",
     qrisStaticImageUrl: "",
     qrisStaticPayload: "",
     qrisConversionMode: "static_with_amount",
+    qrisResolutionStatus: "not_configured",
+    qrisWarningMessage: formatOutletQrisNotConfiguredMessage(""),
   });
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem("kebabschoicepos_payment_settings");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setPaymentSettings({
-          cashEnabled: parsed.cashEnabled ?? true,
-          qrisEnabled: parsed.qrisEnabled ?? true,
-          cardEnabled: parsed.cardEnabled ?? true,
-          transferEnabled: parsed.transferEnabled ?? false,
-          qrisNmid: normalizeNmid(parsed.qrisNmid ?? parsed.qris_nmid ?? parsed.nmid) || "",
-          qrisStaticImageUrl: String(
-            parsed.qris_static_image_url ||
-              parsed.qrisStaticImageUrl ||
-              parsed.staticQrisImageUrl ||
-              parsed.static_qris_image_url ||
-              parsed.qrisImageUrl ||
-              parsed.qris_image_url ||
-              "",
-          ).trim(),
-          qrisStaticPayload: normalizeQrisPayload(
-            parsed.qris_static_payload || parsed.qrisStaticPayload || "",
-          ),
-          qrisConversionMode: normalizeQrisConversionMode(
-            parsed.qris_conversion_mode || parsed.qrisConversionMode,
-            "static_with_amount",
-          ),
-        });
-      }
+      const parsed = saved ? JSON.parse(saved) : {};
+      const storedOutletId =
+        localStorage.getItem("kebabschoicepos_active_outlet_id") ||
+        localStorage.getItem("kebabschoicepos_selected_outlet_id") ||
+        "";
+      const cachedQris = readOutletQrisCache(storedOutletId);
+      setPaymentSettings({
+        cashEnabled: parsed.cashEnabled ?? true,
+        qrisEnabled: cachedQris ? cachedQris.enabled : true,
+        cardEnabled: parsed.cardEnabled ?? true,
+        transferEnabled: parsed.transferEnabled ?? false,
+        qrisNmid: cachedQris?.nmid || "",
+        qrisMerchantName: cachedQris?.merchant_name || "",
+        qrisStaticImageUrl: cachedQris?.image_url || "",
+        qrisStaticPayload: cachedQris?.payload || "",
+        qrisConversionMode: normalizeQrisConversionMode(
+          cachedQris?.conversion_mode,
+          "static_with_amount",
+        ),
+        qrisResolutionStatus: cachedQris
+          ? cachedQris.enabled
+            ? "configured"
+            : "disabled"
+          : "not_configured",
+        qrisWarningMessage: cachedQris
+          ? ""
+          : formatOutletQrisNotConfiguredMessage(""),
+      });
     } catch {}
   }, []);
 
@@ -8419,69 +8456,76 @@ function PosPage({
         return next;
       });
 
-      // Payment settings (merge active outlet, any configured business outlet, and localStorage)
-      const outletPay = activeOutlet?.settings?.payment_settings;
-      const fallbackOutletWithPay = (snapshot.outlets || []).find(
-        (o) => (o.settings as any)?.payment_settings,
-      );
-      const fallbackOutletPay = (fallbackOutletWithPay?.settings as any)?.payment_settings;
+      // Payment settings: non-QRIS toggles can merge with device localStorage,
+      // while QRIS is STRICTLY resolved from the active outlet only (anti salah rekening).
+      const outletPay = (activeOutlet?.settings as any)?.payment_settings;
       let localPay: any = null;
       try {
         const saved = localStorage.getItem("kebabschoicepos_payment_settings");
         if (saved) localPay = JSON.parse(saved);
       } catch {}
 
-      const mergedPay = { ...(fallbackOutletPay || {}), ...(localPay || {}), ...(outletPay || {}) };
-      const nextQrisNmid =
-        normalizeNmid(
-          mergedPay.qrisNmid ??
-            mergedPay.qris_nmid ??
-            mergedPay.nmid ??
-            localPay?.qrisNmid ??
-            outletPay?.qrisNmid,
-        ) || "";
-      const nextStaticImg = String(
-        (activeOutlet?.settings as any)?.qris_static_image_url ||
-          mergedPay.qris_static_image_url ||
-          mergedPay.qrisStaticImageUrl ||
-          mergedPay.staticQrisImageUrl ||
-          mergedPay.static_qris_image_url ||
-          mergedPay.qrisImageUrl ||
-          mergedPay.qris_image_url ||
-          localPay?.qrisStaticImageUrl ||
-          localPay?.staticQrisImageUrl ||
-          outletPay?.qrisStaticImageUrl ||
-          outletPay?.staticQrisImageUrl ||
-          (fallbackOutletWithPay?.settings as any)?.qris_static_image_url ||
-          "",
-      ).trim();
-      const nextStaticPayload = normalizeQrisPayload(
-        (activeOutlet?.settings as any)?.qris_static_payload ||
-          mergedPay.qris_static_payload ||
-          mergedPay.qrisStaticPayload ||
-          (fallbackOutletWithPay?.settings as any)?.qris_static_payload ||
-          "",
-      );
+      const effectiveActiveOutletId =
+        selectedOutletId && selectedOutletId !== "all"
+          ? selectedOutletId
+          : activeOutlet?.id || null;
+      const mergedNonQrisPay = { ...(localPay || {}), ...(outletPay || {}) };
+
+      // Strictly resolve QRIS for the active outlet — NEVER fall back to another branch or global blob.
+      const resolvedOutletQris = activeOutlet
+        ? resolveOutletQris({
+            outlet: activeOutlet,
+            outletId: effectiveActiveOutletId,
+            outletName: activeOutlet.name,
+          })
+        : null;
+      const cachedOutletQris =
+        !resolvedOutletQris && effectiveActiveOutletId
+          ? readOutletQrisCache(effectiveActiveOutletId)
+          : null;
+
+      const activeQrisConfig =
+        resolvedOutletQris?.status === "configured" && resolvedOutletQris.config
+          ? resolvedOutletQris.config
+          : cachedOutletQris && cachedOutletQris.enabled
+            ? cachedOutletQris
+            : null;
+      const nextQrisStatus: "configured" | "not_configured" | "disabled" =
+        resolvedOutletQris
+          ? resolvedOutletQris.status
+          : cachedOutletQris
+            ? cachedOutletQris.enabled
+              ? "configured"
+              : "disabled"
+            : "not_configured";
+      const nextQrisWarning =
+        resolvedOutletQris?.warningMessage ||
+        (nextQrisStatus === "not_configured"
+          ? formatOutletQrisNotConfiguredMessage(activeOutlet?.name || "")
+          : "");
+      const nextQrisEnabled = nextQrisStatus === "disabled" ? false : true;
+      const nextQrisNmid = activeQrisConfig?.nmid || "";
+      const nextQrisMerchantName = activeQrisConfig?.merchant_name || "";
+      const nextStaticImg = activeQrisConfig?.image_url || "";
+      const nextStaticPayload = activeQrisConfig?.payload || "";
       const nextConversionMode = normalizeQrisConversionMode(
-        (activeOutlet?.settings as any)?.qris_conversion_mode ||
-          mergedPay.qris_conversion_mode ||
-          mergedPay.qrisConversionMode ||
-          localPay?.qris_conversion_mode ||
-          localPay?.qrisConversionMode ||
-          (fallbackOutletWithPay?.settings as any)?.qris_conversion_mode,
+        activeQrisConfig?.conversion_mode,
         "static_with_amount",
       );
 
       setPaymentSettings((prev) => {
         const next = {
-          cashEnabled: mergedPay.cashEnabled ?? true,
-          qrisEnabled: mergedPay.qrisEnabled ?? true,
-          cardEnabled: mergedPay.cardEnabled ?? true,
-          transferEnabled: mergedPay.transferEnabled ?? false,
+          cashEnabled: mergedNonQrisPay.cashEnabled ?? true,
+          qrisEnabled: nextQrisEnabled,
+          cardEnabled: mergedNonQrisPay.cardEnabled ?? true,
+          transferEnabled: mergedNonQrisPay.transferEnabled ?? false,
           qrisNmid: nextQrisNmid,
+          qrisMerchantName: nextQrisMerchantName,
           qrisStaticImageUrl: nextStaticImg,
           qrisStaticPayload: nextStaticPayload,
           qrisConversionMode: nextConversionMode,
+          qrisResolutionStatus: nextQrisStatus,
+          qrisWarningMessage: nextQrisWarning,
         };
         if (
           prev.cashEnabled === next.cashEnabled &&
@@ -8489,40 +8533,43 @@ function PosPage({
           prev.cardEnabled === next.cardEnabled &&
           prev.transferEnabled === next.transferEnabled &&
           prev.qrisNmid === next.qrisNmid &&
+          prev.qrisMerchantName === next.qrisMerchantName &&
           prev.qrisStaticImageUrl === next.qrisStaticImageUrl &&
           prev.qrisStaticPayload === next.qrisStaticPayload &&
-          prev.qrisConversionMode === next.qrisConversionMode
+          prev.qrisConversionMode === next.qrisConversionMode &&
+          prev.qrisResolutionStatus === next.qrisResolutionStatus &&
+          prev.qrisWarningMessage === next.qrisWarningMessage
         ) {
           return prev;
         }
         return next;
       });
 
-      // v2.0.120: simpan snapshot konfigurasi QRIS merchant setiap sync online
-      // (NMID, nama merchant, payload statis 010211..., gambar statis, mode) agar
-      // tombol Bayar QRIS tetap dapat membuat QR dinamis 100% lokal saat offline.
+      // Simpan snapshot QRIS offline STRICTLY per outlet aktif; bila cabang ini belum
+      // diatur / dinonaktifkan di DB, bersihkan cache lamanya agar tidak pernah bocor.
       try {
-        const activeMergedPay = { ...(outletPay || {}), ...(fallbackOutletPay || {}), ...(mergedPay || {}) };
-        const snapshotMerchantName = String(
-          activeMergedPay.qrisMerchantName ||
-            activeMergedPay.merchantName ||
-            activeOutlet?.name ||
-            "",
-        ).trim();
-        saveQrisMerchantSnapshot(
-          {
-            qrisNmid: nextQrisNmid,
-            qrisMerchantName: snapshotMerchantName,
-            staticPayload: nextStaticPayload,
-            staticImageUrl: nextStaticImg,
-            conversionMode: nextConversionMode,
-            city: (activeOutlet as any)?.city || activeMergedPay.city || "JAKARTA",
-          },
-          {
-            businessId: snapshot.businessId || null,
-            outletId: selectedOutletId && selectedOutletId !== "all" ? selectedOutletId : null,
-          },
-        );
+        if (effectiveActiveOutletId && activeOutlet) {
+          if (resolvedOutletQris?.status === "configured" && resolvedOutletQris.config) {
+            saveOutletQrisCache(effectiveActiveOutletId, resolvedOutletQris.config);
+            saveQrisMerchantSnapshot(
+              {
+                qrisNmid: resolvedOutletQris.config.nmid,
+                qrisMerchantName: resolvedOutletQris.config.merchant_name,
+                staticPayload: resolvedOutletQris.config.payload,
+                staticImageUrl: resolvedOutletQris.config.image_url,
+                conversionMode: resolvedOutletQris.config.conversion_mode,
+                city: (activeOutlet as any)?.city || "JAKARTA",
+              },
+              {
+                businessId: snapshot.businessId || null,
+                outletId: effectiveActiveOutletId,
+              },
+            );
+          } else {
+            removeOutletQrisCache(effectiveActiveOutletId);
+            clearOutletQrisMerchantSnapshot(effectiveActiveOutletId, snapshot.businessId || null);
+          }
+        }
         {
           const rs = getActiveReceiptSettings(
             snapshot.businessId || undefined,
@@ -10106,7 +10153,13 @@ function PosPage({
 
     // Order WhatsApp + QRIS: antre Menunggu Bayar — tanpa modal QRIS Lunas/Tahan
     if (paymentMethod === "qris" && orderType === "whatsapp") {
-      const merchantName = chosenOutlet?.name || "KEBABS CHOICE";
+      const waOutletQris = resolveOutletQris({
+        outlet: chosenOutlet,
+        outletId: chosenOutletId,
+        outletName: chosenOutlet?.name,
+      });
+      const merchantName =
+        waOutletQris.config?.merchant_name || chosenOutlet?.name || "KEBABS CHOICE";
       const shareBill = waQrisShareBillOnCheckoutRef.current;
       const waExtRef = `WA-${orderNumber}`;
       const waPendingContext = {
@@ -10216,9 +10269,15 @@ function PosPage({
       return;
     }
 
-        // Dynamic QRIS Interception (Tahap 4)
+        // Dynamic QRIS Interception (Tahap 4) — strictly scoped to chosenOutletId
     if (paymentMethod === "qris") {
-      const merchantName = chosenOutlet?.name || "KEBABS CHOICE";
+      const activeOutletQris = resolveOutletQris({
+        outlet: chosenOutlet,
+        outletId: chosenOutletId,
+        outletName: chosenOutlet?.name,
+      });
+      const merchantName =
+        activeOutletQris.config?.merchant_name || chosenOutlet?.name || "KEBABS CHOICE";
 
       try {
         const qrisRes = await generateDynamicQris({
@@ -12574,7 +12633,7 @@ function PosPage({
                 </div>
               )}
 
-              {/* QRIS Info Card: Tampilkan QRIS Statis langsung jika diunggah, atau peringatan + shortcut jika belum dikonfigurasi */}
+              {/* QRIS Info Card: Tampilkan QRIS milik cabang aktif saja, atau peringatan spesifik cabang jika belum diatur */}
               {paymentMethod === "qris" && (
                 <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 text-center space-y-2.5">
                   {hasAutoAmountQris ? (
@@ -12583,6 +12642,14 @@ function PosPage({
                       <p className="text-sm font-black text-foreground">
                         QRIS Dinamis Otomatis • {formatRupiah(total)}
                       </p>
+                      {(paymentSettings.qrisMerchantName || paymentSettings.qrisNmid) && (
+                        <p className="text-[0.6875rem] font-semibold text-foreground/80">
+                          {paymentSettings.qrisMerchantName || "Merchant QRIS"}
+                          {paymentSettings.qrisNmid ? (
+                            <span className="font-mono"> • NMID: {paymentSettings.qrisNmid}</span>
+                          ) : null}
+                        </p>
+                      )}
                       <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                         QRIS toko dikonversi menjadi QRIS Dinamis EMVCo — nominal{" "}
                         <strong className="text-foreground">{formatRupiah(total)}</strong> langsung terisi
@@ -12594,6 +12661,14 @@ function PosPage({
                       <p className="text-xs font-black uppercase tracking-wider text-primary">
                         QRIS Statis Resmi Toko • Tagihan {formatRupiah(total)}
                       </p>
+                      {(paymentSettings.qrisMerchantName || paymentSettings.qrisNmid) && (
+                        <p className="text-[0.6875rem] font-semibold text-foreground/80">
+                          {paymentSettings.qrisMerchantName || "Merchant QRIS"}
+                          {paymentSettings.qrisNmid ? (
+                            <span className="font-mono"> • NMID: {paymentSettings.qrisNmid}</span>
+                          ) : null}
+                        </p>
+                      )}
                       {paymentSettings.qrisStaticImageUrl ? (
                         <div className="mx-auto size-52 overflow-hidden rounded-2xl border border-border bg-white p-2.5 shadow-xs flex items-center justify-center">
                           <img
@@ -12614,19 +12689,29 @@ function PosPage({
                     <>
                       <QrCode className="mx-auto size-9 text-primary" />
                       <p className="text-sm font-black text-foreground">Pembayaran QRIS Dinamis Resmi</p>
+                      {paymentSettings.qrisMerchantName && (
+                        <p className="text-[0.6875rem] font-semibold text-foreground/80">
+                          {paymentSettings.qrisMerchantName}
+                        </p>
+                      )}
                       <p className="text-xs text-muted-foreground">
                         Kode QRIS dinamis outlet (NMID: <span className="font-mono font-bold">{paymentSettings.qrisNmid}</span>) sebesar{" "}
                         <strong className="text-foreground">{formatRupiah(total)}</strong> akan dibuka dengan verifikasi real-time.
                       </p>
                     </>
                   ) : (
-                    <div className="space-y-2.5 py-1">
-                      <QrCode className="mx-auto size-9 text-muted-foreground" />
-                      <p className="text-sm font-black text-foreground">
-                        QRIS Belum Dikonfigurasi
+                    <div role="alert" className="space-y-2.5 py-1">
+                      <QrCode className="mx-auto size-9 text-[#01420F]" />
+                      <p className="text-sm font-black text-[#02060E]">
+                        {paymentSettings.qrisWarningMessage ||
+                          formatOutletQrisNotConfiguredMessage(
+                            (snapshot.outlets || []).find((o) => o.id === selectedOutletId)?.name ||
+                              "",
+                          )}
                       </p>
                       <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                        Unggah gambar QRIS Statis resmi toko atau isi NMID QRIS di halaman Pengaturan Pembayaran terlebih dahulu.
+                        Pembayaran QRIS diblokir sementara agar dana pelanggan tidak masuk ke
+                        rekening cabang lain.
                       </p>
                       {(isOwner || normalizedRole === "manager") && (
                         <div className="pt-1">
@@ -13291,6 +13376,16 @@ function PosPage({
                   <p className="text-3xl font-black text-primary">
                     {formatRupiah(qrisPendingOrder?.total || total)}
                   </p>
+                  {(qrisModalData.merchant_name || qrisModalData.nmid) && (
+                    <p className="text-xs font-bold text-foreground">
+                      {qrisModalData.merchant_name}
+                      {qrisModalData.nmid ? (
+                        <span className="font-mono text-[0.6875rem] text-muted-foreground">
+                          {" "}• NMID: {qrisModalData.nmid}
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
                   <p className="text-[0.6875rem] text-muted-foreground font-mono">
                     Order {formatDisplayOrderNumber(qrisModalData.order_number)} • Ref: {qrisModalData.external_reference_id}
                   </p>
@@ -13311,9 +13406,17 @@ function PosPage({
                       className="h-full w-full object-contain"
                     />
                   ) : (
-                    <div className="px-4 text-center space-y-2">
-                      <p className="text-xs font-semibold text-muted-foreground">
-                        QRIS toko belum dikonfigurasi. Unggah gambar QRIS Statis atau atur NMID resmi di Pengaturan Pembayaran.
+                    <div role="alert" className="px-4 text-center space-y-2">
+                      <p className="text-xs font-semibold text-foreground">
+                        {formatOutletQrisNotConfiguredMessage(
+                          qrisModalData.outlet_name ||
+                            (snapshot.outlets || []).find(
+                              (o) =>
+                                o.id ===
+                                (qrisPendingOrder?.chosenOutletId || selectedOutletId),
+                            )?.name ||
+                            "",
+                        )}
                       </p>
                       {(isOwner || normalizedRole === "manager") && (
                         <Link
@@ -19214,6 +19317,7 @@ export function KebabsChoicePOSApp({ page }: { page: AppPage }) {
     }
 
     if (typeof window !== "undefined") {
+      purgeOutletQrisCachesExcept(out.id);
       window.dispatchEvent(
         new CustomEvent("outlet:changed", { detail: { outletId: out.id, outlet: out } }),
       );

@@ -7,6 +7,7 @@ import {
   type VerifiedTenantScope,
 } from "./tenant-scope-core";
 import { purgeReceiptSettingsCachesExcept } from "./receipt-outlet-identity";
+import { purgeOutletQrisCachesExcept } from "./outlet-qris";
 
 export const ACTIVE_BUSINESS_STORAGE_KEY = "kebabschoicepos_active_business_id";
 export const ACTIVE_OUTLET_ID_KEYS = [
@@ -92,6 +93,7 @@ function persistTenantScope(scope: {
     businessId: scope.businessId,
     outletId: cleanOutletId,
   });
+  purgeOutletQrisCachesExcept(cleanOutletId);
 }
 
 let lastVerified: { key: string; at: number; scope: TenantScope } | null = null;

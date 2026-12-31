@@ -227,7 +227,8 @@ export function saveQrisMerchantSnapshot(
   if (!storage) return null;
   const scopeKey = snapshotScopeKey(scope.businessId, scope.outletId);
   const store = readSnapshotStore();
-  const previous = store.byScope[scopeKey] || store.active || null;
+  // Never merge from another outlet's `active` snapshot (anti cross-branch QRIS leak).
+  const previous = store.byScope[scopeKey] || null;
   const built = buildQrisMerchantSnapshot(input, scope);
   if (!built) return previous;
   const merged = mergeSnapshots(previous, {
@@ -284,22 +285,29 @@ function mergePartialSnapshots(
 }
 
 /**
- * Read the cached QRIS merchant snapshot for an outlet. Falls back to the active snapshot,
- * any matching outlet snapshot, and finally the device's saved payment settings.
+ * Read the cached QRIS merchant snapshot strictly for an outlet.
+ * When a specific `outletId` is supplied, NEVER falls back to another outlet's snapshot,
+ * `store.active` from a different outlet, or the global `kebabschoicepos_payment_settings` key.
  */
 export function getQrisMerchantSnapshot(
   outletId?: string | null,
   businessId?: string | null,
 ): QrisMerchantSnapshot | null {
   const store = readSnapshotStore();
-  let fromStore: QrisMerchantSnapshot | null = null;
-  if (businessId || outletId) {
-    const exactKey = snapshotScopeKey(businessId, outletId);
-    fromStore = store.byScope[exactKey] || null;
-  }
-  if (!fromStore && outletId && outletId !== "all" && outletId !== "default") {
+  const cleanOutletId = String(outletId || "").trim();
+  const hasSpecificOutlet =
+    Boolean(cleanOutletId) && cleanOutletId !== "all" && cleanOutletId !== "default";
+
+  if (hasSpecificOutlet) {
+    if (businessId) {
+      const exactKey = snapshotScopeKey(businessId, cleanOutletId);
+      const exact = store.byScope[exactKey];
+      if (exact && String(exact.outletId || "").trim() === cleanOutletId) {
+        return exact;
+      }
+    }
     const matches = Object.values(store.byScope).filter(
-      (snap) => snap && snap.outletId === outletId,
+      (snap) => snap && String(snap.outletId || "").trim() === cleanOutletId,
     );
     if (matches.length > 0) {
       matches.sort(
@@ -307,22 +315,58 @@ export function getQrisMerchantSnapshot(
           (new Date(b.updatedAt || 0).getTime() || 0) -
           (new Date(a.updatedAt || 0).getTime() || 0),
       );
-      fromStore = matches[0] || null;
+      return matches[0] || null;
     }
-  }
-  if (!fromStore && store.active) fromStore = store.active;
-  if (!fromStore) {
-    const all = Object.values(store.byScope).filter(Boolean);
-    if (all.length > 0) {
-      all.sort(
-        (a, b) =>
-          (new Date(b.updatedAt || 0).getTime() || 0) -
-          (new Date(a.updatedAt || 0).getTime() || 0),
-      );
-      fromStore = all[0] || null;
+    if (store.active && String(store.active.outletId || "").trim() === cleanOutletId) {
+      return store.active;
     }
+    return null;
   }
+
+  let fromStore: QrisMerchantSnapshot | null = null;
+  if (businessId) {
+    const exactKey = snapshotScopeKey(businessId, outletId);
+    fromStore = store.byScope[exactKey] || null;
+  }
+  if (!fromStore && store.active && !store.active.outletId) fromStore = store.active;
   return mergePartialSnapshots(fromStore, snapshotFromLegacyPaymentSettings());
+}
+
+/**
+ * Remove the cached offline QRIS snapshot for a specific outlet (e.g. when its QRIS is
+ * cleared or disabled in HQ so stale credentials cannot be served offline).
+ */
+export function clearOutletQrisMerchantSnapshot(
+  outletId?: string | null,
+  businessId?: string | null,
+): void {
+  const storage = getStorage();
+  if (!storage) return;
+  const cleanOutletId = String(outletId || "").trim();
+  if (!cleanOutletId || cleanOutletId === "all" || cleanOutletId === "default") return;
+  const store = readSnapshotStore();
+  const nextByScope: Record<string, QrisMerchantSnapshot> = {};
+  for (const [key, snap] of Object.entries(store.byScope)) {
+    const matchesOutlet = String(snap?.outletId || "").trim() === cleanOutletId;
+    const matchesBiz =
+      !businessId || String(snap?.businessId || "").trim() === String(businessId).trim();
+    if (matchesOutlet && matchesBiz) continue;
+    nextByScope[key] = snap;
+  }
+  const activeMatches =
+    store.active &&
+    String(store.active.outletId || "").trim() === cleanOutletId &&
+    (!businessId || String(store.active.businessId || "").trim() === String(businessId).trim());
+  try {
+    storage.setItem(
+      QRIS_OFFLINE_SNAPSHOT_KEY,
+      JSON.stringify({
+        active: activeMatches ? null : store.active,
+        byScope: nextByScope,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+  } catch {}
 }
 
 /** Generate an EMVCo dynamic QRIS payload locally from an NMID (no network). */

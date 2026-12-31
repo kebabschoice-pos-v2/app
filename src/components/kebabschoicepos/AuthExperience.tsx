@@ -30,6 +30,7 @@ import {
 import { getManagerPermissions } from "@/services/manager-permissions.service";
 import { consumePosRevokedNotice } from "@/lib/pos-tenant-access";
 import { unregisterPushNotifications } from "@/services/push-notifications.service";
+import { purgeOutletQrisCachesExcept } from "@/lib/outlet-qris";
 
 type Props = { loginType?: LoginType };
 
@@ -61,6 +62,7 @@ async function performCleanPortalSignOut() {
         localStorage.removeItem("kebabschoicepos_active_outlet");
         localStorage.removeItem("kebabschoicepos_sb_auth_backup_v1");
         localStorage.removeItem("kebabschoicepos_verified_cashier_session_v1");
+        purgeOutletQrisCachesExcept(null);
       } catch {}
     }
     await supabase.auth.signOut().catch(() => {});

@@ -3,11 +3,21 @@ import { QRIS_FALLBACK_POLL_INTERVAL_MS } from "@/lib/egress-budget";
 import {
   QRIS_API_TIMEOUT_MS,
   buildOfflineQrisResponse,
+  clearOutletQrisMerchantSnapshot,
   getQrisMerchantSnapshot,
   isQrisOffline,
   saveQrisMerchantSnapshot,
   type QrisMerchantSnapshot,
 } from "@/lib/qris-offline-cache";
+import {
+  formatOutletQrisDisabledMessage,
+  formatOutletQrisNotConfiguredMessage,
+  outletQrisConfigToPaySettings,
+  readOutletQrisCache,
+  removeOutletQrisCache,
+  resolveOutletQris,
+  saveOutletQrisCache,
+} from "@/lib/outlet-qris";
 import {
   assertQrisLedgerWritten,
   buildQrisInsertPayload,
@@ -82,6 +92,11 @@ export interface QrisTransactionResponse {
   auto_amount?: boolean;
   /** Mode konversi QRIS toko (`dynamic_010212` | `static_with_amount` | `static_raw`) */
   conversion_mode?: QrisConversionMode;
+  /** NMID merchant aktif (bila dikonfigurasi) */
+  nmid?: string;
+  /** ID & nama outlet sumber konfigurasi QRIS */
+  outlet_id?: string | null;
+  outlet_name?: string;
 }
 
 /**
@@ -139,34 +154,59 @@ export function normalizeNmid(value: unknown): string | null {
 }
 
 /**
- * Merge top-level `outlets.settings` QRIS fields (`qris_static_payload`, `qris_static_image_url`,
- * `qris_conversion_mode`, `qris_mode`, `nmid`) into the outlet's payment_settings object.
+ * Resolve payment/QRIS settings strictly for one outlet row.
+ * Prioritizes `outlets.settings.qris`; falls back to legacy fields on the SAME outlet row.
  */
-function resolveOutletPaySettings(settings: any): any | null {
+function resolveOutletPaySettings(
+  settings: any,
+  outletId?: string | null,
+  outletName?: string | null,
+): any | null {
   if (!settings || typeof settings !== "object") return null;
-  const pay =
+  const resolved = resolveOutletQris({
+    outletId: outletId || null,
+    outletName: outletName || null,
+    settings,
+  });
+  const basePay =
     settings.payment_settings && typeof settings.payment_settings === "object"
       ? settings.payment_settings
-      : null;
-  const topLevelPayload = normalizeQrisPayload(settings.qris_static_payload);
-  const topLevelImage = String(settings.qris_static_image_url || "").trim();
-  const topLevelConversionMode = settings.qris_conversion_mode;
-  const topLevelMode = settings.qris_mode;
-  const topLevelNmid = settings.nmid;
+      : {};
+  const mappedQris = outletQrisConfigToPaySettings(resolved.config, resolved.status);
 
-  if (!pay && !topLevelPayload && !topLevelImage && !topLevelNmid && !topLevelConversionMode) {
-    return null;
+  if (resolved.status === "disabled") {
+    return {
+      ...basePay,
+      qrisEnabled: false,
+      __qrisResolutionStatus: "disabled",
+      __qrisOutletName: resolved.outletName,
+      __qrisWarning: resolved.warningMessage,
+    };
   }
-  const merged: Record<string, any> = { ...(pay || {}) };
-  if (topLevelPayload && !merged.qrisStaticPayload) merged.qrisStaticPayload = topLevelPayload;
-  if (topLevelImage && !merged.qrisStaticImageUrl) merged.qrisStaticImageUrl = topLevelImage;
-  if (topLevelConversionMode) {
-    merged.qrisConversionMode = topLevelConversionMode;
-    merged.qris_conversion_mode = topLevelConversionMode;
+  if (resolved.status === "configured" && mappedQris) {
+    return {
+      ...basePay,
+      ...mappedQris,
+      __qrisResolutionStatus: "configured",
+      __qrisOutletName: resolved.outletName,
+      __qrisSource: resolved.source,
+    };
   }
-  if (topLevelMode && !merged.qrisMode) merged.qrisMode = topLevelMode;
-  if (topLevelNmid && !merged.qrisNmid) merged.qrisNmid = topLevelNmid;
-  return merged;
+  return {
+    ...basePay,
+    qrisNmid: "",
+    qris_nmid: "",
+    nmid: "",
+    qrisMerchantName: "",
+    qrisStaticImageUrl: "",
+    qris_static_image_url: "",
+    staticQrisImageUrl: "",
+    qrisStaticPayload: "",
+    qris_static_payload: "",
+    __qrisResolutionStatus: "not_configured",
+    __qrisOutletName: resolved.outletName,
+    __qrisWarning: resolved.warningMessage,
+  };
 }
 
 /**
@@ -223,82 +263,71 @@ function snapshotToPaymentSettings(snapshot: QrisMerchantSnapshot | null): any |
 
 async function loadOutletPaymentSettingsFromDb(
   outletId?: string | null,
-  businessId?: string | null,
-): Promise<any | null> {
+  _businessId?: string | null,
+): Promise<{
+  found: boolean;
+  outletName: string;
+  settings: any | null;
+}> {
+  const cleanOutletId =
+    outletId && outletId !== "all" && outletId !== "default" ? String(outletId).trim() : "";
+  if (!cleanOutletId) {
+    return { found: false, outletName: "", settings: null };
+  }
   try {
-    if (outletId && outletId !== "all" && outletId !== "default") {
-      const { data } = await (supabase.from("outlets" as any) as any)
-        .select("settings")
-        .eq("id", outletId)
-        .maybeSingle();
-      const directPay = resolveOutletPaySettings(data?.settings);
-      if (
-        directPay &&
-        (directPay.qrisNmid ||
-          directPay.qris_nmid ||
-          directPay.nmid ||
-          directPay.qrisStaticImageUrl ||
-          directPay.staticQrisImageUrl ||
-          directPay.static_qris_image_url ||
-          directPay.qrisImageUrl ||
-          directPay.qrisStaticPayload)
-      ) {
-        return directPay;
-      }
-      if (!businessId && directPay) return directPay;
+    const { data } = await (supabase.from("outlets" as any) as any)
+      .select("id, name, settings")
+      .eq("id", cleanOutletId)
+      .maybeSingle();
+    if (!data) {
+      return { found: false, outletName: "", settings: null };
     }
-
-    if (businessId) {
-      const { data: busOutlets } = await (supabase.from("outlets" as any) as any)
-        .select("settings")
-        .eq("business_id", businessId)
-        .limit(10);
-      if (Array.isArray(busOutlets)) {
-        let firstFound: any = null;
-        for (const out of busOutlets) {
-          const pay = resolveOutletPaySettings(out?.settings);
-          if (pay) {
-            if (!firstFound) firstFound = pay;
-            if (
-              pay.qrisNmid ||
-              pay.qris_nmid ||
-              pay.nmid ||
-              pay.qrisStaticImageUrl ||
-              pay.staticQrisImageUrl ||
-              pay.static_qris_image_url ||
-              pay.qrisImageUrl ||
-              pay.qrisStaticPayload
-            ) {
-              return pay;
-            }
-          }
-        }
-        if (firstFound) return firstFound;
-      }
-    }
-    return null;
+    const outletName = String(data.name || "").trim();
+    return {
+      found: true,
+      outletName,
+      settings: resolveOutletPaySettings(data.settings, cleanOutletId, outletName),
+    };
   } catch (err) {
     console.warn("[QRIS] Gagal membaca payment_settings outlet:", err);
-    return null;
+    return { found: false, outletName: "", settings: null };
   }
+}
+
+function readCachedOutletPaySettings(
+  outletId?: string | null,
+  businessId?: string | null,
+): any | null {
+  const cleanOutletId =
+    outletId && outletId !== "all" && outletId !== "default" ? String(outletId).trim() : "";
+  if (cleanOutletId) {
+    const cachedCfg = readOutletQrisCache(cleanOutletId);
+    if (cachedCfg) {
+      const status = cachedCfg.enabled ? "configured" : "disabled";
+      return outletQrisConfigToPaySettings(cachedCfg, status);
+    }
+  }
+  return snapshotToPaymentSettings(getQrisMerchantSnapshot(outletId, businessId));
 }
 
 async function loadOutletPaymentSettings(
   outletId?: string | null,
   businessId?: string | null,
-): Promise<any | null> {
-  // Offline: never touch the network; serve the cached merchant snapshot instantly.
+): Promise<{ fromDb: boolean; settings: any | null }> {
+  // Offline: never touch the network; serve ONLY the active outlet's cached snapshot.
   if (isQrisOffline()) {
-    return snapshotToPaymentSettings(getQrisMerchantSnapshot(outletId, businessId));
+    return { fromDb: false, settings: readCachedOutletPaySettings(outletId, businessId) };
   }
-  const fromDb = await withQrisTimeout(
+  const dbRes = await withQrisTimeout(
     loadOutletPaymentSettingsFromDb(outletId, businessId),
-    null,
+    { found: false, outletName: "", settings: null },
     "Baca pengaturan QRIS outlet",
   );
-  if (fromDb) return fromDb;
-  // Server slow / failed / empty -> cached snapshot so QRIS still renders locally.
-  return snapshotToPaymentSettings(getQrisMerchantSnapshot(outletId, businessId));
+  if (dbRes.found) {
+    return { fromDb: true, settings: dbRes.settings };
+  }
+  // Server slow / failed -> cached snapshot strictly for THIS outlet.
+  return { fromDb: false, settings: readCachedOutletPaySettings(outletId, businessId) };
 }
 
 export function extractStaticQris(cfg: any): StaticQrisSettings | null {
@@ -347,16 +376,23 @@ function loadLocalPaymentSettings(): any | null {
 }
 
 /**
- * Resolves the merchant's OFFICIAL static QRIS (from outlets.settings.payment_settings,
- * falling back to this device's saved payment settings).
- * Returns null when the merchant has not configured one — callers must not invent a QR.
+ * Resolves the merchant's OFFICIAL static QRIS strictly for the given `outletId`.
+ * Returns null when that outlet has not configured one — never falls back to another branch
+ * or global `kebabschoicepos_payment_settings`.
  */
 export async function loadStaticQrisSettings(
   outletId?: string | null,
 ): Promise<StaticQrisSettings | null> {
-  const fromDb = extractStaticQris(await loadOutletPaymentSettings(outletId));
-  if (fromDb) return fromDb;
+  const { settings } = await loadOutletPaymentSettings(outletId);
+  if (settings?.__qrisResolutionStatus === "disabled" || settings?.qrisEnabled === false) {
+    return null;
+  }
+  const fromOutlet = extractStaticQris(settings);
+  if (fromOutlet) return fromOutlet;
 
+  const cleanOutletId =
+    outletId && outletId !== "all" && outletId !== "default" ? String(outletId).trim() : "";
+  if (cleanOutletId) return null;
   return extractStaticQris(loadLocalPaymentSettings());
 }
 
@@ -601,52 +637,101 @@ export async function generateDynamicQris(params: {
   const expiresAt = new Date(timestamp + 15 * 60 * 1000).toISOString(); // 15 mins expiry
 
   const offlineNow = isQrisOffline();
-  const outletSettings = await loadOutletPaymentSettings(params.outletId, params.businessId);
-  const localSettings = loadLocalPaymentSettings();
+  const cleanOutletId =
+    params.outletId && params.outletId !== "all" && params.outletId !== "default"
+      ? String(params.outletId).trim()
+      : "";
+  const { fromDb, settings: outletSettings } = await loadOutletPaymentSettings(
+    params.outletId,
+    params.businessId,
+  );
+  const localSettings = cleanOutletId ? null : loadLocalPaymentSettings();
+  const resolvedOutletName = String(
+    outletSettings?.__qrisOutletName || params.merchantName || "",
+  ).trim();
   const configuredMerchantName = String(
     outletSettings?.qrisMerchantName || localSettings?.qrisMerchantName || "",
   ).trim();
   const merchantName = configuredMerchantName || params.merchantName || "KEBABS CHOICE";
+  const resolvedNmid = normalizeNmid(
+    outletSettings?.qrisNmid ??
+      outletSettings?.qris_nmid ??
+      outletSettings?.nmid ??
+      localSettings?.qrisNmid ??
+      localSettings?.qris_nmid ??
+      localSettings?.nmid,
+  );
 
-  // Cache the outlet QRIS merchant config (NMID, merchant name, static payload/image, mode)
-  // so an offline checkout can regenerate the exact QRIS locally without any server call.
-  // Server/outlet values win; device-local settings only fill in what the server did not send.
-  if (!offlineNow && (outletSettings || localSettings)) {
+  // Explicit disabled / not_configured status returned by DB for this specific outlet:
+  // immediately evict stale local cache/snapshot so a disabled/unconfigured branch can NEVER
+  // render another or old QRIS offline.
+  if (cleanOutletId && fromDb && outletSettings?.__qrisResolutionStatus === "disabled") {
+    removeOutletQrisCache(cleanOutletId);
+    clearOutletQrisMerchantSnapshot(cleanOutletId, params.businessId);
+    throw new QrisConfigurationError(
+      outletSettings.__qrisWarning || formatOutletQrisDisabledMessage(resolvedOutletName),
+    );
+  }
+  if (cleanOutletId && fromDb && outletSettings?.__qrisResolutionStatus === "not_configured") {
+    removeOutletQrisCache(cleanOutletId);
+    clearOutletQrisMerchantSnapshot(cleanOutletId, params.businessId);
+    throw new QrisConfigurationError(
+      outletSettings.__qrisWarning || formatOutletQrisNotConfiguredMessage(resolvedOutletName),
+    );
+  }
+
+  // Cache ONLY this outlet's confirmed QRIS configuration for offline checkout.
+  const outletPayloadForCache = normalizeQrisPayload(
+    outletSettings?.qrisStaticPayload ??
+      outletSettings?.qris_static_payload ??
+      localSettings?.qrisStaticPayload ??
+      localSettings?.qris_static_payload,
+  );
+  const outletImageForCache = String(
+    outletSettings?.qrisStaticImageUrl ??
+      outletSettings?.qris_static_image_url ??
+      localSettings?.qrisStaticImageUrl ??
+      localSettings?.qris_static_image_url ??
+      "",
+  ).trim();
+  const outletConversionModeForCache = normalizeQrisConversionMode(
+    outletSettings?.qris_conversion_mode ??
+      outletSettings?.qrisConversionMode ??
+      localSettings?.qris_conversion_mode ??
+      localSettings?.qrisConversionMode,
+    "static_with_amount",
+  );
+  if (!offlineNow && fromDb && (outletPayloadForCache || outletImageForCache || resolvedNmid)) {
     try {
       saveQrisMerchantSnapshot(
         {
-          qrisNmid:
-            outletSettings?.qrisNmid ??
-            outletSettings?.qris_nmid ??
-            outletSettings?.nmid ??
-            localSettings?.qrisNmid ??
-            localSettings?.qris_nmid ??
-            localSettings?.nmid,
-          qrisMerchantName: configuredMerchantName || localSettings?.qrisMerchantName,
-          staticPayload:
-            outletSettings?.qrisStaticPayload ??
-            outletSettings?.qris_static_payload ??
-            localSettings?.qrisStaticPayload ??
-            localSettings?.qris_static_payload,
-          staticImageUrl:
-            outletSettings?.qrisStaticImageUrl ??
-            outletSettings?.qris_static_image_url ??
-            localSettings?.qrisStaticImageUrl ??
-            localSettings?.qris_static_image_url,
-          conversionMode:
-            outletSettings?.qris_conversion_mode ??
-            outletSettings?.qrisConversionMode ??
-            localSettings?.qris_conversion_mode ??
-            localSettings?.qrisConversionMode,
+          qrisNmid: resolvedNmid || "",
+          qrisMerchantName: configuredMerchantName || params.merchantName || "",
+          staticPayload: outletPayloadForCache,
+          staticImageUrl: outletImageForCache,
+          conversionMode: outletConversionModeForCache,
         },
-        { businessId: params.businessId, outletId: params.outletId || null },
+        { businessId: params.businessId, outletId: cleanOutletId || null },
       );
+      if (cleanOutletId) {
+        saveOutletQrisCache(cleanOutletId, {
+          enabled: true,
+          payload: outletPayloadForCache,
+          raw_qris: outletPayloadForCache,
+          merchant_name: configuredMerchantName,
+          nmid: resolvedNmid || "",
+          image_url: outletImageForCache,
+          conversion_mode: outletConversionModeForCache,
+          mode: outletImageForCache || outletPayloadForCache ? "static" : "dynamic",
+          updated_at: new Date().toISOString(),
+        });
+      }
     } catch (cacheErr) {
       console.warn("[QRIS] Gagal menyimpan snapshot QRIS lokal:", cacheErr);
     }
   }
 
-  // Offline / server unavailable -> generate the QRIS payload 100% locally.
+  // Offline / server unavailable -> generate the QRIS payload 100% locally strictly from THIS outlet's snapshot.
   if (offlineNow) {
     try {
       const offlineRes = buildOfflineQrisResponse({
@@ -673,15 +758,20 @@ export async function generateDynamicQris(params: {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
-        return offlineRes;
+        return {
+          ...offlineRes,
+          nmid: resolvedNmid || undefined,
+          outlet_id: cleanOutletId || null,
+          outlet_name: resolvedOutletName || undefined,
+        };
       }
     } catch (offlineErr) {
       console.warn("[QRIS] Gagal membuat QRIS lokal saat offline:", offlineErr);
     }
   }
 
-  // Official static QRIS of the store (uploaded/configured by the Owner for this outlet).
-  // Respects outlets.settings.qris_conversion_mode (static_with_amount | static_raw | dynamic_010212).
+  // Official static QRIS of THIS outlet (never falls back to another branch or global localStorage).
+  // Respects outlets.settings.qris.conversion_mode / outlets.settings.qris_conversion_mode.
   const staticQris = extractStaticQris(outletSettings) || extractStaticQris(localSettings);
   if (staticQris) {
     const conversionMode = normalizeQrisConversionMode(
@@ -706,6 +796,9 @@ export async function generateDynamicQris(params: {
         conversion_mode: "static_raw",
         auto_amount: false,
         qr_image_url: staticQris.imageUrl || undefined,
+        nmid: resolvedNmid || undefined,
+        outlet_id: cleanOutletId || null,
+        outlet_name: resolvedOutletName || undefined,
       };
     }
 
@@ -726,21 +819,17 @@ export async function generateDynamicQris(params: {
       conversion_mode: conversionMode,
       auto_amount: Boolean(autoAmountPayload),
       qr_image_url: autoAmountPayload ? undefined : staticQris.imageUrl || undefined,
+      nmid: resolvedNmid || undefined,
+      outlet_id: cleanOutletId || null,
+      outlet_name: resolvedOutletName || undefined,
     };
   }
 
-  // Dynamic QRIS requires the merchant's real NMID. Never substitute a fake one.
-  const nmid = normalizeNmid(
-    outletSettings?.qrisNmid ??
-      outletSettings?.qris_nmid ??
-      outletSettings?.nmid ??
-      localSettings?.qrisNmid ??
-      localSettings?.qris_nmid ??
-      localSettings?.nmid,
-  );
+  // Dynamic QRIS requires THIS outlet's real NMID. Never substitute a fake one or another branch's NMID.
+  const nmid = resolvedNmid;
   if (!nmid) {
     throw new QrisConfigurationError(
-      "QRIS belum dikonfigurasi. Atur NMID QRIS resmi atau unggah QRIS Statis toko di Pengaturan Pembayaran outlet terlebih dahulu.",
+      formatOutletQrisNotConfiguredMessage(resolvedOutletName || params.merchantName),
     );
   }
 
@@ -798,6 +887,9 @@ export async function generateDynamicQris(params: {
     status: "PENDING",
     expires_at: expiresAt,
     merchant_name: merchantName,
+    nmid,
+    outlet_id: cleanOutletId || null,
+    outlet_name: resolvedOutletName || undefined,
   };
 }
 

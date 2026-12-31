@@ -22241,19 +22241,20 @@ test("v2.0.150: OutletManagement simpan akun timeout 15s, tanpa signInWithOtp, n
   assert.ok(page.includes("/api/create-staff"));
 });
 
-test("v2.0.152 versi 2.0.152 / versionCode 20152 + catatan v2.0.151 & v2.0.150 tetap ada", () => {
+test("v2.0.153 versi 2.0.153 / versionCode 20153 + catatan v2.0.152, v2.0.151 & v2.0.150 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.152"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.152"'));
+  assert.ok(pkg.includes('"version": "2.0.153"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.153"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20152") && gradle.includes('"2.0.152"'));
+  assert.ok(gradle.includes("20153") && gradle.includes('"2.0.153"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.152"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.153"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_153"));
+  assert.ok(cl.includes('version: "2.0.153"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_152"));
-  assert.ok(cl.includes('version: "2.0.152"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_151"));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_150"));
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.151"') === false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.152"') === false);
 });
 
 test("v2.0.151: header struk pakai resolveReceiptOutletIdentity di thermal/preview/WA", () => {
@@ -22954,6 +22955,271 @@ return { generateDynamicQris, QrisConfigurationError };`,
   assert.ok(posSrc.includes("resolveOutletQris(") && posSrc.includes("purgeOutletQrisCachesExcept("));
   assert.ok(!posSrc.includes("fallbackOutletWithPay"), "POS tidak boleh fallback QRIS ke outlet lain");
   assert.ok(posSrc.includes("formatOutletQrisNotConfiguredMessage"));
+});
+
+test("v2.0.153: simpan menu auto-refresh token hampir kedaluwarsa, dedupe refresh paralel & retry 1x saat 401", async () => {
+  const menuAuth = await loadTypeScriptModule("src/lib/menu-auth-fetch.ts");
+  const nowMs = Date.parse("2026-12-31T07:00:00.000Z");
+  const nowSec = Math.floor(nowMs / 1000);
+
+  // 1. Token segar (> 60 detik) -> tidak memanggil refreshSession, langsung kirim Authorization: Bearer
+  {
+    let refreshCalls = 0;
+    const seenAuthHeaders = [];
+    const authClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "fresh-token-1", expires_at: nowSec + 3600 } },
+        }),
+        refreshSession: async () => {
+          refreshCalls += 1;
+          return { data: { session: { access_token: "should-not-use", expires_at: nowSec + 7200 } } };
+        },
+      },
+    };
+    const res = await menuAuth.fetchWithMenuAuthRetry({
+      url: "https://example.test/api/menu",
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update-item", id: "item-1" }),
+      },
+      authClient,
+      nowMs,
+      fetchImpl: async (_url, init) => {
+        seenAuthHeaders.push(new Headers(init?.headers).get("authorization"));
+        return new Response(JSON.stringify({ success: true, data: { id: "item-1" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(refreshCalls, 0);
+    assert.deepStrictEqual(seenAuthHeaders, ["Bearer fresh-token-1"]);
+  }
+
+  // 2. Token hampir kedaluwarsa (<= 60 detik) -> otomatis refreshSession() sebelum fetch pertama
+  {
+    let refreshCalls = 0;
+    const seenAuthHeaders = [];
+    const authClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "expiring-token", expires_at: nowSec + 20 } },
+        }),
+        refreshSession: async () => {
+          refreshCalls += 1;
+          return { data: { session: { access_token: "renewed-token-2", expires_at: nowSec + 3600 } } };
+        },
+      },
+    };
+    const res = await menuAuth.fetchWithMenuAuthRetry({
+      url: "https://example.test/api/menu",
+      init: { method: "POST", body: JSON.stringify({ action: "update-item", id: "item-2" }) },
+      authClient,
+      nowMs,
+      fetchImpl: async (_url, init) => {
+        seenAuthHeaders.push(new Headers(init?.headers).get("authorization"));
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(refreshCalls, 1);
+    assert.deepStrictEqual(seenAuthHeaders, ["Bearer renewed-token-2"]);
+  }
+
+  // 3. Server mengembalikan 401 walau token lokal belum expired -> refreshSession() & retry tepat 1x dengan token baru
+  {
+    let refreshCalls = 0;
+    let fetchCalls = 0;
+    const seenAuthHeaders = [];
+    const authClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "stale-revoked-token", expires_at: nowSec + 1800 } },
+        }),
+        refreshSession: async () => {
+          refreshCalls += 1;
+          return { data: { session: { access_token: "retry-fresh-token", expires_at: nowSec + 3600 } } };
+        },
+      },
+    };
+    const res = await menuAuth.fetchWithMenuAuthRetry({
+      url: "https://example.test/api/menu",
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update-item", id: "item-3" }),
+      },
+      authClient,
+      nowMs,
+      fetchImpl: async (_url, init) => {
+        fetchCalls += 1;
+        seenAuthHeaders.push(new Headers(init?.headers).get("authorization"));
+        if (fetchCalls === 1) {
+          return new Response(JSON.stringify({ error: "Session tidak valid (sesi berakhir atau dicabut)" }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, data: { id: "item-3" } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(refreshCalls, 1);
+    assert.strictEqual(fetchCalls, 2);
+    assert.deepStrictEqual(seenAuthHeaders, [
+      "Bearer stale-revoked-token",
+      "Bearer retry-fresh-token",
+    ]);
+  }
+
+  // 4. Retry tetap 401 -> berhenti setelah maksimal 1 retry (tidak loop) & tidak retry bila token sama
+  {
+    let refreshCalls = 0;
+    let fetchCalls = 0;
+    const authClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "bad-token-a", expires_at: nowSec + 1800 } },
+        }),
+        refreshSession: async () => {
+          refreshCalls += 1;
+          return { data: { session: { access_token: "bad-token-b", expires_at: nowSec + 3600 } } };
+        },
+      },
+    };
+    const res = await menuAuth.fetchWithMenuAuthRetry({
+      url: "https://example.test/api/menu",
+      init: { method: "POST" },
+      authClient,
+      nowMs,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return new Response(JSON.stringify({ error: "Session tidak valid (token JWT tidak valid)" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    assert.strictEqual(res.status, 401);
+    assert.strictEqual(refreshCalls, 1);
+    assert.strictEqual(fetchCalls, 2);
+
+    let sameTokenFetches = 0;
+    const sameTokenClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "unchanged-token", expires_at: nowSec + 1800 } },
+        }),
+        refreshSession: async () => ({
+          data: { session: { access_token: "unchanged-token", expires_at: nowSec + 3600 } },
+        }),
+      },
+    };
+    const sameRes = await menuAuth.fetchWithMenuAuthRetry({
+      url: "https://example.test/api/menu",
+      init: { method: "POST" },
+      authClient: sameTokenClient,
+      nowMs,
+      fetchImpl: async () => {
+        sameTokenFetches += 1;
+        return new Response(JSON.stringify({ error: "Session tidak valid" }), { status: 401 });
+      },
+    });
+    assert.strictEqual(sameRes.status, 401);
+    assert.strictEqual(sameTokenFetches, 1);
+  }
+
+  // 5. Request paralel saat token expired -> refreshSession() di-dedupe 1x
+  {
+    let refreshCalls = 0;
+    const parallelClient = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: "expired-token", expires_at: nowSec - 10 } },
+        }),
+        refreshSession: async () => {
+          refreshCalls += 1;
+          await new Promise((r) => setTimeout(r, 25));
+          return { data: { session: { access_token: "shared-fresh-token", expires_at: nowSec + 3600 } } };
+        },
+      },
+    };
+    const [t1, t2] = await Promise.all([
+      menuAuth.resolveFreshAccessToken(parallelClient, { nowMs }),
+      menuAuth.resolveFreshAccessToken(parallelClient, { nowMs }),
+    ]);
+    assert.strictEqual(t1, "shared-fresh-token");
+    assert.strictEqual(t2, "shared-fresh-token");
+    assert.strictEqual(refreshCalls, 1);
+  }
+
+  // 6. Penyelarasan server /api/menu -> server-auth.ts, sanitasi alasan error aman & wiring menu.service.ts
+  const menuApiSrc = readSrc("src/routes/api/menu.ts");
+  assert.ok(
+    menuApiSrc.includes('from "@/lib/server-auth"') &&
+      menuApiSrc.includes("authenticateRequest") &&
+      menuApiSrc.includes("resolveUserBusinessIds"),
+    "api/menu.ts wajib memakai helper auth terpusat src/lib/server-auth.ts",
+  );
+  assert.ok(
+    !menuApiSrc.includes("async function authenticateRequest("),
+    "api/menu.ts tidak boleh lagi menyimpan duplikat authenticateRequest lokal",
+  );
+  assert.ok(menuApiSrc.includes("if (!auth.ok)"), "api/menu.ts wajib memeriksa !auth.ok dari server-auth");
+
+  const serverAuthSrc = readSrc("src/lib/server-auth.ts");
+  assert.ok(serverAuthSrc.includes("SUPABASE_ANON_KEY") && serverAuthSrc.includes("VITE_SUPABASE_ANON_KEY"));
+  assert.ok(serverAuthSrc.includes("formatSafeAuthFailureReason"));
+  assert.ok(serverAuthSrc.includes("Session tidak valid (${reason})"));
+
+  const formatMatch = serverAuthSrc.match(/export function formatSafeAuthFailureReason[\s\S]*?\n\}/);
+  assert.ok(formatMatch, "formatSafeAuthFailureReason harus terdefinisi di server-auth.ts");
+  const { outputText: fmtJs } = ts.transpileModule(
+    formatMatch[0].replace("export function", "function"),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } },
+  );
+  const formatSafeAuthFailureReason = new Function(`${fmtJs}; return formatSafeAuthFailureReason;`)();
+  assert.strictEqual(
+    formatSafeAuthFailureReason({ message: "invalid JWT: token is expired by 5m0s" }),
+    "token kedaluwarsa",
+  );
+  assert.strictEqual(
+    formatSafeAuthFailureReason({ code: "session_not_found", message: "Session from session_id claim in JWT does not exist" }),
+    "sesi berakhir atau dicabut",
+  );
+  assert.strictEqual(
+    formatSafeAuthFailureReason({ message: "Invalid API key" }),
+    "konfigurasi API key auth server tidak cocok",
+  );
+  const leaked = formatSafeAuthFailureReason({
+    message: "Rejected Bearer eyJhbGciOiJIUzI1NiJ9.secret.sig sb_secret_abcd1234 https://secret.example/x",
+  });
+  assert.ok(!leaked.includes("eyJ") && !leaked.includes("sb_secret_") && !leaked.includes("https://"));
+
+  const menuSvcSrc = readSrc("src/services/menu.service.ts");
+  assert.ok(menuSvcSrc.includes('from "@/lib/menu-auth-fetch"'));
+  assert.ok(menuSvcSrc.includes("async function fetchMenuApi("));
+  assert.ok(menuSvcSrc.includes('await fetchMenuApi("/api/menu"'));
+  assert.ok(menuSvcSrc.includes('await fetchMenuApi("/api/upload-logo"'));
+  assert.ok(!menuSvcSrc.includes("async function getAuthHeader("));
+
+  const mmSrc = readSrc("src/pages/MenuManagement.tsx");
+  assert.ok(mmSrc.includes("Simpan Menu Ini") && mmSrc.includes("Simpan ke Semua Menu"));
+  assert.ok(mmSrc.includes("lastBatchError"));
+
+  // Pertahanan thermal printing v2.0.148 tetap utuh
+  const mod = readSrc("src/lib/receipt-thermal-modern.ts");
+  assert.ok(mod.includes("THERMAL_MODERN58_LF_TAIL_BYTES = 2"));
+  assert.ok(mod.includes("THERMAL_MODERN58_LUMINANCE_THRESHOLD = 195"));
 });
 
 

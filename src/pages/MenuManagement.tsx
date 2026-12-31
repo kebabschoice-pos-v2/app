@@ -1393,19 +1393,30 @@ export function MenuManagement() {
         const targets = items.filter((i) => i.id !== editingItemId);
         let ok = 0;
         let fail = 0;
+        let lastBatchError = "";
         for (const target of targets) {
           try {
             await withAsyncTimeout(updateMenuItem(target.id, shared), 20_000, "Terapkan ke semua menu");
             ok += 1;
           } catch (e) {
             fail += 1;
+            lastBatchError =
+              e instanceof Error && e.message
+                ? e.message
+                : typeof e === "string" && e.trim()
+                  ? e
+                  : lastBatchError;
             console.warn("[MenuManagement] batch apply", target.name, e);
           }
         }
         if (ok > 0) {
           toast.success(`Varian/resep diterapkan ke ${ok} menu lain` + (fail ? ` (${fail} gagal)` : ""));
         } else if (targets.length > 0) {
-          toast.error("Gagal menerapkan ke menu lain");
+          toast.error(
+            lastBatchError
+              ? `Gagal menerapkan ke menu lain: ${lastBatchError}`
+              : "Gagal menerapkan ke menu lain",
+          );
         }
       }
 

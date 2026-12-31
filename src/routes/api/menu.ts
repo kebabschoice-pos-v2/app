@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { authenticateRequest, resolveUserBusinessIds } from "@/lib/server-auth";
 import { computeRecipeUnitBomCost, type InventoryItemLite } from "@/lib/bom-analytics";
 import {
   buildVariantGroupsByItemMap,
@@ -105,65 +104,6 @@ async function fetchNormalizedInventoryForBom(
   });
 }
 
-async function authenticateRequest(request: Request) {
-  const authHeader = request.headers.get("authorization");
-  const token = authHeader?.replace(/^Bearer\s+/i, "");
-
-  if (!token) {
-    return { error: "Authorization token missing", status: 401 };
-  }
-
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    return { error: "Supabase configuration missing", status: 500 };
-  }
-
-  const authClient = createClient<Database>(supabaseUrl, supabaseKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  const { data: authData, error: authError } = await authClient.auth.getUser(token);
-  if (authError || !authData.user) {
-    return { error: "Session tidak valid", status: 401 };
-  }
-
-  return { user: authData.user };
-}
-
-async function resolveUserBusinessIds(
-  userId: string,
-  requestedBusinessId?: string | null,
-): Promise<{ primaryId: string; allIds: string[] }> {
-  const [{ data: owned }, { data: members }] = await Promise.all([
-    supabaseAdmin
-      .from("businesses")
-      .select("id")
-      .eq("owner_id", userId)
-      .order("created_at", { ascending: true }),
-    supabaseAdmin
-      .from("business_members")
-      .select("business_id")
-      .eq("user_id", userId),
-  ]);
-
-  const ownedIds = (owned || []).map((b) => b.id);
-  const memberIds = (members || []).map((m) => m.business_id);
-  const combined = Array.from(new Set([...ownedIds, ...memberIds].filter(Boolean)));
-
-  const primaryId =
-    requestedBusinessId && combined.includes(requestedBusinessId)
-      ? requestedBusinessId
-      : combined[0] || "";
-
-  return {
-    primaryId,
-    allIds: combined,
-  };
-}
-
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Canonical category UUID map (intentionally empty: zero hardcoded defaults)
@@ -210,7 +150,7 @@ export const Route = createFileRoute("/api/menu")({
       GET: async ({ request }) => {
         try {
           const auth = await authenticateRequest(request);
-          if ("error" in auth) {
+          if (!auth.ok) {
             return Response.json({ error: auth.error }, { status: auth.status });
           }
 
@@ -220,6 +160,7 @@ export const Route = createFileRoute("/api/menu")({
           const { primaryId: businessId, allIds: allBusinessIds } = await resolveUserBusinessIds(
             auth.user.id,
             requestedBusinessId,
+            auth.user.email,
           );
 
           if (!businessId && allBusinessIds.length === 0) {
@@ -900,7 +841,7 @@ export const Route = createFileRoute("/api/menu")({
       POST: async ({ request }) => {
         try {
           const auth = await authenticateRequest(request);
-          if ("error" in auth) {
+          if (!auth.ok) {
             return Response.json({ error: auth.error }, { status: auth.status });
           }
 
@@ -910,6 +851,7 @@ export const Route = createFileRoute("/api/menu")({
           const { primaryId: businessId, allIds: allBusinessIds } = await resolveUserBusinessIds(
             auth.user.id,
             requestedBusinessId,
+            auth.user.email,
           );
 
           if (!businessId) {

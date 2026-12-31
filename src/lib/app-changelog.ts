@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.152";
+export const APP_RELEASE_VERSION = "2.0.153";
+
+export const APP_RELEASE_NOTES_v2_0_153 = {
+  version: "2.0.153",
+  title: "Simpan menu HQ bebas error Session tidak valid (auto-refresh & retry 1x)",
+  bullets: [
+    "Simpan Menu Ini, Simpan ke Semua Menu, unggah foto menu, dan seluruh mutasi/fetch menu di HQ kini selalu memeriksa sesi Supabase terbaru; bila token hampir kedaluwarsa (<= 60 detik) atau kedaluwarsa, klien otomatis memanggil supabase.auth.refreshSession() sebelum mengirim request (di-dedupe untuk request paralel)",
+    "Bila endpoint /api/menu atau /api/upload-logo mengembalikan HTTP 401, klien otomatis me-refresh sesi lalu mengulang request tepat 1 kali secara transparan dengan header Authorization: Bearer <token> terbaru",
+    "Endpoint server /api/menu kini memakai helper autentikasi terpusat src/lib/server-auth.ts (memangkas spasi Bearer token, resolusi bisnis konsisten termasuk tautan outlet/staff, fallback SUPABASE_ANON_KEY/VITE_SUPABASE_ANON_KEY, serta fallback verifikasi JWT via admin hanya jika publishable/anon key kosong atau ditolak)",
+    "Saat verifikasi sesi benar-benar gagal, server mengembalikan alasan yang jelas dan aman tanpa membocorkan token/secret (mis. token kedaluwarsa, sesi berakhir atau dicabut, token JWT tidak valid)",
+    "Pertahanan: layout/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_152 = {
   version: "2.0.152",
@@ -572,6 +584,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.153",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_153.title,
+    summary:
+      "Perbaikan error Gagal menyimpan menu: Session tidak valid pada tombol Simpan Menu Ini dan Simpan ke Semua Menu di HQ /menu lewat auto-refresh token proaktif + retry 1x saat 401 di klien, serta penyatuan verifikasi sesi server /api/menu dengan src/lib/server-auth.ts yang melaporkan alasan kegagalan secara aman.",
+    location: "HQ → Kelola Menu (/menu) & API /api/menu",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.152",
     badge: "Fitur Baru",

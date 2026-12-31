@@ -37,12 +37,128 @@ export function isUuid(value: unknown): value is string {
   );
 }
 
+function isNewSupabaseApiKey(value: string): boolean {
+  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
+}
+
+function createServerAuthFetch(supabaseKey: string): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(
+      typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
+    );
+
+    if (init?.headers) {
+      new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+    }
+
+    if (
+      isNewSupabaseApiKey(supabaseKey) &&
+      headers.get("Authorization") === `Bearer ${supabaseKey}`
+    ) {
+      headers.delete("Authorization");
+    }
+
+    headers.set("apikey", supabaseKey);
+    return fetch(input, { ...init, headers });
+  };
+}
+
 function getSupabaseEnv(): { url: string; key: string } | null {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key =
-    process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   return { url, key };
+}
+
+function hasServiceRoleAuthConfig(): boolean {
+  return Boolean(
+    (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL) &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+  );
+}
+
+function isApiKeyAuthError(authError: unknown): boolean {
+  if (!authError || typeof authError !== "object") return false;
+  const msg = String((authError as { message?: unknown }).message || "").toLowerCase();
+  return (
+    msg.includes("invalid api key") ||
+    msg.includes("no api key") ||
+    msg.includes("apikey")
+  );
+}
+
+/**
+ * Mengubah error dari Supabase Auth menjadi alasan yang jelas dan aman untuk dikembalikan
+ * ke client tanpa pernah membocorkan JWT, API key, URL internal, atau secret lain.
+ */
+export function formatSafeAuthFailureReason(authError: unknown): string {
+  if (!authError) return "token tidak dapat diverifikasi";
+  const errObj =
+    typeof authError === "object"
+      ? (authError as { message?: unknown; code?: unknown; status?: unknown })
+      : null;
+  const rawMessage =
+    typeof authError === "string"
+      ? authError
+      : String(errObj?.message || "");
+  const code = String(errObj?.code || "").toLowerCase();
+  const lower = `${code} ${rawMessage}`.toLowerCase();
+
+  if (lower.includes("expired") || lower.includes("jwt_expired")) {
+    return "token kedaluwarsa";
+  }
+  if (
+    lower.includes("session_not_found") ||
+    lower.includes("session from session_id") ||
+    lower.includes("revoked")
+  ) {
+    return "sesi berakhir atau dicabut";
+  }
+  if (
+    lower.includes("invalid jwt") ||
+    lower.includes("bad_jwt") ||
+    lower.includes("signature") ||
+    lower.includes("malformed") ||
+    lower.includes("unable to parse")
+  ) {
+    return "token JWT tidak valid";
+  }
+  if (
+    lower.includes("invalid api key") ||
+    lower.includes("no api key") ||
+    lower.includes("apikey")
+  ) {
+    return "konfigurasi API key auth server tidak cocok";
+  }
+  if (
+    lower.includes("user_not_found") ||
+    lower.includes("user from sub claim")
+  ) {
+    return "akun tidak ditemukan";
+  }
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("timeout") ||
+    lower.includes("network") ||
+    lower.includes("econn")
+  ) {
+    return "gagal menghubungi server auth";
+  }
+
+  const sanitized = rawMessage
+    .replace(/Bearer\s+\S+/gi, "[redacted]")
+    .replace(/eyJ[A-Za-z0-9._-]+/g, "[redacted]")
+    .replace(/sb_[a-z]+_[A-Za-z0-9_-]+/gi, "[redacted]")
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+
+  return sanitized || "token tidak dapat diverifikasi";
 }
 
 /**
@@ -59,22 +175,60 @@ export async function authenticateRequest(
   }
 
   const env = getSupabaseEnv();
-  if (!env) {
+  const canUseAdminFallback = hasServiceRoleAuthConfig();
+  if (!env && !canUseAdminFallback) {
     return { ok: false, error: "Supabase configuration missing", status: 500 };
   }
 
-  const authClient = createClient<Database>(env.url, env.key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  let authUser: { id: string; email?: string | null } | null = null;
+  let authError: unknown = null;
 
-  const { data: authData, error: authError } = await authClient.auth.getUser(token);
-  if (authError || !authData.user) {
-    return { ok: false, error: "Session tidak valid", status: 401 };
+  if (env) {
+    try {
+      const authClient = createClient<Database>(env.url, env.key, {
+        global: { fetch: createServerAuthFetch(env.key) },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const res = await authClient.auth.getUser(token);
+      authUser = res.data?.user ?? null;
+      authError = res.error ?? null;
+    } catch (err) {
+      authError = err;
+    }
+  }
+
+  // Fallback hanya jika konfigurasi publishable/anon key kosong atau ditolak server
+  // (bukan saat JWT pengguna kedaluwarsa/tidak valid). Token pengguna tetap diverifikasi penuh.
+  if ((!authUser && !env) || (!authUser && isApiKeyAuthError(authError) && canUseAdminFallback)) {
+    try {
+      const adminRes = await supabaseAdmin.auth.getUser(token);
+      if (adminRes.data?.user) {
+        authUser = adminRes.data.user;
+        authError = null;
+      } else if (adminRes.error) {
+        authError = adminRes.error;
+      }
+    } catch (err) {
+      authError = err;
+    }
+  }
+
+  if (authError || !authUser) {
+    const reason = formatSafeAuthFailureReason(authError);
+    const errMeta =
+      authError && typeof authError === "object"
+        ? {
+            status: (authError as { status?: unknown }).status ?? null,
+            code: (authError as { code?: unknown }).code ?? null,
+          }
+        : { status: null, code: null };
+    console.warn("[server-auth] authenticateRequest failed:", { ...errMeta, reason });
+    return { ok: false, error: `Session tidak valid (${reason})`, status: 401 };
   }
 
   return {
     ok: true,
-    user: { id: authData.user.id, email: authData.user.email ?? null },
+    user: { id: authUser.id, email: authUser.email ?? null },
   };
 }
 

@@ -181,6 +181,12 @@ import { ReceiptPaperView } from "@/components/kebabschoicepos/ReceiptPaperView"
 import { MenuPhotoFrame } from "@/components/kebabschoicepos/MenuPhotoFrame";
 import { resolveMenuPhotoFraming } from "@/components/kebabschoicepos/menuPhoto";
 import {
+  MENU_IMAGE_FRAMING_COLUMNS,
+  buildMenuImageFramingFields,
+  pickFreshestMenuCustomization,
+  resolveMenuImageFramingFromSources,
+} from "@/lib/menu-image-style";
+import {
   autoPrintReceiptForOrder,
   getAutoPrintReceipt,
   getDrinkLabelPrinterConfig,
@@ -915,27 +921,8 @@ function productFromRow(
     (row as any).channel_prices ?? customization?.channel_prices ?? {},
   );
   const taxRate = (row as any).tax_rate ?? customization?.tax_rate ?? 0;
-  const imageCrop = (row as any).image_crop_position ?? customization?.image_crop_position ?? null;
-  const cropX = Number((row as any).image_position_x ?? (row as any).crop_x ?? imageCrop?.x ?? 50);
-  const cropY = Number((row as any).image_position_y ?? (row as any).crop_y ?? imageCrop?.y ?? 50);
-  const resolvedCrop = imageCrop
-    ? { ...imageCrop, x: cropX, y: cropY, image_position_x: cropX, image_position_y: cropY }
-    : { x: cropX, y: cropY, image_position_x: cropX, image_position_y: cropY };
-  const imageZoom =
-    Number(
-      (row as any).image_zoom ??
-        (row as any).zoom ??
-        customization?.image_zoom ??
-        customization?.zoom,
-    ) || 1.0;
-  const imageRotation =
-    Number(
-      (row as any).image_rotation ??
-        (row as any).rotation ??
-        customization?.image_rotation ??
-        customization?.rotation,
-    ) || 0;
-  const imageAspectRatio = "1:1";
+  const resolvedFraming = resolveMenuImageFramingFromSources(row as any, customization);
+  const framingFields = buildMenuImageFramingFields(resolvedFraming);
 
   // Safe HPP / Cost Price calculation: Product row -> customization -> Recipe BOM items -> 0
   let calculatedCostPrice = Number(
@@ -983,18 +970,11 @@ function productFromRow(
     stock: Number(row.stock),
     ai_badge: row.ai_badge,
     image_url:
-      withMenuImageCacheBust(row.image_url, (row as any).updated_at || row.id) ?? null,
-    image_crop_position: resolvedCrop,
-    crop_x: cropX,
-    crop_y: cropY,
-    image_position_x: cropX,
-    image_position_y: cropY,
-    image_zoom: imageZoom,
-    zoom: imageZoom,
-    image_rotation: imageRotation,
-    rotation: imageRotation,
-    image_aspect_ratio: imageAspectRatio,
-    aspect_ratio: imageAspectRatio,
+      withMenuImageCacheBust(
+        row.image_url,
+        (row as any).updated_at || customization?.updated_at || row.id,
+      ) ?? null,
+    ...framingFields,
     variant_groups: resolvedGroups,
     variants:
       Array.isArray(customization?.variants) && customization.variants.length > 0
@@ -1167,6 +1147,18 @@ function lookupStoredByCatalogAliases<T>(
     if (store[key] !== undefined) return store[key];
   }
   return undefined;
+}
+
+function lookupFreshestCustomizationByAliases<T extends { updated_at?: string | null }>(
+  store: Record<string, T>,
+  catalogId: string,
+  productToMenuItemId: Map<string, string>,
+): T | undefined {
+  const candidates: T[] = [];
+  for (const key of collectCatalogIdAliases(catalogId, productToMenuItemId)) {
+    if (store[key] !== undefined) candidates.push(store[key]);
+  }
+  return pickFreshestMenuCustomization(candidates) ?? undefined;
 }
 
 function loadReceiptSettingsInBackground(
@@ -1459,7 +1451,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     supabase
       .from("products")
       .select(
-        "id, business_id, name, category, price, cost_price, stock, ai_badge, active, image_url",
+        `id, business_id, name, category, price, cost_price, stock, ai_badge, active, image_url, ${MENU_IMAGE_FRAMING_COLUMNS}`,
       )
       .in("business_id", allUserBusinessIds)
       .eq("active", true)
@@ -1501,7 +1493,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
       .in("business_id", allUserBusinessIds),
     Promise.resolve(
       (supabase.from("menu_items" as any) as any)
-        .select("id, name, price, selling_price, cost_price, category, image_url")
+        .select(`id, name, price, selling_price, cost_price, category, image_url, ${MENU_IMAGE_FRAMING_COLUMNS}`)
         .in("business_id", allUserBusinessIds),
     ).catch(() => ({ data: null })),
     loadReceiptSettingsInBackground(business.id, targetReceiptOutletId),
@@ -1712,8 +1704,19 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     const mi =
       menuFallbackById.get(row.id) ||
       menuFallbackByName.get(String(row.name || "").trim().toLowerCase());
+    const freshestCustomization = lookupFreshestCustomizationByAliases(
+      storedCustomizations,
+      row.id,
+      productToLegacyMenuItemId,
+    );
+    const mergedFraming = buildMenuImageFramingFields(
+      resolveMenuImageFramingFromSources(row as any, mi, freshestCustomization),
+    );
     const mergedRow = {
       ...row,
+      ...mergedFraming,
+      updated_at:
+        (row as any).updated_at || mi?.updated_at || freshestCustomization?.updated_at || null,
       price:
         Number(row.price) > 0
           ? Number(row.price)
@@ -1731,7 +1734,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
           (typeof row.image_url === "string" && row.image_url.trim()) ||
             (typeof mi?.image_url === "string" && mi.image_url.trim()) ||
             null,
-          (row as any).updated_at || mi?.updated_at || row.id,
+          (row as any).updated_at || mi?.updated_at || freshestCustomization?.updated_at || row.id,
         ) || null,
     };
     const legacyMenuItemId = productToLegacyMenuItemId.get(row.id) || null;
@@ -1743,7 +1746,7 @@ async function loadSnapshot(userId: string, profile: UserProfile): Promise<Snaps
     );
     const mapped = productFromRow(
       mergedRow,
-      lookupStoredByCatalogAliases(storedCustomizations, row.id, productToLegacyMenuItemId),
+      freshestCustomization,
       pickedRecipe?.recipe || undefined,
       lookupStoredByCatalogAliases(storedOutletAssignments, row.id, productToLegacyMenuItemId),
       lookupVariantGroupsForCatalogId(

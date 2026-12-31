@@ -105,7 +105,7 @@ async function loadTypeScriptModule(relativePath) {
   const loadPromise = (async () => {
     const source = fs.readFileSync(absPath, "utf8");
     const relativeImports = [
-      ...new Set([...source.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map((match) => match[1])),
+      ...new Set([...source.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)].map((match) => match[1])),
     ];
 
     let { outputText } = ts.transpileModule(source, {
@@ -1938,15 +1938,24 @@ test("Image Editor modal provides fixed 1:1 POS framing, interactive drag/wheel/
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
+  const menuImageStyleContent = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/menu-image-style.ts"),
+    "utf8",
+  );
   assert.ok(
     posAppContent.includes("image_position_x") ||
       posAppContent.includes("image_crop_position") ||
-      posAppContent.includes("crop_x"),
+      posAppContent.includes("crop_x") ||
+      (posAppContent.includes("resolveMenuImageFramingFromSources") &&
+        posAppContent.includes("buildMenuImageFramingFields") &&
+        menuImageStyleContent.includes("image_position_x")),
     "POS product cards must apply image crop position",
   );
   assert.ok(
     posAppContent.includes("scale(${product.image_zoom || 1})") ||
-      posAppContent.includes("image_zoom"),
+      posAppContent.includes("image_zoom") ||
+      (posAppContent.includes("resolveMenuPhotoFraming(product)") &&
+        menuImageStyleContent.includes("image_zoom")),
     "POS product cards must apply image zoom transform",
   );
 });
@@ -2093,14 +2102,19 @@ test("Image Editor CSS transform calculation translates X/Y in realtime regardle
     path.join(process.cwd(), "src/components/kebabschoicepos/KebabsChoicePOSApp.tsx"),
     "utf8",
   );
+  const menuImageStyle = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/menu-image-style.ts"),
+    "utf8",
+  );
   const menuPhoto = fs.readFileSync(
     path.join(process.cwd(), "src/components/kebabschoicepos/menuPhoto.ts"),
     "utf8",
   );
 
   assert.ok(
-    menuPhoto.includes("translate(${round2(x - 50)}%, ${round2(y - 50)}%) scale(${zoom}) rotate(${rotation}deg)"),
-    "menuPhoto.ts must own the single CSS translate/scale/rotate formula",
+    menuImageStyle.includes("translate(${round2(x - 50)}%, ${round2(y - 50)}%) scale(${zoom}) rotate(${rotation}deg)") &&
+      menuPhoto.includes("menu-image-style"),
+    "menu-image-style.ts must own the single CSS translate/scale/rotate formula and menuPhoto.ts must re-export it",
   );
   assert.ok(
     menuMgmt.includes("MenuPhotoFrame") && menuMgmt.includes("resolveMenuPhotoFraming"),
@@ -2349,7 +2363,10 @@ test("Photo Menu Editor simplifies to fixed 1:1 POS frame with interactive drag,
     "MenuManagement must render/transform photos via the shared MenuPhotoFrame helper",
   );
   assert.ok(
-    posApp.includes("image_position_x") || posApp.includes("image_crop_position"),
+    posApp.includes("image_position_x") ||
+      posApp.includes("image_crop_position") ||
+      (posApp.includes("resolveMenuImageFramingFromSources") &&
+        posApp.includes("buildMenuImageFramingFields")),
     "KebabsChoicePOSApp must support image positions",
   );
 
@@ -22241,20 +22258,21 @@ test("v2.0.150: OutletManagement simpan akun timeout 15s, tanpa signInWithOtp, n
   assert.ok(page.includes("/api/create-staff"));
 });
 
-test("v2.0.153 versi 2.0.153 / versionCode 20153 + catatan v2.0.152, v2.0.151 & v2.0.150 tetap ada", () => {
+test("v2.0.154 versi 2.0.154 / versionCode 20154 + catatan v2.0.153, v2.0.152, v2.0.151 & v2.0.150 tetap ada", () => {
   const pkg = readSrc("package.json");
-  assert.ok(pkg.includes('"version": "2.0.153"'));
-  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.153"'));
+  assert.ok(pkg.includes('"version": "2.0.154"'));
+  assert.ok(readSrc("package-lock.json").includes('"version": "2.0.154"'));
   const gradle = readSrc("android/app/build.gradle");
-  assert.ok(gradle.includes("20153") && gradle.includes('"2.0.153"'));
+  assert.ok(gradle.includes("20154") && gradle.includes('"2.0.154"'));
   const cl = readSrc("src/lib/app-changelog.ts");
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.153"'));
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.154"'));
+  assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_154"));
+  assert.ok(cl.includes('version: "2.0.154"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_153"));
-  assert.ok(cl.includes('version: "2.0.153"'));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_152"));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_151"));
   assert.ok(cl.includes("APP_RELEASE_NOTES_v2_0_150"));
-  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.152"') === false);
+  assert.ok(cl.includes('APP_RELEASE_VERSION = "2.0.153"') === false);
 });
 
 test("v2.0.151: header struk pakai resolveReceiptOutletIdentity di thermal/preview/WA", () => {
@@ -23217,6 +23235,108 @@ test("v2.0.153: simpan menu auto-refresh token hampir kedaluwarsa, dedupe refres
   assert.ok(mmSrc.includes("lastBatchError"));
 
   // Pertahanan thermal printing v2.0.148 tetap utuh
+  const mod = readSrc("src/lib/receipt-thermal-modern.ts");
+  assert.ok(mod.includes("THERMAL_MODERN58_LF_TAIL_BYTES = 2"));
+  assert.ok(mod.includes("THERMAL_MODERN58_LUMINANCE_THRESHOLD = 195"));
+});
+
+test("v2.0.154: menu-image-style identik HQ/Editor/POS & sync framing Blackpepper/Original tidak hilang di POS", async () => {
+  const styleLib = await loadTypeScriptModule("src/lib/menu-image-style.ts");
+  const menuPhoto = await loadTypeScriptModule("src/components/kebabschoicepos/menuPhoto.ts");
+
+  // 1. Style identik antara modal Edit Foto HQ, kartu /menu, dan kartu /pos (termasuk Blackpepper & Barbecue & rotasi)
+  const sampleItems = [
+    { name: "Blackpepper", image_position_x: 58, image_position_y: 100, image_zoom: 2.12, image_rotation: 0 },
+    { name: "Barbecue", image_position_x: 55, image_position_y: 86, image_zoom: 1.72, image_rotation: 0 },
+    { name: "Original", image_position_x: 50, image_position_y: 50, image_zoom: 1, image_rotation: 15 },
+    { name: "Mentai", crop_x: 58, crop_y: 88, zoom: 1.78, rotation: -5 },
+  ];
+  for (const item of sampleItems) {
+    const resolved = styleLib.resolveMenuImageFraming(item);
+    const editorStyle = styleLib.buildMenuImageStyle(resolved);
+    const hqStyle = styleLib.getMenuImageStyle(item);
+    const posStyle = menuPhoto.buildMenuPhotoImageStyle(menuPhoto.resolveMenuPhotoFraming(item));
+    assert.deepStrictEqual(editorStyle, hqStyle, `${item.name}: style Editor vs HQ harus identik`);
+    assert.deepStrictEqual(hqStyle, posStyle, `${item.name}: style HQ vs POS harus identik`);
+    assert.strictEqual(posStyle.objectFit, "contain");
+    assert.strictEqual(posStyle.objectPosition, "center center");
+    assert.strictEqual(posStyle.transformOrigin, "center center");
+  }
+
+  // 2. Kasus nyata Blackpepper: kolom DB products (2.12x) menang atas stale menu_customizations[products.id] (1x)
+  const staleProdCust = {
+    image_position_x: 50,
+    image_position_y: 50,
+    image_zoom: 1,
+    image_rotation: 0,
+    updated_at: "2026-12-30T17:22:29.985Z",
+  };
+  const freshMiCust = {
+    image_position_x: 58,
+    image_position_y: 100,
+    image_zoom: 2.12,
+    image_rotation: 0,
+    updated_at: "2026-12-31T07:43:17.679Z",
+  };
+  const freshestCust = styleLib.pickFreshestMenuCustomization([staleProdCust, freshMiCust]);
+  assert.strictEqual(freshestCust, freshMiCust, "Entri menu_customizations terbaru wajib menang atas salinan lama");
+
+  const fromProductsDb = styleLib.resolveMenuImageFramingFromSources(
+    { image_position_x: 58, image_position_y: 100, image_zoom: 2.12, image_rotation: 0 },
+    null,
+    staleProdCust,
+  );
+  assert.deepStrictEqual(fromProductsDb, { x: 58, y: 100, zoom: 2.12, rotation: 0 });
+  assert.strictEqual(
+    styleLib.buildMenuImageStyle(fromProductsDb).transform,
+    "translate(8%, 50%) scale(2.12) rotate(0deg)",
+  );
+
+  // Bila kolom products null/kosong, jatuh ke menu_items / customization terbaru (bukan snap ke 0%)
+  const fromFallback = styleLib.resolveMenuImageFramingFromSources(
+    { image_position_x: null, image_position_y: "", image_zoom: null, image_rotation: null },
+    { image_position_x: 58, image_position_y: 100, image_zoom: 2.12, image_rotation: 90 },
+    staleProdCust,
+  );
+  assert.deepStrictEqual(fromFallback, { x: 58, y: 100, zoom: 2.12, rotation: 90 });
+
+  const fields = styleLib.buildMenuImageFramingFields(fromProductsDb);
+  assert.strictEqual(fields.image_position_x, 58);
+  assert.strictEqual(fields.image_position_y, 100);
+  assert.strictEqual(fields.crop_x, 58);
+  assert.strictEqual(fields.crop_y, 100);
+  assert.strictEqual(fields.image_zoom, 2.12);
+  assert.strictEqual(fields.zoom, 2.12);
+  assert.strictEqual(fields.image_aspect_ratio, "1:1");
+  assert.strictEqual(fields.aspect_ratio, "1:1");
+
+  // 3. String kosong/null/NaN tidak boleh terkonversi menjadi 0%
+  assert.deepStrictEqual(
+    styleLib.resolveMenuImageFraming({ image_position_x: "", image_position_y: null, image_zoom: 0, image_rotation: NaN }),
+    { x: 50, y: 50, zoom: 1, rotation: 0 },
+  );
+
+  // 4. Kontrak wiring di POS loadSnapshot, HQ MenuManagement, api/menu.ts, dan menu.service.ts
+  const posSrc = readSrc("src/components/kebabschoicepos/KebabsChoicePOSApp.tsx");
+  assert.ok(posSrc.includes('from "@/lib/menu-image-style"'));
+  assert.ok(posSrc.includes("MENU_IMAGE_FRAMING_COLUMNS"));
+  assert.ok(posSrc.includes("lookupFreshestCustomizationByAliases"));
+  assert.ok(posSrc.includes("resolveMenuImageFramingFromSources"));
+  assert.ok(posSrc.includes("buildMenuImageFramingFields"));
+
+  const apiMenuSrc = readSrc("src/routes/api/menu.ts");
+  assert.ok(apiMenuSrc.includes('from "@/lib/menu-image-style"'));
+  assert.ok(apiMenuSrc.includes("nextCustomizations[productIdForFk]"));
+  assert.ok(apiMenuSrc.includes("pickFreshestMenuCustomization"));
+
+  const menuSvcSrc = readSrc("src/services/menu.service.ts");
+  assert.ok(menuSvcSrc.includes("MENU_IMAGE_FRAMING_COLUMNS"));
+  assert.ok(menuSvcSrc.includes("buildMenuImageFramingFields"));
+
+  const mmSrc = readSrc("src/pages/MenuManagement.tsx");
+  assert.ok(mmSrc.includes("const initialFraming = resolveMenuPhotoFraming(item);"));
+
+  // 5. Pertahanan thermal printing v2.0.148 tetap utuh
   const mod = readSrc("src/lib/receipt-thermal-modern.ts");
   assert.ok(mod.includes("THERMAL_MODERN58_LF_TAIL_BYTES = 2"));
   assert.ok(mod.includes("THERMAL_MODERN58_LUMINANCE_THRESHOLD = 195"));

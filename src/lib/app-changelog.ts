@@ -1,4 +1,16 @@
-export const APP_RELEASE_VERSION = "2.0.153";
+export const APP_RELEASE_VERSION = "2.0.154";
+
+export const APP_RELEASE_NOTES_v2_0_154 = {
+  version: "2.0.154",
+  title: "Framing, posisi, zoom & rotasi foto menu 100% seragam di HQ dan POS",
+  bullets: [
+    "Helper bersama src/lib/menu-image-style.ts menjadi satu sumber kebenaran untuk preview 1:1 modal Edit Foto HQ, kartu/tabel HQ /menu, dan kartu/daftar/modal varian POS /pos (bingkai 1:1, object-fit contain, object-position & transform-origin center center, rumus translate/scale/rotate identik)",
+    "Perbaikan akar masalah foto Blackpepper & menu lain tampil kecil/ter-zoom out di POS: loadSnapshot() di POS kini ikut mengambil seluruh kolom framing & updated_at dari tabel products dan menu_items (sebelumnya hilang sehingga POS jatuh ke fallback menu_customizations lama)",
+    "Resolusi menu_customizations kini memilih entri terbaru berdasarkan updated_at (lookupFreshestCustomizationByAliases / pickFreshestMenuCustomization) agar kunci lama products.id tidak lagi menimpa data baru berkunci menu_items.id",
+    "API POST /api/menu update-item kini menyinkronkan menu_customizations ke kunci menu_items.id dan products.id sekaligus, serta fallback getMenuItems di menu.service.ts ikut memuat kolom framing & cache-buster updated_at",
+    "Pertahanan: layout/threshold/feed-tail/drain Bluetooth struk thermal v2.0.148 tidak diubah",
+  ],
+};
 
 export const APP_RELEASE_NOTES_v2_0_153 = {
   version: "2.0.153",
@@ -584,6 +596,15 @@ export interface AppChangelogEntry {
 }
 
 export const APP_CHANGELOG_ENTRIES: AppChangelogEntry[] = [
+  {
+    version: "2.0.154",
+    badge: "Perbaikan",
+    title: APP_RELEASE_NOTES_v2_0_154.title,
+    summary:
+      "Menyeragamkan framing foto menu (posisi X/Y, zoom, rotasi, rasio 1:1) antara modal Edit Foto HQ, kartu HQ /menu, dan kartu POS /pos lewat helper bersama src/lib/menu-image-style.ts, memuat penuh kolom framing & updated_at di loadSnapshot POS, memilih menu_customizations terbaru, dan menyinkronkan kedua kunci alias di /api/menu.",
+    location: "HQ → Kelola Menu (/menu) & POS Kasir (/pos)",
+    targetRoute: "/menu",
+  },
   {
     version: "2.0.153",
     badge: "Perbaikan",

@@ -626,18 +626,13 @@ export function MenuManagement() {
     setChannelShopeefood(cp.shopeefood != null ? Number(cp.shopeefood) : null);
     setTaxRate(item.tax_rate ?? 0);
     setImageUrl(item.image_url || null);
-    const cropPos =
-      item.image_crop_position ??
-      (item.image_position_x !== undefined && item.image_position_y !== undefined
-        ? { x: Number(item.image_position_x), y: Number(item.image_position_y) }
-        : item.crop_x !== undefined && item.crop_y !== undefined
-          ? { x: item.crop_x, y: item.crop_y }
-          : { x: 50, y: 50 });
+    const initialFraming = resolveMenuPhotoFraming(item);
+    const cropPos = { x: initialFraming.x, y: initialFraming.y };
     setImageCropPosition(cropPos);
     setEditorCropPosition(cropPos);
-    setImageZoom(Number(item.image_zoom ?? item.zoom) || 1.0);
-    setImageRotation(Number(item.image_rotation ?? item.rotation) || 0);
-    setImageAspectRatio(item.image_aspect_ratio || item.aspect_ratio || "original");
+    setImageZoom(initialFraming.zoom);
+    setImageRotation(initialFraming.rotation);
+    setImageAspectRatio("1:1");
     if (item.image_url) {
       const img = new Image();
       img.onload = () => {

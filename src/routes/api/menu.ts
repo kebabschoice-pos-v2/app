@@ -10,6 +10,12 @@ import {
 import { mapOutletRowFromDb } from "@/lib/outlet-db-schema";
 import { withMenuImageCacheBust } from "@/lib/menu-image-url";
 import {
+  buildMenuImageFramingFields,
+  pickFreshestMenuCustomization,
+  resolveMenuImageFraming,
+  resolveMenuImageFramingFromSources,
+} from "@/lib/menu-image-style";
+import {
   buildProductToMenuItemIdMap,
   mergeDbMenuRecipesIntoStore,
   pickRecipeForMenuItem,
@@ -465,47 +471,10 @@ export const Route = createFileRoute("/api/menu")({
                 if (p.image_url) {
                   menuItems[existingIdx].image_url = p.image_url;
                 }
-                const cropPos =
-                  (p as any).image_crop_position ||
-                  ((p as any).crop_x !== undefined && (p as any).crop_y !== undefined
-                    ? { x: (p as any).crop_x, y: (p as any).crop_y }
-                    : null);
-                const posX =
-                  (p as any).image_position_x !== undefined
-                    ? Number((p as any).image_position_x)
-                    : (p as any).crop_x !== undefined
-                      ? Number((p as any).crop_x)
-                      : (cropPos?.x ?? 50);
-                const posY =
-                  (p as any).image_position_y !== undefined
-                    ? Number((p as any).image_position_y)
-                    : (p as any).crop_y !== undefined
-                      ? Number((p as any).crop_y)
-                      : (cropPos?.y ?? 50);
-                menuItems[existingIdx].image_position_x = posX;
-                menuItems[existingIdx].image_position_y = posY;
-                menuItems[existingIdx].crop_x = posX;
-                menuItems[existingIdx].crop_y = posY;
-                menuItems[existingIdx].image_crop_position = {
-                  x: posX,
-                  y: posY,
-                  image_position_x: posX,
-                  image_position_y: posY,
-                };
-
-                if ((p as any).image_zoom !== undefined || (p as any).zoom !== undefined) {
-                  const z = Number((p as any).image_zoom ?? (p as any).zoom);
-                  menuItems[existingIdx].image_zoom = z;
-                  menuItems[existingIdx].zoom = z;
-                }
-                if ((p as any).image_rotation !== undefined || (p as any).rotation !== undefined) {
-                  const r = Number((p as any).image_rotation ?? (p as any).rotation);
-                  menuItems[existingIdx].image_rotation = r;
-                  menuItems[existingIdx].rotation = r;
-                }
-                const asp = "1:1";
-                menuItems[existingIdx].image_aspect_ratio = asp;
-                menuItems[existingIdx].aspect_ratio = asp;
+                const mergedFraming = buildMenuImageFramingFields(
+                  resolveMenuImageFramingFromSources(p as any, menuItems[existingIdx]),
+                );
+                Object.assign(menuItems[existingIdx], mergedFraming);
                 if ((p as any).promo_price !== undefined && (p as any).promo_price !== null) {
                   menuItems[existingIdx].promo_price = Number((p as any).promo_price);
                 }
@@ -527,27 +496,9 @@ export const Route = createFileRoute("/api/menu")({
                 // products adalah sumber kebenaran status aktif saat merge dua tabel
                 menuItems[existingIdx].active = (p.active as any) !== false;
               } else {
-                const itemCropPos =
-                  (p as any).image_crop_position ||
-                  ((p as any).crop_x !== undefined && (p as any).crop_y !== undefined
-                    ? { x: (p as any).crop_x, y: (p as any).crop_y }
-                    : null);
-                const posX =
-                  (p as any).image_position_x !== undefined
-                    ? Number((p as any).image_position_x)
-                    : (p as any).crop_x !== undefined
-                      ? Number((p as any).crop_x)
-                      : (itemCropPos?.x ?? 50);
-                const posY =
-                  (p as any).image_position_y !== undefined
-                    ? Number((p as any).image_position_y)
-                    : (p as any).crop_y !== undefined
-                      ? Number((p as any).crop_y)
-                      : (itemCropPos?.y ?? 50);
-                const itemZoom = Number((p as any).image_zoom ?? (p as any).zoom) || 1.0;
-                const itemRot = Number((p as any).image_rotation ?? (p as any).rotation) || 0;
-                const itemAspect = "1:1";
-
+                const prodFramingFields = buildMenuImageFramingFields(
+                  resolveMenuImageFraming(p as any),
+                );
                 const resolvedPrice = Number(p.price) > 0 ? Number(p.price) : (/kebab uji test/i.test(p.name || "") ? 15000 : 0);
 
                 menuItems.push({
@@ -563,22 +514,7 @@ export const Route = createFileRoute("/api/menu")({
                   sku: null,
                   active: (p.active as any) !== false,
                   image_url: p.image_url || null,
-                  image_crop_position: {
-                    x: posX,
-                    y: posY,
-                    image_position_x: posX,
-                    image_position_y: posY,
-                  },
-                  crop_x: posX,
-                  crop_y: posY,
-                  image_position_x: posX,
-                  image_position_y: posY,
-                  image_zoom: itemZoom,
-                  zoom: itemZoom,
-                  image_rotation: itemRot,
-                  rotation: itemRot,
-                  image_aspect_ratio: itemAspect,
-                  aspect_ratio: itemAspect,
+                  ...prodFramingFields,
                   modifiers: [],
                   outlet_assignments: [],
                   recipe_items: [],
@@ -707,7 +643,11 @@ export const Route = createFileRoute("/api/menu")({
               productToMenuItemId,
             );
             const itemRecipe = picked?.recipe || storedRecipes[item.id];
-            const itemCustomization = storedCustomizations[item.id] || {};
+            const itemCustomization =
+              pickFreshestMenuCustomization([
+                storedCustomizations[item.id],
+                legacyMenuItemId ? storedCustomizations[legacyMenuItemId] : null,
+              ]) || {};
             const rawRecipeItems = Array.isArray(itemRecipe?.items)
               ? itemRecipe.items
               : picked?.items?.length
@@ -774,6 +714,10 @@ export const Route = createFileRoute("/api/menu")({
             const imgVersion = item.updated_at || itemRecipe?.updated_at || Date.now();
             const bustedImage = withMenuImageCacheBust(item.image_url, imgVersion);
 
+            const itemFramingFields = buildMenuImageFramingFields(
+              resolveMenuImageFramingFromSources(item, itemCustomization),
+            );
+
             return {
               ...item,
               image_url: bustedImage || item.image_url,
@@ -781,12 +725,7 @@ export const Route = createFileRoute("/api/menu")({
               cost_price: resolvedCostPrice,
               promo_price: item.promo_price ?? itemCustomization.promo_price ?? null,
               tax_rate: item.tax_rate ?? itemCustomization.tax_rate ?? 0,
-              image_crop_position:
-                item.image_crop_position || itemCustomization.image_crop_position || null,
-              image_zoom: item.image_zoom ?? itemCustomization.image_zoom ?? 1.0,
-              image_rotation: item.image_rotation ?? itemCustomization.image_rotation ?? 0,
-              image_aspect_ratio:
-                item.image_aspect_ratio || itemCustomization.image_aspect_ratio || "1:1",
+              ...itemFramingFields,
               variant_groups: resolvedVariantGroups,
               has_variants: resolvedVariantGroups.length > 0,
               variants: resolvedVariantGroups[0]?.options || [],
@@ -1099,28 +1038,13 @@ export const Route = createFileRoute("/api/menu")({
             }
 
             // Sync into products table for POS!
-            const cropX =
-              body.image_position_x !== undefined
-                ? Number(body.image_position_x)
-                : body.crop_x !== undefined
-                  ? Number(body.crop_x)
-                  : (body.image_crop_position?.x ?? 50);
-            const cropY =
-              body.image_position_y !== undefined
-                ? Number(body.image_position_y)
-                : body.crop_y !== undefined
-                  ? Number(body.crop_y)
-                  : (body.image_crop_position?.y ?? 50);
-            const resolvedCropPos = {
-              x: cropX,
-              y: cropY,
-              crop_x: cropX,
-              crop_y: cropY,
-              image_position_x: cropX,
-              image_position_y: cropY,
-            };
-            const resolvedZoom = Number(body.image_zoom ?? body.zoom) || 1.0;
-            const resolvedRotation = Number(body.image_rotation ?? body.rotation) || 0;
+            const normalizedInputFraming = resolveMenuImageFraming(body);
+            const cropX = normalizedInputFraming.x;
+            const cropY = normalizedInputFraming.y;
+            const resolvedFramingFields = buildMenuImageFramingFields(normalizedInputFraming);
+            const resolvedCropPos = resolvedFramingFields.image_crop_position;
+            const resolvedZoom = normalizedInputFraming.zoom;
+            const resolvedRotation = normalizedInputFraming.rotation;
             const resolvedAspectRatio = "1:1";
 
             const rawVariantGroups = Array.isArray(body.variant_groups) ? body.variant_groups : [];
@@ -1503,28 +1427,13 @@ export const Route = createFileRoute("/api/menu")({
             const imageUrl = body.image_url;
             const active = body.active !== false;
 
-            const cropX =
-              body.image_position_x !== undefined
-                ? Number(body.image_position_x)
-                : body.crop_x !== undefined
-                  ? Number(body.crop_x)
-                  : (body.image_crop_position?.x ?? 50);
-            const cropY =
-              body.image_position_y !== undefined
-                ? Number(body.image_position_y)
-                : body.crop_y !== undefined
-                  ? Number(body.crop_y)
-                  : (body.image_crop_position?.y ?? 50);
-            const resolvedCropPos = {
-              x: cropX,
-              y: cropY,
-              crop_x: cropX,
-              crop_y: cropY,
-              image_position_x: cropX,
-              image_position_y: cropY,
-            };
-            const resolvedZoom = Number(body.image_zoom ?? body.zoom) || 1.0;
-            const resolvedRotation = Number(body.image_rotation ?? body.rotation) || 0;
+            const normalizedInputFraming = resolveMenuImageFraming(body);
+            const cropX = normalizedInputFraming.x;
+            const cropY = normalizedInputFraming.y;
+            const resolvedFramingFields = buildMenuImageFramingFields(normalizedInputFraming);
+            const resolvedCropPos = resolvedFramingFields.image_crop_position;
+            const resolvedZoom = normalizedInputFraming.zoom;
+            const resolvedRotation = normalizedInputFraming.rotation;
             const resolvedAspectRatio = "1:1";
 
             const rawVariantGroups = Array.isArray(body.variant_groups) ? body.variant_groups : [];
@@ -1827,10 +1736,17 @@ export const Route = createFileRoute("/api/menu")({
                     changed = true;
                   }
                   if (customizationObj) {
-                    nextSettings.menu_customizations = {
+                    const nextCustomizations = {
                       ...(cur.menu_customizations || {}),
                       [id]: customizationObj,
                     };
+                    if (productIdForFk && productIdForFk !== id) {
+                      nextCustomizations[productIdForFk] = {
+                        ...customizationObj,
+                        menu_item_id: productIdForFk,
+                      };
+                    }
+                    nextSettings.menu_customizations = nextCustomizations;
                     changed = true;
                   }
                   if (outletAssignmentsInput) {

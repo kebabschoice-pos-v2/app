@@ -7,6 +7,11 @@ import { parseApiJson, resolveApiUrl, tryParseApiJson } from "@/lib/api-url";
 import { fetchWithMenuAuthRetry } from "@/lib/menu-auth-fetch";
 import { OUTLETS_LIST_SELECT, mapOutletRowFromDb } from "@/lib/outlet-db-schema";
 import { withMenuImageCacheBust } from "@/lib/menu-image-url";
+import {
+  MENU_IMAGE_FRAMING_COLUMNS,
+  buildMenuImageFramingFields,
+  resolveMenuImageFraming,
+} from "@/lib/menu-image-style";
 import { invalidatePersistentQueryCache } from "@/lib/persistent-query-cache";
 
 export interface MenuCategory {
@@ -1014,7 +1019,7 @@ export async function getMenuItems(filters?: {
   // bisnis tanpa limit, termasuk kolom `image_url` base64.
   let fallbackQuery = (supabase.from("products") as any)
     .select(
-      "id,business_id,name,category,price,cost_price,promo_price,tax_rate,sku,barcode,image_url,active,created_at,updated_at",
+      `id,business_id,name,category,price,cost_price,promo_price,tax_rate,sku,barcode,image_url,active,created_at,${MENU_IMAGE_FRAMING_COLUMNS}`,
     )
     .neq("active", false)
     .order("created_at", { ascending: false })
@@ -1035,6 +1040,7 @@ export async function getMenuItems(filters?: {
         image_url: p.image_url as string | null,
         updated_at: p.updated_at as string | null,
       }),
+      ...buildMenuImageFramingFields(resolveMenuImageFraming(p)),
       price: Number(p.price) || 0,
       cost_price: Number((p as any).cost_price) || 0,
       promo_price: (p as any).promo_price ? Number((p as any).promo_price) : null,
